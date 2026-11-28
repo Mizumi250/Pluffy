@@ -1213,6 +1213,8 @@ func _apply_mesh(node: Node, config: Dictionary) -> void:
 \t\tvar value = config[key]
 \t\tif key == "size" and value is Array and value.size() == 2:
 \t\t\tvalue = Vector2(value[0], value[1])
+\t\telif key == "size" and value is Array and value.size() == 3:
+\t\t\tvalue = Vector3(value[0], value[1], value[2])
 \t\tmesh.set(str(key), value)
 \tnode.mesh = mesh
 
@@ -1468,9 +1470,9 @@ func _apply_network_state(position: Vector3, facing: String, animation_name: Str
 
 ` : ''}
 func _physics_process(delta: float) -> void:
-\tif _network_enabled and not multiplayer.has_multiplayer_peer():
+${multiplayer ? `\tif _network_enabled and not multiplayer.has_multiplayer_peer():
 \t\tconfigure_singleplayer()
-\tvar input := Input.get_vector(ACTION_LEFT, ACTION_RIGHT, ACTION_UP, ACTION_DOWN)
+` : ''}\tvar input := Input.get_vector(ACTION_LEFT, ACTION_RIGHT, ACTION_UP, ACTION_DOWN)
 \tvar direction := Vector3(input.x, 0.0, input.y)
 \tvar is_running := ACTION_RUN != "" and Input.is_action_pressed(ACTION_RUN)
 ${multiplayer ? `\tif _network_enabled:
@@ -1518,11 +1520,12 @@ ${movement.acceleration !== undefined || movement.deceleration !== undefined ? `
 \tvelocity.z = current_horizontal.y
 ` : '\tvelocity.x = direction.x * current_speed\n\tvelocity.z = direction.z * current_speed\n'}${movement.jump_action ? (multiplayer ? '\tif is_on_floor() and ((_network_enabled and multiplayer.is_server() and _network_owner_peer_id != 1 and _network_jump_requested) or (_network_owner_peer_id == 1 and Input.is_action_just_pressed(ACTION_JUMP)) or (not _network_enabled and Input.is_action_just_pressed(ACTION_JUMP))):\n\t\tvelocity.y = JUMP_VELOCITY\n\t_network_jump_requested = false\n' : '\tif is_on_floor() and Input.is_action_just_pressed(ACTION_JUMP):\n\t\tvelocity.y = JUMP_VELOCITY\n') : ''}${movement.gravity === 'project_default' ? '\tif not is_on_floor():\n\t\tvelocity.y -= float(ProjectSettings.get_setting("physics/3d/default_gravity")) * delta\n\telif velocity.y < 0.0:\n\t\tvelocity.y = 0.0\n' : ''}
 \tif direction.length_squared() > 0.0:
-\t\tif _network_enabled and multiplayer.is_server() and _network_owner_peer_id != 1:
+${multiplayer ? `\t\tif _network_enabled and multiplayer.is_server() and _network_owner_peer_id != 1:
 \t\t\t_facing = _network_facing
 \t\telse:
 \t\t\t_facing = _direction_for_input(input) if CAMERA_RELATIVE else _direction_for(direction)
-\t\t_play_animation(("run_" if is_running else "walk_") + _facing)
+` : `\t\t_facing = _direction_for_input(input) if CAMERA_RELATIVE else _direction_for(direction)
+`}\t\t_play_animation(("run_" if is_running else "walk_") + _facing)
 \telse:
 \t\t_play_animation("idle_" + _facing)
 \tmove_and_slide()

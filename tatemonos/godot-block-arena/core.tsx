@@ -69,8 +69,10 @@ nodes:
     type: MeshInstance3D
     mesh:
       type: PlaneMesh
+      size: [24, 24]
     material:
       albedo: floor_checker
+      uv_scale: [12, 12, 1]
   - name: NorthWall
     type: StaticBody3D
     properties:
@@ -101,6 +103,40 @@ nodes:
         type: CollisionShape3D
         shape:
           type: BoxShape3D
+  - name: EastWall
+    type: StaticBody3D
+    properties:
+      position: [10, 1, 0]
+    children:
+      - name: EastWallMesh
+        type: MeshInstance3D
+        mesh:
+          type: BoxMesh
+          size: [0.5, 2, 20]
+        material:
+          albedo: wall_checker
+      - name: EastWallCollision
+        type: CollisionShape3D
+        shape:
+          type: BoxShape3D
+          size: [0.5, 2, 20]
+  - name: WestWall
+    type: StaticBody3D
+    properties:
+      position: [-10, 1, 0]
+    children:
+      - name: WestWallMesh
+        type: MeshInstance3D
+        mesh:
+          type: BoxMesh
+          size: [0.5, 2, 20]
+        material:
+          albedo: wall_checker
+      - name: WestWallCollision
+        type: CollisionShape3D
+        shape:
+          type: BoxShape3D
+          size: [0.5, 2, 20]
   - name: Player
     instance: res://scenes/fighter.tscn
   - name: CameraRig
@@ -132,6 +168,8 @@ components:
     name: FighterBody
     mesh:
       type: CapsuleMesh
+      radius: 0.35
+      height: 1.4
 */
 /* @arkzen:godot:scene:fighter:end */
 
