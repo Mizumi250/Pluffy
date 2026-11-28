@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — hw-coffee
 // Source: @arkzen:components (hw-coffee)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:25.936Z
+// Generated: 2026-11-28T15:42:31.501Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

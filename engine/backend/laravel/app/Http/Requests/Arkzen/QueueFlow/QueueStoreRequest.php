@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — QueueStoreRequest
 // Tatemono: queue-flow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:59.499600Z
+// Generated: 2026-11-28T15:42:45.950800Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\QueueFlow;

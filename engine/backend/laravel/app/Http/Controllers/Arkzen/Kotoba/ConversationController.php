@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — ConversationController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:44.034071Z
+// Generated: 2026-11-28T15:42:35.959766Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

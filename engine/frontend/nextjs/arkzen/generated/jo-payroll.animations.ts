@@ -1,7 +1,7 @@
 // ============================================================
 // ARKZEN GENERATED ANIMATIONS — jo-payroll
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:27.482Z
+// Generated: 2026-11-28T15:42:32.320Z
 // ============================================================
 
 import { gsap } from 'gsap'

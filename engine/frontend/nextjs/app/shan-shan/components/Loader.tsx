@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Loader
 // Source: @arkzen:components (shan-shan)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:08:03.926Z
+// Generated: 2026-11-28T15:42:48.825Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

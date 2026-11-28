@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — FeatureCard
 // Source: @arkzen:components (new-updates-styles)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:50.628Z
+// Generated: 2026-11-28T15:42:40.767Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

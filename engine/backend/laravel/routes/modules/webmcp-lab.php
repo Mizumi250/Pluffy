@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — webmcp-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:08:11.977491Z
+// Generated: 2026-11-28T15:42:54.941529Z
 // Resources: Service, RepairTicket, Booking
 // Custom controllers: 
 // ============================================================

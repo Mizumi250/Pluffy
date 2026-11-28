@@ -1,7 +1,7 @@
 // ============================================================
 // ARKZEN GENERATED ANIMATIONS — inventory-management
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:26.379Z
+// Generated: 2026-11-28T15:42:31.807Z
 // ============================================================
 
 import { gsap } from 'gsap'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — jo-payroll/cash-atm
 // Layout: app | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:27.815Z
+// Generated: 2026-11-28T15:42:32.499Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

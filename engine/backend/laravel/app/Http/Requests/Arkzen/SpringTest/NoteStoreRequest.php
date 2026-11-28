@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteStoreRequest
 // Tatemono: spring-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:08:05.507801Z
+// Generated: 2026-11-28T15:42:49.897310Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\SpringTest;

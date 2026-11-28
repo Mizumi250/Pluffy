@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Note
 // Tatemono: rust-backend-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:08:02.704476Z
+// Generated: 2026-11-28T15:42:48.091317Z
 // ============================================================
 
 namespace App\Models\Arkzen\RustBackendTest;

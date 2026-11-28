@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — TicketController
 // Tatemono: express-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:15.898839Z
+// Generated: 2026-11-28T15:42:26.051593Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\ExpressTest;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — PingLog
 // Tatemono: middleware-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:49.082876Z
+// Generated: 2026-11-28T15:42:39.408144Z
 // ============================================================
 
 namespace App\Models\Arkzen\MiddlewareTest;

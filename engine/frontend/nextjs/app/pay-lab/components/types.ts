@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — pay-lab
 // Source: @arkzen:components (pay-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:56.290Z
+// Generated: 2026-11-28T15:42:44.175Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

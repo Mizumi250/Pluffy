@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — InterestPicker
 // Source: @arkzen:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:40.170Z
+// Generated: 2026-11-28T15:42:34.916Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

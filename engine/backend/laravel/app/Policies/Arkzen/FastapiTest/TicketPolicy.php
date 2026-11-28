@@ -5,7 +5,7 @@
 // Tatemono: fastapi-test
 // v6.0: Methods may include injected logic from @arkzen:policy:methodName blocks
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:21.528166Z
+// Generated: 2026-11-28T15:42:28.246242Z
 // ============================================================
 
 namespace App\Policies\Arkzen\FastapiTest;

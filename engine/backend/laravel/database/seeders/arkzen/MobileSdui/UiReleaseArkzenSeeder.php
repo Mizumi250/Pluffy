@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — UiReleaseArkzenSeeder
 // Tatemono: mobile-sdui  |  Connection: mobile_sdui
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:50.105321Z
+// Generated: 2026-11-28T15:42:40.218409Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\MobileSdui;

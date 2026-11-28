@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — SidePanel
 // Source: @arkzen:components (kairo)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:35.623Z
+// Generated: 2026-11-28T15:42:33.766Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — EmployeeResource
 // Tatemono: dtr-geofencing
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:12.835267Z
+// Generated: 2026-11-28T15:42:23.757983Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\DtrGeofencing;

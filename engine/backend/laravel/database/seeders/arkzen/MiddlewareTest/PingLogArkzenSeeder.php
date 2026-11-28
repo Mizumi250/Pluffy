@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — PingLogArkzenSeeder
 // Tatemono: middleware-test  |  Connection: middleware_test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:49.113663Z
+// Generated: 2026-11-28T15:42:39.440197Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\MiddlewareTest;

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED UTILITIES — dtr-geofencing
 // Source: @arkzen:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:12.578Z
+// Generated: 2026-11-28T15:42:23.485Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

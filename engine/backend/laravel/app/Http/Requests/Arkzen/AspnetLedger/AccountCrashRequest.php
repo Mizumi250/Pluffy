@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — AccountCrashRequest
 // Tatemono: aspnet-ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:03.670402Z
+// Generated: 2026-11-28T15:42:17.571814Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\AspnetLedger;

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — TicketRow
 // Source: @arkzen:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:59.146Z
+// Generated: 2026-11-28T15:42:45.738Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

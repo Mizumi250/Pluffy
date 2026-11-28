@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED — Lynx SSE bridge for express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T14:07:19.590835Z
+// Generated: 2026-11-28T15:42:27.350840Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\ExpressTest2;
