@@ -4,7 +4,7 @@
 // ARKZEN GENERATED EVENT — TicketCreated
 // Tatemono: express-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:16.557761Z
+// Generated: 2026-11-28T14:07:16.242948Z
 // ============================================================
 
 namespace App\Events\Arkzen\ExpressTest;

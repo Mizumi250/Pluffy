@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ShadersSection
 // Source: @arkzen:components (visual-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:51.118Z
+// Generated: 2026-11-28T14:08:11.140Z
 // ============================================================
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'

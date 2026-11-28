@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — PingController
 // Tatemono: fastapi-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:19.023036Z
+// Generated: 2026-11-28T14:07:21.575660Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\FastapiTest;

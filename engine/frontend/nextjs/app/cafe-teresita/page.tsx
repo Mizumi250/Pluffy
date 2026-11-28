@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — cafe-teresita/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:11.367Z
+// Generated: 2026-11-28T14:07:09.870Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

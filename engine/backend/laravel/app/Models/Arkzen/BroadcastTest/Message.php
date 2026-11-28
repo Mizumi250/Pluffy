@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Message
 // Tatemono: broadcast-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:10.874678Z
+// Generated: 2026-11-28T14:07:08.714454Z
 // ============================================================
 
 namespace App\Models\Arkzen\BroadcastTest;

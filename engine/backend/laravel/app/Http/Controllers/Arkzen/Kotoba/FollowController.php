@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — FollowController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:28.207767Z
+// Generated: 2026-11-28T14:07:43.887432Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

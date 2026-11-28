@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — notification-test/dashboard
 // Layout: auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:35.048Z
+// Generated: 2026-11-28T14:07:51.065Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

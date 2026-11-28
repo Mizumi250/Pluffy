@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — BookingStoreRequest
 // Tatemono: webmcp-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:51.779644Z
+// Generated: 2026-11-28T14:08:11.924483Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\WebmcpLab;

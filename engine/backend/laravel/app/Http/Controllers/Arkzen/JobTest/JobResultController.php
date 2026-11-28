@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — JobResultController
 // Tatemono: job-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:24.916889Z
+// Generated: 2026-11-28T14:07:31.872720Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\JobTest;

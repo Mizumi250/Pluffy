@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — TestRecord
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:17.128315Z
+// Generated: 2026-11-28T14:07:18.309965Z
 // ============================================================
 
 namespace App\Models\Arkzen\ExpressTest2;

@@ -5,7 +5,7 @@
 // Tatemono: mail-test
 // Subject: Welcome to Arkzen
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:32.371270Z
+// Generated: 2026-11-28T14:07:48.568553Z
 // ============================================================
 
 namespace App\Mail\Arkzen\MailTest;

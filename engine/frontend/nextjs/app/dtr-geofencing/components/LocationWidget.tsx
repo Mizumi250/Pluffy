@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — LocationWidget
 // Source: @arkzen:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:13.010Z
+// Generated: 2026-11-28T14:07:12.592Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — GSAPTimelineSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:04.447Z
+// Generated: 2026-11-28T14:07:03.038Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

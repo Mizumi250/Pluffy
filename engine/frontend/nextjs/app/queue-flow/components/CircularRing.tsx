@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — CircularRing
 // Source: @arkzen:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:40.442Z
+// Generated: 2026-11-28T14:07:59.137Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — PublicController
 // Tatemono: aspnet-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:06.115286Z
+// Generated: 2026-11-28T14:07:04.519614Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\AspnetTest;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — ChipArkzenSeeder
 // Tatemono: kairo  |  Connection: kairo
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:25.615345Z
+// Generated: 2026-11-28T14:07:36.553787Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\Kairo;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Booking
 // Tatemono: webmcp-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:51.774064Z
+// Generated: 2026-11-28T14:08:11.908783Z
 // ============================================================
 
 namespace App\Models\Arkzen\WebmcpLab;

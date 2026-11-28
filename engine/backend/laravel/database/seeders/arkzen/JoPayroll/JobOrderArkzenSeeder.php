@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — JobOrderArkzenSeeder
 // Tatemono: jo-payroll  |  Connection: jo_payroll
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:24.203724Z
+// Generated: 2026-11-28T14:07:29.851350Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\JoPayroll;

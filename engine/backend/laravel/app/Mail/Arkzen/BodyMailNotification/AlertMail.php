@@ -5,7 +5,7 @@
 // Tatemono: body-mail-notification
 // Subject: ⚠ Action Required — blade_body injection test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:10.204863Z
+// Generated: 2026-11-28T14:07:08.190153Z
 // ============================================================
 
 namespace App\Mail\Arkzen\BodyMailNotification;

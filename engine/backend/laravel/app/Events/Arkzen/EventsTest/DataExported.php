@@ -4,7 +4,7 @@
 // ARKZEN GENERATED EVENT — DataExported
 // Tatemono: events-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:15.650043Z
+// Generated: 2026-11-28T14:07:15.281831Z
 // ============================================================
 
 namespace App\Events\Arkzen\EventsTest;

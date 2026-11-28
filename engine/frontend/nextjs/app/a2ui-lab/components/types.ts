@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — a2ui-lab
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T11:14:02.580Z
+// Generated: 2026-11-28T14:07:00.018Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
