@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — ServiceArkzenSeeder
 // Tatemono: webmcp-lab  |  Connection: webmcp_lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:54.944870Z
+// Generated: 2026-11-29T07:39:55.684049Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\WebmcpLab;

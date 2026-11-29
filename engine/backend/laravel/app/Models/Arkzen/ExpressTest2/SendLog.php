@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — SendLog
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:26.863926Z
+// Generated: 2026-11-29T07:39:25.537949Z
 // ============================================================
 
 namespace App\Models\Arkzen\ExpressTest2;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — RepairTicketArkzenSeeder
 // Tatemono: webmcp-lab  |  Connection: webmcp_lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:55.136020Z
+// Generated: 2026-11-29T07:39:55.853137Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\WebmcpLab;

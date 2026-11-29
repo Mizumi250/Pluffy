@@ -2,7 +2,7 @@
 // ARKZEN GENERATED ROOT REDIRECT — oauth-test
 // Visiting /oauth-test redirects to /oauth-test/login
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:41.609Z
+// Generated: 2026-11-29T07:39:40.884Z
 // ============================================================
 
 import { redirect } from 'next/navigation'

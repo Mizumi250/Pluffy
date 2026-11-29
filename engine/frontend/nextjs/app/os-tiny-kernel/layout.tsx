@@ -6,11 +6,11 @@ import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
   title: 'os-tiny-kernel',
-  description: 'A kernel that prints a line and exits',
+  description: 'A kernel that prints a line, checks the boot hand-off and exits QEMU',
   openGraph: {
     type: 'website',
     title: 'os-tiny-kernel',
-    description: 'A kernel that prints a line and exits',
+    description: 'A kernel that prints a line, checks the boot hand-off and exits QEMU',
   },
 }
 

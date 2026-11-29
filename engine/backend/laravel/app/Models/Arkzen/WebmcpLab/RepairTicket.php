@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — RepairTicket
 // Tatemono: webmcp-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:54.921336Z
+// Generated: 2026-11-29T07:39:55.635024Z
 // ============================================================
 
 namespace App\Models\Arkzen\WebmcpLab;

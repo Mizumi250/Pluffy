@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — ollama-studio
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:42.764107Z
+// Generated: 2026-11-29T07:39:42.048466Z
 // Resources: Assistant
 // Custom controllers: 
 // ============================================================

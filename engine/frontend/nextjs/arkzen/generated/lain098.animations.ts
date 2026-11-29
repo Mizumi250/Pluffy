@@ -1,7 +1,7 @@
 // ============================================================
 // ARKZEN GENERATED ANIMATIONS — lain098
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:37.718Z
+// Generated: 2026-11-29T07:39:36.895Z
 // ============================================================
 
 import { gsap } from 'gsap'

@@ -6,7 +6,7 @@
 // Channels: database
 // Broadcast channel type: private
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:28.557485Z
+// Generated: 2026-11-29T07:39:27.256761Z
 // ============================================================
 
 namespace App\Notifications\Arkzen\FastapiTest;

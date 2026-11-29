@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — BrandIcon
 // Source: @arkzen:components (oauth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:41.588Z
+// Generated: 2026-11-29T07:39:40.858Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

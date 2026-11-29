@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — GeofenceBadge
 // Source: @arkzen:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-28T15:42:23.490Z
+// Generated: 2026-11-29T07:39:21.862Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
