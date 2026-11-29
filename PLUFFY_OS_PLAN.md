@@ -732,3 +732,32 @@ Decisions and limits:
 - Needs network on the first build (the standard library's crates). Offline builds fail with the Cargo message.
 
 Next: step 3, memory, interrupts and core drivers (serial exists; framebuffer, keyboard and timer, the heap and paging, and the IDT).
+
+### Step 3, part 1 (done): interrupts, timer and memory. Keyboard and framebuffer console are NOT done yet.
+
+Built on GitHub `main` after step 2 was pushed (`68330e88f`). Step 3 is split so each part is verified before the next starts. This part covers `os:interrupts` and `os:memory`. The keyboard driver and the framebuffer console (the rest of "core drivers") are still to do, so step 3 is not complete.
+
+What exists (all in `engine/os/rs/`, no shared engine file changed):
+- `interrupts.js`: planner and templates for `gdt.rs`, `idt.rs`, `time.rs`. GDT with a TSS so a double fault runs on its own stack, a 48 vector IDT (32 exceptions and 16 PIC lines), assembly stubs that save registers and call one Rust dispatcher, the 8259 PIC remapped to vectors 32 to 47 with only the declared lines unmasked, spurious IRQ 7 and 15 handling, the PIT as timer and a tick counter. Handlers are referenced as `<source>::<function>` (IRQ: `pub fn f()`, exception: `pub fn f(frame: &mut ExceptionFrame)`). A generated default handler prints the exception and halts for anything without a handler.
+- `memory.js`: `memory.rs` (Multiboot memory map with a fallback to `mem_lower` and `mem_upper`, and a frame allocator that is a bitmap or a free list), `heap.rs` (own global allocator, linked list with coalescing and growth up to `max_size`, or a bump allocator; no external crates), `paging.rs` (translate, map, unmap, splitting a 2 MiB page into 4 KiB pages, guard pages below the boot stack and after the heap). `alloc` is added to `build-std` and `extern crate alloc;` to `main.rs` only when a heap is declared.
+- Boot sequence: serial, GDT, IDT, timer, memory, heap, guard pages, then interrupts on (only when a timer or irqs are declared), then `kernel_main`. A step that fails prints why (`memory: ...`, `heap: ...`) and halts.
+- Fixtures `os-interrupts` and `os-memory`. 38 new unit tests and 10 new boot tests.
+
+Verified by booting (same sandbox as step 2):
+- `os-interrupts`: a user breakpoint handler prints and execution continues (so `iretq` works), 20 timer ticks arrive and the user IRQ handler counts them, a page fault at an unmapped address reports the right `cr2`.
+- Generated default handlers print for an invalid opcode and a divide error and halt.
+- A double fault is forced by pointing `rsp` at unmapped memory and executing `int3`. It prints on the separate stack. Without the TSS stack the CPU would triple fault.
+- `os-memory`: the memory map is read (QEMU q35 gives 9 regions, 127 MiB usable of 128 MiB), frames are allocated, aligned, written, freed, and a double free is ignored. `Box`, `Vec`, `String` and `format!` work. The heap grows from 1 MiB to more when 3 MiB is allocated, refuses 64 MiB cleanly, serves a 4096 byte aligned allocation, returns to balance after everything is freed, and merged blocks are reused for a 6 MiB allocation. Both the page below the boot stack and the page after the heap are unmapped while their neighbours stay mapped, and touching the heap guard page faults at exactly the heap end.
+- A stack overflow runs into the guard page and ends in a double fault message. A heap overlapping the kernel image, and a heap outside the RAM the emulator was given, are refused at boot with a message.
+- Both frame allocator kinds and both heap kinds were booted. The three step 2 kernels still pass with the memory code running at boot.
+
+Decisions and limits:
+- Not generated, refused with a reason: `controller: apic`, `gic`, `plic`; timer `source: apic`; `physical: buddy`; heap `slab`; `kernel_mapping` other than identity; `higher_half`. Higher half and the APIC need a different boot path and are left for a later step.
+- Accepted but not applied, listed as notes: `paging.huge_pages: false`, region `flags` (read, write, exec are validated but the page tables do not enforce them yet, there is no NX), `regions` other than the code region (they only set the load address and are listed in `linker.ld`).
+- The heap lives in the identity mapped first GiB. `start` must be at least 1 MiB, page aligned, and `start + max_size` below 1 GiB. `max_size` above 512 MiB is refused. A heap with no `start` goes right after the kernel image.
+- `free_frame` ignores a double free but cannot tell a frame it never managed (the kernel image, for example) from one it handed out. The free list cannot detect a double free at all. This is written in the generated doc comments.
+- `kprintln!` has no lock, so output printed from an interrupt handler can interleave with output from the main code.
+- Exceptions use one stack, except the double fault, which has its own. A stack overflow therefore shows as a double fault, not a page fault.
+- An `os:interrupts` irq or exception handler that is declared but whose source does not define the function is a Rust compile error, reported as a build failure with the compiler output.
+
+Next: the keyboard driver (PS/2, IRQ 1, scancodes) and the framebuffer console (VGA text mode on BIOS and direct boot), then step 3 is done.

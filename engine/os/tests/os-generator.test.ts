@@ -303,14 +303,13 @@ const BASE_TARGETS = '/* @arkzen:os:target:x86_64\ntriple: x86_64-unknown-none\n
 
 test('declared but not generated features are listed as notes', () => {
   const src = kernel({
-    interrupts: '/* @arkzen:os:interrupts\ncontroller: apic\n*/\n',
     scheduler: '/* @arkzen:os:scheduler\npolicy: round_robin\n*/\n',
     fs: '/* @arkzen:os:fs\ntype: ramfs\n*/\n',
     assets: '/* @arkzen:os:assets\ninclude: ["x"]\n*/\n',
     drivers: '/* @arkzen:os:driver:kbd\nclass: keyboard\nbus: platform\n*/\n',
   })
   const notes = plan(src).notes.join('\n')
-  for (const word of ['os:interrupts', 'os:scheduler', 'os:fs', 'os:assets', 'os:driver:kbd']) assert.ok(notes.includes(word), word)
+  for (const word of ['os:scheduler', 'os:fs', 'os:assets', 'os:driver:kbd']) assert.ok(notes.includes(word), word)
 })
 
 // ── generated files ──────────────────────────────────────
@@ -465,4 +464,211 @@ test('an unsupported kernel generates nothing', () => {
   assert.equal(g.ok, false)
   assert.deepEqual(g.files, [])
   assert.ok(!fs.existsSync(path.join(tmpRoot, 'nothing')))
+})
+
+// ── interrupts (step 3) ──────────────────────────────────
+const interrupts = (body: string, extra: Record<string, string | null> = {}) => kernel({ interrupts: `/* @arkzen:os:interrupts\n${body}*/\n`, ...extra })
+const HANDLERS = sourceBlock('rs', 'handlers', 'part: kernel\n', 'pub fn timer() {}\npub fn bp(_f: &mut crate::idt::ExceptionFrame) {}')
+
+test('interrupts: gdt, idt and time are generated and declared, with the boot sequence', () => {
+  const g = generate(interrupts('controller: pic\ntimer:\n  source: pit\n  hz: 250\n', { handlers: HANDLERS }))
+  for (const f of ['src/gdt.rs', 'src/idt.rs', 'src/time.rs']) assert.ok(g.files.includes(f), f)
+  assert.match(text(g, 'src/time.rs'), /pub const HZ: u32 = 250;/)
+  const main = text(g, 'src/main.rs')
+  for (const m of ['mod gdt;', 'mod idt;', 'mod time;']) assert.ok(main.includes(m), m)
+  const boot = text(g, 'src/boot.rs')
+  assert.match(boot, /crate::gdt::init\(\);\n\s+crate::idt::init\(\);\n\s+crate::time::init\(\);/)
+  assert.match(boot, /crate::idt::enable\(\);\n\s+crate::kernel_main\(\)/)
+})
+
+test('interrupts: without a timer there is no time module and interrupts stay off', () => {
+  const g = generate(interrupts('controller: pic\n'))
+  assert.ok(!g.files.includes('src/time.rs'))
+  assert.ok(!/crate::time::init/.test(text(g, 'src/boot.rs')))
+  assert.ok(!/crate::idt::enable/.test(text(g, 'src/boot.rs')))
+  assert.ok(!/mod time;/.test(text(g, 'src/main.rs')))
+})
+
+test('interrupts: no os:interrupts block means none of the interrupt files', () => {
+  const g = generate(kernel())
+  for (const f of ['src/gdt.rs', 'src/idt.rs', 'src/time.rs']) assert.ok(!g.files.includes(f), f)
+  assert.ok(!/crate::gdt/.test(text(g, 'src/boot.rs')))
+})
+
+test('interrupts: handlers are wired into the dispatch by line and by vector', () => {
+  const g = generate(interrupts('exceptions:\n  - name: breakpoint\n    handler: handlers::bp\n  - page_fault\nirqs:\n  - name: timer\n    line: 0\n    handler: handlers::timer\ntimer:\n  hz: 100\n', { handlers: HANDLERS }))
+  const idt = text(g, 'src/idt.rs')
+  assert.match(idt, /3 => crate::handlers::bp\(frame\),/)
+  assert.match(idt, /0 => crate::handlers::timer\(\),/)
+  assert.ok(!/14 => /.test(idt), 'an exception without a handler uses the generated one')
+  assert.match(idt, /if line == 0 \{\n\s+crate::time::tick\(\);/)
+})
+
+test('interrupts: the PIC mask unmasks the timer, the irq lines and the cascade line', () => {
+  const mask = (body: string) => { const m = /PIC1_MASK: u8 = (0x[0-9A-F]{2});[\s\S]*PIC2_MASK: u8 = (0x[0-9A-F]{2});/.exec(text(generate(interrupts(body, { handlers: HANDLERS })), 'src/idt.rs')); return [m![1], m![2]] }
+  assert.deepEqual(mask('timer:\n  hz: 100\n'), ['0xFE', '0xFF'])
+  assert.deepEqual(mask('timer:\n  hz: 100\nirqs:\n  - {name: kbd, line: 1, handler: "handlers::timer"}\n'), ['0xFC', '0xFF'])
+  assert.deepEqual(mask('irqs:\n  - {name: rtc, line: 8, handler: "handlers::timer"}\n'), ['0xFB', '0xFE'])
+  assert.deepEqual(mask('controller: pic\n'), ['0xFF', '0xFF'])
+})
+
+test('interrupts: stubs push a dummy error code only where the CPU does not', () => {
+  const idt = text(generate(interrupts('controller: pic\n')), 'src/idt.rs')
+  const stub = (v: number) => new RegExp(`isr_stub_${v}:\\n((?:    .*\\n)+)`).exec(idt)![1]
+  for (const v of [0, 3, 6, 32, 47]) assert.match(stub(v), /^    push 0\n    push \d+/, `vector ${v}`)
+  for (const v of [8, 10, 11, 12, 13, 14, 17]) assert.match(stub(v), /^    push \d+\n/, `vector ${v}`)
+  for (const v of [8, 13, 14]) assert.ok(!/push 0\n/.test(stub(v)), `vector ${v} must not push a dummy code`)
+  assert.equal((idt.match(/\.quad isr_stub_/g) ?? []).length, 48)
+})
+
+test('interrupts: what is not supported is refused', () => {
+  const cases: [string, string][] = [
+    ['controller: apic\n', 'controller: apic is not generated yet'],
+    ['controller: gic\n', 'controller: gic is not generated yet'],
+    ['timer:\n  source: apic\n  hz: 100\n', 'timer source: apic is not generated yet'],
+    ['timer:\n  source: pit\n', 'timer needs hz'],
+    ['timer:\n  hz: 10\n', 'hz 10 must be a whole number from 19 to 100000'],
+    ['timer:\n  hz: 200000\n', 'must be a whole number from 19 to 100000'],
+    ['exceptions: [not_an_exception]\n', 'exception "not_an_exception" is not known'],
+  ]
+  for (const [body, needle] of cases) {
+    const p = plan(interrupts(body))
+    assert.ok(p.errors.some((e: string) => e.includes(needle)), `expected "${needle}", got ${JSON.stringify(p.errors)}`)
+  }
+})
+
+test('interrupts: a source named like a generated interrupt module is refused only when that module exists', () => {
+  const named = (n: string) => sourceBlock('rs', n, 'part: lib\n', 'pub fn x() {}')
+  assert.ok(plan(interrupts('timer:\n  hz: 100\n', { clash: named('time') })).errors.some((e: string) => e.includes('the module "time"')))
+  assert.ok(plan(interrupts('controller: pic\n', { clash: named('idt') })).errors.some((e: string) => e.includes('the module "idt"')))
+  assert.ok(plan(interrupts('controller: pic\n', { clash: named('gdt') })).errors.some((e: string) => e.includes('the module "gdt"')))
+  assert.deepEqual(plan(interrupts('controller: pic\n', { clash: named('time') })).errors, [], 'time is free when there is no timer')
+  assert.deepEqual(plan(kernel({ clash: named('idt') })).errors, [], 'idt is free without os:interrupts')
+  assert.deepEqual(plan(interrupts('controller: pic\n', { clash: named('interrupts') })).errors, [], 'a source called interrupts is fine')
+})
+
+test('interrupts: the PIT divisor is computed from the tick rate at build time of the kernel', () => {
+  const t = text(generate(interrupts('timer:\n  hz: 1000\n')), 'src/time.rs')
+  assert.match(t, /let divisor = \(1193182u32 \/ HZ\) as u16;/)
+})
+
+test('templates: a placeholder that is left unfilled is an error, not broken Rust', () => {
+  // @ts-ignore
+  return import('../rs/templates.js').then(({ fill }: any) => {
+    assert.throws(() => fill('x @@MISSING@@', {}), /no value/)
+    assert.equal(fill('a @@PIC1_MASK@@ b', { PIC1_MASK: '0xFE' }), 'a 0xFE b')
+  })
+})
+
+// ── memory (step 3) ──────────────────────────────────────
+const memory = (body: string, extra: Record<string, string | null> = {}) => kernel({ memory: `/* @arkzen:os:memory\n${body}*/\n`, ...extra })
+
+test('memory: os:memory always gives the memory map and frame allocator, and nothing else by default', () => {
+  const g = generate(kernel())
+  assert.ok(g.files.includes('src/memory.rs'))
+  assert.ok(!g.files.includes('src/heap.rs') && !g.files.includes('src/paging.rs'))
+  assert.match(text(g, 'src/boot.rs'), /crate::memory::init\(\)/)
+  assert.ok(!/extern crate alloc/.test(text(g, 'src/main.rs')))
+  assert.match(text(g, '.cargo/config.toml'), /build-std = \["core", "compiler_builtins"\]/)
+})
+
+test('memory: the frame allocator is a bitmap or a free list as declared', () => {
+  const bitmap = text(generate(memory('physical: bitmap\n')), 'src/memory.rs')
+  const list = text(generate(memory('physical: freelist\n')), 'src/memory.rs')
+  assert.match(bitmap, /static mut BITMAP/)
+  assert.ok(!/static mut HEAD/.test(bitmap))
+  assert.match(list, /static mut HEAD/)
+  assert.ok(!/BITMAP/.test(list))
+  for (const src of [bitmap, list]) for (const fn of ['pub fn alloc_frame', 'pub fn free_frame', 'pub fn free_frames', 'pub fn total_frames']) assert.ok(src.includes(fn), fn)
+})
+
+test('memory: the bitmap stays out of the kernel image (zero initialised, 1 means free)', () => {
+  const src = text(generate(memory('physical: bitmap\n')), 'src/memory.rs')
+  assert.match(src, /static mut BITMAP: \[u64; MAX_FRAMES \/ 64\] = \[0; MAX_FRAMES \/ 64\];/)
+  assert.ok(!/u64::MAX; MAX_FRAMES/.test(src))
+})
+
+test('memory: a heap generates heap.rs, extern crate alloc, build-std alloc and its boot step', () => {
+  const g = generate(memory('physical: bitmap\nheap:\n  allocator: linked_list\n  start: "0x1000000"\n  initial_size: 1M\n  max_size: 8M\n'))
+  const heap = text(g, 'src/heap.rs')
+  assert.match(heap, /pub const INITIAL_SIZE: usize = 1048576;/)
+  assert.match(heap, /pub const MAX_SIZE: usize = 8388608;/)
+  assert.match(heap, /const CONFIGURED_START: u64 = 0x1000000;/)
+  assert.match(heap, /#\[global_allocator\]/)
+  assert.match(heap, /struct Node/)
+  assert.match(text(g, 'src/main.rs'), /extern crate alloc;/)
+  assert.match(text(g, '.cargo/config.toml'), /build-std = \["core", "alloc", "compiler_builtins"\]/)
+  const boot = text(g, 'src/boot.rs')
+  assert.ok(boot.indexOf('crate::memory::init') < boot.indexOf('crate::heap::init'))
+  assert.match(text(g, 'src/memory.rs'), /crate::heap::planned_range\(\)/)
+})
+
+test('memory: the heap defaults to 1 MiB right after the kernel, and the bump allocator is its own template', () => {
+  const g = generate(memory('heap:\n  allocator: bump\n'))
+  const heap = text(g, 'src/heap.rs')
+  assert.match(heap, /pub const INITIAL_SIZE: usize = 1048576;/)
+  assert.match(heap, /pub const MAX_SIZE: usize = 1048576;/)
+  assert.match(heap, /const CONFIGURED_START: u64 = 0;/)
+  assert.match(heap, /bump allocator never frees/)
+  assert.ok(!/struct Node/.test(heap))
+})
+
+test('memory: guard pages generate paging.rs and the stack guard page in the boot code', () => {
+  const g = generate(memory('guard_pages: true\n', { interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n' }))
+  assert.ok(g.files.includes('src/paging.rs'))
+  assert.match(text(g, 'src/boot.rs'), /boot_stack_guard: \.skip 4096/)
+  assert.match(text(g, 'src/boot.rs'), /\.global p4_table/)
+  assert.match(text(g, 'src/boot.rs'), /crate::paging::init\(\)/)
+  assert.ok(!/heap::end_guard/.test(text(g, 'src/paging.rs')), 'no heap guard without a heap')
+  const withHeap = generate(memory('guard_pages: true\nheap:\n  initial_size: 64K\n', { interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n' }))
+  assert.match(text(withHeap, 'src/paging.rs'), /unmap_page\(crate::heap::end_guard\(\)\)/)
+  assert.match(text(withHeap, 'src/memory.rs'), /reserved\.add\(heap_start, heap_end \+ if true \{ FRAME_SIZE \} else \{ 0 \}\)/)
+})
+
+test('memory: guard pages without interrupts are allowed but noted', () => {
+  assert.ok(plan(memory('guard_pages: true\n')).notes.some((n: string) => /no os:interrupts block/.test(n)))
+  assert.ok(!plan(memory('guard_pages: true\n', { interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n' })).notes.some((n: string) => /no os:interrupts block/.test(n)))
+})
+
+test('memory: what is not supported is refused', () => {
+  const cases: [string, string][] = [
+    ['physical: buddy\n', 'physical: buddy is not generated yet'],
+    ['heap:\n  allocator: slab\n', 'allocator: slab is not generated yet'],
+    ['heap:\n  start: "0x80000"\n', 'must be at least 1 MiB'],
+    ['heap:\n  start: "0x3F000000"\n  max_size: 32M\n', 'must end below 1 GiB'],
+    ['heap:\n  start: "0x1000800"\n', 'must be page aligned'],
+    ['heap:\n  max_size: 1G\n', 'above 512 MiB is not supported'],
+    ['paging:\n  kernel_mapping: higher_half\n', 'kernel_mapping: higher_half is not generated yet'],
+  ]
+  for (const [body, needle] of cases) {
+    const p = plan(memory(body))
+    assert.ok(p.errors.some((e: string) => e.includes(needle)), `expected "${needle}", got ${JSON.stringify(p.errors)}`)
+  }
+})
+
+test('memory: things that are accepted but not applied are listed as notes', () => {
+  const p = plan(memory('paging:\n  huge_pages: false\nregions:\n  - {name: k, base: "0x200000", size: 2M, flags: [read, exec], kind: code}\n'))
+  const notes = p.notes.join('\n')
+  assert.match(notes, /huge_pages: false is not applied/)
+  assert.match(notes, /region flags .* not enforced/)
+})
+
+test('memory: a source named like a generated memory module is refused only when that module exists', () => {
+  const named = (n: string) => sourceBlock('rs', n, 'part: lib\n', 'pub fn x() {}')
+  assert.ok(plan(kernel({ clash: named('memory') })).errors.some((e: string) => e.includes('the module "memory"')))
+  assert.ok(plan(memory('heap:\n  initial_size: 64K\n', { clash: named('heap') })).errors.some((e: string) => e.includes('the module "heap"')))
+  assert.ok(plan(memory('guard_pages: true\n', { clash: named('paging') })).errors.some((e: string) => e.includes('the module "paging"')))
+  assert.deepEqual(plan(kernel({ clash: named('heap') })).errors, [], 'heap is free without a heap')
+  assert.deepEqual(plan(kernel({ clash: named('paging') })).errors, [], 'paging is free without guard pages')
+})
+
+test('memory: the boot code keeps page tables global and puts a guard page below the stack', () => {
+  const boot = text(generate(kernel()), 'src/boot.rs')
+  assert.match(boot, /boot_stack_guard: \.skip 4096\nboot_stack_bottom: \.skip 65536/)
+  for (const sym of ['p4_table', 'p3_table', 'p2_table']) assert.match(boot, new RegExp(`\\.global ${sym}`))
+})
+
+test('memory: the exported project stays free of Pluffy with every module on', () => {
+  const g = generate(memory('physical: freelist\nheap:\n  allocator: linked_list\n  initial_size: 256K\nguard_pages: true\n', { interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\ntimer:\n  hz: 100\n*/\n' }))
+  for (const [rel, { text }] of g.contents as Map<string, { text: string }>) assert.ok(!/pluffy|arkzen|mizumi/i.test(text), rel)
 })

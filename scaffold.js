@@ -817,9 +817,9 @@ add(OSB({ key: 'os:config', sub: 'kernel feature flags, log level, panic mode, c
 add(OSB({ key: 'os:boot', sub: 'firmware, loader and what the kernel asks the loader for (builds today: direct + custom, bios + grub)', name: null, once: true,
   tag: () => 'os:boot',
   build: () => shapeA('os:boot', `firmware: direct\nloader: custom\nstack_size: 64K`) }))
-add(OSB({ key: 'os:memory', sub: 'physical allocator, paging, heap and regions', name: null, once: true,
+add(OSB({ key: 'os:memory', sub: 'physical allocator (bitmap, freelist), heap (linked_list, bump), guard pages (needs os:interrupts)', name: null, once: true,
   tag: () => 'os:memory',
-  build: () => shapeA('os:memory', `physical: bitmap\nguard_pages: true`) }))
+  build: () => shapeA('os:memory', `physical: bitmap`) }))
 add(OSB({ key: 'os:interrupts', sub: 'interrupt controller, exceptions, irq lines and timer', name: null, once: true,
   tag: () => 'os:interrupts',
   build: () => shapeA('os:interrupts', `controller: apic\ntimer:\n  source: apic\n  hz: 100`) }))

@@ -1,11 +1,15 @@
 // Rust source templates for the x86_64 kernel generator. Placeholders look like @@NAME@@.
 // The generated project has no dependency on Pluffy: plain no_std Rust and a build script.
 
-export const fill = (text, values) =>
-  text.replace(/@@([A-Z_]+)@@/g, (_, k) => {
+export const fill = (text, values) => {
+  const out = text.replace(/@@([A-Z0-9_]+)@@/g, (_, k) => {
     if (!(k in values)) throw new Error(`template placeholder @@${k}@@ has no value`)
     return String(values[k])
   })
+  const left = out.match(/@@[^@\s]*@@/)
+  if (left) throw new Error(`template placeholder ${left[0]} was not filled in`)
+  return out
+}
 
 // ---- boot.rs: Multiboot header, 32-bit to 64-bit switch, call into Rust ----
 export const BOOT_RS = String.raw`//! Boot code (generated from os:boot, os:memory and os:target).
@@ -28,10 +32,15 @@ global_asm!(r#"
 
 .section .bss.boot, "aw", @nobits
 .align 4096
+.global p4_table
 p4_table: .skip 4096
+.global p3_table
 p3_table: .skip 4096
+.global p2_table
 p2_table: .skip 4096
-.align 16
+.align 4096
+.global boot_stack_guard
+boot_stack_guard: .skip 4096
 boot_stack_bottom: .skip @@STACK_SIZE@@
 boot_stack_top:
 .align 4
@@ -133,11 +142,12 @@ pub fn kernel_range() -> (usize, usize) {
     unsafe { (addr_of!(__kernel_start) as usize, addr_of!(__kernel_end) as usize) }
 }
 
-/// Called by the boot code in 64-bit mode. Starts the serial port, prints the banner and calls kernel_main.
+/// Called by the boot code in 64-bit mode. Starts the serial port and the CPU tables, prints the banner,
+/// turns interrupts on when timer or irqs are declared, and calls kernel_main.
 #[no_mangle]
 pub extern "C" fn boot_main() -> ! {
     crate::serial::init();
-@@BANNER@@    crate::kernel_main()
+@@INIT@@@@BANNER@@@@ENABLE@@    crate::kernel_main()
 }
 `
 
@@ -166,6 +176,18 @@ pub unsafe fn inb(port: u16) -> u8 {
     let value: u8;
     asm!("in al, dx", out("al") value, in("dx") port, options(nomem, nostack, preserves_flags));
     value
+}
+
+/// Runs f with interrupts off, then puts the interrupt flag back as it was. Use it around data an interrupt
+/// handler also touches.
+pub fn without_interrupts<R>(f: impl FnOnce() -> R) -> R {
+    let flags: u64;
+    unsafe { asm!("pushfq", "pop {}", "cli", out(reg) flags) }
+    let result = f();
+    if flags & (1 << 9) != 0 {
+        unsafe { asm!("sti", options(nomem, nostack)) }
+    }
+    result
 }
 
 /// Stops the CPU until the next interrupt, forever.

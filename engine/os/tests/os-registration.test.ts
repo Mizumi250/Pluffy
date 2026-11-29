@@ -79,7 +79,7 @@ function throwsParse(source: string, needle: string | RegExp): void {
 }
 
 // ── fixtures ─────────────────────────────────────────────
-for (const name of ['os-tiny-kernel', 'os-tiny-iso', 'os-kernel-features', 'os-kiosk-distro', 'os-blinker-firmware', 'os-hello-module']) {
+for (const name of ['os-tiny-kernel', 'os-tiny-iso', 'os-interrupts', 'os-memory', 'os-kernel-features', 'os-kiosk-distro', 'os-blinker-firmware', 'os-hello-module']) {
   test(`fixture ${name} validates with no errors`, () => {
     const r = quiet(() => validateTatemono(path.join(TATEMONOS, name, 'core.tsx')))
     assert.deepEqual(r.errors, [])

@@ -15,10 +15,12 @@ import { chooseLoadAddress, linkerScript, IDENTITY_LIMIT } from '../common/linke
 import { qemuArgs, commandLine, DEBUG_EXIT } from '../common/qemu.js'
 import { licenseText } from '../common/license.js'
 import { BOOT_RS, PLATFORM_RS, SERIAL_RS, PANIC_RS, PANIC_ACTION, BUILD_RS, fill } from './templates.js'
+import { planInterrupts, interruptFiles } from './interrupts.js'
+import { planMemory, memoryFiles } from './memory.js'
 
 export const TRIPLE = 'x86_64-unknown-none'
 const RESERVED_CRATES = ['test', 'core', 'std', 'alloc', 'proc_macro', 'self', 'super', 'crate']
-const GENERATED_MODULES = ['boot', 'serial', 'platform', 'panic_handler', 'config']
+const GENERATED_MODULES = ['boot', 'serial', 'platform', 'panic_handler', 'config']   // plus gdt, idt and time when os:interrupts is declared
 const KERNEL_PARTS = ['kernel', 'lib', 'driver', 'boot']
 
 const baseName = (project, meta) => project.data.name ?? meta?.name ?? 'kernel'
@@ -70,6 +72,14 @@ export function planRustKernel({ os, meta, project, arch }) {
   if (entry && !/\bfn\s+kernel_main\b/.test(entry.raw)) E(`the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
   if (RESERVED_CRATES.includes(p.name)) E(`the project name "${p.name}" is reserved by Rust or Cargo. Choose another.`)
 
+  const ir = planInterrupts(os)
+  errors.push(...ir.errors)
+  notes.push(...ir.notes)
+  const mem = planMemory(os, load.base)
+  errors.push(...mem.errors)
+  notes.push(...mem.notes)
+  if (mem.guard && !ir.enabled) N('os:memory guard_pages is on but there is no os:interrupts block, so touching a guard page ends in a CPU reset instead of a message.')
+  const reserved = [...GENERATED_MODULES, ...(ir.enabled ? ['gdt', 'idt', ...(ir.hz ? ['time'] : [])] : []), ...(mem.enabled ? ['memory'] : []), ...(mem.heap ? ['heap'] : []), ...(mem.guard ? ['paging'] : [])]
   const modules = []
   for (const s of rsSources) {
     if (s === entry) continue
@@ -81,7 +91,7 @@ export function planRustKernel({ os, meta, project, arch }) {
       else rel = given
     }
     const mod = path.posix.basename(rel, '.rs')
-    if (mod === 'main' || GENERATED_MODULES.includes(mod)) E(`source rs:${s.name} would be the module "${mod}", which the generator already uses. Rename the source.`)
+    if (mod === 'main' || reserved.includes(mod)) E(`source rs:${s.name} would be the module "${mod}", which the generator already uses. Rename the source.`)
     if (modules.some(m => m.mod === mod)) E(`two sources would be the module "${mod}". Rename one.`)
     modules.push({ mod, rel, source: s })
   }
@@ -103,14 +113,12 @@ export function planRustKernel({ os, meta, project, arch }) {
 
   // things that are declared but not generated yet
   for (const d of os.drivers) if (d !== serial) N(`os:driver:${d.name} (class ${d.data?.class}) is declared but not generated yet (step 3 of the work order).`)
-  if (os.interrupts) N('os:interrupts is declared but not generated yet (step 3).')
   if (os.scheduler) N('os:scheduler is declared but not generated yet (step 4).')
   if (os.syscalls.length) N(`os:syscall (${os.syscalls.length}) is declared but not generated yet (step 4).`)
   if (os.fs) N('os:fs is declared but not generated yet (step 4).')
   if (os.userland.length) N('os:userland is declared but not generated yet (step 4).')
   if (os.shell) N('os:shell is declared but not generated yet (step 4).')
   if (os.assets) N('os:assets is declared but not copied into the image yet.')
-  if (memory.heap || memory.physical || memory.guard_pages !== undefined) N('os:memory heap, physical allocator and guard pages are declared but not generated yet (step 3). Only a code region or kernel_base sets the load address.')
   if (Array.isArray(memory.regions) && memory.regions.length > 1) N('os:memory regions: only the code region sets the load address. The others are listed in linker.ld for reference.')
   if (boot.requests && Object.keys(boot.requests).length) N(`os:boot requests are not parsed for you. The Multiboot information pointer is available as boot::multiboot_info_addr().`)
   for (const s of sources) if (s.header.part === 'user') N(`source ${s.lang}:${s.name} (part: user) is not built yet (userland is step 4).`)
@@ -125,7 +133,7 @@ export function planRustKernel({ os, meta, project, arch }) {
     license: p.license, author: p.author, arch, triple: TRIPLE,
     firmware, loader, direct, grub,
     loadAddress: load.base, loadSource: load.source, stackSize,
-    serialBase, serialDriver: serial?.name ?? 'default COM1',
+    interrupts: ir, memoryPlan: mem, serialBase, serialDriver: serial?.name ?? 'default COM1',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
     panicMode: config.panic ?? 'halt', hasPanicHandler,
     entry, modules, formats, target, config, memory,
@@ -139,7 +147,7 @@ export function planRustKernel({ os, meta, project, arch }) {
 // The generated mod lines go right after the leading inner attributes (#![...]), which Rust requires to
 // come first. Crate attributes the source lacks (no_std, no_main) are added. A module the source
 // already declares itself is not declared twice.
-export function injectCrateRoot(source, { mods, attrs }) {
+export function injectCrateRoot(source, { mods, attrs, externCrates = [] }) {
   const lines = source.replace(/\r\n/g, '\n').split('\n')
   let i = 0, lastAttr = -1
   const seen = []
@@ -155,8 +163,10 @@ export function injectCrateRoot(source, { mods, attrs }) {
   }
   const hasAttr = name => seen.some(a => new RegExp(`^#!\\[\\s*${name}\\s*[\\]\\(=]`).test(a))
   const declared = new Set([...source.matchAll(/^\s*(?:pub\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;/gm)].map(m => m[1]))
+  const externs = new Set([...source.matchAll(/^\s*extern\s+crate\s+([a-z_][a-z0-9_]*)\s*;/gm)].map(m => m[1]))
   const block = [
     ...attrs.filter(a => !hasAttr(a)).map(a => `#![${a}]`),
+    ...externCrates.filter(c => !externs.has(c)).map(c => `extern crate ${c};`),
     ...mods.filter(m => !declared.has(m.name)).map(m => (m.macroUse ? '#[macro_use]\n' : '') + `mod ${m.name};`),
   ]
   if (!block.length) return lines.join('\n')
@@ -166,6 +176,9 @@ export function injectCrateRoot(source, { mods, attrs }) {
 }
 
 const tomlString = s => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+
+// One boot step that can fail: print why and stop (a kernel that cannot get memory has nothing to run on).
+const initStep = mod => `    if let Err(error) = crate::${mod}::init() {\n        kprintln!("${mod}: {}", error);\n        crate::platform::halt();\n    }\n`
 
 function cargoToml(plan) {
   const lines = ['[package]', `name = ${tomlString(plan.crate)}`, `version = ${tomlString(plan.version)}`, 'edition = "2021"']
@@ -178,17 +191,18 @@ function cargoToml(plan) {
 }
 
 function cargoConfig(plan) {
+  const std = plan.memoryPlan?.heap ? '"core", "alloc", "compiler_builtins"' : '"core", "compiler_builtins"'
   const flags = ['-C', 'relocation-model=static']
   const cpu = plan.target.cpu
   if (cpu) flags.push('-C', `target-cpu=${cpu}`)
   if (Array.isArray(plan.target.features) && plan.target.features.length) flags.push('-C', `target-feature=${plan.target.features.join(',')}`)
-  return `# Builds core from source for the bare-metal target. This needs a nightly toolchain with the rust-src
+  return `# Builds core (and alloc, when there is a heap) from source for the bare-metal target. This needs a nightly toolchain with the rust-src
 # component (see rust-toolchain.toml).
 [build]
 target = "${plan.triple}"
 
 [unstable]
-build-std = ["core", "compiler_builtins"]
+build-std = [${std}]
 build-std-features = ["compiler-builtins-mem"]
 
 [target.${plan.triple}]
@@ -310,10 +324,18 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   }
   put('README.md', readme(plan, os, imageNames))
 
+  const ir = plan.interrupts
   put('src/boot.rs', fill(BOOT_RS, {
     STACK_SIZE: plan.stackSize,
+    INIT: (ir.enabled ? `    crate::gdt::init();\n    crate::idt::init();\n${ir.hz ? '    crate::time::init();\n' : ''}` : '')
+      + (plan.memoryPlan.enabled ? initStep('memory') : '')
+      + (plan.memoryPlan.heap ? initStep('heap') : '')
+      + (plan.memoryPlan.guard ? initStep('paging') : ''),
     BANNER: plan.banner ? `    kprintln!("{}", crate::config::BANNER);\n` : '',
+    ENABLE: ir.enabled && ir.enableAtBoot ? '    crate::idt::enable();\n' : '',
   }))
+  if (ir.enabled) for (const [rel, text] of interruptFiles(plan, ir)) put(rel, text)
+  if (plan.memoryPlan.enabled) for (const [rel, text] of memoryFiles(plan.memoryPlan)) put(rel, text)
   put('src/platform.rs', fill(PLATFORM_RS, { EXIT_SUCCESS: `0x${DEBUG_EXIT.success.toString(16)}`, EXIT_FAILURE: `0x${DEBUG_EXIT.failure.toString(16)}` }))
   put('src/serial.rs', fill(SERIAL_RS, { BASE: `0x${plan.serialBase.toString(16).toUpperCase()}`, DRIVER: plan.serialDriver === 'default COM1' ? 'the default COM1 port' : `the "${plan.serialDriver}" driver declaration` }))
   if (os.config) put('src/config.rs', configRs(plan))
@@ -325,10 +347,12 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
 
   // serial comes first: its kprint! macros are textually scoped, so the modules after it can use them.
   const mods = [{ name: 'serial', macroUse: true }, { name: 'platform' }, { name: 'boot' }]
+  if (ir.enabled) mods.push({ name: 'gdt' }, { name: 'idt' }, ...(ir.hz ? [{ name: 'time' }] : []))
+  if (plan.memoryPlan.enabled) mods.push({ name: 'memory' }, ...(plan.memoryPlan.heap ? [{ name: 'heap' }] : []), ...(plan.memoryPlan.guard ? [{ name: 'paging' }] : []))
   if (os.config) mods.push({ name: 'config' })
   if (!plan.hasPanicHandler) mods.push({ name: 'panic_handler' })
   for (const m of plan.modules) { mods.push({ name: m.mod }); put(m.rel, m.source.raw + '\n') }
-  put('src/main.rs', injectCrateRoot(plan.entry.raw, { mods, attrs: ['no_std', 'no_main'] }) + '\n')
+  put('src/main.rs', injectCrateRoot(plan.entry.raw, { mods, attrs: ['no_std', 'no_main'], externCrates: plan.memoryPlan.heap ? ['alloc'] : [] }) + '\n')
 
   put('build.sh', buildScript(plan, imageFormats), true)
   const imageName = plan.grub ? `${base}.iso` : `${base}.elf`

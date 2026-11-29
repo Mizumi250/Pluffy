@@ -182,3 +182,112 @@ test('the exported project builds and boots with its own scripts and no Pluffy f
   assert.equal(run.status, 33, `${run.stdout}\n${run.stderr}`)
   assert.match(run.stdout, /tiny iso 0\.1\.0\nboot ok\nmultiboot magic 0x2badb002/)
 })
+
+// ── interrupts (step 3), end to end ──────────────────────
+test('os-interrupts: breakpoint handler, timer ticks and a page fault all work', { skip, timeout: 600000 }, async () => {
+  const p = only(await exportOs(fixture('os-interrupts'), opts('interrupts')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  const out = p.tests[0].output as string
+  assert.match(out, /breakpoint handled, vector 3\nreturned from breakpoint/)
+  assert.match(out, /timer ok: 2\d ticks/)
+  assert.match(out, /page fault handled: address 0x80000000 error 0x0/)
+})
+
+const idtKernel = (code: string, expect: string) => withKernel(code,
+  bootTest(`timeout: 20\nexpect: [${expect}]\nexit: serial\n`)).replace('/* @arkzen:os:run', '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n/* @arkzen:os:run')
+
+test('an exception without a handler prints a message and halts (invalid opcode)', { skip, timeout: 600000 }, async () => {
+  const src = idtKernel('    kprintln!("before");\n    unsafe { core::arch::asm!("ud2") }\n    halt()', '"before", "exception: invalid_opcode \\\\(vector 6\\\\)"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('ud2')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('a divide error is reported by the generated handler', { skip, timeout: 600000 }, async () => {
+  const code = '    kprintln!("dividing");\n    unsafe { core::arch::asm!("xor edx, edx", "mov eax, 1", "xor ecx, ecx", "div ecx", out("eax") _, out("edx") _, out("ecx") _) }\n    halt()'
+  const p = only(await exportOs(writeTatemono(idtKernel(code, '"dividing", "exception: divide_error \\\\(vector 0\\\\)"')).dir, opts('div0')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('a double fault runs on its own stack (a bad stack pointer must not triple fault)', { skip, timeout: 600000 }, async () => {
+  // rsp points at unmapped memory, so delivering int3 faults while pushing the frame: that is a double fault.
+  // Without the TSS stack the CPU would triple fault and QEMU would reset instead of printing.
+  const code = '    kprintln!("breaking the stack");\n    unsafe { core::arch::asm!("mov rsp, 0x80000000", "int3") }\n    halt()'
+  const p = only(await exportOs(writeTatemono(idtKernel(code, '"breaking the stack", "exception: double_fault \\\\(vector 8\\\\)"')).dir, opts('df')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+// ── memory (step 3), end to end ──────────────────────────
+test('os-memory: memory map, frames, heap growth and limit, alignment and guard pages', { skip, timeout: 600000 }, async () => {
+  const p = only(await exportOs(fixture('os-memory'), opts('memory')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  const out = p.tests[0].output as string
+  assert.match(out, /memory map: \d+ regions, 1[12]\d MiB usable/)
+  assert.match(out, /heap grew 1048576 -> \d+/)
+  assert.match(out, /guard page fault at 0x1800000 error 0x0/)
+})
+
+const memKernel = (memoryBody: string, code: string, expect: string, extraTest = 'exit: serial\n', run = '') => kernel({
+  memory: `/* @arkzen:os:memory\n${memoryBody}*/\n`,
+  interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n',
+  source: sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', `use crate::platform::{exit_qemu, halt, QemuExit};\n\n#[no_mangle]\npub extern "C" fn kernel_main() -> ! {\n${code}\n}`),
+  test: bootTest(`timeout: 25\nexpect: [${expect}]\n${extraTest}`),
+  ...(run ? { run } : {}),
+})
+
+const ALLOC_CODE = `    use alloc::{boxed::Box, vec::Vec};
+    let used = heap::used();
+    {
+        let b = Box::new(7u32);
+        let mut v: Vec<u32> = Vec::new();
+        for i in 0..2000u32 { v.push(i * 2); }
+        let sum: u64 = v.iter().map(|&x| x as u64).sum();
+        kprintln!("sum {} box {}", sum, b);
+    }
+    if heap::used() == used { kprintln!("balanced"); }
+    let frame = memory::alloc_frame().unwrap();
+    memory::free_frame(frame);
+    kprintln!("frame {}", if memory::alloc_frame() == Some(frame) { "reused" } else { "other" });
+    exit_qemu(QemuExit::Success);
+    halt()`
+
+test('the bump allocator allocates, and resets once everything is freed', { skip, timeout: 600000 }, async () => {
+  const src = memKernel('physical: bitmap\nheap:\n  allocator: bump\n  initial_size: 1M\n', ALLOC_CODE, '"sum 3998000 box 7", "balanced"', 'exit: isa-debug-exit\n')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('bump')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('the free list frame allocator hands the last freed frame out again', { skip, timeout: 600000 }, async () => {
+  const src = memKernel('physical: freelist\nheap:\n  allocator: linked_list\n  initial_size: 1M\n', ALLOC_CODE, '"sum 3998000 box 7", "balanced", "frame reused"', 'exit: isa-debug-exit\n')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('freelist')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('a stack overflow runs into the guard page and ends in a double fault message', { skip, timeout: 600000 }, async () => {
+  const code = `    kprintln!("recursing");
+    fn recurse(n: u64) -> u64 {
+        let pad = [n; 32];
+        core::hint::black_box(&pad);
+        let r = recurse(n + 1);
+        core::hint::black_box(r) + pad[(n % 32) as usize]
+    }
+    let r = recurse(0);
+    kprintln!("returned {}", r);
+    halt()`
+  const src = memKernel('physical: bitmap\nguard_pages: true\n', code, '"recursing", "exception: double_fault \\\\(vector 8\\\\)"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('overflow')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('a heap that overlaps the kernel image is refused at boot with a message', { skip, timeout: 600000 }, async () => {
+  const src = memKernel('physical: bitmap\nheap:\n  start: "0x100000"\n  initial_size: 64K\n', '    kprintln!("should not get here");\n    halt()', '"heap: the heap region overlaps the kernel image"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('heapoverlap')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.ok(!/should not get here/.test(p.tests[0].output))
+})
+
+test('a heap outside the RAM the emulator was given is refused at boot with a message', { skip, timeout: 600000 }, async () => {
+  const run = '/* @arkzen:os:run\nemulator: qemu\nram: 16M\ndisplay: none\nserial: stdio\n*/\n'
+  const src = memKernel('physical: bitmap\nheap:\n  start: "0x2000000"\n  initial_size: 64K\n', '    halt()', '"heap: the heap region is not inside usable RAM"', 'exit: serial\n', run)
+  const p = only(await exportOs(writeTatemono(src).dir, opts('heapram')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
