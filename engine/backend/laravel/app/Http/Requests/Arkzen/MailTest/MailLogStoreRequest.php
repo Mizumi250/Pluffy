@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — MailLogStoreRequest
 // Tatemono: mail-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:37.877141Z
+// Generated: 2026-11-29T12:03:06.820929Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\MailTest;

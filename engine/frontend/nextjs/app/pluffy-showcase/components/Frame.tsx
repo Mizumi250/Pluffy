@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Frame
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:44.678Z
+// Generated: 2026-11-29T12:29:01.515Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

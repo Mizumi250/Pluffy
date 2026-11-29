@@ -6,13 +6,13 @@ import type { Metadata } from 'next'
 import './styles/global.css'
 
 export const metadata: Metadata = {
-  title: 'Bengkel Rahayu - Book a service',
-  description: 'Book a bike service, see prices and check a repair. Browser assistants can do the same through tools, but you confirm every booking.',
+  title: 'Kantor Hikari - Office control',
+  description: 'Control lights, temperature and door locks of a small office. Browser assistants can use the same controls through WebMCP tools, and unlocking a door always asks you first.',
   icons: { icon: '/tatemonos/webmcp-lab/assets/images/favicon.svg' },
   openGraph: {
     type: 'website',
-    title: 'Bengkel Rahayu - Book a service',
-    description: 'Book a bike service, see prices and check a repair. Browser assistants can do the same through tools, but you confirm every booking.',
+    title: 'Kantor Hikari - Office control',
+    description: 'Control lights, temperature and door locks of a small office. Browser assistants can use the same controls through WebMCP tools, and unlocking a door always asks you first.',
   },
 }
 

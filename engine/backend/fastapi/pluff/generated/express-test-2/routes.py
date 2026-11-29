@@ -37,6 +37,7 @@ def build_router():
     r.add("POST", "/api/express-test-2/broadcast", [mw("auth:sanctum")], handle(S, C.MessagingController.broadcast))
     r.add("POST", "/api/express-test-2/mail", [mw("auth:sanctum")], handle(S, C.MessagingController.sendMail))
     r.add("POST", "/api/express-test-2/notify", [mw("auth:sanctum")], handle(S, C.MessagingController.notify))
+    r.add('GET', "/api/express-test-2/sse-poll/{channel_type}", [optional_auth(S)], handle(S, lambda rq, rs: C.sse_poll(rq, rs, *rq.route().values())))
     r.add("GET", "/api/express-test-2/health/{name}", [mw("auth:sanctum")], handle(S, lambda rq, rs: C.ExpressParityController.health(rq, rs, *rq.route().values())))
     r.add("POST", "/api/express-test-2/echo", [mw("auth:sanctum")], handle(S, lambda rq, rs: C.ExpressParityController.echo(rq, rs, *rq.route().values())))
     return r

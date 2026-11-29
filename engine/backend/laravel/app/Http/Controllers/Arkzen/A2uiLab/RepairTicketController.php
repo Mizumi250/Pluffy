@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — RepairTicketController
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:13.151542Z
+// Generated: 2026-11-29T12:10:51.797611Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\A2uiLab;

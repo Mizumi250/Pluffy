@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — layout-test
 // Source: @arkzen:components (layout-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:37.342Z
+// Generated: 2026-11-29T12:28:52.090Z
 // ============================================================
 
 import React, { useEffect, useRef } from 'react'

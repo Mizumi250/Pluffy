@@ -33,3 +33,7 @@ class MessageController:
         return response.json({'message': "Message deleted"})
 
 
+async def sse_poll(request, response, channel_type):
+    return await poll_broadcast_messages(request, response, Message, {'public': 'broadcast-test.message-sent-public', 'private': 'broadcast-test.message-sent-private', 'presence': 'broadcast-test.message-sent-presence'}, channel_type)
+
+

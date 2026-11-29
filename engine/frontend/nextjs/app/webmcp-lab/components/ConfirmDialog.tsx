@@ -3,30 +3,34 @@
 // ARKZEN GENERATED COMPONENT — ConfirmDialog
 // Source: @arkzen:components (webmcp-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:55.428Z
+// Generated: 2026-11-29T12:29:17.501Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import type { Draft, Service } from './types'
+import { LayoutGrid, Lightbulb, Lock, LockOpen, Map as MapIcon, Minus, Plug, Plus, ScrollText, Thermometer } from 'lucide-react'
+import type { Ask, LogItem, Patch, Room } from './types'
 
-export const ConfirmDialog = ({ draft, onAnswer }: { draft: Draft; onAnswer: (ok: boolean) => void }) => {
-  const confirmButton = useRef<HTMLButtonElement>(null)
-  useEffect(() => { confirmButton.current?.focus() }, [])
+export const ConfirmDialog = ({ ask, onAnswer }: { ask: Ask; onAnswer: (ok: boolean) => void }) => {
+  const decline = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    decline.current?.focus()
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onAnswer(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <div className="wm-scrim" role="presentation">
-      <div className="wm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="wm-confirm-title">
-        <h2 id="wm-confirm-title">Confirm this booking?</h2>
-        <p className="wm-sub">A browser assistant asked for this. Nothing is saved until you confirm.</p>
+      <div className="wm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="wm-confirm-title" aria-describedby="wm-confirm-body">
+        <h2 id="wm-confirm-title">Your browser assistant wants to unlock a door</h2>
+        <p id="wm-confirm-body" className="wm-sub">Nothing happens unless you press Unlock. This request expires in 60 seconds.</p>
         <dl className="wm-facts">
-          <div><dt>Service</dt><dd>{draft.service}</dd></div>
-          <div><dt>Day</dt><dd>{draft.day}</dd></div>
-          <div><dt>Time</dt><dd>{draft.slot}</dd></div>
-          <div><dt>Name</dt><dd>{draft.name}</dd></div>
+          <div><dt>Room</dt><dd>{ask.room}</dd></div>
+          <div><dt>Action</dt><dd>{ask.what}</dd></div>
         </dl>
         <div className="wm-actions">
-          <button type="button" className="wm-ghost" onClick={() => onAnswer(false)}>Decline</button>
-          <button type="button" className="wm-primary" ref={confirmButton} onClick={() => onAnswer(true)}>Confirm booking</button>
+          <button ref={decline} type="button" className="wm-ghost" onClick={() => onAnswer(false)}>Keep locked</button>
+          <button type="button" className="wm-primary" onClick={() => onAnswer(true)}>Unlock</button>
         </div>
       </div>
     </div>

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — lain098
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:36.929Z
+// Generated: 2026-11-29T12:28:51.327Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

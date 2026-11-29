@@ -23,4 +23,5 @@ def build_router():
     r.add("GET", "/api/broadcast-test/messages", [], handle(S, C.MessageController.index))
     r.add("POST", "/api/broadcast-test/messages", [optional_auth(S)], handle(S, C.MessageController.store))
     r.add("DELETE", "/api/broadcast-test/messages/{id}", [], handle(S, C.MessageController.destroy))
+    r.add('GET', "/api/broadcast-test/sse-poll/{channel_type}", [optional_auth(S)], handle(S, lambda rq, rs: C.sse_poll(rq, rs, *rq.route().values())))
     return r

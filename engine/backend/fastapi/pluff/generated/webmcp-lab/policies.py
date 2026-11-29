@@ -1,5 +1,5 @@
 # ARKZEN GENERATED POLICIES: webmcp-lab
 from pluff.runtime import *
-from .models import Service, RepairTicket, Booking
+from .models import Room
 
 

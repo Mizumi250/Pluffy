@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — HomeView
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:44.680Z
+// Generated: 2026-11-29T12:29:01.519Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — spring-ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:49.658781Z
+// Generated: 2026-11-29T12:03:23.004803Z
 // Resources: Account, Transfer
 // Custom controllers: 
 // ============================================================

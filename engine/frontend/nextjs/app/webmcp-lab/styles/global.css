@@ -1,37 +1,103 @@
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Karla:wght@400;600&display=swap');
-:root { --wm-bg: #e6eceb; --wm-surface: #f4f7f6; --wm-ink: #13262a; --wm-sub: #53666a; --wm-line: rgba(19, 38, 42, 0.2); --wm-chain: #f0c02f; --wm-ok: #2f7a52; --wm-bad: #a63d36; }
-.wm-root { background: var(--wm-bg); color: var(--wm-ink); font-family: 'Karla', sans-serif; font-size: 1rem; line-height: 1.5; min-height: 100vh; }
-.wm-root h1, .wm-root h2, .wm-root .wm-name { font-family: 'Bricolage Grotesque', sans-serif; }
-.wm-root :focus-visible { outline: 3px solid var(--wm-chain); outline-offset: 2px; }
-.wm-panel { background: var(--wm-surface); border: 1.5px solid var(--wm-ink); border-radius: 6px; padding: 1rem; display: grid; gap: 0.8rem; align-content: start; }
-.wm-panel h2 { font-size: 1.1rem; font-weight: 700; padding-bottom: 0.5rem; border-bottom: 2px dashed var(--wm-line); }
-.wm-rows { list-style: none; padding: 0; margin: 0; display: grid; }
-.wm-row { display: grid; grid-template-columns: 1fr auto auto; gap: 0.75rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--wm-line); }
-.wm-row:last-child { border-bottom: 0; }
-.wm-name { font-weight: 700; }
-.wm-price { font-weight: 600; white-space: nowrap; }
-.wm-muted { color: var(--wm-sub); }
-.wm-small { font-size: 0.875rem; }
-.wm-field { display: grid; gap: 0.25rem; font-weight: 600; font-size: 0.9rem; }
-.wm-field input, .wm-field select { border: 1.5px solid var(--wm-ink); border-radius: 4px; background: var(--wm-surface); padding: 0.6rem 0.7rem; font: inherit; color: var(--wm-ink); min-height: 2.75rem; }
-.wm-form { display: grid; gap: 0.8rem; }
-.wm-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-.wm-inline { display: flex; gap: 0.6rem; align-items: end; }
-.wm-grow { flex: 1; }
-.wm-primary { background: var(--wm-ink); color: var(--wm-surface); border-radius: 4px; padding: 0.6rem 1.1rem; min-height: 2.75rem; font-weight: 600; }
-.wm-primary:disabled { opacity: 0.45; cursor: not-allowed; }
-.wm-ghost { border: 1.5px solid var(--wm-ink); border-radius: 4px; padding: 0.35rem 0.8rem; min-height: 2.25rem; font-weight: 600; background: transparent; }
-.wm-ghost:hover { background: var(--wm-chain); }
-.wm-err { color: var(--wm-bad); font-weight: 600; }
-.wm-notice { color: var(--wm-ok); font-weight: 600; }
-.wm-result { padding-top: 0.2rem; }
-.wm-scrim { position: fixed; inset: 0; background: rgba(19, 38, 42, 0.55); display: grid; place-items: center; padding: 1rem; z-index: 50; }
-.wm-dialog { background: var(--wm-surface); border: 1.5px solid var(--wm-ink); border-radius: 6px; padding: 1.2rem; max-width: 26rem; width: 100%; display: grid; gap: 0.8rem; }
-.wm-dialog h2 { font-size: 1.2rem; font-weight: 700; }
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Karla:wght@400;600;700&display=swap');
+:root {
+  --wm-canvas: #d5dde6; --wm-panel: #f5f7fa; --wm-panel-2: #e6ebf1; --wm-ink: #17212b; --wm-sub: #50606f;
+  --wm-line: rgba(23, 33, 43, 0.16); --wm-primary: #c23d18; --wm-primary-d: #9c2e0f; --wm-on: #ffffff;
+  --wm-sun: #f3c64a; --wm-ok: #20683f; --wm-bad: #a63d36;
+}
+.wm-root { background: var(--wm-canvas); color: var(--wm-ink); font-family: 'Karla', sans-serif; font-size: 1rem; line-height: 1.5; min-height: 100vh; }
+.wm-root h1, .wm-root h2, .wm-hero, .wm-dial-num { font-family: 'Bricolage Grotesque', sans-serif; }
+.wm-root button { cursor: pointer; font: inherit; }
+.wm-root :focus-visible, .wm-room:focus-visible { outline: 3px solid var(--wm-primary); outline-offset: 2px; }
+.wm-shell { display: grid; grid-template-columns: 84px minmax(0, 1fr) 320px; grid-template-areas: 'rail head head' 'rail main aside'; gap: 16px; max-width: 1320px; margin: 0 auto; padding: 24px 20px; }
+.wm-rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: 10px; background: var(--wm-panel); border-radius: 18px; padding: 16px 8px; align-self: start; position: sticky; top: 24px; }
+.wm-logo { color: var(--wm-primary); margin-bottom: 8px; }
+.wm-nav { display: grid; justify-items: center; gap: 2px; width: 64px; padding: 8px 0 6px; border-radius: 12px; color: var(--wm-sub); font-size: 0.75rem; font-weight: 600; background: transparent; border: 0; }
+.wm-nav:hover { background: var(--wm-panel-2); color: var(--wm-ink); }
+.wm-nav[aria-current='page'] { background: var(--wm-ink); color: var(--wm-panel); }
+.wm-head { grid-area: head; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 4px 0; }
+.wm-title { font-size: 1.75rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
 .wm-sub { color: var(--wm-sub); }
+.wm-small { font-size: 0.875rem; }
+.wm-head-right { display: flex; align-items: center; gap: 12px; }
+.wm-badge { font-size: 0.85rem; font-weight: 700; padding: 0.4rem 0.8rem; border-radius: 8px; background: var(--wm-panel); border: 1.5px solid var(--wm-line); }
+.wm-badge.ok { border-color: var(--wm-primary); color: var(--wm-primary-d); }
+.wm-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--wm-ink); color: var(--wm-panel); display: grid; place-items: center; font-weight: 700; font-size: 0.9rem; }
+.wm-main { grid-area: main; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
+.wm-card { background: var(--wm-panel); border-radius: 18px; padding: 16px 18px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.wm-card h2 { font-size: 1.05rem; font-weight: 700; }
+.wm-card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.wm-wide { grid-column: 1 / -1; }
+.wm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.wm-item { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; text-align: left; padding: 9px 10px; border-radius: 10px; border: 1.5px solid transparent; background: var(--wm-panel-2); color: var(--wm-ink); }
+.wm-item[aria-pressed='true'] { border-color: var(--wm-ink); background: #fff; }
+.wm-item-name { font-weight: 700; font-size: 0.95rem; line-height: 1.2; }
+.wm-item-meta { font-size: 0.8rem; color: var(--wm-sub); }
+.wm-plan-card { padding: 12px; }
+.wm-plan { width: 100%; height: auto; aspect-ratio: 1.45; background: var(--wm-panel-2); border-radius: 12px; }
+.wm-room { cursor: pointer; }
+.wm-room rect { fill: #fff; stroke: var(--wm-ink); stroke-width: 0.5; }
+.wm-room.lit rect { fill: #fdf3d3; }
+.wm-room.sel rect { stroke: var(--wm-primary); stroke-width: 1.2; }
+.wm-room-name { font-size: 3.4px; font-weight: 700; fill: var(--wm-ink); font-family: 'Bricolage Grotesque', sans-serif; }
+.wm-room-temp { font-size: 3px; fill: var(--wm-sub); }
+.wm-pin { fill: #fff; stroke: var(--wm-ink); stroke-width: 0.6; }
+.wm-pin.locked { fill: var(--wm-primary); stroke: var(--wm-primary); }
+.wm-aside { grid-area: aside; display: grid; gap: 16px; align-content: start; }
+.wm-big { font-size: 1.15rem; font-weight: 700; font-family: 'Bricolage Grotesque', sans-serif; }
+.wm-switch { width: 44px; height: 26px; border-radius: 13px; background: #a9b4c0; border: 0; padding: 3px; display: block; transition: background 0.15s; }
+.wm-switch.on { background: var(--wm-primary); }
+.wm-knob { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.wm-switch.on .wm-knob { transform: translateX(18px); }
+.wm-range { display: grid; gap: 4px; font-weight: 700; font-size: 0.9rem; }
+.wm-range input { width: 100%; accent-color: var(--wm-primary); min-height: 2rem; }
+.wm-dial { position: relative; width: 170px; height: 150px; margin: 0 auto; }
+.wm-dial svg { width: 100%; height: 100%; }
+.wm-dial-track, .wm-dial-fill { fill: none; stroke-width: 9; stroke-linecap: round; }
+.wm-dial-track { stroke: var(--wm-panel-2); }
+.wm-dial-fill { stroke: var(--wm-primary); }
+.wm-dial-mid { position: absolute; inset: 0; display: grid; grid-template-columns: auto 1fr auto; align-items: center; padding: 0 6px; }
+.wm-dial-num { font-size: 2rem; font-weight: 700; text-align: center; }
+.wm-dial-num small { font-size: 0.9rem; margin-left: 2px; color: var(--wm-sub); }
+.wm-round { width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--wm-ink); background: #fff; display: grid; place-items: center; color: var(--wm-ink); }
+.wm-round:disabled { opacity: 0.35; cursor: not-allowed; }
+.wm-door { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.wm-primary { background: var(--wm-primary); color: var(--wm-on); border: 0; border-radius: 10px; padding: 0.6rem 1.2rem; min-height: 2.75rem; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+.wm-primary:hover { background: var(--wm-primary-d); }
+.wm-ghost { border: 1.5px solid var(--wm-ink); border-radius: 10px; padding: 0.35rem 1rem; min-height: 2.75rem; font-weight: 700; background: transparent; color: var(--wm-ink); display: inline-flex; align-items: center; gap: 8px; }
+.wm-ghost:hover { background: var(--wm-sun); }
+.wm-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 0.9rem; }
+.wm-log li { display: grid; grid-template-columns: 3.4rem 3.2rem 1fr; gap: 8px; }
+.wm-log time { color: var(--wm-sub); }
+.wm-who { font-weight: 700; }
+.wm-who.agent { color: var(--wm-primary-d); }
+.wm-pane { padding: 22px; display: grid; gap: 14px; align-content: start; }
+.wm-pane-title { font-size: 1.6rem; font-weight: 700; line-height: 1.15; }
+.wm-steps { margin: 0; padding-left: 1.3rem; display: grid; gap: 10px; max-width: 46rem; }
+.wm-code { font-family: ui-monospace, Menlo, monospace; font-size: 0.85rem; background: var(--wm-panel-2); border-radius: 6px; padding: 0.1rem 0.4rem; overflow-wrap: anywhere; }
+.wm-tools { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.wm-tools li { display: grid; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--wm-line); }
+.wm-tools li:last-child { border-bottom: 0; }
+.wm-tool-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.wm-tool-name { font-weight: 700; font-family: ui-monospace, Menlo, monospace; }
+.wm-tool-kind { font-size: 0.8rem; font-weight: 700; color: var(--wm-sub); }
+.wm-tool-kind.human { color: var(--wm-primary-d); }
+.wm-scrim { position: fixed; inset: 0; background: rgba(23, 33, 43, 0.6); display: grid; place-items: center; padding: 1rem; z-index: 50; }
+.wm-dialog { background: var(--wm-panel); border-radius: 18px; padding: 1.4rem; max-width: 26rem; width: 100%; display: grid; gap: 0.9rem; }
+.wm-dialog h2 { font-size: 1.25rem; font-weight: 700; line-height: 1.2; }
 .wm-facts { display: grid; gap: 0.3rem; margin: 0; }
 .wm-facts div { display: grid; grid-template-columns: 5rem 1fr; gap: 0.5rem; }
 .wm-facts dt { color: var(--wm-sub); font-weight: 600; }
-.wm-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.wm-facts dd { margin: 0; font-weight: 700; }
 .wm-actions { display: flex; gap: 0.6rem; justify-content: flex-end; }
-@media (max-width: 30rem) { .wm-two { grid-template-columns: 1fr; } .wm-actions { flex-direction: column-reverse; } }
+@media (prefers-reduced-motion: reduce) { .wm-knob, .wm-switch { transition: none; } }
+@media (max-width: 1080px) {
+  .wm-shell { grid-template-columns: 84px minmax(0, 1fr); grid-template-areas: 'rail head' 'rail main' 'rail aside'; }
+}
+@media (max-width: 760px) {
+  .wm-shell { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'rail' 'main' 'aside'; padding: 14px 12px; gap: 12px; }
+  .wm-rail { flex-direction: row; justify-content: center; position: static; padding: 8px; gap: 6px; }
+  .wm-logo { display: none; }
+  .wm-main { grid-template-columns: minmax(0, 1fr); }
+  .wm-title { font-size: 1.4rem; }
+  .wm-actions { flex-direction: column-reverse; }
+}

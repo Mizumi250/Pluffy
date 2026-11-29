@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — DtrSettingArkzenSeeder
 // Tatemono: dtr-geofencing  |  Connection: dtr_geofencing
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:22.385004Z
+// Generated: 2026-11-29T12:02:44.056539Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\DtrGeofencing;

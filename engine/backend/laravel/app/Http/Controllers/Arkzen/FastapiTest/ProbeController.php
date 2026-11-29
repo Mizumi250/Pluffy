@@ -5,7 +5,7 @@
 // Tatemono: fastapi-test
 // Type: Custom Route Controller (no model/resource)
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:routes block in the tatemono instead.
-// Generated: 2026-11-29T07:39:27.017681Z
+// Generated: 2026-11-29T12:02:51.408174Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\FastapiTest;

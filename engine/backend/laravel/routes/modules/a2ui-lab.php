@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:13.242607Z
+// Generated: 2026-11-29T12:10:51.877976Z
 // Resources: Service, RepairTicket, Booking, UnmetRequest
 // Custom controllers: 
 // ============================================================
@@ -49,7 +49,7 @@ Route::middleware(['api'])
     ->prefix('/api/a2ui-lab')
     ->group(function () {
 
-        // Pick one registered screen for the visitor's message, or none
-        Route::post('/plan', [AssistantController::class, 'plan']);
+        // Talk to the counter assistant. Optionally receive one registered screen to draw.
+        Route::post('/chat', [AssistantController::class, 'chat']);
 
     });

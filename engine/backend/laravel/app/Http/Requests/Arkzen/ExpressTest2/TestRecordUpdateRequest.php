@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — TestRecordUpdateRequest
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:25.542501Z
+// Generated: 2026-11-29T12:02:48.209235Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\ExpressTest2;

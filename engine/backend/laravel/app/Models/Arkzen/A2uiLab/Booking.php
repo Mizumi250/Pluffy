@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Booking
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:12.980903Z
+// Generated: 2026-11-29T12:10:51.735385Z
 // ============================================================
 
 namespace App\Models\Arkzen\A2uiLab;

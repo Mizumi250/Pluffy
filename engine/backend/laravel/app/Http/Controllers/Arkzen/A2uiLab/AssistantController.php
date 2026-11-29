@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — AssistantController
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:13.155956Z
+// Generated: 2026-11-29T12:10:51.804255Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\A2uiLab;
@@ -18,12 +18,12 @@ use Illuminate\Support\Facades\Storage;
 class AssistantController extends Controller
 {
     /**
-     * Pick one registered screen for the visitor's message, or none
+     * Talk to the counter assistant. Optionally receive one registered screen to draw.
      */
-    public function plan(Request $request): JsonResponse
+    public function chat(Request $request): JsonResponse
     {
-        // Custom endpoint: plan
-        // Add @arkzen:endpoint:plan ... :end block to your tatemono to inject logic.
+        // Custom endpoint: chat
+        // Add @arkzen:endpoint:chat ... :end block to your tatemono to inject logic.
         return response()->json(['message' => 'Not implemented']);
     }
 }

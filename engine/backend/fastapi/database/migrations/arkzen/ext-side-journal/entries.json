@@ -1,0 +1,16 @@
+{
+  "table": "entries",
+  "timestamps": true,
+  "softDeletes": false,
+  "columns": {
+    "title": {
+      "type": "string",
+      "length": 255
+    },
+    "body": {
+      "type": "text",
+      "nullable": true
+    }
+  },
+  "indexes": []
+}

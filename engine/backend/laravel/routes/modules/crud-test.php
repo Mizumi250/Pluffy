@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — crud-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:21.009666Z
+// Generated: 2026-11-29T12:02:42.358722Z
 // Resources: Item
 // Custom controllers: 
 // ============================================================

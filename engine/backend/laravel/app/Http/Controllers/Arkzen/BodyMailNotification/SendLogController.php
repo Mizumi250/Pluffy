@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — SendLogController
 // Tatemono: body-mail-notification
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:19.153896Z
+// Generated: 2026-11-29T12:02:39.414264Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\BodyMailNotification;

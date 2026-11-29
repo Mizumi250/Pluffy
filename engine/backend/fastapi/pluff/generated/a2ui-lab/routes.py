@@ -22,5 +22,5 @@ def build_router():
     r.add("GET", "/api/a2ui-lab/services", [], handle(S, C.ServiceController.index))
     r.add("GET", "/api/a2ui-lab/tickets", [], handle(S, C.RepairTicketController.index))
     r.add("POST", "/api/a2ui-lab/bookings", [], handle(S, C.BookingController.store))
-    r.add("POST", "/api/a2ui-lab/plan", [], handle(S, C.AssistantController.plan))
+    r.add("POST", "/api/a2ui-lab/chat", [], handle(S, C.AssistantController.chat))
     return r

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — JobOrderResource
 // Tatemono: jo-payroll
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:31.770407Z
+// Generated: 2026-11-29T12:02:57.512971Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\JoPayroll;

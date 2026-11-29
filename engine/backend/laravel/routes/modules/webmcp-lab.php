@@ -3,42 +3,23 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — webmcp-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:55.680313Z
-// Resources: Service, RepairTicket, Booking
+// Generated: 2026-11-29T12:10:50.751228Z
+// Resources: Room
 // Custom controllers: 
 // ============================================================
 
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Arkzen\WebmcpLab\ServiceController;
-use App\Http\Controllers\Arkzen\WebmcpLab\RepairTicketController;
-use App\Http\Controllers\Arkzen\WebmcpLab\BookingController;
+use App\Http\Controllers\Arkzen\WebmcpLab\RoomController;
 
-// ── Service ─────────────────────────────
+// ── Room ─────────────────────────────
 Route::middleware(['api'])
     ->prefix('/api/webmcp-lab')
     ->group(function () {
 
-        // List the workshop services and prices
-        Route::get('/services', [ServiceController::class, 'index']);
+        // List the rooms with their light, climate and lock state
+        Route::get('/rooms', [RoomController::class, 'index']);
 
-    });
-
-// ── RepairTicket ─────────────────────────────
-Route::middleware(['api'])
-    ->prefix('/api/webmcp-lab')
-    ->group(function () {
-
-        // Look up repair tickets, filtered by code
-        Route::get('/tickets', [RepairTicketController::class, 'index']);
-
-    });
-
-// ── Booking ─────────────────────────────
-Route::middleware(['api'])
-    ->prefix('/api/webmcp-lab')
-    ->group(function () {
-
-        // Book a workshop slot
-        Route::post('/bookings', [BookingController::class, 'store']);
+        // Change the lights, temperature or lock of one room
+        Route::put('/{room}', [RoomController::class, 'update']);
 
     });

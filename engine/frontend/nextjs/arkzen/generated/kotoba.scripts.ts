@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SCRIPT — kotoba
 // Source: @arkzen:script (global)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:33.937Z
+// Generated: 2026-11-29T12:28:46.162Z
 // ============================================================
 
 import { arkzenFetch } from '@/arkzen/core/stores/authStore'

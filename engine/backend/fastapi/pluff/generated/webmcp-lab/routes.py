@@ -1,6 +1,6 @@
 # ARKZEN GENERATED ROUTES: webmcp-lab
 from pluff.runtime import *
-from .models import Service, RepairTicket, Booking
+from .models import Room
 from . import controllers as C
 from .middleware import middleware_fns
 
@@ -19,7 +19,6 @@ def build_router():
             raise Exception('Unknown middleware: ' + name)
         return middleware(S, fn)
 
-    r.add("GET", "/api/webmcp-lab/services", [], handle(S, C.ServiceController.index))
-    r.add("GET", "/api/webmcp-lab/tickets", [], handle(S, C.RepairTicketController.index))
-    r.add("POST", "/api/webmcp-lab/bookings", [], handle(S, C.BookingController.store))
+    r.add("GET", "/api/webmcp-lab/rooms", [], handle(S, C.RoomController.index))
+    r.add("PUT", "/api/webmcp-lab/{id}", [], handle(S, C.RoomController.update))
     return r

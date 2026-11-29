@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — EventController
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:25.606426Z
+// Generated: 2026-11-29T12:02:48.391965Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\ExpressTest2;

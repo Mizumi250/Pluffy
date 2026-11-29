@@ -3,23 +3,24 @@
 // ARKZEN GENERATED COMPONENT — RepairStatus
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:11.672Z
+// Generated: 2026-11-29T12:28:18.131Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
+import { Bike, CalendarDays, Info, MessageSquare, Receipt, Search, Send, Wrench, X } from 'lucide-react'
 import { API, STEPS } from './constants'
-import { listOf } from './utils'
-import type { Plan, Props, Service, ShowFn, Ticket } from './types'
-import { StubCard } from './StubCard'
+import { listOf, stepLabel } from './utils'
+import type { Detail, EventFn, Message, Plan, Props, Service, Ticket } from './types'
+import { ScreenFrame } from './ScreenFrame'
 
-export const RepairStatus = ({ props }: { props: Props; onShow: ShowFn }) => {
+export const RepairStatus = ({ props, onEvent, onClose }: { props: Props; onEvent: EventFn; onClose: () => void }) => {
   const [code, setCode] = useState(props?.code ?? '')
   const [ticket, setTicket] = useState<Ticket | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
 
-  const lookup = async (value: string) => {
+  const lookup = async (value: string, announce: boolean) => {
     const wanted = value.trim().toUpperCase()
     if (!wanted || busy) return
     setBusy(true)
@@ -31,6 +32,7 @@ export const RepairStatus = ({ props }: { props: Props; onShow: ShowFn }) => {
       const found = listOf(await res.json()).find((item: Ticket) => item?.code === wanted) ?? null
       if (!found) setProblem('No ticket with code ' + wanted + '. Codes look like RR-2041.')
       setTicket(found)
+      if (found && announce) onEvent('ticket_checked', { code: found.code, status: stepLabel(found.status) })
     } catch (reason) {
       setProblem(reason instanceof Error ? reason.message : 'The lookup failed.')
     } finally {
@@ -39,33 +41,33 @@ export const RepairStatus = ({ props }: { props: Props; onShow: ShowFn }) => {
   }
 
   useEffect(() => {
-    if (props?.code) lookup(props.code)
+    if (props?.code) lookup(props.code, false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const at = STEPS.findIndex(step => step.key === ticket?.status)
   return (
-    <StubCard title="Repair status">
-      <form onSubmit={e => { e.preventDefault(); lookup(code) }} className="inline">
-        <label className="field grow">
+    <ScreenFrame title="Repair status" Icon={Search} onClose={onClose}>
+      <form onSubmit={e => { e.preventDefault(); lookup(code, true) }} className="a2-inline">
+        <label className="a2-field a2-grow">
           <span>Ticket code</span>
           <input value={code} onChange={e => setCode(e.target.value)} placeholder="RR-2041" maxLength={12} />
         </label>
-        <button type="submit" className="primary" disabled={busy || !code.trim()}>{busy ? 'Looking...' : 'Check'}</button>
+        <button type="submit" className="a2-primary" disabled={busy || !code.trim()}>{busy ? 'Looking...' : 'Check'}</button>
       </form>
-      {problem && <p role="alert" className="err">{problem}</p>}
+      {problem && <p role="alert" className="a2-err">{problem}</p>}
       {ticket && (
-        <div className="result">
-          <p className="row-name">{ticket.bike}</p>
-          <ol className="track" aria-label="Repair progress">
+        <div className="a2-result">
+          <p className="a2-row-name">{ticket.bike}</p>
+          <ol className="a2-track" aria-label="Repair progress">
             {STEPS.map((step, index) => (
               <li key={step.key} className={index <= at ? 'on' : ''} aria-current={index === at ? 'step' : undefined}>{step.label}</li>
             ))}
           </ol>
           <p>{ticket.note}</p>
-          {ticket.ready_by && <p className="muted small">Expected: {ticket.ready_by}</p>}
+          {ticket.ready_by && <p className="a2-muted a2-small">Expected: {ticket.ready_by}</p>}
         </div>
       )}
-    </StubCard>
+    </ScreenFrame>
   )
 }

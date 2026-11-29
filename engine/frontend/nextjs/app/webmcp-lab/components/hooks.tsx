@@ -3,135 +3,130 @@
 // ARKZEN GENERATED HOOKS — webmcp-lab
 // Source: @arkzen:components (webmcp-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:55.421Z
+// Generated: 2026-11-29T12:29:17.463Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import type { Draft, Service } from './types'
+import { LayoutGrid, Lightbulb, Lock, LockOpen, Map as MapIcon, Minus, Plug, Plus, ScrollText, Thermometer } from 'lucide-react'
+import type { Ask, LogItem, Patch, Room } from './types'
 
 /*
  * WebMCP registration. Everything is inside this hook on purpose: generated hooks cannot import
  * constants or helpers from this block. The page works exactly the same when no WebMCP API exists.
- * Tools return only public facts. The booking tool never writes until the customer confirms on the page.
+ * Reading and lighting tools run at once. unlock_door never runs until a person confirms on the page.
  */
 export const useWebMcpTools = (
-  askConfirm: (draft: Draft, signal?: AbortSignal) => Promise<boolean>,
-  onBooked: (draft: Draft) => void,
+  getRooms: () => Room[],
+  change: (id: number, patch: Patch, who: 'You' | 'Agent', text: string) => Promise<boolean>,
+  askConfirm: (ask: Ask, signal?: AbortSignal) => Promise<boolean>,
+  note: (text: string) => void,
 ) => {
   const [count, setCount] = useState(0)
+  const roomsRef = useRef(getRooms)
+  const changeRef = useRef(change)
   const confirmRef = useRef(askConfirm)
-  const bookedRef = useRef(onBooked)
+  const noteRef = useRef(note)
+  roomsRef.current = getRooms
+  changeRef.current = change
   confirmRef.current = askConfirm
-  bookedRef.current = onBooked
+  noteRef.current = note
 
   useEffect(() => {
     const ctx: any = (document as any).modelContext ?? (navigator as any).modelContext
     if (!ctx || typeof ctx.registerTool !== 'function') return
     const controller = new AbortController()
-    const API = '/api/webmcp-lab'
-    const SLOTS = ['09:00', '11:00', '14:00', '16:00']
     const text = (value: unknown, isError = false) => ({
       content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }],
       ...(isError ? { isError: true } : {}),
     })
-    const rows = (body: any): any[] => (Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : [])
-    const today = () => {
-      const d = new Date()
-      const p = (n: number) => String(n).padStart(2, '0')
-      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+    const view = (r: Room) => ({ room: r.name, lights: r.lights_on ? 'on' : 'off', brightness: r.brightness, temperature_c: r.temp_c, door: r.locked ? 'locked' : 'unlocked' })
+    const find = (name: unknown): Room | undefined => {
+      const wanted = typeof name === 'string' ? name.trim().toLowerCase() : ''
+      return roomsRef.current().find(r => r.name.toLowerCase() === wanted)
     }
-    const loadServices = async (): Promise<Service[]> => {
-      const res = await fetch(API + '/services', { headers: { Accept: 'application/json' } })
-      if (!res.ok) throw new Error('The price list is not available right now.')
-      return rows(await res.json())
-    }
+    const missing = () => 'Unknown room. Call list_rooms for the exact names.'
+    const roomProp = { type: 'string', description: 'Exact room name from list_rooms' }
 
     const tools = [
       {
-        name: 'list_services',
-        description: 'List the bike workshop services with price in Indonesian rupiah and duration in minutes.',
+        name: 'list_rooms',
+        description: 'List every room of the office with lights, brightness, temperature in Celsius and door lock state.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true },
         async execute() {
-          try {
-            const services = await loadServices()
-            return text(services.map(s => ({ name: s.name, price_idr: s.price_idr, minutes: s.minutes, note: s.note })))
-          } catch (reason) {
-            return text(reason instanceof Error ? reason.message : 'Could not load services.', true)
-          }
+          return text(roomsRef.current().map(view))
         },
       },
       {
-        name: 'check_repair_status',
-        description: 'Look up a repair ticket by its code, for example RR-2041. Returns the bike, status and expected time. Never returns the customer name.',
+        name: 'set_lights',
+        description: 'Turn the lights of one room on or off and optionally set brightness from 0 to 100. Takes effect at once and shows in the activity log.',
         inputSchema: {
           type: 'object',
-          properties: { code: { type: 'string', pattern: '^RR-[0-9]{4}$', description: 'Ticket code such as RR-2041' } },
-          required: ['code'],
-          additionalProperties: false,
-        },
-        annotations: { readOnlyHint: true },
-        async execute(args: any) {
-          const code = typeof args?.code === 'string' ? args.code.trim().toUpperCase() : ''
-          if (!/^RR-[0-9]{4}$/.test(code)) return text('The code must look like RR-2041.', true)
-          try {
-            const res = await fetch(API + '/tickets?code=' + encodeURIComponent(code), { headers: { Accept: 'application/json' } })
-            if (!res.ok) return text('The lookup failed. Try again later.', true)
-            const found = rows(await res.json()).find((t: any) => t?.code === code)
-            if (!found) return text('No ticket with code ' + code + '.', true)
-            return text({ code: found.code, bike: found.bike, status: found.status, note: found.note, expected: found.ready_by })
-          } catch {
-            return text('The lookup failed. Try again later.', true)
-          }
-        },
-      },
-      {
-        name: 'book_service',
-        description: 'Ask to book a workshop slot. The customer sees the details on the page and must confirm before anything is saved. Call list_services first to get valid service names.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            service: { type: 'string', description: 'Exact service name from list_services' },
-            day: { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', description: 'Date as YYYY-MM-DD, today or later' },
-            slot: { type: 'string', enum: SLOTS },
-            name: { type: 'string', maxLength: 80, description: 'Customer name' },
-          },
-          required: ['service', 'day', 'slot', 'name'],
+          properties: { room: roomProp, on: { type: 'boolean' }, brightness: { type: 'integer', minimum: 0, maximum: 100 } },
+          required: ['room', 'on'],
           additionalProperties: false,
         },
         annotations: { readOnlyHint: false },
+        async execute(args: any) {
+          const r = find(args?.room)
+          if (!r) return text(missing(), true)
+          if (typeof args?.on !== 'boolean') return text('Field "on" must be true or false.', true)
+          const patch: Patch = { lights_on: args.on }
+          if (args.brightness !== undefined) {
+            const b = Number(args.brightness)
+            if (!Number.isInteger(b) || b < 0 || b > 100) return text('Brightness must be a whole number from 0 to 100.', true)
+            patch.brightness = b
+          }
+          const ok = await changeRef.current(r.id, patch, 'Agent', r.name + ' lights ' + (args.on ? 'on' : 'off') + (patch.brightness !== undefined ? ' at ' + patch.brightness + '%' : ''))
+          return ok ? text('Done. ' + r.name + ' lights are ' + (args.on ? 'on' : 'off') + '.') : text('The change could not be saved.', true)
+        },
+      },
+      {
+        name: 'set_temperature',
+        description: 'Set the target temperature of one room, whole degrees Celsius from 16 to 30.',
+        inputSchema: {
+          type: 'object',
+          properties: { room: roomProp, celsius: { type: 'integer', minimum: 16, maximum: 30 } },
+          required: ['room', 'celsius'],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+        async execute(args: any) {
+          const r = find(args?.room)
+          if (!r) return text(missing(), true)
+          const c = Number(args?.celsius)
+          if (!Number.isInteger(c) || c < 16 || c > 30) return text('Temperature must be a whole number from 16 to 30.', true)
+          const ok = await changeRef.current(r.id, { temp_c: c }, 'Agent', r.name + ' set to ' + c + ' C')
+          return ok ? text('Done. ' + r.name + ' is set to ' + c + ' C.') : text('The change could not be saved.', true)
+        },
+      },
+      {
+        name: 'lock_door',
+        description: 'Lock the door of one room. Locking is safe, so it runs at once.',
+        inputSchema: { type: 'object', properties: { room: roomProp }, required: ['room'], additionalProperties: false },
+        annotations: { readOnlyHint: false },
+        async execute(args: any) {
+          const r = find(args?.room)
+          if (!r) return text(missing(), true)
+          if (r.locked) return text(r.name + ' is already locked.')
+          const ok = await changeRef.current(r.id, { locked: true }, 'Agent', r.name + ' door locked')
+          return ok ? text('Done. ' + r.name + ' is locked.') : text('The change could not be saved.', true)
+        },
+      },
+      {
+        name: 'unlock_door',
+        description: 'Ask to unlock the door of one room. A person sees the request on the page and must press Unlock before anything happens. If they decline or ignore it, the door stays locked.',
+        inputSchema: { type: 'object', properties: { room: roomProp }, required: ['room'], additionalProperties: false },
+        annotations: { readOnlyHint: false, destructiveHint: true },
         async execute(args: any, extra: any) {
-          const signal: AbortSignal | undefined = extra?.signal
-          const name = typeof args?.name === 'string' ? args.name.trim() : ''
-          const day = typeof args?.day === 'string' ? args.day : ''
-          const slot = typeof args?.slot === 'string' ? args.slot : ''
-          const wanted = typeof args?.service === 'string' ? args.service.trim().toLowerCase() : ''
-          if (!name || name.length > 80) return text('A customer name of 1 to 80 characters is required.', true)
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today()) return text('The day must be YYYY-MM-DD, today or later.', true)
-          if (!SLOTS.includes(slot)) return text('The slot must be one of ' + SLOTS.join(', ') + '.', true)
-          let service: Service | undefined
-          try {
-            service = (await loadServices()).find(s => s?.name?.toLowerCase() === wanted)
-          } catch (reason) {
-            return text(reason instanceof Error ? reason.message : 'Could not load services.', true)
-          }
-          if (!service) return text('Unknown service. Call list_services for the valid names.', true)
-          const draft: Draft = { service: service.name, day, slot, name }
-          const approved = await confirmRef.current(draft, signal)
-          if (!approved) return text('The customer did not confirm this booking. Nothing was saved.', true)
-          try {
-            const res = await fetch(API + '/bookings', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-              body: JSON.stringify(draft),
-            })
-            if (!res.ok) return text('The booking could not be saved. Nothing was booked.', true)
-            bookedRef.current(draft)
-            return text('Booked ' + draft.service + ' on ' + draft.day + ' at ' + draft.slot + ' for ' + draft.name + '.')
-          } catch {
-            return text('The booking could not be saved. Nothing was booked.', true)
-          }
+          const r = find(args?.room)
+          if (!r) return text(missing(), true)
+          if (!r.locked) return text(r.name + ' is already unlocked.')
+          const approved = await confirmRef.current({ room: r.name, what: 'Unlock the door' }, extra?.signal)
+          if (!approved) return text('A person did not confirm. The door stays locked.', true)
+          const ok = await changeRef.current(r.id, { locked: false }, 'Agent', r.name + ' door unlocked (confirmed by a person)')
+          return ok ? text('Done. ' + r.name + ' is unlocked.') : text('The change could not be saved. The door stays locked.', true)
         },
       },
     ]

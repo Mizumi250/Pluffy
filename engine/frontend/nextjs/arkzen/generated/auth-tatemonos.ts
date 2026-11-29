@@ -16,5 +16,6 @@ export const AUTH_TATEMONOS: string[] = [
   "mail-test",
   "notification-test",
   "roles-test",
-  "oauth-test"
+  "oauth-test",
+  "ext-side-journal"
 ];

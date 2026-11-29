@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — TermHero
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:44.689Z
+// Generated: 2026-11-29T12:29:01.529Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

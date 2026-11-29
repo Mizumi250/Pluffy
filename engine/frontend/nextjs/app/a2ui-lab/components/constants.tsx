@@ -2,12 +2,13 @@
 // ARKZEN GENERATED SHARED CONSTANTS — a2ui-lab
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:11.648Z
+// Generated: 2026-11-29T12:28:18.104Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import type { Plan, Props, Service, ShowFn, Ticket } from './types'
+import { Bike, CalendarDays, Info, MessageSquare, Receipt, Search, Send, Wrench, X } from 'lucide-react'
+import type { Detail, EventFn, Message, Plan, Props, Service, Ticket } from './types'
 
 
 export const API = '/api/a2ui-lab'
@@ -20,3 +21,11 @@ export const STEPS = [
   { key: 'ready', label: 'Ready' },
   { key: 'picked_up', label: 'Picked up' },
 ]
+
+export const SCREENS = [
+  { key: 'booking_form', label: 'Booking form', hint: 'Service, day, time and name', Icon: CalendarDays },
+  { key: 'price_list', label: 'Price list', hint: 'Services, prices, durations', Icon: Receipt },
+  { key: 'repair_status', label: 'Repair status', hint: 'Look up a ticket by code', Icon: Search },
+]
+
+export const STARTERS = ['Book a service', 'How much is a tune-up?', 'Is my bike ready?']

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — CSSCustomPropsSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:14.727Z
+// Generated: 2026-11-29T12:28:19.290Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

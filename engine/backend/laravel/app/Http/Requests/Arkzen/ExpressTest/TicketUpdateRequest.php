@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — TicketUpdateRequest
 // Tatemono: express-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:24.709769Z
+// Generated: 2026-11-29T12:02:47.103758Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\ExpressTest;

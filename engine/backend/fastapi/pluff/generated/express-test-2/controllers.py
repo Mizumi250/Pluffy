@@ -176,3 +176,7 @@ class ExpressParityController:
         return response.json({'message': "Handler echo is not implemented yet"}, 501)
 
 
+async def sse_poll(request, response, channel_type):
+    return await poll_broadcast_messages(request, response, SendLog, {'public': 'express-test-2.record-created'}, channel_type)
+
+

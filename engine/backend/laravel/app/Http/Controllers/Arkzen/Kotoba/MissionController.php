@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — MissionController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:35.116277Z
+// Generated: 2026-11-29T12:03:02.576135Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

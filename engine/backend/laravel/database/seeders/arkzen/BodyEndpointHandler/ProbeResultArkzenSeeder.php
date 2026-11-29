@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — ProbeResultArkzenSeeder
 // Tatemono: body-endpoint-handler  |  Connection: body_endpoint_handler
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T07:39:18.265361Z
+// Generated: 2026-11-29T12:02:37.644951Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\BodyEndpointHandler;
