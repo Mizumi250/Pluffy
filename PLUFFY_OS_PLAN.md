@@ -618,7 +618,7 @@ Board and chip names above are placeholders, not real hardware definitions.
 - Everything about OS design, QEMU behavior, boot protocols, exit mechanisms, TinyGo, Buildroot and Yocto, driver signing and DriverKit is from knowledge and untested.
 - Crate roles in section 4 are from knowledge. Only the version and publish date were checked.
 - The new language codes `c`, `asm` and possibly `cpp` for the `os` family are a recommendation. Mizumi has not decided.
-- Whether Rust OS projects need a nightly toolchain with these crates: not checked.
+- Whether Rust OS projects need a nightly toolchain with these crates: not checked for the `bootloader`, `limine` and `uefi` crates. The dependency-free kernel of step 2 builds with `rust-src` and a nightly or `RUSTC_BOOTSTRAP=1` compiler (see section 17).
 - `os:distro` depends on external builders running on a Linux host.
 - Real-hardware behavior cannot be verified by Pluffy.
 - `mizumi publish` and `projects/os/` nesting is unchecked.
@@ -696,3 +696,39 @@ Not verified: nothing has been built or booted. No web watcher or builder was ru
 Sandbox finding for step 2: after `apt-get update`, `apt-get install qemu-system-x86 nasm rustc cargo` worked as root (QEMU 8.2.2, nasm, rustc 1.75.0, cargo 1.75.0). `static.rust-lang.org` returned no response, so `rustup` and a nightly toolchain were not obtained. Whether the boot crates in section 4 build on rustc 1.75 is still unchecked, and a C or assembly kernel with a Multiboot path is the fallback if they do not. The sandbox may reset between sessions, so repeat the install.
 
 Next: step 2, `engine/os/common/` and the Rust `x86_64` bare kernel with a headless QEMU boot test.
+
+### Step 2 (done): `engine/os/common/` and the Rust `x86_64` bare kernel
+
+Built on the latest GitHub `main` (`f067452d3`) with step 1 already in it.
+
+What exists:
+- `engine/os/common/`: `read.js` (reads and validates a tatemono through the real engine), `toolchain.js`, `linker.js` (linker script from `os:boot`, `os:memory`, `os:target`), `qemu.js` (command line from `os:run`, refuses any device path), `boot-test.js` (headless run, serial capture, timeout, `expect` and `forbid`, `isa-debug-exit`), `image.js` (`elf`, `bin`, `iso`, SHA256 sums, output only inside its folder), `units.js`, `license.js`.
+- `engine/os/rs/`: `generate.js` (planning, project files, crate root), `templates.js` (boot, serial, platform, panic), `build.js` (Cargo).
+- `engine/os/export.js` and `bin.js`: `check`, `export`, `run`. Not wired into `mizumi.js`, `export.js` or `start.js` yet (that is step 10), so no shared command file changed.
+- Fixtures: `os-tiny-kernel` (rewritten to a kernel that builds, boots and exits QEMU) and the new `os-tiny-iso`. `scaffold.js` `kernel` template defaults changed to the same buildable shape.
+- 69 new tests (149 in `engine/os`): unit tests plus 15 tests that really build and boot kernels.
+
+Verified by running it (sandbox: Ubuntu 24.04, `rustc 1.97.1` and `rust-1.97-src` from apt, QEMU 8.2.2, GNU binutils, GRUB 2.12):
+- `os-tiny-kernel` generates, compiles, boots headless and passes its boot test. The captured serial output is `tiny kernel 0.1.0`, `boot ok`, `multiboot magic 0x2badb002`, and QEMU exits with status 33 (the `isa-debug-exit` success value).
+- `os-tiny-iso` does the same from a GRUB CD image.
+- A kernel scaffolded with the `kernel` template (no edits) builds and boots to PASS.
+- Failure paths fail: a panic, a hang (timeout), a guest reporting failure (status 35), a missing expected line, a compile error, a missing Rust toolchain (`UNVERIFIED`), a missing QEMU (`UNVERIFIED`).
+- The exported project was copied outside the repository and built and booted with only its own `build.sh` and `run.sh`. Its files contain no mention of Pluffy.
+- No file in `engine/shared` was changed in this step, so existing tatemonos parse and validate exactly as before. The terminal (177), package (58) and extension (47) suites still pass.
+
+Findings from running it (all fixed):
+- A linker script comment that contained other comments broke the link (they do not nest).
+- Macro order: the module that defines `kprintln!` has to be declared before the modules that use it.
+- A panic message arrives in pieces, so the boot test now waits 400 ms after a forbidden line to capture the rest. Before this the report could show half a message.
+- A cold first start of `rustc` once exceeded the 4 second probe timeout (fixed in step 1, the probe retries once).
+
+Decisions and limits:
+- Boot method: a Multiboot header, a 32-bit start that enables long mode with identity mapped 2 MiB pages for the first GiB, then 64-bit Rust. QEMU `-kernel` cannot load a 64-bit ELF, so the image is converted with `objcopy -O elf32-i386`. The boot stub is `global_asm!` (stable, no `nasm`).
+- Rust toolchain: `rustup` could not be reached (`static.rust-lang.org`), so the sandbox builds with `rustc 1.97.1` plus `RUSTC_BOOTSTRAP=1` and the `rust-src` package. The generated `rust-toolchain.toml` asks for `nightly` with `rust-src`. A real nightly was NOT tried, so builds on nightly are unverified.
+- The kernel crate has no external dependencies. The boot crates in section 4 (`bootloader`, `limine`, `uefi`) were not used, so `firmware: uefi`, `loader: bootloader_crate` and `limine` are refused until a later step.
+- `higher_half: true`, kinds other than `kernel`, architectures other than `x86_64`, languages other than `rs`, image formats other than `elf`, `bin`, `iso`, and `os:test` kind `unit` and `input:` are not handled yet. Each is refused or reported as skipped, never reported as passed.
+- `os:test` `exit:` accepts `isa-debug-exit` and `serial`. Pass or fail through semihosting or a magic serial line is not built.
+- The `kernel_main` convention: the entry source must define `fn kernel_main() -> !`. The generated boot code calls it. The plan's section 8.1 example uses `bootloader_api` and does not fit this boot path.
+- Needs network on the first build (the standard library's crates). Offline builds fail with the Cargo message.
+
+Next: step 3, memory, interrupts and core drivers (serial exists; framebuffer, keyboard and timer, the heap and paging, and the IDT).

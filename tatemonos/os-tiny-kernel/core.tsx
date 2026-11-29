@@ -1,7 +1,7 @@
 /* @arkzen:meta
 name: os-tiny-kernel
 version: 0.1.0
-description: A kernel that prints a line and exits
+description: A kernel that prints a line, checks the boot hand-off and exits QEMU
 auth: false
 */
 
@@ -20,16 +20,21 @@ machine: q35
 red_zone: false
 */
 
+/* @arkzen:os:config
+features: [serial_log]
+log_level: info
+panic: halt
+banner: tiny kernel 0.1.0
+*/
+
 /* @arkzen:os:boot
-firmware: uefi
-loader: bootloader_crate
-requests:
-  memory_map: true
+firmware: direct
+loader: custom
+stack_size: 64K
 */
 
 /* @arkzen:os:memory
 physical: bitmap
-guard_pages: true
 */
 
 /* @arkzen:os:driver:serial
@@ -44,40 +49,35 @@ exposes: serial
 part: kernel
 entry: true
 */
-#![no_std]
-#![no_main]
+// The boot code, the serial driver and the panic handler are generated. This file is the kernel entry.
+use crate::platform::{exit_qemu, halt, QemuExit};
 
-use bootloader_api::{entry_point, BootInfo};
-
-entry_point!(kernel_main);
-
-fn kernel_main(_boot_info: &'static mut BootInfo) -> ! {
-    crate::serial::write_str("boot ok\n");
-    loop {}
-}
-
-#[panic_handler]
-fn panic(_info: &core::panic::PanicInfo) -> ! {
-    loop {}
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    kprintln!("boot ok");
+    kprintln!("multiboot magic {:#x}", crate::boot::multiboot_magic());
+    exit_qemu(QemuExit::Success);
+    halt()
 }
 /* @arkzen:os:source:rs:main:end */
 
 /* @arkzen:os:image
-formats: [uefi_disk]
+formats: [elf]
 checksums: sha256
 */
 
 /* @arkzen:os:run
 emulator: qemu
 machine: q35
-ram: 256M
+ram: 128M
 display: none
 serial: stdio
 */
 
 /* @arkzen:os:test:boots
 kind: boot
-timeout: 10
-expect: ["boot ok"]
+timeout: 20
+expect: ["tiny kernel 0\\.1\\.0", "boot ok", "multiboot magic 0x2badb002"]
 forbid: ["panic"]
+exit: isa-debug-exit
 */

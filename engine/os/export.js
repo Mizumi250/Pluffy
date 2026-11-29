@@ -1,0 +1,160 @@
+// Exports an os tatemono: reads and validates it, generates the project for each architecture, builds it,
+// makes the images and boots them in the emulator. Nothing is ever reported as passed unless it ran.
+//
+// exportOs(target, opts) -> report. See bin.js for the command line.
+// Output goes to projects/os/<tatemono>/<id>/<arch>/ (the exported project), with the cargo target
+// folder and test images in projects/os/<tatemono>/<id>/.cache/<arch>/ and a report next to them.
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { readTatemono, ROOT_DIR } from './common/read.js'
+import { findRust, hasTool } from './common/toolchain.js'
+import { buildImages, safeOutPath } from './common/image.js'
+import { qemuArgs, QEMU_BINARY } from './common/qemu.js'
+import { runBootTest } from './common/boot-test.js'
+import { planRustKernel, generateRustKernel, TRIPLE } from './rs/generate.js'
+import { cargoBuild } from './rs/build.js'
+
+export const DEFAULT_OUT = path.join(ROOT_DIR, 'projects', 'os')
+const EXIT_MODES = ['serial', 'isa-debug-exit']
+
+// Writes the project into a staging folder, then swaps it in, so a failed generate leaves the old one.
+function stagedWrite(outDir, write) {
+  const staging = `${outDir}.staging-${process.pid}`
+  fs.rmSync(staging, { recursive: true, force: true })
+  fs.mkdirSync(staging, { recursive: true })
+  try {
+    write(staging)
+    const old = `${outDir}.old-${process.pid}`
+    if (fs.existsSync(outDir)) fs.renameSync(outDir, old)
+    fs.renameSync(staging, outDir)
+    fs.rmSync(old, { recursive: true, force: true })
+  } catch (e) {
+    fs.rmSync(staging, { recursive: true, force: true })
+    throw e
+  }
+}
+
+async function exportOne({ tatemono, os, meta, project, arch, root, opts }) {
+  const id = project.name ?? 'default'
+  const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
+
+  const plan = planRustKernel({ os, meta, project, arch })
+  res.notes.push(...plan.notes)
+  if (plan.errors.length) { res.errors.push(...plan.errors); return res }
+
+  const projectRoot = safeOutPath(root, tatemono, id)
+  const outDir = safeOutPath(projectRoot, arch)
+  const cacheDir = safeOutPath(projectRoot, '.cache', arch)
+  fs.mkdirSync(projectRoot, { recursive: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+
+  let generated
+  stagedWrite(outDir, dir => { generated = generateRustKernel({ os, meta, project, arch, outDir: dir, plan: plan.plan, year: opts.year }) })
+  res.dir = outDir
+  res.files = generated.files
+  res.notes.push(...generated.notes.filter(n => !res.notes.includes(n)))
+  res.status = 'GENERATED'
+  if (opts.build === false) return res
+
+  const rust = opts.rust ?? findRust()
+  if (!rust.ok) {
+    res.status = 'UNVERIFIED'
+    res.errors.push(`not built: ${rust.missing.join(', ')} not found. The project was written, but nothing was compiled.`)
+    return res
+  }
+  const targetDir = opts.targetDir ?? process.env.PLUFFY_OS_TARGET_DIR ?? path.join(cacheDir, 'target')
+  const built = cargoBuild({ rust, projectDir: outDir, targetDir, triple: TRIPLE, crate: plan.plan.crate })
+  res.build = { ok: built.ok, command: built.command, toolchain: rust.note, seconds: Math.round(built.durationMs / 100) / 10 }
+  if (!built.ok) {
+    res.status = 'BUILD FAILED'
+    res.errors.push(`cargo build failed${built.error ? `: ${built.error}` : ''}\n${built.output}`)
+    return res
+  }
+
+  const img = buildImages({
+    name: plan.plan.name, arch, elf64: built.artifact, imagesDir: path.join(outDir, 'images'), cacheDir,
+    formats: plan.plan.formats.length ? plan.plan.formats : ['elf'], boot: { firmware: plan.plan.firmware, loader: plan.plan.loader }, checksums: plan.plan.imageData.checksums,
+  })
+  res.images = img.built.map(b => ({ format: b.format, file: path.relative(outDir, b.file), note: b.note }))
+  res.skipped = img.skipped
+  res.errors.push(...img.errors)
+  res.status = img.errors.length && !img.testImage ? 'IMAGE FAILED' : 'BUILT'
+  if (opts.test === false) return res
+
+  // boot and unit tests
+  const emulator = QEMU_BINARY[arch]
+  const boots = os.tests.filter(t => t.data?.kind === 'boot')
+  const units = os.tests.filter(t => t.data?.kind === 'unit')
+  for (const t of units) res.tests.push({ name: t.name, kind: 'unit', status: 'SKIPPED', reason: 'unit tests are not run in this step' })
+  for (const t of boots) {
+    const d = t.data
+    const exitMode = d.exit ?? 'serial'
+    if (!EXIT_MODES.includes(exitMode)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: `exit: ${exitMode} is not supported. Use ${EXIT_MODES.join(' or ')}.` }); continue }
+    if (!img.testImage) { res.tests.push({ name: t.name, kind: 'boot', status: 'UNVERIFIED', reason: 'no boot image was built' }); continue }
+    if (!(opts.hasTool ?? hasTool)(emulator)) { res.tests.push({ name: t.name, kind: 'boot', status: 'UNVERIFIED', reason: `${emulator} is not installed, so the image was not booted` }); continue }
+    const serialFile = plan.plan.run.serial === 'file' ? path.join(cacheDir, `serial-${t.name}.log`) : null
+    if (serialFile) fs.rmSync(serialFile, { force: true })
+    const q = qemuArgs({ arch, run: plan.plan.run, targetMachine: plan.plan.target.machine, image: img.testImage, serialFile: serialFile ?? undefined, display: 'none', debugExit: true })
+    const r = await runBootTest({ cmd: q.cmd, args: q.args, timeoutSec: d.timeout ?? 20, expect: d.expect ?? [], forbid: d.forbid ?? [], exitMode, serialFile })
+    const ignored = Array.isArray(d.input) && d.input.length ? ' (input: lines are not sent in this step)' : ''
+    res.tests.push({ name: t.name, kind: 'boot', status: r.status, reason: r.reason + ignored, matched: r.matched, missing: r.missing, forbidden: r.forbidden, exitCode: r.exitCode, seconds: Math.round(r.durationMs / 100) / 10, output: r.output })
+  }
+  const bad = res.tests.filter(t => t.status === 'FAIL')
+  const unverified = res.tests.filter(t => t.status === 'UNVERIFIED')
+  if (bad.length) res.status = 'TEST FAILED'
+  else if (unverified.length) res.status = 'UNVERIFIED'
+  else if (res.tests.some(t => t.status === 'PASS')) res.status = 'VERIFIED'
+  return res
+}
+
+export async function exportOs(target, opts = {}) {
+  const read = await readTatemono(target)
+  const tatemono = path.basename(path.dirname(read.file))
+  const report = { tatemono, ok: false, errors: [], warnings: read.warnings ?? [], projects: [] }
+  if (!read.valid) { report.errors = read.errors; return report }
+
+  const os = read.parsed.os, meta = read.parsed.meta
+  const root = opts.outRoot ?? DEFAULT_OUT
+  let projects = os.projects
+  if (opts.id) projects = projects.filter(p => (p.name ?? 'default') === opts.id)
+  if (projects.length === 0) { report.errors = [`no project "${opts.id}" in ${tatemono}`]; return report }
+
+  for (const project of projects) {
+    const data = project.data ?? {}
+    const archs = opts.arch ? [opts.arch] : (Array.isArray(data.arch) ? data.arch : [])
+    if (archs.length === 0) { report.projects.push({ id: project.name ?? 'default', arch: '-', status: 'UNSUPPORTED', notes: [], errors: [`kind: ${data.kind} has no arch and is not generated yet.`] }); continue }
+    for (const arch of archs) {
+      if (opts.arch && Array.isArray(data.arch) && !data.arch.includes(arch)) { report.errors.push(`${tatemono} project ${project.name ?? 'default'} does not list arch ${arch}`); continue }
+      report.projects.push(await exportOne({ tatemono, os, meta, project, arch, root, opts }))
+    }
+  }
+  report.ok = report.errors.length === 0 && report.projects.length > 0 && report.projects.every(p => ['VERIFIED', 'BUILT', 'GENERATED'].includes(p.status))
+  try {
+    const dir = safeOutPath(root, tatemono)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report, null, 2))
+  } catch { /* the report is a convenience */ }
+  return report
+}
+
+// Boots the built image interactively (the serial port is connected to this terminal).
+export async function runOs(target, opts = {}) {
+  const read = await readTatemono(target)
+  if (!read.valid) return { ok: false, errors: read.errors }
+  const tatemono = path.basename(path.dirname(read.file))
+  const os = read.parsed.os, meta = read.parsed.meta
+  const project = opts.id ? os.projects.find(p => (p.name ?? 'default') === opts.id) : os.projects[0]
+  if (!project) return { ok: false, errors: [`no project "${opts.id}" in ${tatemono}`] }
+  const arch = opts.arch ?? project.data?.arch?.[0]
+  const plan = planRustKernel({ os, meta, project, arch })
+  if (plan.errors.length) return { ok: false, errors: plan.errors }
+  const root = opts.outRoot ?? DEFAULT_OUT
+  const outDir = safeOutPath(root, tatemono, project.name ?? 'default', arch)
+  const file = path.join(outDir, 'images', `${plan.plan.name}-${arch}.${plan.plan.grub ? 'iso' : 'elf'}`)
+  if (!fs.existsSync(file)) return { ok: false, errors: [`${path.relative(ROOT_DIR, file)} does not exist. Run: node engine/os/bin.js export ${tatemono}`] }
+  if (!hasTool(QEMU_BINARY[arch])) return { ok: false, errors: [`${QEMU_BINARY[arch]} is not installed`] }
+  const q = qemuArgs({ arch, run: plan.plan.run, targetMachine: plan.plan.target.machine, image: { kind: plan.plan.grub ? 'cdrom' : 'kernel', path: file }, display: opts.display, pause: opts.pause })
+  const code = await new Promise(resolve => { const c = spawn(q.cmd, q.args, { stdio: 'inherit' }); c.on('close', resolve); c.on('error', () => resolve(1)) })
+  return { ok: true, exitCode: code, errors: [] }
+}

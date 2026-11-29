@@ -814,9 +814,9 @@ add(OSB({ key: 'os:target', sub: 'toolchain target for one architecture (the nam
 add(OSB({ key: 'os:config', sub: 'kernel feature flags, log level, panic mode, constants', name: null, once: true,
   tag: () => 'os:config',
   build: () => shapeA('os:config', `features: [serial_log, heap]\nlog_level: info\npanic: halt\ndebug_assertions: true`) }))
-add(OSB({ key: 'os:boot', sub: 'firmware, loader and what the kernel asks the loader for', name: null, once: true,
+add(OSB({ key: 'os:boot', sub: 'firmware, loader and what the kernel asks the loader for (builds today: direct + custom, bios + grub)', name: null, once: true,
   tag: () => 'os:boot',
-  build: () => shapeA('os:boot', `firmware: uefi\nloader: bootloader_crate\nrequests:\n  memory_map: true`) }))
+  build: () => shapeA('os:boot', `firmware: direct\nloader: custom\nstack_size: 64K`) }))
 add(OSB({ key: 'os:memory', sub: 'physical allocator, paging, heap and regions', name: null, once: true,
   tag: () => 'os:memory',
   build: () => shapeA('os:memory', `physical: bitmap\nguard_pages: true`) }))
@@ -843,13 +843,13 @@ add(OSB({ key: 'os:shell', sub: 'built-in shell prompt and builtins', name: null
   build: () => shapeA('os:shell', `prompt: "> "\nbuiltins: [help, echo, halt]\nhistory: true`) }))
 add(OSB({ key: 'os:image', sub: 'output image formats and partitions (written under projects/os/ only)', name: null, once: true,
   tag: () => 'os:image',
-  build: () => shapeA('os:image', `formats: [uefi_disk]\nchecksums: sha256`) }))
+  build: () => shapeA('os:image', `formats: [elf]\nchecksums: sha256`) }))
 add(OSB({ key: 'os:run', sub: 'emulator settings (QEMU): machine, ram, devices, serial', name: null, once: true,
   tag: () => 'os:run',
   build: () => shapeA('os:run', `emulator: qemu\nmachine: q35\nram: 256M\ndisplay: none\nserial: stdio`) }))
 add(OSB({ key: 'os:test', sub: 'a boot test (serial output must match) or a unit test', name: { prompt: 'Test name', def: 'boots' },
   tag: n => `os:test:${n}`,
-  build: ({ name }) => shapeA(`os:test:${name}`, `kind: boot\ntimeout: 10\nexpect: ["boot ok"]\nforbid: ["panic"]`) }))
+  build: ({ name }) => shapeA(`os:test:${name}`, `kind: boot\ntimeout: 20\nexpect: ["boot ok"]\nforbid: ["panic"]\nexit: isa-debug-exit`) }))
 add(OSB({ key: 'os:assets', sub: 'files bundled into the image (folder assets/ next to core.tsx)', name: null, once: true,
   tag: () => 'os:assets',
   build: () => shapeA('os:assets', `include: ["initrd/**"]\ndest: initrd`) }))
@@ -864,7 +864,7 @@ add(OSB({ key: 'os:source', sub: 'one source file in a language (use a variant: 
   build: ({ name, variant, flags }) => {
     const tag = `os:source:${variant}:${name}`
     if (variant === 'rs') return shapeB(tag, `part: kernel${name === 'main' ? '\nentry: true' : ''}`, name === 'main'
-      ? `#![no_std]\n#![no_main]\n\n#[no_mangle]\npub extern "C" fn _start() -> ! {\n    loop {}\n}\n\n#[panic_handler]\nfn panic(_info: &core::panic::PanicInfo) -> ! {\n    loop {}\n}`
+      ? `// The boot code, the serial driver and the panic handler are generated. This file is the kernel entry.\nuse crate::platform::{exit_qemu, halt, QemuExit};\n\n#[no_mangle]\npub extern "C" fn kernel_main() -> ! {\n    kprintln!("boot ok");\n    exit_qemu(QemuExit::Success);\n    halt()\n}`
       : `pub fn init() {}`)
     if (variant === 'asm') return shapeB(tag, `part: boot\narch: x86_64`, osPlaceholder(variant, `${name} assembly`))
     return shapeB(tag, 'part: kernel', osPlaceholder(variant, `${name} source`))
@@ -989,7 +989,7 @@ const TEMPLATES = {
   records: { label: 'Record manager (TUI)', sub: 'meta + term project (tui) + data + table/form screen + keymap + export',
     make: ({ slug }) => [metaBlock(slug, 'Record manager tatemono'), make('term:project', null, { slug, flags: { mode: 'tui' } }), make('term:runtime', null, { slug, variant: 'ts', flags: { tui: true } }), make('term:data', 'items', { slug }), make('term:screen', 'main', { slug, flags: { data: 'items' } }), make('term:keymap', 'main', { slug, flags: { name: 'main' } }), make('term:export')] },
   kernel: { label: 'Kernel (OS)', sub: 'meta + os project (kernel) + target + boot + memory + image + run + boot test + entry source',
-    make: ({ slug }) => [metaBlock(slug, 'Kernel tatemono'), make('os:project', null, { slug, flags: { mode: 'kernel' } }), make('os:target', 'x86_64', { slug }), make('os:boot'), make('os:memory'), make('os:image'), make('os:run'), make('os:test', 'boots', { slug }), make('os:source', 'main', { slug, variant: 'rs' })] },
+    make: ({ slug }) => [metaBlock(slug, 'Kernel tatemono'), make('os:project', null, { slug, flags: { mode: 'kernel' } }), make('os:target', 'x86_64', { slug }), make('os:boot'), make('os:memory'), make('os:driver', 'serial', { slug }), make('os:image'), make('os:run'), make('os:test', 'boots', { slug }), make('os:source', 'main', { slug, variant: 'rs' })] },
   os:     { label: 'Operating system', sub: 'kernel + interrupts, scheduler, syscall, userland program and shell',
     make: ({ slug }) => [metaBlock(slug, 'Operating system tatemono'), make('os:project', null, { slug, flags: { mode: 'os' } }), make('os:target', 'x86_64', { slug }), make('os:boot'), make('os:memory'), make('os:interrupts'), make('os:scheduler'), make('os:syscall', 'write', { slug }), make('os:userland', 'hello', { slug }), make('os:shell'), make('os:image'), make('os:run'), make('os:test', 'boots', { slug }), make('os:source', 'main', { slug, variant: 'rs' }), make('os:source', 'syscalls', { slug, variant: 'rs' }), shapeB('os:source:rs:hello', 'part: user', '#![no_std]\n#![no_main]\n\n#[no_mangle]\npub extern "C" fn main() -> i64 {\n    0\n}')] },
   firmware: { label: 'Firmware (microcontroller)', sub: 'meta + os project (firmware) + arm-cortex-m target + board + image + entry source',
