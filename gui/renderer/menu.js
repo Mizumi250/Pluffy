@@ -12,7 +12,7 @@
   const DESKTOP = ['tauri', 'electron']
   const BACKEND = ['laravel', 'express', 'fastapi', 'spring-boot', 'aspnet', 'go', 'rust']
   const DB = ['sqlite', 'postgresql']
-  const TEMPLATES = ['web', 'crud', 'routes', 'auth', 'native', 'multi', 'lynx', 'files', 'godot', 'unity', 'unreal']
+  const TEMPLATES = ['web', 'crud', 'routes', 'auth', 'native', 'multi', 'lynx', 'files', 'godot', 'unity', 'unreal', 'package']
   const VARIANTS = [['php', 'Laravel (PHP)'], ['ts', 'Express (TypeScript)'], ['py', 'FastAPI (Python)'], ['java', 'Spring Boot (Java)'], ['cs', 'ASP.NET Core (C#)'], ['go', 'Go'], ['rs', 'Rust']]
   const EXPORT_TARGETS = [
     ...WEB.map((s) => ({ v: s, l: `${s}  (web)` })), ...APP.map((s) => ({ v: s, l: `${s}  (app)` })),
@@ -106,6 +106,7 @@
         build: (v) => ['deps', ...(v.action ? [v.action] : []), ...(v.action === 'install' || v.action === 'uninstall' ? [v.stack] : [])],
       },
     },
+    { id: 'deps-package', group: 'stack', icon: 'download', title: 'Package tools', desc: 'Install what Export package needs: tsdown, typescript, tsx and the Python build tools.', cli: 'mizumi deps install package', run: ['deps', 'install', 'package'] },
     { id: 'stack-now', group: 'stack', icon: 'map-pin', title: 'Active stacks', desc: 'The stacks currently in use.', cli: 'mizumi stack', run: ['stack'] },
     { id: 'stacks', group: 'stack', icon: 'layers', title: 'All stacks', desc: 'Every supported stack.', cli: 'mizumi stacks', run: ['stacks'] },
 
@@ -126,6 +127,16 @@
       form: {
         fields: [tatemono(), { id: 'backend', type: 'select', label: 'Backend', optional: true, optionalLabel: '(default)', options: BACKEND }],
         build: (v) => ['openapi', v.t, ...(v.backend ? ['--backend=' + v.backend] : [])],
+      },
+    },
+    {
+      id: 'export-package', group: 'take', icon: 'package', title: 'Export package', desc: 'Build, pack and verify an npm, GitHub Packages, JSR or PyPI package from a tatemono.', cli: 'mizumi export <name> package',
+      form: {
+        fields: [
+          tatemono(), { id: 'registry', type: 'select', label: 'Registry', optional: true, optionalLabel: '(every registry the tatemono lists)', options: [{ v: 'npm', l: 'npm' }, { v: 'github', l: 'GitHub Packages' }, { v: 'jsr', l: 'JSR' }, { v: 'pypi', l: 'PyPI' }] },
+          { id: 'noverify', type: 'check', label: 'Skip verification (build and pack only)' },
+        ],
+        build: (v) => ['export', v.t, 'package', ...(v.registry ? ['--target=' + v.registry] : []), ...(v.noverify ? ['--no-verify'] : [])],
       },
     },
     {
