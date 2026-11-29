@@ -1084,7 +1084,7 @@ nodes:
 /* @arkzen:godot:scene:fighter
 path: res://scenes/fighter.tscn
 root:
-  name: Fighter
+  name: Player
   type: CharacterBody3D
   properties:
     position: [0, 1.0, 12]

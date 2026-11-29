@@ -474,7 +474,8 @@ function buildWorldData(world) {
   const npcSpawnRange = terrain ? Math.min(world.npcs?.spawn_range ?? 14, Math.max(spawnRadius - 4, 1)) : (world.npcs?.spawn_range ?? 14)
   for (let index = 0; index < npcCount; index += 1) {
     const angle = (index / npcCount) * Math.PI * 2
-    const distance = 3 + npcRand() * npcSpawnRange
+    let distance = 3 + npcRand() * npcSpawnRange
+    while (land && distance > 0.5 && !isInterior(Math.cos(angle) * distance, Math.sin(angle) * distance)) distance *= 0.8
     npcs.push({
       index,
       x: Math.cos(angle) * distance,
@@ -985,6 +986,18 @@ func _spawn_ethereane_world() -> void:
 \t\t})
 \t_setup_hud(world)
 
+func _npc_can_stand(point: Vector2) -> bool:
+\tvar mask: Array = _world_data.get("landMask", [])
+\tif mask.is_empty():
+\t\treturn true
+\tvar tile_size := float(_world_data.get("tile_size", 1))
+\tvar column := int(floor(point.x / tile_size + float(_world_data.get("grid_width", 1)) / 2.0))
+\tvar row := int(floor(point.y / tile_size + float(_world_data.get("grid_depth", 1)) / 2.0))
+\tfor offset in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+\t\tif _land_cell(mask, row + offset.y, column + offset.x) != 1:
+\t\t\treturn false
+\treturn true
+
 func _land_cell(mask: Array, row: int, column: int) -> int:
 \tif row < 0 or row >= mask.size():
 \t\treturn 0
@@ -1215,6 +1228,9 @@ func _update_npcs(delta: float) -> void:
 \t\t\tvar next_position: Vector2 = state["position"] + velocity * speed * delta
 \t\t\tnext_position.x = clampf(next_position.x, -half_width, half_width)
 \t\t\tnext_position.y = clampf(next_position.y, -half_depth, half_depth)
+\t\t\tif not _npc_can_stand(next_position):
+\t\t\t\tstate["wander_time"] = 0.0
+\t\t\t\tcontinue
 \t\t\tstate["position"] = next_position
 \t\t\tnpc.position.x = next_position.x
 \t\t\tnpc.position.z = next_position.y
