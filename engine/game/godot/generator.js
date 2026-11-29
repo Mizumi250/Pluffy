@@ -194,6 +194,25 @@ function parseTatemono(source, tatemonoPath) {
       assert(Number.isFinite(prop.size) && prop.size > 0, `World prop "${name}" size must be positive`)
       assert(typeof prop.collision === 'boolean', `World prop "${name}" collision must be true or false`)
       assert(assets.has(prop.texture), `World prop "${name}" references undeclared texture "${prop.texture}"`)
+      if (prop.size_jitter !== undefined) assert(Number.isFinite(prop.size_jitter) && prop.size_jitter >= 0 && prop.size_jitter < 1, `World prop "${name}" size_jitter must be between 0 and 1`)
+      if (prop.light !== undefined) {
+        assert(prop.light && typeof prop.light === 'object' && !Array.isArray(prop.light), `World prop "${name}" light must be a mapping`)
+        if (prop.light.color !== undefined) assert(/^#[0-9a-f]{6}$/i.test(prop.light.color), `World prop "${name}" light.color must be a #RRGGBB color`)
+        for (const key of ['energy', 'range']) {
+          if (prop.light[key] !== undefined) assert(Number.isFinite(prop.light[key]) && prop.light[key] > 0, `World prop "${name}" light.${key} must be positive`)
+        }
+        if (prop.light.max !== undefined) assert(Number.isInteger(prop.light.max) && prop.light.max >= 0 && prop.light.max <= 64, `World prop "${name}" light.max must be an integer from 0 to 64`)
+      }
+    }
+    if (world.terrain !== undefined) {
+      assert(world.terrain && typeof world.terrain === 'object' && !Array.isArray(world.terrain), 'Godot world terrain must be a mapping')
+      assert(world.terrain.mode === 'islands', 'Godot world terrain.mode must be "islands"')
+      for (const key of ['count', 'min_radius', 'max_radius', 'spawn_radius', 'gap', 'bridge_width', 'depth_layers']) {
+        if (world.terrain[key] !== undefined) assert(Number.isFinite(world.terrain[key]) && world.terrain[key] > 0, `Godot world terrain.${key} must be a positive number`)
+      }
+    }
+    if (world.npcs.names !== undefined) {
+      assert(Array.isArray(world.npcs.names) && world.npcs.names.every(name => typeof name === 'string'), 'Godot world npcs.names must be a list of strings')
     }
     const visuals = world.visuals ?? {}
     assert(visuals && typeof visuals === 'object' && !Array.isArray(visuals), 'Godot world visuals must be a mapping')
@@ -322,37 +341,137 @@ function walkNodeConfigs(scene, visit) {
 function buildWorldData(world) {
   if (!world || Object.keys(world).length === 0) return null
   const tileSize = world.tile_size
-  const worldWidth = world.grid_width * tileSize
-  const worldDepth = world.grid_depth * tileSize
+  const columns = world.grid_width
+  const rows = world.grid_depth
+  const worldWidth = columns * tileSize
+  const worldDepth = rows * tileSize
   const halfWidth = worldWidth / 2 - world.world_margin
   const halfDepth = worldDepth / 2 - world.world_margin
-  let seed = world.seed
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) & 0xffffffff
-    return (seed >>> 0) / 0xffffffff
+  const lcg = start => {
+    let state = start
+    return () => {
+      state = (state * 1664525 + 1013904223) & 0xffffffff
+      return (state >>> 0) / 0xffffffff
+    }
   }
+  const rand = lcg(world.seed)
+
+  // Optional floating-island terrain: a mask of land cells (1 grass, 2 stone bridge) plus how many
+  // stone layers hang under each cell, so every island ends in a rocky cone instead of a flat slab.
+  const terrain = world.terrain?.mode === 'islands' ? world.terrain : null
+  let landMask = null
+  let landDepth = null
+  let land = null
+  let spawnRadius = 0
+  if (terrain) {
+    const terrainRand = lcg(world.seed + 7)
+    spawnRadius = terrain.spawn_radius ?? 9
+    const islands = [{ x: 0, z: 0, r: spawnRadius }]
+    const wanted = terrain.count ?? 8
+    const minRadius = terrain.min_radius ?? 5
+    const maxRadius = terrain.max_radius ?? 9
+    const gap = terrain.gap ?? 5
+    for (let attempt = 0; attempt < 2000 && islands.length < wanted; attempt += 1) {
+      const radius = minRadius + terrainRand() * (maxRadius - minRadius)
+      const x = -halfWidth + radius + terrainRand() * Math.max(halfWidth * 2 - radius * 2, 0)
+      const z = -halfDepth + radius + terrainRand() * Math.max(halfDepth * 2 - radius * 2, 0)
+      if (islands.every(other => Math.hypot(other.x - x, other.z - z) > other.r + radius + gap)) islands.push({ x, z, r: radius })
+    }
+    land = Array.from({ length: rows }, () => new Array(columns).fill(0))
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        const x = (column - columns / 2) * tileSize + tileSize / 2
+        const z = (row - rows / 2) * tileSize + tileSize / 2
+        const wobble = 0.14 * Math.sin(x * 0.7 + z * 0.45) + 0.1 * Math.sin(z * 0.9 - x * 0.35) + 0.06 * Math.sin(x * 1.9 + z * 1.3)
+        if (islands.some(island => Math.hypot(x - island.x, z - island.z) < island.r * (1 + wobble))) land[row][column] = 1
+      }
+    }
+    if (terrain.bridges !== false) {
+      const bridgeRadius = ((terrain.bridge_width ?? 2) * tileSize) / 2
+      for (let index = 1; index < islands.length; index += 1) {
+        const from = islands[index]
+        let nearest = islands[0]
+        for (let other = 0; other < index; other += 1) {
+          if (Math.hypot(islands[other].x - from.x, islands[other].z - from.z) < Math.hypot(nearest.x - from.x, nearest.z - from.z)) nearest = islands[other]
+        }
+        const length = Math.hypot(nearest.x - from.x, nearest.z - from.z)
+        const steps = Math.ceil(length / (tileSize * 0.5))
+        for (let step = 0; step <= steps; step += 1) {
+          const px = from.x + ((nearest.x - from.x) * step) / steps
+          const pz = from.z + ((nearest.z - from.z) * step) / steps
+          for (let row = 0; row < rows; row += 1) {
+            for (let column = 0; column < columns; column += 1) {
+              const x = (column - columns / 2) * tileSize + tileSize / 2
+              const z = (row - rows / 2) * tileSize + tileSize / 2
+              if (land[row][column] === 0 && Math.hypot(x - px, z - pz) <= bridgeRadius) land[row][column] = 2
+            }
+          }
+        }
+      }
+    }
+    // distance (in tiles) from every land cell to the nearest void, used for the hanging rock layers
+    const distance = land.map(line => line.map(cell => (cell === 0 ? 0 : Infinity)))
+    const at = (row, column) => (row < 0 || row >= rows || column < 0 || column >= columns ? 0 : distance[row][column])
+    for (let pass = 0; pass < 12; pass += 1) {
+      for (let row = 0; row < rows; row += 1) {
+        for (let column = 0; column < columns; column += 1) {
+          if (land[row][column] === 0) continue
+          const lowest = Math.min(at(row - 1, column), at(row + 1, column), at(row, column - 1), at(row, column + 1))
+          distance[row][column] = Math.min(distance[row][column], lowest + 1)
+        }
+      }
+    }
+    const maxLayers = terrain.depth_layers ?? 4
+    landMask = land.map(line => line.join(''))
+    landDepth = land.map((line, row) => line.map((cell, column) => (cell === 1 ? Math.min(maxLayers, Math.max(distance[row][column] - 1, 0)) : 0)).join(''))
+  }
+  const isInterior = (x, z) => {
+    if (!land) return true
+    const column = Math.floor(x / tileSize + columns / 2)
+    const row = Math.floor(z / tileSize + rows / 2)
+    for (const [dr, dc] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if ((land[row + dr]?.[column + dc] ?? 0) !== 1) return false
+    }
+    return true
+  }
+
   const props = []
   for (const [type, definition] of Object.entries(world.props ?? {})) {
+    let lights = 0
     for (let index = 0; index < definition.count; index += 1) {
-      props.push({
+      let x = -halfWidth + rand() * halfWidth * 2
+      let z = -halfDepth + rand() * halfDepth * 2
+      if (land) {
+        let tries = 0
+        while (!isInterior(x, z) && tries < 60) {
+          x = -halfWidth + rand() * halfWidth * 2
+          z = -halfDepth + rand() * halfDepth * 2
+          tries += 1
+        }
+        if (!isInterior(x, z)) continue
+        if (Math.hypot(x, z) < 1.6) continue
+      }
+      const jitter = definition.size_jitter ? 1 + (rand() * 2 - 1) * definition.size_jitter : 1
+      const prop = {
         type,
         texture: definition.texture,
-        x: -halfWidth + rand() * halfWidth * 2,
-        z: -halfDepth + rand() * halfDepth * 2,
-        size: definition.size,
+        x,
+        z,
+        size: definition.size * jitter,
         collision: definition.collision,
         radius: definition.collision_radius,
-      })
+      }
+      if (definition.light && lights < (definition.light.max ?? 24)) {
+        prop.light = { color: definition.light.color ?? '#ffffff', energy: definition.light.energy ?? 1, range: definition.light.range ?? 4 }
+        lights += 1
+      }
+      props.push(prop)
     }
   }
   const npcs = []
-  let npcSeed = world.seed + 1
-  const npcRand = () => {
-    npcSeed = (npcSeed * 1664525 + 1013904223) & 0xffffffff
-    return (npcSeed >>> 0) / 0xffffffff
-  }
+  const npcRand = lcg(world.seed + 1)
   const npcCount = world.npcs?.count ?? 0
-  const npcSpawnRange = world.npcs?.spawn_range ?? 14
+  const npcSpawnRange = terrain ? Math.min(world.npcs?.spawn_range ?? 14, Math.max(spawnRadius - 4, 1)) : (world.npcs?.spawn_range ?? 14)
   for (let index = 0; index < npcCount; index += 1) {
     const angle = (index / npcCount) * Math.PI * 2
     const distance = 3 + npcRand() * npcSpawnRange
@@ -372,6 +491,7 @@ function buildWorldData(world) {
     props,
     npcs,
     npcSettings: world.npcs ?? {},
+    ...(landMask ? { landMask, landDepth } : {}),
   }
 }
 
@@ -602,6 +722,7 @@ func _process(delta: float) -> void:
 \t_update_npcs(delta)
 \t_update_interaction()
 \t_update_minimap()
+\t_respawn_if_fallen()
 ${multiplayer ? `func configure_network_host() -> void:
 \tvar player := get_node_or_null(PLAYER_NODE_NAME)
 \tif player == null:
@@ -638,6 +759,8 @@ func restore_singleplayer_after_network_error() -> void:
 \t\tif player.has_method("configure_singleplayer"):
 \t\t\tplayer.configure_singleplayer()
 \t\tplayer.visible = true
+\t\tplayer.set_physics_process(true)
+\t\t_set_network_camera_target(player)
 \t\tplayer.set_physics_process(true)
 \t\t_set_network_camera_target(player)
 
@@ -735,8 +858,16 @@ func _set_network_status(message: String) -> void:
 ` : ''}
 func _get_game_player() -> Node3D:
 \tif NETWORK_ENABLED and multiplayer.has_multiplayer_peer():
-\t\treturn get_node_or_null("Player_%d" % multiplayer.get_unique_id()) as Node3D
-\treturn get_node_or_null(PLAYER_NODE_NAME if NETWORK_ENABLED else "Player") as Node3D
+\t\tvar networked := get_node_or_null("Player_%d" % multiplayer.get_unique_id()) as Node3D
+\t\tif networked != null:
+\t\t\treturn networked
+\tvar named := get_node_or_null(PLAYER_NODE_NAME if NETWORK_ENABLED else "Player") as Node3D
+\tif named != null:
+\t\treturn named
+\tfor child in get_children():
+\t\tif child is CharacterBody3D:
+\t\t\treturn child as Node3D
+\treturn null
 
 func _setup_input() -> void:
 \tvar actions: Dictionary = JSON.parse_string(INPUT_JSON)
@@ -764,30 +895,49 @@ func _spawn_ethereane_world() -> void:
 \tvar block_height := float(world.get("block_height", 0.6))
 \tvar grass_meshes: Array[Vector3] = []
 \tvar plain_meshes: Array[Vector3] = []
-\tfor row in range(grid_depth):
-\t\tfor column in range(grid_width):
-\t\t\tvar large := sin(column * 0.13 + row * 0.17) * cos(column * 0.07 - row * 0.11)
-\t\t\tvar medium := sin(column * 0.31 + row * 0.29) * 0.4
-\t\t\tvar small := sin(column * 0.61 + row * 0.53) * 0.2
-\t\t\tvar noise := large + medium + small
-\t\t\tvar x := (column - grid_width / 2.0) * tile_size + tile_size / 2.0
-\t\t\tvar z := (row - grid_depth / 2.0) * tile_size + tile_size / 2.0
-\t\t\tif noise > 0:
-\t\t\t\tplain_meshes.append(Vector3(x, -block_height / 2.0, z))
-\t\t\telse:
-\t\t\t\tgrass_meshes.append(Vector3(x, -block_height / 2.0, z))
-\t_create_tiled_ground("GrassBlocks", grass_meshes, tile_size, block_height, assets.get("ground", ""), assets.get("plain_ground", ""), false)
-\t_create_tiled_ground("PlainGrassBlocks", plain_meshes, tile_size, block_height, assets.get("plain_ground", ""), assets.get("plain_ground", ""), true)
-\tvar collision_body := StaticBody3D.new()
-\tcollision_body.name = "WorldCollision"
-\tadd_child(collision_body)
-\tvar collision := CollisionShape3D.new()
-\tcollision.name = "GroundCollision"
-\tvar collision_shape := BoxShape3D.new()
-\tcollision_shape.size = Vector3(float(world.get("worldWidth", 100)), 0.2, float(world.get("worldDepth", 64)))
-\tcollision.shape = collision_shape
-\tcollision.position.y = -0.1
-\tcollision_body.add_child(collision)
+\tvar land_mask: Array = world.get("landMask", [])
+\tvar land_depth: Array = world.get("landDepth", [])
+\tvar islands_mode := not land_mask.is_empty()
+\tif bool(world.get("ground", true)):
+\t\tfor row in range(grid_depth):
+\t\t\tfor column in range(grid_width):
+\t\t\t\tvar x := (column - grid_width / 2.0) * tile_size + tile_size / 2.0
+\t\t\t\tvar z := (row - grid_depth / 2.0) * tile_size + tile_size / 2.0
+\t\t\t\tif islands_mode:
+\t\t\t\t\tvar cell := _land_cell(land_mask, row, column)
+\t\t\t\t\tif cell == 0:
+\t\t\t\t\t\tcontinue
+\t\t\t\t\tvar rim := cell == 2 or _land_cell(land_mask, row - 1, column) == 0 or _land_cell(land_mask, row + 1, column) == 0 or _land_cell(land_mask, row, column - 1) == 0 or _land_cell(land_mask, row, column + 1) == 0
+\t\t\t\t\tif rim:
+\t\t\t\t\t\tplain_meshes.append(Vector3(x, -block_height / 2.0, z))
+\t\t\t\t\telse:
+\t\t\t\t\t\tgrass_meshes.append(Vector3(x, -block_height / 2.0, z))
+\t\t\t\t\tfor layer in range(1, _land_cell(land_depth, row, column) + 1):
+\t\t\t\t\t\tplain_meshes.append(Vector3(x, -block_height * (layer + 0.5), z))
+\t\t\t\t\tcontinue
+\t\t\t\tvar large := sin(column * 0.13 + row * 0.17) * cos(column * 0.07 - row * 0.11)
+\t\t\t\tvar medium := sin(column * 0.31 + row * 0.29) * 0.4
+\t\t\t\tvar small := sin(column * 0.61 + row * 0.53) * 0.2
+\t\t\t\tvar noise := large + medium + small
+\t\t\t\tif noise > 0:
+\t\t\t\t\tplain_meshes.append(Vector3(x, -block_height / 2.0, z))
+\t\t\t\telse:
+\t\t\t\t\tgrass_meshes.append(Vector3(x, -block_height / 2.0, z))
+\t\t_create_tiled_ground("GrassBlocks", grass_meshes, tile_size, block_height, assets.get("ground", ""), assets.get("plain_ground", ""), false)
+\t\t_create_tiled_ground("PlainGrassBlocks", plain_meshes, tile_size, block_height, assets.get("plain_ground", ""), assets.get("plain_ground", ""), true)
+\t\tvar collision_body := StaticBody3D.new()
+\t\tcollision_body.name = "WorldCollision"
+\t\tadd_child(collision_body)
+\t\tif islands_mode:
+\t\t\t_create_island_collision(collision_body, land_mask, grid_width, grid_depth, tile_size, block_height)
+\t\telse:
+\t\t\tvar collision := CollisionShape3D.new()
+\t\t\tcollision.name = "GroundCollision"
+\t\t\tvar collision_shape := BoxShape3D.new()
+\t\t\tcollision_shape.size = Vector3(float(world.get("worldWidth", 100)), 0.2, float(world.get("worldDepth", 64)))
+\t\t\tcollision.shape = collision_shape
+\t\t\tcollision.position.y = -0.1
+\t\t\tcollision_body.add_child(collision)
 \tvar prop_nodes := Node3D.new()
 \tprop_nodes.name = "WorldProps"
 \tadd_child(prop_nodes)
@@ -803,6 +953,16 @@ func _spawn_ethereane_world() -> void:
 \t\tprop.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 \t\tprop.position = Vector3(float(prop_variant.get("x", 0)), float(prop_variant.get("size", 0.85)) / 2.0, float(prop_variant.get("z", 0)))
 \t\tprop_nodes.add_child(prop)
+\t\tif prop_variant.has("light"):
+\t\t\tvar light_config: Dictionary = prop_variant["light"]
+\t\t\tvar light := OmniLight3D.new()
+\t\t\tlight.light_color = Color(str(light_config.get("color", "#ffffff")))
+\t\t\tlight.light_energy = float(light_config.get("energy", 1.0))
+\t\t\tlight.omni_range = float(light_config.get("range", 4.0))
+\t\t\tlight.omni_attenuation = 1.3
+\t\t\tlight.shadow_enabled = false
+\t\t\tlight.position = Vector3(float(prop_variant.get("x", 0)), float(prop_variant.get("size", 0.85)) * 0.7, float(prop_variant.get("z", 0)))
+\t\t\tprop_nodes.add_child(light)
 \tvar npc_nodes := Node3D.new()
 \tnpc_nodes.name = "NPCs"
 \tadd_child(npc_nodes)
@@ -811,6 +971,9 @@ func _spawn_ethereane_world() -> void:
 \t\tnpc.name = "NPC_" + str(int(npc_variant.get("index", 0)))
 \t\tnpc.position = Vector3(float(npc_variant.get("x", 0)), 0.75, float(npc_variant.get("z", 0)))
 \t\t_create_world_character(npc, assets.get("player_sheet", ""))
+\t\tvar npc_settings: Dictionary = world.get("npcSettings", {})
+\t\tif bool(npc_settings.get("tint", false)):
+\t\t\tnpc.modulate = Color.from_hsv(fmod(float(npc_variant.get("index", 0)) * 0.173, 1.0), 0.32, 1.0)
 \t\tnpc_nodes.add_child(npc)
 \t\t_npc_states.append({
 \t\t\t"node": npc,
@@ -821,6 +984,65 @@ func _spawn_ethereane_world() -> void:
 \t\t\t"direction": "down",
 \t\t})
 \t_setup_hud(world)
+
+func _land_cell(mask: Array, row: int, column: int) -> int:
+\tif row < 0 or row >= mask.size():
+\t\treturn 0
+\tvar line: String = mask[row]
+\tif column < 0 or column >= line.length():
+\t\treturn 0
+\treturn int(line[column])
+
+func _create_island_collision(body: StaticBody3D, mask: Array, grid_width: int, grid_depth: int, tile_size: float, block_height: float) -> void:
+\tfor row in range(grid_depth):
+\t\tvar run_start := -1
+\t\tfor column in range(grid_width + 1):
+\t\t\tvar solid := column < grid_width and _land_cell(mask, row, column) > 0
+\t\t\tif solid and run_start < 0:
+\t\t\t\trun_start = column
+\t\t\telif not solid and run_start >= 0:
+\t\t\t\tvar run_length := column - run_start
+\t\t\t\tvar run_shape := BoxShape3D.new()
+\t\t\t\trun_shape.size = Vector3(run_length * tile_size, block_height, tile_size)
+\t\t\t\tvar run_collision := CollisionShape3D.new()
+\t\t\t\trun_collision.shape = run_shape
+\t\t\t\trun_collision.position = Vector3(((run_start + run_length / 2.0) - grid_width / 2.0) * tile_size, -block_height / 2.0, (row - grid_depth / 2.0 + 0.5) * tile_size)
+\t\t\t\tbody.add_child(run_collision)
+\t\t\t\trun_start = -1
+
+func _draw_minimap_land(map: Control, world: Dictionary) -> void:
+\tvar mask: Array = world.get("landMask", [])
+\tvar width := int(world.get("grid_width", 1))
+\tvar depth := int(world.get("grid_depth", 1))
+\tvar image := Image.create(width, depth, false, Image.FORMAT_RGBA8)
+\tfor row in range(depth):
+\t\tfor column in range(width):
+\t\t\tvar cell := _land_cell(mask, row, column)
+\t\t\tvar color := Color(0.0, 0.0, 0.0, 0.0)
+\t\t\tif cell == 1:
+\t\t\t\tcolor = Color("#8fd16a")
+\t\t\telif cell == 2:
+\t\t\t\tcolor = Color("#d8cfbd")
+\t\t\timage.set_pixel(column, row, color)
+\tvar land_rect := TextureRect.new()
+\tland_rect.texture = ImageTexture.create_from_image(image)
+\tland_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+\tland_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+\tland_rect.stretch_mode = TextureRect.STRETCH_SCALE
+\tland_rect.position = Vector2(4, 4)
+\tland_rect.size = Vector2(88, 52)
+\tland_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+\tmap.add_child(land_rect)
+
+func _respawn_if_fallen() -> void:
+\tvar mask: Array = _world_data.get("landMask", [])
+\tif mask.is_empty():
+\t\treturn
+\tvar player := _get_game_player()
+\tif player != null and player.global_position.y < -18.0:
+\t\tplayer.global_position = Vector3(0.0, 1.0, 0.0)
+\t\tif player is CharacterBody3D:
+\t\t\t(player as CharacterBody3D).velocity = Vector3.ZERO
 
 func _create_sky(world: Dictionary, assets: Dictionary) -> Sky:
 \tvar visuals: Dictionary = world.get("visuals", {})
@@ -866,23 +1088,26 @@ func _setup_hud(world: Dictionary) -> void:
 \tvar layer := CanvasLayer.new()
 \tlayer.name = "GameHUD"
 \tadd_child(layer)
-\tvar map := Control.new()
-\tmap.name = "Minimap"
-\tmap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-\tmap.offset_left = -108.0
-\tmap.offset_right = -12.0
-\tmap.offset_top = 12.0
-\tmap.offset_bottom = 72.0
-\tmap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-\tlayer.add_child(map)
-\t_minimap = map
-\tvar map_background := ColorRect.new()
-\tmap_background.color = Color(0.035, 0.09, 0.055, 0.82)
-\tmap_background.size = Vector2(96, 60)
-\tmap.add_child(map_background)
-\t_player_marker = _create_map_marker(map, Color("#ffffff"), Vector2(5, 5))
-\tfor _npc in world.get("npcs", []):
-\t\t_npc_markers.append(_create_map_marker(map, Color("#ffc85a"), Vector2(3, 3)))
+\tif bool(world.get("minimap", true)):
+\t\tvar map := Control.new()
+\t\tmap.name = "Minimap"
+\t\tmap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+\t\tmap.offset_left = -108.0
+\t\tmap.offset_right = -12.0
+\t\tmap.offset_top = 12.0
+\t\tmap.offset_bottom = 72.0
+\t\tmap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+\t\tlayer.add_child(map)
+\t\t_minimap = map
+\t\tvar map_background := ColorRect.new()
+\t\tmap_background.color = Color(0.035, 0.09, 0.055, 0.82)
+\t\tmap_background.size = Vector2(96, 60)
+\t\tmap.add_child(map_background)
+\t\tif not world.get("landMask", []).is_empty():
+\t\t\t_draw_minimap_land(map, world)
+\t\t_player_marker = _create_map_marker(map, Color("#ffffff"), Vector2(5, 5))
+\t\tfor _npc in world.get("npcs", []):
+\t\t\t_npc_markers.append(_create_map_marker(map, Color("#ffc85a"), Vector2(3, 3)))
 \t_dialogue_prompt = Label.new()
 \t_dialogue_prompt.text = ""
 \t_dialogue_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1053,7 +1278,12 @@ func _update_interaction() -> void:
 \t\t\t_dialogue_panel.visible = true
 \t\t\t_dialogue_prompt.visible = false
 \t\t\t_dialogue_line = 0
-\t\t\t_dialogue_name.text = "Wanderer %02d" % int(nearest["node"].name.trim_prefix("NPC_"))
+\t\t\tvar npc_names: Array = npc_config.get("names", [])
+\t\t\tvar npc_index := int(nearest["node"].name.trim_prefix("NPC_"))
+\t\t\tif npc_names.is_empty():
+\t\t\t\t_dialogue_name.text = "Wanderer %02d" % npc_index
+\t\t\telse:
+\t\t\t\t_dialogue_name.text = str(npc_names[npc_index % npc_names.size()])
 \t\t\tvar talking_player := _get_game_player()
 \t\t\tif talking_player != null:
 \t\t\t\ttalking_player.set_physics_process(false)
@@ -1245,6 +1475,14 @@ func _apply_material(node: Node, config: Dictionary) -> void:
 \t\tmaterial.albedo_color = Color(0.24, 0.43, 0.20)
 \tif config.get("uv_scale") is Array and config.uv_scale.size() == 3:
 \t\tmaterial.uv1_scale = Vector3(config.uv_scale[0], config.uv_scale[1], config.uv_scale[2])
+\tif config.has("color"):
+\t\tmaterial.albedo_color = Color(str(config["color"]))
+\tmaterial.roughness = float(config.get("roughness", material.roughness))
+\tmaterial.metallic = float(config.get("metallic", 0.0))
+\tif config.has("emission"):
+\t\tmaterial.emission_enabled = true
+\t\tmaterial.emission = Color(str(config["emission"]))
+\t\tmaterial.emission_energy_multiplier = float(config.get("emission_energy", 1.5))
 \tmaterial.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 \tnode.material_override = material
 
@@ -1618,9 +1856,43 @@ func _create_component(config: Dictionary, parent: Node) -> Node:
 \t\t\tcomponent.shape = shape
 \telif component is AnimatedSprite3D:
 \t\t_setup_sprite(component, config)
+\telif component is MeshInstance3D:
+\t\t_setup_mesh_component(component, config)
 \tfor child in config.get("children", []):
 \t\t_create_component(child, component)
 \treturn component
+
+func _setup_mesh_component(component: MeshInstance3D, config: Dictionary) -> void:
+\tvar mesh_config: Dictionary = config.get("mesh", {})
+\tif not mesh_config.is_empty():
+\t\tvar mesh := ClassDB.instantiate(str(mesh_config.get("type", ""))) as Mesh
+\t\tif mesh == null:
+\t\t\tpush_error("Unable to create player mesh: " + str(mesh_config.get("type")))
+\t\t\treturn
+\t\tvar mesh_properties: Array = []
+\t\tfor property_info in mesh.get_property_list():
+\t\t\tmesh_properties.append(str(property_info["name"]))
+\t\tfor key in mesh_config:
+\t\t\tif key == "type" or not mesh_properties.has(str(key)):
+\t\t\t\tcontinue
+\t\t\tvar value = mesh_config[key]
+\t\t\tif key == "size" and value is Array and value.size() == 2:
+\t\t\t\tvalue = Vector2(value[0], value[1])
+\t\t\telif key == "size" and value is Array and value.size() == 3:
+\t\t\t\tvalue = Vector3(value[0], value[1], value[2])
+\t\t\tmesh.set(str(key), value)
+\t\tcomponent.mesh = mesh
+\tvar material_config: Dictionary = config.get("material", {})
+\tif not material_config.is_empty():
+\t\tvar material := StandardMaterial3D.new()
+\t\tmaterial.albedo_color = Color(str(material_config.get("color", "#cccccc")))
+\t\tmaterial.roughness = float(material_config.get("roughness", 0.6))
+\t\tmaterial.metallic = float(material_config.get("metallic", 0.0))
+\t\tif material_config.has("emission"):
+\t\t\tmaterial.emission_enabled = true
+\t\t\tmaterial.emission = Color(str(material_config["emission"]))
+\t\t\tmaterial.emission_energy_multiplier = float(material_config.get("emission_energy", 1.5))
+\t\tcomponent.material_override = material
 
 func _setup_sprite(component: AnimatedSprite3D, config: Dictionary) -> void:
 \tvar assets: Dictionary = JSON.parse_string(ASSETS_JSON)
@@ -1813,6 +2085,14 @@ func join_game(address: String) -> void:
 \tif scene != null and scene.has_method("prepare_network_client"):
 \t\tscene.prepare_network_client()
 \tstatus_changed.emit("Connecting to %s:%d..." % [host, PORT])
+\tget_tree().create_timer(5.0).timeout.connect(_on_join_timeout.bind(_peer))
+
+func _on_join_timeout(attempt: ENetMultiplayerPeer) -> void:
+\tif attempt == null or attempt != _peer:
+\t\treturn
+\tif attempt.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTING:
+\t\tleave_game(false)
+\t\tstatus_changed.emit("No host found at that address. Back to single-player.")
 
 func leave_game(show_status: bool = true) -> void:
 \tvar scene := get_tree().current_scene
