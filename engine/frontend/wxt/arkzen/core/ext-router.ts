@@ -12,12 +12,13 @@
 // The output for tatemonos/ext-tab-notes must stay identical to reference/ext-tab-notes/.
 //
 // Emits: ext:project, ext:popup, ext:sidepanel, ext:background, ext:page, ext:content, ext:script,
-// ext:commands, ext:menus and ext:export (Chrome and Firefox, Manifest V3).
+// ext:commands, ext:menus and ext:export (Chrome and Firefox, Manifest V3). With backend blocks it also writes the
+// API base URL into the build and adds the host permission for it.
 // ext:rules and ext:locale are reported in `warnings` and not emitted yet.
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { ParsedTatemono, ArkzenExt, ArkzenExtNamedCodeBlock } from '../types'
-import type { ExtMenuItem } from '../runtime/ext'
+import type { ExtMenuItem } from '../runtime/ext-lite'
 
 export interface EmittedFile {
   path:      string    // relative to the stack folder
@@ -36,6 +37,7 @@ export interface ExtEmit {
   browsers:   string[]
   zip:        boolean
   sourcesZip: boolean              // also zip the sources (Firefox reviewers ask for them)
+  apiBase:    string | null        // backend base URL the build talks to (ext.api, ext.auth)
   warnings:   string[]
 }
 
@@ -100,6 +102,42 @@ export function hoistImports(body: string): { imports: string[]; rest: string } 
   }
   return { imports, rest: rest.join('\n') }
 }
+
+/** True when the code uses the `ext` object (ext.api, ext.auth, ext.storage, ...). A property named ext does not count. */
+export function usesExt(code: string): boolean {
+  return /(^|[^.\w$])ext\./.test(code)
+}
+
+/** Parts of `ext` that need the full runtime (React, zustand, the auth store). commands and menus do not. */
+function needsFullExt(code: string): boolean {
+  return [...code.matchAll(/(?:^|[^.\w$])ext\.(\w+)/g)].some(m => m[1] !== 'commands' && m[1] !== 'menus')
+}
+
+/** The import line for `ext`: the light module when the code only handles commands and menus. */
+function extImport(code: string): string {
+  return `import { ext } from '@/arkzen/runtime/${needsFullExt(code) ? 'ext' : 'ext-lite'}'`
+}
+
+/** `ext` works without an import. Adds it when the code uses it and does not import its own `ext`. */
+function withExtImport(code: string): string {
+  if (!usesExt(code)) return code
+  if (hoistImports(code).imports.some(i => /\bext\b/.test(i))) return code
+  return `${extImport(code)}\n${code}`
+}
+
+// Code that reads or writes the login token needs the "storage" permission (the token lives in extension storage).
+const USES_STORAGE = /\bext\.(auth|storage|api)\b|stores\/authStore|useAuthStore|arkzenFetch|arkzenGet|useQuery|useMutation/
+
+// Data types Firefox accepts in firefox.data_collection_permissions (from Mozilla's manifest schema, which the
+// add-on linter enforces). WXT's own types accept any string, so a wrong name would only fail at upload.
+const FIREFOX_DATA_TYPES = [
+  'authenticationInfo', 'bookmarksInfo', 'browsingActivity', 'financialAndPaymentInfo', 'healthInfo', 'locationInfo',
+  'personalCommunications', 'personallyIdentifyingInfo', 'searchTerms', 'websiteActivity', 'websiteContent',
+]
+const FIREFOX_REQUIRED_TYPES = [...FIREFOX_DATA_TYPES, 'none']
+const FIREFOX_OPTIONAL_TYPES = [...FIREFOX_DATA_TYPES, 'technicalAndInteraction']
+
+const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i
 
 function deepMerge(base: Obj, extra: Obj): Obj {
   for (const [key, value] of Object.entries(extra)) {
@@ -183,7 +221,7 @@ function surfaceFiles(dir: string, component: string, title: string, body: strin
   return [
     { path: `entrypoints/${dir}/index.html`,        content: indexHtml(title, opts.meta) },
     { path: `entrypoints/${dir}/main.tsx`,          content: mainTsx(component) },
-    { path: `entrypoints/${dir}/${component}.tsx`,  content: `${body}\n` },
+    { path: `entrypoints/${dir}/${component}.tsx`,  content: `${withExtImport(body)}\n` },
     { path: `entrypoints/${dir}/style.css`,         content: styleCss(opts.size, { scripts: opts.scripts }) },
   ]
 }
@@ -198,15 +236,20 @@ function backgroundTs(body: string, type: string, gen: BackgroundGen = { names: 
   if (/^export\s/m.test(rest)) {
     throw new ExtEmitError('@arkzen:ext:background cannot use `export`. Its code runs inside the service worker entry, so write plain statements.')
   }
-  // `ext` (ext.commands.on, ext.menus.on) is available without an import, unless the author already imports one
+  // `ext` (ext.commands.on, ext.menus.on, ext.api, ...) is available without an import, unless the author already
+  // imports one. The generated helpers always come from the light module. `ext` comes from there too when the code
+  // only handles commands and menus, so a plain background does not carry React and the auth store.
   const names = [...gen.names]
-  if (!imports.some(i => /\bext\b/.test(i)) && /(^|[^.\w$])ext\./.test(rest)) names.unshift('ext')
+  const wantsExt = !imports.some(i => /\bext\b/.test(i)) && usesExt(rest)
+  const fullExt  = wantsExt && needsFullExt(rest)
+  if (wantsExt && !fullExt) names.unshift('ext')
 
   const generated = gen.calls.length ? indent(gen.calls.join('\n'), 4) : ''
   const author    = rest.trim() ? indent(rest.trim(), 4) : ''
   return [
     `import { defineBackground } from 'wxt/utils/define-background'`,
-    ...(names.length ? [`import { ${names.join(', ')} } from '@/arkzen/runtime/ext'`] : []),
+    ...(names.length ? [`import { ${names.join(', ')} } from '@/arkzen/runtime/ext-lite'`] : []),
+    ...(fullExt ? [`import { ext } from '@/arkzen/runtime/ext'`] : []),
     ...imports,
     '',
     'export default defineBackground({',
@@ -256,10 +299,12 @@ function contentFiles(slug: string, block: ArkzenExtNamedCodeBlock, styles: Map<
   if (h.mode === 'script') {
     const { imports, rest } = hoistImports(block.raw)
     if (/^export\s/m.test(rest)) throw new ExtEmitError(`${label} cannot use \`export\`. In mode: script the body runs inside main(ctx), where \`ctx\` is the content script context.`)
+    const extLine = usesExt(rest) && !imports.some(i => /\bext\b/.test(i)) ? [extImport(rest)] : []
     return [{
       path: `${dir}/index.ts`,
       content: [
         `import { defineContentScript } from 'wxt/utils/define-content-script'`,
+        ...extLine,
         ...imports,
         '',
         'export default defineContentScript({',
@@ -337,7 +382,7 @@ function contentFiles(slug: string, block: ArkzenExtNamedCodeBlock, styles: Map<
 
   return [
     { path: `${dir}/index.tsx`, content: index },
-    { path: `${dir}/App.tsx`,   content: `${block.raw}\n` },
+    { path: `${dir}/App.tsx`,   content: `${withExtImport(block.raw)}\n` },
     { path: `${dir}/style.css`, content: styleCss(undefined, { scripts, extra, preflight: shadow }) },
   ]
 }
@@ -388,7 +433,11 @@ function pageDir(page: ArkzenExtNamedCodeBlock): string {
 
 // ── the emitter ───────────────────────────────────────────────────────
 
-export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string }): ExtEmit {
+/**
+ * opts.assetsDir  tatemonos/<name>/assets (icons)
+ * opts.apiUrl     backend base URL that overrides ext:project api (the --api-url flag of the export)
+ */
+export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string; apiUrl?: string }): ExtEmit {
   const ext = parsed.ext
   if (!ext) throw new ExtEmitError('This tatemono has no @arkzen:ext blocks.')
   if (!isObj(ext.project?.data)) throw new ExtEmitError('@arkzen:ext:project is required.')
@@ -439,12 +488,45 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string 
   }
   if (project.minimum_chrome_version !== undefined) manifest.minimum_chrome_version = String(project.minimum_chrome_version)
 
+  // ── backend ─────────────────────────────────
+  // The extension reaches the backend at an absolute URL. Order: --api-url of the export, api.base_url,
+  // api.dev_base_url, and http://localhost:8000 when the tatemono has backend blocks but no api settings.
+  const apiSettings  = isObj(project.api) ? project.api : {}
+  const hasBackend   = parsed.databases.length > 0 || parsed.apis.length > 0
+  const text         = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined)
+  let apiBase = text(opts.apiUrl) ?? text(apiSettings.base_url) ?? text(apiSettings.dev_base_url)
+  if (!apiBase && hasBackend) {
+    apiBase = 'http://localhost:8000'
+    warnings.push('The tatemono has backend blocks but @arkzen:ext:project has no api settings, so the extension will call http://localhost:8000. Set api.base_url (or pass --api-url when exporting).')
+  }
+  let apiOrigin: string | undefined
+  if (apiBase) {
+    let url: URL
+    try { url = new URL(apiBase) } catch { throw new ExtEmitError(`The API base URL "${apiBase}" is not a valid URL.`) }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new ExtEmitError(`The API base URL "${apiBase}" must start with http:// or https://.`)
+    apiBase   = apiBase.replace(/\/+$/, '')
+    apiOrigin = url.origin
+    if (LOCAL_HOST.test(url.hostname)) {
+      warnings.push(`This build talks to a local backend (${apiBase}). Set api.base_url in @arkzen:ext:project, or pass --api-url, before you publish it.`)
+    }
+  }
+
   const permissions = Array.isArray(project.permissions) ? [...(project.permissions as string[])] : []
   if (ext.pages.some(p => pageRole(p) === 'offscreen') && !permissions.includes('offscreen')) permissions.push('offscreen')
   if (ext.menus && !permissions.includes('contextMenus')) permissions.push('contextMenus')
+  const codeBodies = [ext.popup?.raw, ext.sidepanel?.raw, ext.background?.raw, ...ext.pages.map(p => p.raw), ...ext.contents.map(c => c.raw), ...ext.scripts.map(s => s.raw)]
+  if ((apiBase || parsed.meta.auth === true || codeBodies.some(b => b !== undefined && USES_STORAGE.test(b))) && !permissions.includes('storage')) permissions.push('storage')
   if (permissions.length) manifest.permissions = permissions
   for (const key of ['optional_permissions', 'host_permissions', 'optional_host_permissions']) {
     if (Array.isArray(project[key]) && (project[key] as unknown[]).length) manifest[key] = project[key]
+  }
+  if (apiOrigin) {
+    const hosts = Array.isArray(manifest.host_permissions) ? [...(manifest.host_permissions as string[])] : []
+    if (!hosts.includes(`${apiOrigin}/*`)) hosts.push(`${apiOrigin}/*`)
+    manifest.host_permissions = hosts
+  }
+  if (!apiBase && codeBodies.some(b => b !== undefined && /\bext\.(auth|api)\b|arkzenFetch|useQuery|useMutation/.test(b))) {
+    warnings.push('The code calls the backend (ext.api, ext.auth, useQuery, ...) but no API base URL is set. Set api.base_url in @arkzen:ext:project, or pass --api-url when exporting.')
   }
 
   const csp = project.content_security_policy
@@ -585,7 +667,7 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string 
 
   // ── shared scripts ──────────────────────────
   // ext:script:<name> is written to ext-scripts/<name>.ts and imported as '@ext/<name>' (alias in wxt.config.ts)
-  for (const script of ext.scripts) files.push({ path: `ext-scripts/${script.name}.ts`, content: `${script.raw}\n` })
+  for (const script of ext.scripts) files.push({ path: `ext-scripts/${script.name}.ts`, content: `${withExtImport(script.raw)}\n` })
 
   // ── what is not emitted yet ─────────────────
   for (const [key, tag, phase] of NOT_EMITTED) {
@@ -599,10 +681,6 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string 
   }
   for (const key of ['identity', 'oauth2']) {
     if (project[key] !== undefined) warnings.push(`@arkzen:ext:project ${key} is not emitted yet (Phase 6)`)
-  }
-  if (project.api !== undefined) warnings.push('@arkzen:ext:project api is not used yet (the extension runtime helpers arrive in Phase 5)')
-  if (parsed.databases.length || parsed.apis.length) {
-    warnings.push('database and api blocks are not used by the extension yet (backend support arrives in Phase 5)')
   }
 
   // manifest_extra is merged last, so it can override anything above
@@ -626,6 +704,13 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string 
     if (!isObj(consent) || !listOk(consent.required) || !listOk(consent.optional) || Object.keys(consent).some(k => k !== 'required' && k !== 'optional')) {
       throw new ExtEmitError('@arkzen:ext:project firefox.data_collection_permissions must be a mapping with required: and/or optional: lists, for example required: [none].')
     }
+    for (const [key, allowed] of [['required', FIREFOX_REQUIRED_TYPES], ['optional', FIREFOX_OPTIONAL_TYPES]] as const) {
+      for (const value of (consent[key] as string[] | undefined) ?? []) {
+        if (!allowed.includes(value)) {
+          throw new ExtEmitError(`@arkzen:ext:project firefox.data_collection_permissions.${key}: "${value}" is not a type Firefox accepts. Valid for ${key}: ${allowed.join(', ')}.`)
+        }
+      }
+    }
     gecko.data_collection_permissions = consent
   }
   if (Object.keys(gecko).length) firefoxManifest = { browser_specific_settings: { gecko } }
@@ -639,10 +724,10 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string 
   files.push(
     { path: 'arkzen/generated/manifest.json', content: JSON.stringify(manifest, null, 2) + '\n' },
     ...(firefoxManifest ? [{ path: 'arkzen/generated/manifest.firefox.json', content: JSON.stringify(firefoxManifest, null, 2) + '\n' }] : []),
-    { path: 'arkzen/generated/ext.json',      content: JSON.stringify({ slug, name, version, zipName, browsers, zip, sourcesZip }, null, 2) + '\n' },
+    { path: 'arkzen/generated/ext.json',      content: JSON.stringify({ slug, name, version, zipName, browsers, zip, sourcesZip, apiBase: apiBase ?? null }, null, 2) + '\n' },
   )
 
-  return { slug, name, version, files, manifest, firefoxManifest, zipName, browsers, zip, sourcesZip, warnings }
+  return { slug, name, version, files, manifest, firefoxManifest, zipName, browsers, zip, sourcesZip, apiBase: apiBase ?? null, warnings }
 }
 
 // ── writing ───────────────────────────────────────────────────────────

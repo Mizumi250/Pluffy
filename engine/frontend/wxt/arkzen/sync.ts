@@ -1,4 +1,4 @@
-// Copies the shared engine-core files the emitter needs into this stack.
+// Copies the shared engine-core files the emitter needs, and the shared data hooks, into this stack.
 //
 // The wxt stack has its own node_modules (it never borrows packages from another stack), so the parser
 // and validator have to live inside it to resolve js-yaml. The copies are generated and gitignored.
@@ -16,6 +16,11 @@ const TYPES_SOURCE = path.join(ROOT_DIR, 'engine', 'frontend', 'react-vite', 'ar
 
 export const CORE_FILES = ['parser.ts', 'validator.ts', 'backends.ts', 'file-writer.ts']
 
+// Shared web data hooks. They only depend on zustand and on arkzenFetch from stores/authStore, and this stack
+// has its own authStore at that path, so they run in an extension unchanged.
+const SHARED_WEB = path.join(ROOT_DIR, 'engine', 'shared', 'arkzen', 'web-core')
+export const WEB_HOOK_FILES = ['hooks/useQuery.ts', 'hooks/useMutation.ts', 'lib/cache.ts']
+
 function copyIfChanged(from: string, to: string): boolean {
   if (!fs.existsSync(from)) throw new Error(`[wxt sync] source file missing: ${path.relative(ROOT_DIR, from)}`)
   const next = fs.readFileSync(from)
@@ -31,6 +36,10 @@ export function syncShared(): string[] {
   for (const file of CORE_FILES) {
     const to = path.join(STACK_DIR, 'arkzen', 'core', file)
     if (copyIfChanged(path.join(SHARED_CORE, file), to)) changed.push(path.relative(STACK_DIR, to))
+  }
+  for (const file of WEB_HOOK_FILES) {
+    const to = path.join(STACK_DIR, 'arkzen', 'core', file)
+    if (copyIfChanged(path.join(SHARED_WEB, file), to)) changed.push(path.relative(STACK_DIR, to))
   }
   const typesTo = path.join(STACK_DIR, 'arkzen', 'types', 'index.ts')
   if (copyIfChanged(TYPES_SOURCE, typesTo)) changed.push(path.relative(STACK_DIR, typesTo))

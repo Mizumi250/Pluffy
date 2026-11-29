@@ -67,5 +67,11 @@ export default defineConfig({
     : {}),
   vite: () => ({
     plugins: [tailwindcss()],
+    // read by arkzen/runtime/config.ts: the tatemono name and the backend base URL of this build
+    define: {
+      __ARKZEN_EXT__: JSON.stringify(
+        typeof settings.slug === 'string' ? { slug: settings.slug, apiBase: typeof settings.apiBase === 'string' ? settings.apiBase : null } : null,
+      ),
+    },
   }),
 })

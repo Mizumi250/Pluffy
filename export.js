@@ -285,7 +285,8 @@ if (activeStack === 'wxt' || activeStack === 'extension') {
     const wxtCli = path.join(EXT_STACK_DIR, 'node_modules', 'wxt', 'bin', 'wxt.mjs')
 
     log(`Emitting ${tatName}`)
-    run(process.execPath, [tsxCli, 'arkzen/emit.ts', tatPath], 'The extension emitter')
+    // --api-url=<url> sets the backend the extension talks to (it overrides api.base_url in @arkzen:ext:project)
+    run(process.execPath, [tsxCli, 'arkzen/emit.ts', tatPath, ...(openApiServerUrl ? [`--api-url=${openApiServerUrl}`] : [])], 'The extension emitter')
     const settings = JSON.parse(fs.readFileSync(path.join(EXT_STACK_DIR, 'arkzen', 'generated', 'ext.json'), 'utf-8'))
 
     const outDir = path.join(PROJECTS_DIR, 'extension', tatName)
@@ -328,6 +329,14 @@ if (activeStack === 'wxt' || activeStack === 'extension') {
         '1. Open about:debugging#/runtime/this-firefox.',
         '2. Choose "Load Temporary Add-on" and select `manifest.json` inside the `firefox-mv3` folder.',
         '   (A temporary add-on is removed when Firefox closes.)',
+        '',
+      ] : []),
+      ...(settings.apiBase ? [
+        '## Backend',
+        `This build talks to ${settings.apiBase}.`,
+        ...(/^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])([:/]|$)/i.test(settings.apiBase)
+          ? ['It is a local address, so it only works on a computer that runs the backend. Before you publish, build again with `--api-url=https://your-backend.example` or set `api.base_url` in @arkzen:ext:project.']
+          : []),
         '',
       ] : []),
       ...(settings.zip ? [

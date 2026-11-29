@@ -1,6 +1,6 @@
 // Parse, validate and emit one extension tatemono into this stack.
 //
-//   tsx arkzen/emit.ts <path to core.tsx>
+//   tsx arkzen/emit.ts <path to core.tsx> [--api-url=<backend base URL>]
 //
 // Writes entrypoints/, public/ and arkzen/generated/. The summary of the build (name, version, zip name,
 // browsers) is in arkzen/generated/ext.json for the caller. Exit code 1 means the tatemono was not emitted.
@@ -14,8 +14,10 @@ function fail(lines: string[]): never {
   process.exit(1)
 }
 
-const target = process.argv[2]
-if (!target) fail(['Usage: tsx arkzen/emit.ts <path to core.tsx>'])
+const target = process.argv.slice(2).find(a => !a.startsWith('--'))
+if (!target) fail(['Usage: tsx arkzen/emit.ts <path to core.tsx> [--api-url=<backend base URL>]'])
+const apiUrlFlag = process.argv.find(a => a.startsWith('--api-url='))
+const apiUrl = apiUrlFlag ? apiUrlFlag.slice('--api-url='.length) : undefined
 const corePath = path.resolve(target)
 
 syncShared()
@@ -36,7 +38,7 @@ try {
   if (!result.valid) fail(result.errors.map(e => `  ✗ ${e}`))
 
   const parsed = quiet(() => parseTatemono(corePath))
-  const emit   = emitExtension(parsed, { assetsDir: path.join(path.dirname(corePath), 'assets') })
+  const emit   = emitExtension(parsed, { assetsDir: path.join(path.dirname(corePath), 'assets'), apiUrl })
   writeEmit(emit, STACK_DIR)
 
   for (const w of emit.warnings) console.log(`  ⚠ ${w}`)

@@ -702,6 +702,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     ...(dockerFlag ? ['--docker'] : []),
     ...(openapiFlag && !gameStack && !extensionStack ? ['--openapi'] : []),
     ...(openapiFlag && !gameStack && !extensionStack && apiUrlArg ? [`--api-url=${apiUrlArg}`] : []),
+    ...(extensionStack && apiUrlArg ? [`--api-url=${apiUrlArg}`] : []),   // the backend an extension talks to
   ]
   const child = spawn(process.execPath, exportArgs, { cwd: ROOT_DIR, stdio: 'inherit' })
   child.on('exit', async code => {

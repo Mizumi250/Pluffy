@@ -16,12 +16,14 @@
     "build:reference": "node scripts/build-reference.mjs",
     "typecheck": "node scripts/typecheck.mjs",
     "emit": "tsx arkzen/emit.ts",
-    "test": "tsx --test arkzen/core/ext-router.test.ts arkzen/core/scaffold-lint.test.ts arkzen/runtime/ext.test.ts"
+    "test": "tsx --test arkzen/core/ext-router.test.ts arkzen/core/scaffold-lint.test.ts arkzen/runtime/ext.test.ts arkzen/runtime/runtime.test.ts",
+    "check:backend": "tsx scripts/check-backend.mts"
   },
   "dependencies": {
     "js-yaml": "^5.4.3",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "zustand": "^5.0.15"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

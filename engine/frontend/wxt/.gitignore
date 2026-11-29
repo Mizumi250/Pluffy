@@ -13,3 +13,5 @@ node_modules
 /arkzen/core/backends.ts
 /arkzen/core/file-writer.ts
 /arkzen/types
+/arkzen/core/hooks
+/arkzen/core/lib

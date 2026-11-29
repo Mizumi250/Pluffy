@@ -263,7 +263,7 @@ test('only rules and locale are still not emitted, and they warn', () => {
   }
   assert.ok(e.warnings.some(w => w.startsWith('default_locale was left out')))
   assert.equal(e.manifest.default_locale, undefined)
-  assert.ok(e.warnings.some(w => w.includes('api is not used yet')))
+  assert.ok(!e.warnings.some(w => w.includes('api')), 'api settings are used now, no warning about them')
 })
 
 test('nothing to build is an error', () => {
@@ -316,7 +316,7 @@ test('sidepanel: open_on_action_click generates a background that sets the panel
   const e = emit(META + PROJECT() + SIDEPANEL('open_on_action_click: true\n'))
   assert.equal(fileOf(e, 'entrypoints/background.ts')!.content,
 `import { defineBackground } from 'wxt/utils/define-background'
-import { openSidePanelOnActionClick } from '@/arkzen/runtime/ext'
+import { openSidePanelOnActionClick } from '@/arkzen/runtime/ext-lite'
 
 export default defineBackground({
   type: 'module',
@@ -367,7 +367,7 @@ test('menus: contextMenus permission once, items registered in the background, p
 */\n`)
   assert.deepEqual(e.manifest.permissions, ['contextMenus', 'storage'])
   const bg = fileOf(e, 'entrypoints/background.ts')!.content!
-  assert.match(bg, /import \{ registerMenus \} from '@\/arkzen\/runtime\/ext'/)
+  assert.match(bg, /import \{ registerMenus \} from '@\/arkzen\/runtime\/ext-lite'/)
   const items = JSON.parse(bg.slice(bg.indexOf('registerMenus([') + 'registerMenus('.length, bg.lastIndexOf('])') + 1))
   assert.deepEqual(items.map((i: { id: string }) => i.id), ['root', 'child', 'sep'])
   assert.deepEqual(items[1], { id: 'child', title: 'Child', contexts: ['selection'], parentId: 'root', documentUrlPatterns: ['https://*/*'] })
@@ -379,7 +379,7 @@ test('background: ext is imported only when the code uses it, generated code run
   const menus = `/* @arkzen:ext:menus\n- id: m\n  title: M\n*/\n`
   const e = emit(META + PROJECT() + POPUP + menus + BACKGROUND(`import { browser } from 'wxt/browser'\next.menus.on('m', (info, tab) => { console.log(info, tab) })\nconst later = 1`))
   const bg = fileOf(e, 'entrypoints/background.ts')!.content!
-  assert.match(bg, /^import \{ defineBackground \} from 'wxt\/utils\/define-background'\nimport \{ ext, registerMenus \} from '@\/arkzen\/runtime\/ext'\nimport \{ browser \} from 'wxt\/browser'\n/)
+  assert.match(bg, /^import \{ defineBackground \} from 'wxt\/utils\/define-background'\nimport \{ ext, registerMenus \} from '@\/arkzen\/runtime\/ext-lite'\nimport \{ browser \} from 'wxt\/browser'\n/)
   assert.ok(bg.indexOf('registerMenus([') < bg.indexOf("ext.menus.on('m'"), 'generated code first')
   assert.ok(bg.indexOf("ext.menus.on('m'") < bg.indexOf('const later'), 'author code order kept')
   // an author who imports their own ext keeps it
@@ -492,11 +492,20 @@ test('firefox: data_collection_permissions is passed to the Firefox manifest and
   assert.throws(() => emit(META + PROJECT('targets: [firefox]\nfirefox:\n  data_collection_permissions: none\n') + POPUP), /data_collection_permissions must be a mapping/)
 })
 
+test('firefox: data_collection_permissions values must be ones Mozilla accepts', () => {
+  const fx = (body: string) => emit(META + PROJECT('targets: [firefox]\nfirefox:\n  data_collection_permissions:\n' + body) + POPUP)
+  assert.doesNotThrow(() => fx('    required: [personallyIdentifyingInfo, authenticationInfo, websiteContent]\n'))
+  assert.doesNotThrow(() => fx('    required: [none]\n    optional: [technicalAndInteraction, locationInfo]\n'))
+  assert.throws(() => fx('    required: [contactInfo]\n'), /"contactInfo" is not a type Firefox accepts/)
+  assert.throws(() => fx('    optional: [none]\n'), /optional: "none" is not a type/)
+  assert.throws(() => fx('    required: [technicalAndInteraction]\n'), /required: "technicalAndInteraction" is not a type/)
+})
+
 test('ext.json carries the build settings, including sources_zip', () => {
   const read = (e: ReturnType<typeof emit>) => JSON.parse(fileOf(e, 'arkzen/generated/ext.json')!.content!)
-  assert.deepEqual(read(emit(META + PROJECT() + POPUP)), { slug: 'case', name: 'Case', version: '1.0.0', zipName: 'case', browsers: ['chrome'], zip: true, sourcesZip: false })
+  assert.deepEqual(read(emit(META + PROJECT() + POPUP)), { slug: 'case', name: 'Case', version: '1.0.0', zipName: 'case', browsers: ['chrome'], zip: true, sourcesZip: false, apiBase: null })
   const e = emit(META + PROJECT() + POPUP + `/* @arkzen:ext:export\nbrowsers: [chrome, firefox]\nsources_zip: true\nname_suffix: -x\n*/\n`)
-  assert.deepEqual(read(e), { slug: 'case', name: 'Case', version: '1.0.0', zipName: 'case-x', browsers: ['chrome', 'firefox'], zip: true, sourcesZip: true })
+  assert.deepEqual(read(e), { slug: 'case', name: 'Case', version: '1.0.0', zipName: 'case-x', browsers: ['chrome', 'firefox'], zip: true, sourcesZip: true, apiBase: null })
 })
 
 test('writeEmit: replaces ext-scripts too and refuses to wipe one it did not write', () => {
@@ -509,6 +518,117 @@ test('writeEmit: replaces ext-scripts too and refuses to wipe one it did not wri
   fs.mkdirSync(path.join(other, 'ext-scripts'))
   fs.writeFileSync(path.join(other, 'ext-scripts', 'mine.ts'), 'keep me')
   assert.throws(() => writeEmit(emit(META + PROJECT() + POPUP), other), /ext-scripts\/ already has files/)
+})
+
+
+// ══════════════ Phase 5: backend (api base, permissions) and the ext runtime import ══════════════
+
+const DB = `/* @arkzen:database:notes\ntable: notes\ntimestamps: true\ncolumns:\n  body:\n    type: text\n*/\n`
+const API = `/* @arkzen:api:notes\nmodel: Note\ncontroller: NoteController\nprefix: /api/case\nendpoints:\n  index:\n    method: GET\n    route: /notes\n    description: List notes\n    response:\n      type: collection\n*/\n`
+
+test('api base: --api-url, then base_url, then dev_base_url', () => {
+  const both = META + PROJECT('api:\n  base_url: https://api.example.com\n  dev_base_url: http://localhost:8000\n') + POPUP
+  const load2 = (src: string, apiUrl?: string) => { const t = load(src); return emitExtension(t.parsed, { assetsDir: t.assetsDir, apiUrl }) }
+  assert.equal(load2(both).apiBase, 'https://api.example.com')
+  assert.equal(load2(both, 'https://override.example.com/').apiBase, 'https://override.example.com')
+  assert.equal(load2(META + PROJECT('api:\n  dev_base_url: http://localhost:8000/\n') + POPUP).apiBase, 'http://localhost:8000')
+  assert.equal(emit(META + PROJECT() + POPUP).apiBase, null)
+})
+
+test('api base: host permission for its origin is added once, next to the author\'s own', () => {
+  const e = emit(META + PROJECT('host_permissions: ["https://other.example/*"]\napi:\n  base_url: https://api.example.com/v1\n') + POPUP)
+  assert.deepEqual(e.manifest.host_permissions, ['https://other.example/*', 'https://api.example.com/*'])
+  const already = emit(META + PROJECT('host_permissions: ["https://api.example.com/*"]\napi:\n  base_url: https://api.example.com\n') + POPUP)
+  assert.deepEqual(already.manifest.host_permissions, ['https://api.example.com/*'])
+  assert.equal(emit(META + PROJECT() + POPUP).manifest.host_permissions, undefined)
+})
+
+test('api base: storage permission is added for the login token, not otherwise', () => {
+  assert.deepEqual(emit(META + PROJECT('api:\n  base_url: https://a.example\n') + POPUP).manifest.permissions, ['storage'])
+  assert.equal(emit(META + PROJECT() + POPUP).manifest.permissions, undefined)
+  const used = (body: string) => emit(META + PROJECT() + `/* @arkzen:ext:popup */\n${body}\n/* @arkzen:ext:popup:end */\n`).manifest.permissions
+  assert.deepEqual(used(`import { useQuery } from '@/arkzen/core/hooks/useQuery'\nexport default function P() { return <main/> }`), ['storage'])
+  assert.deepEqual(used(`export default function P() { ext.storage.get('a'); return <main/> }`), ['storage'])
+  assert.deepEqual(used(`export default function P() { const me = ext.auth(s => s.user); return <main>{me?.name}</main> }`), ['storage'])
+  assert.equal(used(`export default function P() { ext.messages.send('a'); return <main/> }`), undefined, 'messages need no storage')
+  assert.deepEqual(emit(META.replace('auth: false', 'auth: true') + PROJECT() + POPUP).manifest.permissions, ['storage'])
+  assert.deepEqual(emit(META + PROJECT('permissions: [storage]\napi:\n  base_url: https://a.example\n') + POPUP).manifest.permissions, ['storage'], 'not duplicated')
+})
+
+test('api base: backend blocks without api settings fall back to localhost with a warning', () => {
+  const e = emit(META + PROJECT() + DB + API + POPUP)
+  assert.equal(e.apiBase, 'http://localhost:8000')
+  assert.ok(e.warnings.some(w => w.includes('no api settings, so the extension will call http://localhost:8000')))
+  assert.deepEqual(e.manifest.host_permissions, ['http://localhost:8000/*'])
+})
+
+test('api base: a local backend warns, a public one does not', () => {
+  for (const base of ['http://localhost:8000', 'http://127.0.0.1:3000', 'http://0.0.0.0:80']) {
+    assert.ok(emit(META + PROJECT(`api:\n  base_url: ${base}\n`) + POPUP).warnings.some(w => w.includes('local backend')), base)
+  }
+  assert.ok(!emit(META + PROJECT('api:\n  base_url: https://api.example.com\n') + POPUP).warnings.some(w => w.includes('local backend')))
+})
+
+test('api base: an invalid URL is rejected', () => {
+  assert.throws(() => emit(META + PROJECT('api:\n  base_url: not a url\n') + POPUP), /not a valid URL/)
+  assert.throws(() => emit(META + PROJECT('api:\n  base_url: ftp://files.example.com\n') + POPUP), /must start with http/)
+})
+
+test('code that calls the backend without an api base gets a warning', () => {
+  const e = emit(META + PROJECT() + `/* @arkzen:ext:popup */\nexport default function P() { ext.api.get('/api/x'); return <main/> }\n/* @arkzen:ext:popup:end */\n`)
+  assert.ok(e.warnings.some(w => w.includes('no API base URL is set')))
+})
+
+test('ext is imported automatically into every surface that uses it, and only then', () => {
+  const imp = `import { ext } from '@/arkzen/runtime/ext'`
+  const use = `export default function P() { ext.api.get('/a'); return <main/> }`
+  const e = emit(META + PROJECT('api:\n  base_url: https://a.example\n') +
+    `/* @arkzen:ext:popup */\n${use}\n/* @arkzen:ext:popup:end */\n` + SIDEPANEL().replace('export default function S() { return <main>Panel</main> }', use) +
+    page('home', 'role: standalone', use) + CONTENT('ui', 'matches: ["<all_urls>"]\nmode: ui', use) +
+    CONTENT('plain', 'matches: ["<all_urls>"]\nmode: script', `ext.messages.send('x')`) +
+    `/* @arkzen:ext:script:helpers */\nexport const a = () => ext.storage.get('a')\n/* @arkzen:ext:script:helpers:end */\n`)
+  for (const f of ['entrypoints/popup/Popup.tsx', 'entrypoints/sidepanel/SidePanel.tsx', 'entrypoints/home/Page.tsx', 'entrypoints/ui.content/App.tsx', 'ext-scripts/helpers.ts']) {
+    assert.ok(fileOf(e, f)!.content!.startsWith(imp + '\n'), f)
+  }
+  const script = fileOf(e, 'entrypoints/plain.content/index.ts')!.content!
+  assert.ok(script.indexOf(imp) > 0 && script.indexOf(imp) < script.indexOf('export default defineContentScript'), 'hoisted above the script')
+
+  const own = emit(META + PROJECT() + `/* @arkzen:ext:popup */\nimport { ext } from './mine'\nexport default function P() { ext.go(); return <main/> }\n/* @arkzen:ext:popup:end */\n`)
+  assert.equal((fileOf(own, 'entrypoints/popup/Popup.tsx')!.content!.match(/import \{ ext \}/g) ?? []).length, 1)
+  const none = emit(META + PROJECT() + `/* @arkzen:ext:popup */\nconst o = { ext: { a: 1 } }\nexport default function P() { return <main>{o.ext.a}</main> }\n/* @arkzen:ext:popup:end */\n`)
+  assert.doesNotMatch(fileOf(none, 'entrypoints/popup/Popup.tsx')!.content!, /arkzen\/runtime/)
+})
+
+test('ext.json carries the api base', () => {
+  const e = emit(META + PROJECT('api:\n  base_url: https://api.example.com\n') + POPUP)
+  assert.equal(JSON.parse(fileOf(e, 'arkzen/generated/ext.json')!.content!).apiBase, 'https://api.example.com')
+})
+
+
+test('ext-lite: a background that only handles commands and menus does not import the full runtime', () => {
+  const e = emit(META + PROJECT() + POPUP + BACKGROUND(`ext.commands.on('go', () => {})\next.menus.on('m', () => {})`))
+  const bg = fileOf(e, 'entrypoints/background.ts')!.content!
+  assert.match(bg, /import \{ ext \} from '@\/arkzen\/runtime\/ext-lite'/)
+  assert.doesNotMatch(bg, /runtime\/ext'/, 'no import of the full runtime (React, zustand, the auth store)')
+})
+
+test('ext-lite: any other part of ext brings in the full runtime, next to the light helpers', () => {
+  const e = emit(META + PROJECT() + POPUP + `/* @arkzen:ext:menus\n- id: m\n  title: M\n*/\n` + BACKGROUND(`ext.menus.on('m', () => {})\next.api.get('/api/x')`))
+  const bg = fileOf(e, 'entrypoints/background.ts')!.content!
+  assert.match(bg, /import \{ registerMenus \} from '@\/arkzen\/runtime\/ext-lite'\nimport \{ ext \} from '@\/arkzen\/runtime\/ext'\n/)
+  assert.doesNotMatch(bg, /import \{ ext, registerMenus \}/)
+  for (const part of ['auth', 'storage', 'messages', 'api']) {
+    assert.match(fileOf(emit(META + PROJECT() + POPUP + BACKGROUND(`ext.${part}.x()`)), 'entrypoints/background.ts')!.content!, /runtime\/ext'/, part)
+  }
+})
+
+test('ext-lite: UI surfaces and content scripts pick the module the same way', () => {
+  const ui = (body: string) => fileOf(emit(META + PROJECT() + `/* @arkzen:ext:popup */\n${body}\n/* @arkzen:ext:popup:end */\n`), 'entrypoints/popup/Popup.tsx')!.content!
+  assert.match(ui(`export default function P() { ext.commands.on('a', () => {}); return <main/> }`), /^import \{ ext \} from '@\/arkzen\/runtime\/ext-lite'/)
+  assert.match(ui(`export default function P() { ext.storage.get('a'); return <main/> }`), /^import \{ ext \} from '@\/arkzen\/runtime\/ext'/)
+  const script = (body: string) => fileOf(emit(META + PROJECT() + CONTENT('s', 'matches: ["<all_urls>"]\nmode: script', body)), 'entrypoints/s.content/index.ts')!.content!
+  assert.match(script(`ext.menus.on('a', () => {})`), /runtime\/ext-lite'/)
+  assert.match(script(`ext.messages.send('a')`), /runtime\/ext'/)
 })
 
 test('emitExtension: needs ext blocks', () => {
