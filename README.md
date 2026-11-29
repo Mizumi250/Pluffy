@@ -133,6 +133,9 @@ Almost everything Pluffy can do is in that menu, and each item also works as a d
 - **Add DSL block** adds a block to a tatemono. You pick the tatemono, the kind of block (data, backend code, web, native, Lynx, frames, files, Godot, Unity, Unreal), the block, and the backend language if it needs one. Pluffy writes the starting block with the right tags, and you fill in the rest.
 - **List modules** shows every tatemono Pluffy knows about.
 
+**Package it**
+- **Export a package** (`node mizumi.js export <tatemono> package`) turns a tatemono into a real package for npm, GitHub Packages, JSR or PyPI: a library, a command line tool, React components, config, assets, a project template, a plugin, or a typed client, types, validators and OpenAPI spec generated from your own `database` and `api` blocks. Pluffy builds it, packs it, installs the packed archive into a fresh project and checks that it works. It never publishes and never stores credentials.
+
 **Choose your stack**
 - Switch the web stack, app stack or desktop stack.
 - Switch the backend: Laravel, Express, FastAPI, Spring Boot, ASP.NET Core, Go or Rust.

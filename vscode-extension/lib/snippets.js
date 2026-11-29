@@ -76,6 +76,38 @@ function backendSnippetItems(marker, shape) {
   })
 }
 
+function packageItems() {
+  const yaml = (label, tag, body) => yamlSnippet(label, tag, body)
+  return [
+    yaml('pkg:project', 'pkg:project', 'name: ${1:my-package}\nkind: ${2|library,cli,components,config,assets,template,plugin,sdk,types,validators,openapi|}\nlicense: ${3:MIT}\ntargets: [${4:npm}]'),
+    yaml('pkg:target:npm', 'pkg:target:npm', 'name: "${1:@scope/my-package}"\naccess: public'),
+    yaml('pkg:target:github', 'pkg:target:github', 'owner: ${1:owner}\nname: ${2:my-package}'),
+    yaml('pkg:target:jsr', 'pkg:target:jsr', 'name: "${1:@scope/my-package}"'),
+    yaml('pkg:target:pypi', 'pkg:target:pypi', 'name: ${1:my-package}\nrequires_python: ">=${2:3.9}"\ntyped: true'),
+    yaml('pkg:exports', 'pkg:exports', 'entries:\n  ".": ${1:index}\nformats: [esm, cjs, dts]'),
+    yaml('pkg:exports (bin)', 'pkg:exports', 'bin:\n  ${1:command}: ${2:main}'),
+    yaml('pkg:build', 'pkg:build', 'clean: true\nsourcemap: false'),
+    yaml('pkg:verify', 'pkg:verify', 'import: [${1:symbol}]'),
+    yaml('pkg:sdk', 'pkg:sdk', 'languages: [${1:ts, py}]\nauth: ${2|bearer,none|}\nstyle: ${3|class,functions|}'),
+    yaml('pkg:types', 'pkg:types', 'languages: [${1:ts, py}]\nfrom: ${2|api,database,both|}'),
+    yaml('pkg:validators', 'pkg:validators', 'languages: [${1:ts, py}]\nemit_vectors: true'),
+    yaml('pkg:openapi', 'pkg:openapi', 'server_url: ${1:https://api.example.com}\ninclude_docs_html: false'),
+    yaml('pkg:assets', 'pkg:assets', 'include: ["${1:*.svg}"]\ndest: assets\nindex: true'),
+    yaml('pkg:template', 'pkg:template', 'bin: ${1:create-my-app}\nvariables:\n  - name: ${2:description}\n    prompt: ${3:Short description}\n    default: ${4:A new project}\nignore:\n  - "*.log"\npost_install:\n  - npm install'),
+    yaml('pkg:plugin', 'pkg:plugin', 'host: ${1|vite,eslint,tailwind,rollup,webpack,esbuild,postcss,babel,prettier|}\npeer_range: "${2:^5.0.0}"\nentry: default'),
+    {
+      label: 'pkg:source:<lang>:<name> (with header)',
+      detail: 'Package source file (header, opening and closing tags included)',
+      insertText: new vscode.SnippetString('/* @arkzen:pkg:source:${1|ts,py|}:${2:index}\nentry: true\n*/\n${3:}\n/* @arkzen:pkg:source:${1}:${2}:end */'),
+    },
+    codeSnippet('pkg:source:ts:<name>', 'pkg:source:ts:${1:index}', 'export function ${2:hello}(name: string): string {\n  return "Hello, " + name\n}'),
+    codeSnippet('pkg:source:py:<name>', 'pkg:source:py:${1:index}', 'def ${2:hello}(name: str) -> str:\n    return f"Hello, {name}"'),
+    codeSnippet('pkg:test:ts:<name>', 'pkg:test:ts:${1:index}', 'import test from "node:test"\nimport assert from "node:assert/strict"\n\ntest("${2:works}", () => assert.ok(true))'),
+    codeSnippet('pkg:test:py:<name>', 'pkg:test:py:${1:index}', 'import unittest\n\n\nclass ${2:Tests}(unittest.TestCase):\n    def test_${3:works}(self):\n        self.assertTrue(True)'),
+    codeSnippet('pkg:readme', 'pkg:readme', '# ${1:my-package}\n\n${2:What it does.}'),
+  ]
+}
+
 function frontendItems() {
   const items = [
     yamlSnippet('meta', 'meta', 'name: ${1:my-tatemono}\nversion: 1.0.0\ndescription: ${2:Description}\nauth: ${3|false,true|}\ndependencies: []'),
@@ -282,7 +314,7 @@ function layoutDeclarationItems(document, position, typed, before) {
 }
 
 function completionProvider() {
-  const items = [...frontendItems(), ...backendItems(), ...gameItems()]
+  const items = [...frontendItems(), ...backendItems(), ...gameItems(), ...packageItems()]
   return {
     provideCompletionItems(document, position) {
       const line = document.lineAt(position.line).text
@@ -339,7 +371,7 @@ function completionProvider() {
       }
 
       function isClosableTag(tag) {
-        return /^(?:(?:endpoint|handler|middleware|policy|listener|jobs|console|notifications|mail):(?:(?:php|ts|py|java|cs|go|rs):)?[A-Za-z0-9_-]+|module:rs|(?:web:(?:components|layout|page):[A-Za-z0-9_-]+|web:error:(?:404|500)|web:(?:animation|script|style)(?::[A-Za-z0-9_-]+)?)|(?:native:(?:components|layout|page):(?:(?:expo|rn|lynx):)?[A-Za-z0-9_-]+|native:error:(?:404|500)(?::(?:expo|rn|lynx))?|native:(?:animation|script):(?:expo|rn|lynx)(?::[A-Za-z0-9_-]+)?|native:style(?::(?:lynx:)?[A-Za-z0-9_-]+)?)|(?:godot:(?:project|world|input|assets|scene:[A-Za-z0-9_-]+|behavior:(?:player|camera)|multiplayer|export)|unity:(?:project|game|visuals|controls|scene:[A-Za-z0-9_-]+|environment|assets|export))|import:(?:expo|rn)|native:frame:(?:expo|rn|lynx)|desktop:frame:(?:electron|tauri)|file:[A-Za-z0-9_-]+)$/.test(tag)
+        return /^(?:(?:endpoint|handler|middleware|policy|listener|jobs|console|notifications|mail):(?:(?:php|ts|py|java|cs|go|rs):)?[A-Za-z0-9_-]+|module:rs|(?:web:(?:components|layout|page):[A-Za-z0-9_-]+|web:error:(?:404|500)|web:(?:animation|script|style)(?::[A-Za-z0-9_-]+)?)|(?:native:(?:components|layout|page):(?:(?:expo|rn|lynx):)?[A-Za-z0-9_-]+|native:error:(?:404|500)(?::(?:expo|rn|lynx))?|native:(?:animation|script):(?:expo|rn|lynx)(?::[A-Za-z0-9_-]+)?|native:style(?::(?:lynx:)?[A-Za-z0-9_-]+)?)|(?:godot:(?:project|world|input|assets|scene:[A-Za-z0-9_-]+|behavior:(?:player|camera)|multiplayer|export)|unity:(?:project|game|visuals|controls|scene:[A-Za-z0-9_-]+|environment|assets|export))|import:(?:expo|rn)|native:frame:(?:expo|rn|lynx)|desktop:frame:(?:electron|tauri)|file:[A-Za-z0-9_-]+|pkg:(?:source|test):[A-Za-z0-9_-]+:[A-Za-z0-9_-]+|pkg:readme(?::[A-Za-z0-9_-]+)?)$/.test(tag)
       }
 
       const markerStart = before.lastIndexOf('/* @arkzen:')

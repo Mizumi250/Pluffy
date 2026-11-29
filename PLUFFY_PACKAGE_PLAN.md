@@ -1,6 +1,6 @@
 # Pluffy Package Development Plan
 
-Status: plan only. Nothing here is implemented. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), read the full DSL catalog, and tested npm packaging in a sandbox.
+Status: partly implemented (updated 2026-11-29). Done: the pkg DSL (parser, validator, scaffold), kinds library, cli, components, config, assets, template, plugin, sdk, types, validators and openapi on npm, GitHub Packages and (library) JSR, and PyPI for library, cli, sdk, types, validators and openapi, each verified from the installed archive. Not implemented: kind backend, crates.io, Go, Maven, NuGet and Packagist, types_only, assets optimize, the {package} prefix of @arkzen:file, the --only=package watcher and the GUI menu entries. See PLUFF_GUIDELINES_v14.md Part I. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), read the full DSL catalog, and tested npm packaging in a sandbox.
 
 This is Phase 4 of `FUTURE_PLANS.md`. That file only says "Introduce standalone package generation" and "Allow Tatemono to produce reusable and independent software packages", with no design. This document is the design.
 
