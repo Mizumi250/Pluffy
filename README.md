@@ -30,7 +30,7 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 - **Database:** SQLite (a file per tatemono) or PostgreSQL (a database per tatemono)
 - **BrowserExtension:** in progress...phase 4
 - **TUI/CLI:** in progress...phase 4
-- **Packages:** in progress...phase 6
+- **Packages:** in progress...phase 7
 - **OS:** in progress...phase 2
 
 Pick the stack you like, and the same tatemono runs on it.

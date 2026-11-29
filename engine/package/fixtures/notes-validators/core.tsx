@@ -79,14 +79,19 @@ endpoints:
 name: notes-validators
 kind: validators
 license: MIT
-targets: [npm]
+targets: [npm, pypi]
 */
 
 /* @arkzen:pkg:validators
-languages: [ts]
+languages: [ts, py]
 emit_vectors: true
 */
 
 /* @arkzen:pkg:target:npm
 name: "@demo/notes-validators"
+*/
+
+/* @arkzen:pkg:target:pypi
+name: demo-notes-validators
+requires_python: ">=3.9"
 */

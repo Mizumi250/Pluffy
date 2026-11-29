@@ -79,7 +79,7 @@ endpoints:
 name: notes-openapi
 kind: openapi
 license: MIT
-targets: [npm]
+targets: [npm, pypi]
 */
 
 /* @arkzen:pkg:openapi
@@ -89,4 +89,9 @@ include_docs_html: true
 
 /* @arkzen:pkg:target:npm
 name: "@demo/notes-openapi"
+*/
+
+/* @arkzen:pkg:target:pypi
+name: demo-notes-openapi
+requires_python: ">=3.9"
 */

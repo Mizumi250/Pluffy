@@ -56,7 +56,7 @@ test('plan: the entry source becomes __init__.py, other sources keep their names
 })
 
 test('plan errors say what to change', () => {
-  assert.throws(() => plan('greet-py', s => s.replace('kind: library', 'kind: sdk')), /kind: sdk on pypi is not implemented yet/)
+  assert.throws(() => plan('greet-py', s => s.replace('kind: library', 'kind: config')), /kind: config on pypi is not implemented yet/)
   assert.throws(() => plan('greet-py', s => s.replace('name: demo-greet\n', 'name: "bad name!"\n')), /needs name:/)
   assert.throws(() => plan('greet-py', s => s.replace('".": index', '".": nope')), /points at source "nope"/)
   assert.throws(() => plan('greet-py', s => s.replace('version: 1.0.0\ndescription: Greeting', 'version: 1.0\ndescription: Greeting')), /not a semver|version/)

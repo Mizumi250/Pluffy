@@ -75,23 +75,17 @@ async function build() {
     if (pkg.project.workspace_only === true) { console.log(`  skip ${pkg.id}: workspace_only`); continue }
     const registries = (Array.isArray(pkg.project.targets) ? pkg.project.targets : []).filter(r => !wantedTarget || r === wantedTarget)
     if (registries.length === 0) { console.error(`[pkg] Package "${pkg.id}" has no target${wantedTarget ? ` "${wantedTarget}"` : ''}`); exit = 2; continue }
-    // sdk, types, validators and openapi are generated from the api and database blocks (read once per package)
-    let derived
-    if ((registries.includes('npm') || registries.includes('github')) && DERIVED_KINDS.includes(pkg.project.kind)) {
-      try {
-        const { derivePackage } = await import('./derive/index.js')
-        derived = derivePackage({ kind: pkg.project.kind, rootDir: ROOT_DIR, tatName: name, pkg, version: tatemono.meta.version, stack: flag('stack'), backend: flag('backend'), apiUrl: flag('api-url') })
-      } catch (error) {
-        console.error(`\n  ${paint(31, 'ERROR')} ${pkg.id}: ${error.message}`)
-        exit = 1
-        continue
-      }
-    }
     for (const registry of registries) {
       const generator = GENERATORS[registry]
       if (!generator) { console.log(`\n  ${pkg.id} (${registry}): ${paint(33, 'not implemented yet')} (npm, github, jsr and pypi are the registries implemented so far)`); continue }
       const outDir = path.join(ROOT_DIR, 'projects', 'package', name, pkg.id, registry)
       try {
+        // sdk, types, validators and openapi are generated from the api and database blocks: TypeScript for npm, github and jsr, Python for PyPI
+        let derived
+        if (DERIVED_KINDS.includes(pkg.project.kind)) {
+          const { derivePackage } = await import('./derive/index.js')
+          derived = derivePackage({ kind: pkg.project.kind, rootDir: ROOT_DIR, tatName: name, pkg, version: tatemono.meta.version, stack: flag('stack'), backend: flag('backend'), apiUrl: flag('api-url'), language: registry === 'pypi' ? 'py' : 'ts' })
+        }
         const buildPackage = await generator()
         const report = buildPackage({ tatemono, pkg, outDir, derived, registry, jsrDryRun: args.includes('--jsr-dry-run'), verify: !args.includes('--no-verify'), log: m => console.log(`  ${paint(90, m)}`) })
         printReport(report)

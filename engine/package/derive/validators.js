@@ -21,8 +21,9 @@ const ENGINE_FILE = path.join(HERE, 'templates', 'validation-engine.ts')
 export const VECTORS_FILE = path.resolve(HERE, '..', '..', 'backend', 'conformance', 'validation-vectors.json')
 const fail = message => { throw new Error(`[pkg:validators] ${message}`) }
 
-export function deriveValidators({ doc, parsed, spec }) {
-  const endpoints = []   // { id, name, rules, bodySchema }
+// Every endpoint with a validation: block, named <Model><Endpoint>. Shared by the TypeScript and Python validators.
+export function collectValidationEndpoints({ doc, parsed, spec }) {
+  const endpoints = []   // { id, endpoint, model, rules, schema }
   const filtered = filterDoc(doc, spec.include, spec.exclude)
   const ops = operations(filtered)
   const used = new Set()
@@ -40,7 +41,11 @@ export function deriveValidators({ doc, parsed, spec }) {
     }
   }
   if (endpoints.length === 0) fail('No endpoint with a validation: block matched. Add validation rules to an @arkzen:api endpoint, or check include / exclude')
+  return endpoints
+}
 
+export function deriveValidators({ doc, parsed, spec }) {
+  const endpoints = collectValidationEndpoints({ doc, parsed, spec })
   const engine = fs.readFileSync(ENGINE_FILE, 'utf8')
   const ruleLines = endpoints.map(e => `  ${e.id}: ${JSON.stringify(e.rules, null, 2).split('\n').map((l, i) => (i ? `  ${l}` : l)).join('\n')},`)
   const inputTypes = endpoints.map(e => (e.schema ? tsDeclaration(`${e.id}Input`, e.schema) : `export type ${e.id}Input = Record<string, unknown>`))

@@ -46,16 +46,21 @@ export function requestDeclarations(doc, ops) {
   return { declarations, names }
 }
 
-const columnType = col => {
+// What a database column holds, independent of the target language.
+export function columnKind(col) {
   const t = String(col.type ?? 'string').toLowerCase()
-  let ts
-  if (/^(string|char|text|longtext|mediumtext|tinytext|uuid|ulid|enum)/.test(t)) ts = 'string'
-  else if (/int/.test(t)) ts = 'number'
-  else if (/decimal|float|double|numeric|real/.test(t)) ts = 'number'
-  else if (/bool/.test(t)) ts = 'boolean'
-  else if (t === 'date' || /datetime|timestamp/.test(t)) ts = 'string'
-  else if (/json/.test(t)) ts = 'unknown'
-  else ts = 'string'
+  if (/^(string|char|text|longtext|mediumtext|tinytext|uuid|ulid|enum)/.test(t)) return 'string'
+  if (/int/.test(t)) return 'integer'
+  if (/decimal|float|double|numeric|real/.test(t)) return 'number'
+  if (/bool/.test(t)) return 'boolean'
+  if (t === 'date' || /datetime|timestamp/.test(t)) return 'string'
+  if (/json/.test(t)) return 'json'
+  return 'string'
+}
+
+const columnType = col => {
+  const kind = columnKind(col)
+  const ts = kind === 'integer' || kind === 'number' ? 'number' : kind === 'json' ? 'unknown' : kind
   return col.nullable && ts !== 'unknown' ? `${ts} | null` : ts
 }
 
@@ -74,7 +79,7 @@ export function databaseDeclarations(databases, { include, exclude, suffix = '' 
     if (!hasId) lines.unshift('  id: number')
     if (db.timestamps) lines.push('  created_at: string | null', '  updated_at: string | null')
     if (db.softDeletes) lines.push('  deleted_at: string | null')
-    out.push({ name, table: db.table, text: `/** Row of the \`${db.table}\` table. */\nexport interface ${name} {\n${lines.join('\n')}\n}`, columns: db.columns ?? {} })
+    out.push({ name, table: db.table, timestamps: !!db.timestamps, softDeletes: !!db.softDeletes, hasId, text: `/** Row of the \`${db.table}\` table. */\nexport interface ${name} {\n${lines.join('\n')}\n}`, columns: db.columns ?? {} })
   }
   return out
 }

@@ -79,14 +79,19 @@ endpoints:
 name: notes-types
 kind: types
 license: MIT
-targets: [npm]
+targets: [npm, pypi]
 */
 
 /* @arkzen:pkg:types
-languages: [ts]
+languages: [ts, py]
 from: both
 */
 
 /* @arkzen:pkg:target:npm
 name: "@demo/notes-types"
+*/
+
+/* @arkzen:pkg:target:pypi
+name: demo-notes-types
+requires_python: ">=3.9"
 */

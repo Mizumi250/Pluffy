@@ -11,7 +11,8 @@
 //               pkg:test blocks (unittest, or pytest when a test imports it), run console commands
 //
 // Supported here: kind "library" and "cli" written as @arkzen:pkg:source:py:<name> blocks.
-// The Python versions of sdk, types, validators and openapi are a later phase.
+// The derived kinds sdk, types, validators and openapi are generated in Python by engine/package/derive/py and
+// passed in as `derived`.
 // A step whose tool is missing is reported UNVERIFIED, never "passed".
 // ============================================================
 
@@ -22,7 +23,8 @@ import { licenseText } from '../common/license.js'
 import { findPython, makeVenv, toolPython, venvPython } from '../common/pytools.js'
 import { run } from '../common/run.js'
 
-const SUPPORTED_KINDS = ['library', 'cli']
+const DERIVED = ['sdk', 'types', 'validators', 'openapi']
+const SUPPORTED_KINDS = ['library', 'cli', ...DERIVED]
 const isMap = v => typeof v === 'object' && v !== null && !Array.isArray(v)
 const fail = message => { throw new Error(`[pkg:pypi] ${message}`) }
 const tail = text => {
@@ -67,12 +69,13 @@ function requirements(value, what) {
   })
 }
 
-export function planPyPackage({ tatemono, pkg, registry = 'pypi' }) {
+export function planPyPackage({ tatemono, pkg, registry = 'pypi', derived }) {
   const project = pkg.project
   const target = pkg.targets[registry]
   if (!target) fail(`Package "${pkg.id}" has no @arkzen:pkg:target:${registry} block`)
   if (!SUPPORTED_KINDS.includes(project.kind)) fail(`kind: ${project.kind} on pypi is not implemented yet (supported now: ${SUPPORTED_KINDS.join(', ')})`)
   if (typeof target.name !== 'string' || !/^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/.test(target.name)) fail('@arkzen:pkg:target:pypi needs name: letters, digits, . _ - (starting and ending with a letter or digit)')
+  if (DERIVED.includes(project.kind)) return planDerivedPy({ tatemono, pkg, registry, derived, target })
   const sources = pkg.sources.filter(s => s.lang === 'py')
   if (sources.length === 0) fail(`A ${project.kind} needs at least one @arkzen:pkg:source:py:<name> block`)
 
@@ -136,6 +139,26 @@ export function planPyPackage({ tatemono, pkg, registry = 'pypi' }) {
   }
 }
 
+// A derived package: modules, data files, tests and checks come from engine/package/derive/py.
+function planDerivedPy({ tatemono, pkg, registry, derived, target }) {
+  const project = pkg.project
+  if (!derived) fail(`kind: ${project.kind} is generated from your api and database blocks; call it through the package CLI (node mizumi.js export <tatemono> package)`)
+  const importName = target.import_name ?? importNameOf(target.name)
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(importName)) fail(`The import name "${importName}" is not a valid Python identifier. Set import_name: in @arkzen:pkg:target:pypi`)
+  const ver = pep440(project.version ?? tatemono.meta.version ?? '0.0.0')
+  const fill = text => text.replaceAll('__PACKAGE__', importName)
+  return {
+    name: target.name, dist: normalizeDist(target.name), importName, version: ver.version, versionWarnings: ver.warnings,
+    description: project.description ?? tatemono.meta.description ?? derived.description ?? '',
+    project, target, scripts: {}, typed: derived.typed !== false, readme: pkg.readme, verifySpec: pkg.verify ?? {},
+    files: derived.files.map(f => ({ name: f.rel, rel: f.rel, raw: f.raw })),
+    dataFiles: derived.dataFiles ?? [],
+    tests: (derived.tests ?? []).map(t => ({ name: t.name, file: t.file, raw: fill(t.raw) })),
+    testFiles: derived.testFiles ?? [],
+    derived: { ...derived, consumerChecks: (derived.consumerChecks ?? []).map(c => ({ ...c, source: fill(c.source) })) },
+  }
+}
+
 function pyproject(plan) {
   const { project, target } = plan
   const lines = ['[build-system]', 'requires = ["hatchling"]', 'build-backend = "hatchling.build"', '', '[project]']
@@ -180,10 +203,10 @@ function listArchive(py, file, kind) {
   return r.stdout.split('\n').map(l => l.trim().split(/\s+/)[0]).filter(Boolean)
 }
 
-export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () => {}, registry = 'pypi' }) {
-  const plan = planPyPackage({ tatemono, pkg, registry })
+export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () => {}, registry = 'pypi', derived }) {
+  const plan = planPyPackage({ tatemono, pkg, registry, derived })
   const steps = []
-  const warnings = [...plan.versionWarnings]
+  const warnings = [...plan.versionWarnings, ...(plan.derived?.warnings ?? [])]
   const staging = `${outDir}.building-${process.pid}`
   fs.rmSync(staging, { recursive: true, force: true })
   fs.mkdirSync(staging, { recursive: true })
@@ -199,7 +222,9 @@ export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () 
     for (const d of dirs) if (!fs.existsSync(path.join(staging, pkgDir, d, '__init__.py'))) writeText(staging, `${pkgDir}/${d}/__init__.py`, '')
     if (!plan.files.some(f => f.rel === '__init__.py')) writeText(staging, `${pkgDir}/__init__.py`, '')
     if (plan.typed) writeText(staging, `${pkgDir}/py.typed`, '')
+    for (const f of plan.dataFiles ?? []) writeText(staging, `${pkgDir}/${f.rel}`, f.content)
     for (const t of plan.tests) writeText(staging, t.file, t.raw)
+    for (const f of plan.testFiles ?? []) writeText(staging, f.path, f.content)
     writeText(staging, 'pyproject.toml', pyproject(plan))
     writeText(staging, 'README.md', plan.readme ?? defaultReadme(plan))
     if (plan.project.license) {
@@ -230,7 +255,7 @@ export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () 
     step(steps, 'twine check', twine.ok ? 'passed' : 'failed', twine.ok ? 'metadata and README are valid for PyPI' : tail(twine.stdout + twine.stderr))
     const wheelFiles = listArchive(py, archive, 'wheel') ?? []
     const sdistFiles = listArchive(py, path.join(staging, 'dist', sdist), 'sdist') ?? []
-    const needWheel = [`${plan.importName}/__init__.py`, ...(plan.typed ? [`${plan.importName}/py.typed`] : []), ...plan.files.filter(f => f.rel !== '__init__.py').map(f => `${plan.importName}/${f.rel}`)]
+    const needWheel = [`${plan.importName}/__init__.py`, ...(plan.typed ? [`${plan.importName}/py.typed`] : []), ...plan.files.filter(f => f.rel !== '__init__.py').map(f => `${plan.importName}/${f.rel}`), ...(plan.dataFiles ?? []).map(f => `${plan.importName}/${f.rel}`)]
     const missingWheel = needWheel.filter(n => !wheelFiles.includes(n))
     const needSdist = ['pyproject.toml', 'README.md', ...(plan.project.license ? ['LICENSE'] : [])]
     const missingSdist = needSdist.filter(n => !sdistFiles.some(f => f.endsWith(`/${n}`)))
@@ -246,12 +271,12 @@ export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () 
       if (!venv.ok) { step(steps, 'install wheel', 'unverified', venv.error); return finish(true) }
       const vpy = venv.python
       const usesPytest = plan.tests.some(t => /\bpytest\b/.test(t.raw))
-      const installs = [archive, ...(usesPytest ? ['pytest'] : [])]
+      const installs = [archive, ...(usesPytest ? ['pytest'] : []), ...(plan.derived?.consumerInstall ?? [])]
       const install = run(vpy, ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', ...installs], { timeout: 300000 })
       if (step(steps, 'install wheel', install.ok ? 'passed' : 'failed', install.ok ? 'installed into a fresh virtual environment' : tail(install.stderr || install.stdout)) !== 'passed') return finish(true)
 
       // import from outside the project folder, so the installed wheel is what loads
-      const symbols = Array.isArray(plan.verifySpec.import) ? plan.verifySpec.import : []
+      const symbols = [...new Set([...(Array.isArray(plan.verifySpec.import) ? plan.verifySpec.import : []), ...(plan.derived?.symbols ?? [])])]
       const script = [
         'import importlib, json',
         `m = importlib.import_module(${JSON.stringify(plan.importName)})`,
@@ -266,8 +291,30 @@ export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () 
         const testsDir = path.join(venvDir, 'tests')
         fs.mkdirSync(testsDir, { recursive: true })
         for (const t of plan.tests) writeText(venvDir, t.file, t.raw)
+        for (const f of plan.testFiles ?? []) writeText(venvDir, f.path, f.content)
         const r = usesPytest ? run(vpy, ['-m', 'pytest', '-q', 'tests'], { cwd: venvDir, timeout: 180000 }) : run(vpy, ['-m', 'unittest', 'discover', '-s', 'tests', '-v'], { cwd: venvDir, timeout: 180000 })
         step(steps, `tests (${usesPytest ? 'pytest' : 'unittest'}, against the installed wheel)`, r.ok ? 'passed' : 'failed', r.ok ? `${plan.tests.length} test file(s)` : tail(r.stdout + r.stderr))
+      }
+
+      // package-specific checks written by the deriver: sdk against a mock server, validators against the vectors, mypy on typed code
+      for (const check of plan.derived?.consumerChecks ?? []) {
+        const dir = path.join(venvDir, 'checks')
+        fs.mkdirSync(dir, { recursive: true })
+        for (const [file, content] of Object.entries(check.data ?? {})) fs.writeFileSync(path.join(dir, file), content)
+        fs.writeFileSync(path.join(dir, check.file), check.source.endsWith('\n') ? check.source : check.source + '\n')
+        const problems = []
+        let detail = 'ok'
+        if (check.mypy) {
+          const r = run(vpy, ['-m', 'mypy', '--strict', '--no-incremental', check.file], { cwd: dir, timeout: 240000 })
+          if (!r.ok) problems.push(tail(r.stdout + r.stderr))
+          else detail = 'no type errors'
+        }
+        if (check.run !== false && problems.length === 0) {
+          const r = run(vpy, [check.file], { cwd: dir, timeout: 120000 })
+          if (!r.ok) problems.push(tail(r.stderr || r.stdout))
+          else { try { detail = Object.entries(JSON.parse(r.stdout.trim().split('\n').pop())).map(([k, v]) => `${v} ${k}`).join(', ') || detail } catch { /* plain output */ } }
+        }
+        step(steps, check.name, problems.length ? 'failed' : 'passed', problems.length ? problems.join('\n') : detail)
       }
 
       const runs = Array.isArray(plan.verifySpec.run) ? plan.verifySpec.run : []
