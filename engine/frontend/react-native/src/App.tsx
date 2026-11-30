@@ -24,7 +24,6 @@ import {
   TextInput,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   StyleSheet,
 } from 'react-native'
 import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native'
@@ -268,16 +267,6 @@ function useAuthGuard(
   return { handleNavigate }
 }
 
-// ─── Loading screen ────────────────────────────────────────────────────────────
-
-function LoadingScreen() {
-  return (
-    <View style={styles.loading}>
-      <ActivityIndicator size="small" color="#aaa" />
-    </View>
-  )
-}
-
 // ─── App ──────────────────────────────────────────────────────────────────────
 
 export default function App() {
@@ -295,7 +284,7 @@ export default function App() {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
         <SafeAreaProvider>
-          <LoadingScreen />
+          <View style={{ flex: 1 }} />
         </SafeAreaProvider>
       </GestureHandlerRootView>
     )
