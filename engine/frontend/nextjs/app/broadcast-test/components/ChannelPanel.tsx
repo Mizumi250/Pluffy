@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ChannelPanel
 // Source: @arkzen:components (broadcast-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:28:22.953Z
+// Generated: 2026-11-30T04:21:28.094Z
 // ============================================================
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react'

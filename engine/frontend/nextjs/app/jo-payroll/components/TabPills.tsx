@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — TabPills
 // Source: @arkzen:components (jo-payroll)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:28:40.200Z
+// Generated: 2026-11-30T04:21:37.848Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

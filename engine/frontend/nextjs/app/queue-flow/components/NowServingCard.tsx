@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — NowServingCard
 // Source: @arkzen:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:29:03.016Z
+// Generated: 2026-11-30T04:21:49.639Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

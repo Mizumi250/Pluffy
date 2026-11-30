@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — DiscographySection
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:28:51.392Z
+// Generated: 2026-11-30T04:21:41.699Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

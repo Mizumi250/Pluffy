@@ -377,7 +377,7 @@ url_ok = (
 )
 
 if api_key and is_local_client and url_ok:
-    services = await Service.limit(30).get()
+    services = await Service.query().limit(30).get()
     price_lines = '; '.join(
         str(item.name) + ' Rp ' + str(item.price_idr) + ' (' + str(item.minutes) + ' min)' for item in services
     ) or 'no services listed'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — RkMoveToken
 // Source: @arkzen:components (rubik-solver)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:29:05.094Z
+// Generated: 2026-11-30T04:21:50.775Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

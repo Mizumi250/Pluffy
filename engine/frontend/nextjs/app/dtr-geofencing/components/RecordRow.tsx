@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — RecordRow
 // Source: @arkzen:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:28:24.900Z
+// Generated: 2026-11-30T04:21:29.822Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

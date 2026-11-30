@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — HowView
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:28:18.138Z
+// Generated: 2026-11-30T04:21:24.159Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

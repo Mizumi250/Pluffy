@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — BrandMark
 // Source: @arkzen:components (oauth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:28:56.736Z
+// Generated: 2026-11-30T04:21:44.653Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

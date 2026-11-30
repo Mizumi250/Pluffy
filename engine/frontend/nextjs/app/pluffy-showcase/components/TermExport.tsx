@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — TermExport
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:29:01.535Z
+// Generated: 2026-11-30T04:21:48.766Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

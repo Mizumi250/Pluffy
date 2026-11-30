@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — HeroSection
 // Source: @arkzen:components (new-updates-styles)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:28:55.183Z
+// Generated: 2026-11-30T04:21:43.901Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
