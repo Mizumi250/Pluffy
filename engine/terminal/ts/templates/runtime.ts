@@ -15,6 +15,10 @@ export interface Ctx {
   err: Err
   stdin: Stdin
   env: NodeJS.ProcessEnv
+  /** The program's data blocks, opened on first use: ctx.data.books.add({ ... }). Present when data is declared. */
+  data?: Record<string, any>
+  /** Settings from the config file, the environment and flags. Present when term:config is declared. */
+  config?: Record<string, any>
   /** Stops the command with an exit code. */
   exit(code: number): never
 }

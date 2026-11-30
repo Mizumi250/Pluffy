@@ -19,6 +19,10 @@ const TEMPLATES = path.join(HERE, 'templates')
 
 export const COMMANDER_VERSION = '15.1.0'
 export const INQUIRER_VERSION = '8.8.1'
+export const INK_VERSION = '8.0.0'
+export const REACT_VERSION = '19.3.0'
+const YAML_VERSION = '2.9.1'
+const TOML_VERSION = '1.9.1'
 const NODE_FLOOR = [22, 12, 0]          // commander 15 requires Node 22.12 or newer
 const NODE_FLOOR_PROMPTS = [22, 13, 0]  // @inquirer/prompts 8 requires Node 22.13 or newer
 
@@ -30,7 +34,10 @@ const J = value => JSON.stringify(value)
 function isGenerated(model, cmd) {
   return !!cmd.prompt && !cmd.builtin && !model.handlers.ts?.[cmd.name] && (model.assets?.templates.length ?? 0) > 0
 }
-const usesPrompts = model => model.commands.some(c => c.prompt && !c.builtin)
+const usesPrompts = model => model.project.mode === 'cli' && model.commands.some(c => c.prompt && !c.builtin)
+const isTui = model => model.project.mode === 'tui'
+// A command line program with data or settings hands them to every handler on ctx.
+const usesExtras = model => !isTui(model) && (model.data.length > 0 || !!model.config)
 
 // ── what this generator can and cannot build yet ─────────
 
@@ -38,8 +45,9 @@ const usesPrompts = model => model.commands.some(c => c.prompt && !c.builtin)
 // declares, so nothing is generated.
 export function checkSupported(model) {
   const errors = [], warnings = []
-  if (model.project.mode !== 'cli') {
-    errors.push(`mode "${model.project.mode}" needs the terminal UI generator, which is not built yet. Only mode: cli can be generated today.`)
+  const tui = model.project.mode === 'tui'
+  if (model.project.mode === 'hybrid') {
+    errors.push('mode "hybrid" (commands and a terminal UI in one program) is not built yet. Use mode: cli or mode: tui.')
   }
   const generated = model.commands.filter(c => isGenerated(model, c))
   if (generated.length > 1) {
@@ -54,22 +62,63 @@ export function checkSupported(model) {
     if (/(^|[\\/])\.\.([\\/]|$)|^[\\/]|^[A-Za-z]:/.test(model.assets.dest)) errors.push(`term:assets dest "${model.assets.dest}" must be a folder inside the project.`)
   }
   const runtime = model.runtimes.ts
-  if (runtime && runtime.framework && runtime.framework !== 'commander') {
-    errors.push(`ts framework "${runtime.framework}" is not supported by the command line generator. Use commander.`)
+  const wanted = tui ? 'ink' : 'commander'
+  if (runtime && runtime.framework && runtime.framework !== wanted) {
+    errors.push(`ts framework "${runtime.framework}" is not supported for mode ${model.project.mode}. Use ${wanted}.`)
   }
+  if (tui) checkTui(model, errors, warnings)
   const d = model.declared
   const deferred = []
-  if (d.config) deferred.push('term:config (config file and env prefix)')
   if (d.export) deferred.push('term:export (platforms, formats, completions, man page)')
   if (deferred.length) warnings.push(`declared but not generated yet: ${deferred.join(', ')}.`)
-  const unused = []
-  if (d.theme) unused.push('theme')
-  if (d.keymaps) unused.push('keymaps')
-  if (d.screens) unused.push('screens')
-  if (d.data) unused.push('data')
-  if (d.loops) unused.push('loops')
-  if (unused.length) warnings.push(`not used by a command line program: ${unused.join(', ')}.`)
+  if (!tui) {
+    const unused = []
+    if (d.theme) unused.push('theme')
+    if (d.keymaps) unused.push('keymaps')
+    if (d.screens) unused.push('screens')
+    if (d.loops) unused.push('loops')
+    if (unused.length) warnings.push(`not used by a command line program: ${unused.join(', ')}.`)
+  }
   return { errors, warnings }
+}
+
+// ── the terminal UI: what can be generated ───────────────
+
+const TUI_LAYOUTS = ['rows', 'columns', 'split', 'stack']
+const TUI_WIDGETS = ['table', 'list', 'form', 'text', 'status']
+const TUI_ACTIONS = ['up', 'down', 'left', 'right', 'top', 'bottom', 'pageup', 'pagedown', 'select', 'new', 'edit', 'delete', 'search', 'sort', 'quit', 'help', 'save', 'cancel', 'next_pane', 'prev_pane', 'next_screen', 'prev_screen']
+
+function checkTui(model, errors, warnings) {
+  const dataNames = new Set(model.data.map(d => d.name))
+  if (model.declared.views) errors.push('custom views (term:view) are not generated yet.')
+  if (model.declared.loops) errors.push('real-time loops (term:loop) are not generated yet.')
+  if (model.screens.length === 0) errors.push('a terminal UI needs at least one term:screen to draw.')
+  for (const s of model.screens) {
+    if (!TUI_LAYOUTS.includes(s.layout)) errors.push(`screen "${s.name}" uses layout "${s.layout}", which is not generated yet (use ${TUI_LAYOUTS.join(', ')}).`)
+    if (s.onStart || s.onKey) errors.push(`screen "${s.name}" has on_start or on_key, which need custom views that are not generated yet.`)
+    s.panes.forEach((p, i) => {
+      const where = `screen "${s.name}" pane ${i + 1}`
+      if (!TUI_WIDGETS.includes(p.widget)) { errors.push(`${where} uses the ${p.widget} widget, which is not generated yet (use ${TUI_WIDGETS.join(', ')}).`); return }
+      if (p.widget !== 'status' && !(p.data && dataNames.has(p.data))) errors.push(`${where}: a ${p.widget} widget needs data: naming a term:data block.`)
+      if (p.widget === 'text') {
+        const def = model.data.find(d => d.name === p.data)
+        if (def && !def.fields.some(f => f.name === p.bind)) errors.push(`${where}: a text widget needs bind: naming a field of ${p.data}.`)
+      }
+    })
+  }
+  for (const d of model.data) {
+    if (d.storage === 'sqlite') errors.push(`data "${d.name}" uses sqlite, which is not generated yet (use json or jsonl).`)
+    if (d.softDelete && d.fields.some(f => f.name === 'deleted')) errors.push(`data "${d.name}" has soft_delete, so a field called "deleted" would collide with it.`)
+    if (d.fields.some(f => f.display?.format)) warnings.push(`data "${d.name}": display.format is not generated yet and is ignored.`)
+  }
+  for (const k of model.keymaps) {
+    for (const action of Object.keys(k.actions)) {
+      if (!TUI_ACTIONS.includes(action)) warnings.push(`keymap "${k.scope}": the action "${action}" has no behavior in a generated program and does nothing (known actions: ${TUI_ACTIONS.join(', ')}).`)
+    }
+  }
+  if (model.project.mouse || model.keymaps.some(k => k.mouse)) warnings.push('mouse input is not generated yet and is ignored.')
+  if (model.commands.length) warnings.push('commands are not reachable in a mode: tui program and are left out (hybrid mode is not built yet).')
+  if (model.config) warnings.push('term:config is read by commands, and a mode: tui program has none, so it is left out.')
 }
 
 // ── small helpers ────────────────────────────────────────
@@ -206,13 +255,19 @@ function buildCli(model, handlerFiles) {
         expr = `scaffoldHandler(prompts[${J(prompt.name)}].result, ${J(templates)})`
       }
       if (prompt) expr = `withPrompt(prompts[${J(prompt.name)}], ${expr})`
+      if (usesExtras(model)) expr = `withExtras(${expr})`
       const spec = { name: cmd.name, args: cmd.args.map(a => a.prop), output: cmd.output, deprecated: cmd.deprecated }
       lines.push(`${v}.action(createAction(${J(spec)}, ${expr}))`)
     }
     lines.push('')
     for (const child of cmd.children) emit(child, v)
   }
-  for (const cmd of model.commandTree) emit(cmd, 'program')
+  if (isTui(model)) {
+    // a terminal UI is the program's one action; Ink is loaded only when it is needed, so --help stays quick
+    lines.push('program.action(async () => {', "  const { runTui } = await import('./tui/run.js')", '  await runTui()', '})', '')
+  } else {
+    for (const cmd of model.commandTree) emit(cmd, 'program')
+  }
 
   return [
     '#!/usr/bin/env node',
@@ -220,6 +275,7 @@ function buildCli(model, handlerFiles) {
     "import { Argument, Command, Option } from 'commander'",
     "import { collect, collectList, createAction, parseBoolean, parseInteger, parseNumber, reportError } from './runtime.js'",
     ...(usesPrompts(model) ? ["import { withPrompt } from './prompts.js'", "import { prompts } from './prompt-defs.js'"] : []),
+    ...(usesExtras(model) ? ["import { withExtras } from './extras.js'"] : []),
     ...(model.commands.some(c => isGenerated(model, c)) ? ["import { scaffoldHandler } from './scaffold.js'"] : []),
     ...imports,
     '',
@@ -264,13 +320,29 @@ function packageJson(model, runtime, warnings) {
     files: ['dist/src', ...(model.assets && !model.assets.embed ? [model.assets.dest] : [])],
     engines: { node: `>=${floor.join('.')}` },
     scripts: { build: 'tsc', test: 'npm run build && node --test \"dist/tests/**/*.test.js\"', start: 'node dist/src/cli.js' },
-    dependencies: { commander: COMMANDER_VERSION, ...(prompts ? { '@inquirer/prompts': INQUIRER_VERSION } : {}), ...runtime.dependencies },
-    devDependencies: { '@types/node': '^22.0.0', typescript: '^5.9.0', ...runtime.devDependencies },
+    dependencies: {
+      commander: COMMANDER_VERSION,
+      ...(prompts ? { '@inquirer/prompts': INQUIRER_VERSION } : {}),
+      ...(isTui(model) ? { ink: INK_VERSION, react: REACT_VERSION } : {}),
+      ...(model.config && !isTui(model) && model.config.format === 'yaml' ? { yaml: YAML_VERSION } : {}),
+      ...(model.config && !isTui(model) && model.config.format === 'toml' ? { 'smol-toml': TOML_VERSION } : {}),
+      ...runtime.dependencies,
+    },
+    devDependencies: { '@types/node': '^22.0.0', ...(isTui(model) ? { '@types/react': '^19.3.0' } : {}), typescript: '^5.9.0', ...runtime.devDependencies },
   }
   if (runtime.dependencies.commander && runtime.dependencies.commander !== COMMANDER_VERSION) {
     warnings.push(`ts dependencies pins commander to ${runtime.dependencies.commander}. The generated code was written for ${COMMANDER_VERSION}.`)
   }
   return JSON.stringify(pkg, null, 2) + '\n'
+}
+
+function tsconfigFor(model) {
+  const tui = isTui(model)
+  return {
+    ...TSCONFIG,
+    compilerOptions: { ...TSCONFIG.compilerOptions, ...(tui ? { jsx: 'react-jsx' } : {}) },
+    include: tui ? ['src/**/*.ts', 'src/**/*.tsx', 'tests/**/*.ts'] : TSCONFIG.include,
+  }
 }
 
 const TSCONFIG = {
@@ -312,6 +384,74 @@ function assetsModule(model, assetFiles) {
     .replace("/*__DEST__*/ 'assets'", () => J(model.assets.dest))
 }
 
+function configModule(model) {
+  const format = model.config.format
+  return fs.readFileSync(path.join(TEMPLATES, 'config.ts'), 'utf8')
+    .replace('/*__CONFIG_IMPORTS__*/', () => format === 'yaml' ? "import { parse as parseYaml } from 'yaml'" : format === 'toml' ? "import { parse as parseToml } from 'smol-toml'" : '')
+    .replace('/*__CONFIG_FORMATS__*/', () => format === 'yaml' ? "if (format === 'yaml') return parseYaml(text)" : format === 'toml' ? "if (format === 'toml') return parseToml(text)" : '')
+}
+
+function extrasModule(model) {
+  const data = Object.fromEntries(model.data.map(d => [d.name, d]))
+  return [
+    '// Generated: gives every command handler its data and settings on ctx.',
+    ...(model.data.length ? ["import { Store, dataDir } from './data.js'", "import type { DataDef } from './data.js'"] : []),
+    ...(model.config ? ["import { loadConfig } from './config.js'", "import type { ConfigDef } from './config.js'"] : []),
+    "import type { Handler } from './runtime.js'",
+    '',
+    `const BINARY = ${J(model.project.binary)}`,
+    ...(model.data.length ? [`const DATA: Record<string, DataDef> = ${JSON.stringify(data, null, 2)}`] : []),
+    ...(model.config ? [`const CONFIG: ConfigDef = ${JSON.stringify({ file: model.config.file, format: model.config.format, location: model.config.location, envPrefix: model.config.envPrefix, defaults: model.config.defaults, schema: model.config.schema, flagsOverride: model.config.flagsOverride }, null, 2)}`] : []),
+    '',
+    '/** ctx.data.<name> is opened the first time it is used. ctx.config is read the first time it is used. */',
+    'export function withExtras(handler: Handler): Handler {',
+    '  return ctx => {',
+    ...(model.data.length ? [
+      '    const opened: Record<string, Store> = {}',
+      '    const data: Record<string, Store> = {}',
+      '    for (const def of Object.values(DATA)) {',
+      '      Object.defineProperty(data, def.name, { enumerable: true, get: () => (opened[def.name] ??= new Store(def, dataDir(BINARY, def.location))) })',
+      '    }',
+      '    ctx.data = data',
+    ] : []),
+    ...(model.config ? [
+      '    let settings: Record<string, any> | undefined',
+      "    Object.defineProperty(ctx, 'config', { enumerable: true, configurable: true, get: () => (settings ??= loadConfig(BINARY, CONFIG, ctx.flags)) })",
+    ] : []),
+    '    return handler(ctx)',
+    '  }',
+    '}',
+    '',
+  ].join('\n')
+}
+
+function tuiDefs(model) {
+  const p = model.project
+  const project = { binary: p.binary, name: p.name, version: p.version, altScreen: p.altScreen, minSize: p.minSize, color: p.color, unicode: p.unicode }
+  const keymaps = model.keymaps.map(k => ({ scope: k.scope, actions: k.actions, vim: k.vim, help: k.help }))
+  const datas = Object.fromEntries(model.data.map(d => [d.name, d]))
+  const screens = model.screens.map(s => ({ name: s.name, title: s.title, layout: s.layout, size: s.size, panes: s.panes }))
+  return [
+    '// Generated from the terminal blocks of your tatemono.',
+    "import type { DataDef } from '../data.js'",
+    "import type { KeymapDef } from './keys.js'",
+    "import { EMPTY_THEME } from './theme.js'",
+    "import type { ThemeDef } from './theme.js'",
+    "import type { ProjectDef, ScreenDef } from './types.js'",
+    '',
+    `export const project: ProjectDef = ${JSON.stringify(project, null, 2)}`,
+    '',
+    `export const theme: ThemeDef = ${model.theme ? JSON.stringify(model.theme, null, 2) : 'EMPTY_THEME'}`,
+    '',
+    `export const keymaps: KeymapDef[] = ${JSON.stringify(keymaps, null, 2)}`,
+    '',
+    `export const datas: Record<string, DataDef> = ${JSON.stringify(datas, null, 2)}`,
+    '',
+    `export const screens: ScreenDef[] = ${JSON.stringify(screens, null, 2)}`,
+    '',
+  ].join('\n')
+}
+
 function promptDefs(model) {
   const used = new Set(model.commands.filter(c => c.prompt && !c.builtin).map(c => c.prompt))
   const defs = Object.fromEntries(model.prompts.filter(p => used.has(p.name)).map(p => [p.name, {
@@ -332,7 +472,7 @@ function promptDefs(model) {
 function readmeFor(model, runtime) {
   if (model.readme) return model.readme.trim() + '\n'
   const name = model.project.binary
-  const rows = model.commands.filter(c => !c.hidden && c.builtin !== 'completion')
+  const rows = (isTui(model) ? [] : model.commands).filter(c => !c.hidden && c.builtin !== 'completion')
     .map(c => `- \`${name} ${c.path.join(' ')}\`: ${c.description || 'no description'}`)
   return [
     `# ${model.project.name}`, '',
@@ -346,7 +486,7 @@ function readmeFor(model, runtime) {
 
 function examplesTest(model) {
   const examples = []
-  for (const c of model.commands) {
+  for (const c of isTui(model) ? [] : model.commands) {
     for (const e of c.examples) {
       examples.push({ label: `${model.project.binary} ${e.cmd}`, args: splitArgs(e.cmd), expectExit: e.expectExit, expectStdout: e.expectStdout, expectStderr: e.expectStderr })
     }
@@ -399,7 +539,8 @@ export function generateTs(model, outDir) {
   if (errors.length) throw new GenerateError(errors.join('\n'))
 
   const handlerFiles = new Map()
-  for (const c of model.commands) {
+  // a mode: tui program has one action, the screens; its commands (already warned about) are left out
+  for (const c of isTui(model) ? [] : model.commands) {
     if (c.builtin) continue
     const handler = model.handlers.ts?.[c.name]
     if (!handler) {
@@ -416,11 +557,20 @@ export function generateTs(model, outDir) {
   const files = []
 
   write(outDir, 'package.json', packageJson(model, runtime, warnings), files)
-  write(outDir, 'tsconfig.json', JSON.stringify(TSCONFIG, null, 2) + '\n', files)
+  write(outDir, 'tsconfig.json', JSON.stringify(tsconfigFor(model), null, 2) + '\n', files)
   write(outDir, '.gitignore', 'node_modules/\ndist/\n', files)
   write(outDir, 'README.md', readmeFor(model, runtime), files)
   write(outDir, 'src/runtime.ts', fs.readFileSync(path.join(TEMPLATES, 'runtime.ts'), 'utf8'), files)
   write(outDir, 'src/cli.ts', buildCli(model, handlerFiles), files)
+  if (model.data.length) write(outDir, 'src/data.ts', fs.readFileSync(path.join(TEMPLATES, 'data.ts'), 'utf8'), files)
+  if (model.config && !isTui(model)) write(outDir, 'src/config.ts', configModule(model), files)
+  if (usesExtras(model)) write(outDir, 'src/extras.ts', extrasModule(model), files)
+  if (isTui(model)) {
+    for (const f of ['keys.ts', 'theme.ts', 'layout.ts', 'ui.ts', 'types.ts', 'panes.tsx', 'app.tsx', 'run.tsx']) {
+      write(outDir, `src/tui/${f}`, fs.readFileSync(path.join(TEMPLATES, 'tui', f), 'utf8'), files)
+    }
+    write(outDir, 'src/tui/defs.ts', tuiDefs(model), files)
+  }
   if (usesPrompts(model)) {
     write(outDir, 'src/prompts.ts', fs.readFileSync(path.join(TEMPLATES, 'prompts.ts'), 'utf8'), files)
     write(outDir, 'src/prompt-defs.ts', promptDefs(model), files)

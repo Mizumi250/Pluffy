@@ -19,6 +19,8 @@ export async function ptyAvailable() {
 // spec: { cmd, args, cwd, env, cols, rows, timeout (seconds, overall), steps: [{ expect, send, timeout, delay }] }
 //   each step waits until `expect` (a regular expression, matched on the output with escape codes
 //   removed, searching forward from the previous match) appears, then types `send`.
+//   `delay` (seconds): before typing, wait until the program has printed nothing for that long.
+//   An env value of null removes that variable.
 // Returns { ok, exitCode, signal, text, output, matched, timedOut, error } or { ok: false, unavailable }.
 export async function runInPty(spec) {
   const can = await ptyAvailable()

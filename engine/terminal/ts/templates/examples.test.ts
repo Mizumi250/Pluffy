@@ -7,16 +7,19 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+const binary = /*__BINARY__*/ ''
 const cli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/cli.js')
 
 // Every run starts in an empty folder, so a command that writes files leaves nothing behind.
 function run(args: string[]) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-example-'))
   try {
+    // Data and settings go into the empty folder too, never into your own.
+    const prefix = binary.toUpperCase().replace(/[^A-Z0-9]/g, '_')
     const r = spawnSync(process.execPath, [cli, ...args], {
       cwd,
       encoding: 'utf8',
-      env: { ...process.env, NO_COLOR: '1' },
+      env: { ...process.env, NO_COLOR: '1', [`${prefix}_DATA_DIR`]: path.join(cwd, '.data'), [`${prefix}_CONFIG_DIR`]: path.join(cwd, '.config') },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     return { code: r.status, stdout: r.stdout, stderr: r.stderr }
@@ -33,7 +36,6 @@ function matches(text: string, expectation: string): boolean {
   return text.includes(expectation)
 }
 
-const binary = /*__BINARY__*/ ''
 const version = /*__VERSION__*/ ''
 const examples: { label: string; args: string[]; expectExit: number; expectStdout: string | null; expectStderr: string | null }[] = /*__EXAMPLES__*/ []
 

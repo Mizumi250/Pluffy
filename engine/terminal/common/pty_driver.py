@@ -17,7 +17,11 @@ def main():
     cols, rows = spec.get('cols', 80), spec.get('rows', 24)
     overall = time.time() + spec.get('timeout', 30)
     env = dict(os.environ)
-    env.update(spec.get('env') or {})
+    for k, v in (spec.get('env') or {}).items():
+        if v is None:
+            env.pop(k, None)      # null removes a variable
+        else:
+            env[k] = v
     env.setdefault('TERM', 'xterm-256color')
     env['COLUMNS'], env['LINES'] = str(cols), str(rows)
     result = {'exitCode': None, 'signal': None, 'output': '', 'matched': [], 'timedOut': False, 'error': None}
@@ -42,13 +46,14 @@ def main():
     os.close(slave)
 
     raw = b''
+    last_data = time.time()
     cursor = 0           # position in the stripped text after the last matched step
     steps = list(spec.get('steps') or [])
     step_deadline = time.time() + steps[0].get('timeout', 10) if steps else None
     exited = None
 
     def pump(wait):
-        nonlocal raw
+        nonlocal raw, last_data
         r, _, _ = select.select([master], [], [], wait)
         if r:
             try:
@@ -58,6 +63,7 @@ def main():
             if not data:
                 return False
             raw += data
+            last_data = time.time()
         return True
 
     def reap(block):
@@ -89,7 +95,10 @@ def main():
                 if m is not True:
                     cursor = m.end()
                 if step.get('delay'):
-                    time.sleep(step['delay'])
+                    # wait until the program has been quiet for this long (at most a few seconds)
+                    limit = time.time() + step['delay'] + 3
+                    while time.time() - last_data < step['delay'] and time.time() < limit:
+                        pump(0.02)
                 if step.get('send') is not None:
                     try:
                         os.write(master, step['send'].encode('utf-8'))

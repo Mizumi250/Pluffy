@@ -8,7 +8,8 @@ Plan: `PLUFFY_TERMINAL_PLAN.md`.
 - Step 1: the `term` block family is registered in the shared parser and validator and in every stack's types.
 - Step 2: command line programs in TypeScript (commander). Builds, runs `--help`, `--version`, every command's examples and your tests.
 - Step 3: prompts (`term:prompt`), scaffolders (a prompt plus `term:assets` templates), bundled assets, and a pseudo-terminal harness that drives the program like a person.
-- Not built yet: terminal UI screens on Ink, `term:config`, data, loops, themes and keymaps (step 4), other languages (step 5), completions, man pages and packaging (step 6).
+- Step 4 (first half): terminal UIs on Ink (`mode: tui`): screens with the `table`, `list`, `form`, `text` and `status` widgets, `term:data` (json and jsonl), keymaps, themes, and `term:config` (json, yaml, toml) for command line programs.
+- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, `term:loop` games, `term:view`, `sqlite`, `hybrid` mode, mouse input (the next phase); other languages (step 5); completions, man pages and packaging (step 6).
 
 ## Use
 
@@ -23,7 +24,7 @@ Output goes to `projects/terminal/<tatemono>/<lang>/`. Options: `--lang=ts`, `--
 
 `build` needs Node 22.12 or newer and the npm registry (the generated project installs commander and TypeScript).
 
-Fixtures to try: `term-todo-cli`, `term-cli-features` (every command feature), `term-cli-prompts` (every question type), `term-create-site` (a scaffolder).
+Fixtures to try: `term-todo-cli`, `term-cli-features` (every command feature), `term-cli-prompts` (every question type), `term-create-site` (a scaffolder), `term-cli-data` (data and a yaml config in a command line program), `term-shelf` (a record manager on Ink), `term-tui-notes` (lists, text, two screens, ASCII borders, no alternate screen, soft delete).
 
 ## What the generated program looks like
 
@@ -80,9 +81,49 @@ A command with a `prompt`, no handler, and `term:assets` `templates` is a scaffo
 
 `term:assets` `include` globs and every template source are shipped with the program. With `embed: true` they are compiled into `src/assets.ts` (base64). Without it they are copied into the `dest` folder (default `assets`) beside the code and listed in `files`. A handler can read them with `import { readAsset } from '../assets.js'`.
 
+## Data
+
+`term:data` blocks give a program a store of records. A `mode: tui` program shows them on screens. A command line program gets them as `ctx.data.<name>`, opened the first time it is used:
+
+```ts
+export default function add({ args, data, out }) {
+  const result = data.tasks.add({ title: args.title })      // { record } or { problems: [...] }
+  if ('problems' in result) { out.line(result.problems.join(', ')); return 1 }
+}
+```
+
+`add`, `update(id, patch)`, `remove(id)`, `get(id)`, `all()`, `find(text, sort?)`, `load()`, `save()`. A new record gets every field default. An update is checked as the whole record. Fields keep the order they were declared in. Writes go through a temporary file. A damaged file is reported with its path and never overwritten.
+
+- Storage: `json` (a list of records) or `jsonl` (one per line). `sqlite` is not generated yet. `seed` records are written once, when the file does not exist. `soft_delete` keeps deleted records in the file with `deleted: true`.
+- `id: auto` numbers records (`id`, 1, 2, ...). `id: <field>` makes that field the key, and it must be unique.
+- Where the file lives: `location` is `xdg` (default, `~/.local/share/<binary>`), `home` or `cwd`. `<BINARY>_DATA_DIR` overrides it, in capitals with `_` for `-`. Verification and the generated example tests always set it, so nothing touches your own data.
+
+## Settings
+
+`term:config` gives a command line program `ctx.config`, read the first time it is used. In order, lowest first: `defaults`, the file (`json`, `yaml` or `toml`, in `location`), environment variables (`env_prefix` plus the name in capitals, typed by `schema`), then a flag of the same name when `flags_override` is on. `<BINARY>_CONFIG_DIR` overrides the folder. A broken file is reported with its path. A `mode: tui` program does not read it yet.
+
+## Terminal UIs
+
+`mode: tui` generates an Ink program driven by your `term:screen`, `term:keymap`, `term:theme` and `term:data` blocks. It runs in the alternate screen unless `alt_screen: false`, and it puts the terminal back when it quits.
+
+Layouts: `rows`, `columns`, `split` (two panes side by side) and `stack` (only the focused pane). `size` gives the weights. Widgets: `table`, `list` (rows of a data block), `form` (details of the selected record, and the editor for new and changed ones), `text` (one field of the selected record, `bind: field`), `status`. Several screens are reached with the `next_screen` and `prev_screen` actions. `refresh: <seconds>` on a pane reloads its data from disk.
+
+Actions a keymap can bind: `up`, `down`, `left`, `right`, `top`, `bottom`, `pageup`, `pagedown`, `select`, `new`, `edit`, `delete`, `search`, `sort`, `quit`, `help`, `save`, `cancel`, `next_pane`, `prev_pane`, `next_screen`, `prev_screen`. Others do nothing and the generator warns. Unbound actions have defaults: arrows, `home`/`end`, `pageup`/`pagedown`, `enter` (edit), `tab` and `shift+tab` (panes), `esc`, `ctrl+s`, `ctrl+c` (always quits), `?` (help). `vim: true` adds `h j k l g G`. A keymap's `scope` is a screen name or `global`. The pane's keymap beats the screen's, which beats the global one.
+
+- `new` and `edit` open the form pane for the same data (a screen with none says so). In the form: `tab` or `down` for the next field, `enter` for the next field or to save on the last, `ctrl+s` to save, `esc` to cancel, `space` toggles a yes/no field and cycles a choice, `left` and `right` cycle a choice, `ctrl+u` clears a field. Text is added at the end of a field and `backspace` removes the last character. Every problem is listed at once and nothing is saved until there are none.
+- `delete` asks first (`y` confirms). `search` filters live, `enter` keeps the filter and `esc` clears it. `sort` cycles the `sortable` fields, ascending then descending. `help` lists the keys and fits any terminal size.
+- Keys that arrive together (a paste) are handled one by one.
+- `min_size`: a smaller terminal shows a message instead of a broken screen.
+- Colors come from `term:theme`. `NO_COLOR` or `color: none` removes all color and keeps the selection visible. Below truecolor the `fallback` colors are used, otherwise the palette's colors. `unicode: ascii` or `border: ascii` draws plain `+-|` borders.
+- With no terminal, the program prints the first screen's tables and lists as plain text, or says a terminal is needed.
+
+Not generated (and refused, never silently left out): the `input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown` and `modal` widgets, `grid` and `tabs` layouts, `term:view`, `term:loop`, `on_start` and `on_key`, `sqlite`, and `mode: hybrid`. Mouse input and `display.format` are ignored with a warning.
+
 ## Pseudo-terminal harness
 
-`common/pty.js` runs a program in a real terminal of a given size and plays a script of expected output and keystrokes (arrow keys, space, Enter, Ctrl+C). It uses Python's standard library `pty`, so it needs `python3` and works on Linux and macOS. Where it cannot run, the checks that need it are reported UNVERIFIED, never passed.
+`common/pty.js` runs a program in a real terminal of a given size and plays a script of expected output and keystrokes (arrow keys, space, Enter, Ctrl+C). A step's `delay` waits until the program has been quiet for that long, and an environment value of `null` removes the variable. It uses Python's standard library `pty`, so it needs `python3` and works on Linux and macOS. Where it cannot run, the checks that need it are reported UNVERIFIED, never passed.
+
+`build` runs these checks on a `mode: tui` program: without a terminal it prints the data, in a terminal the first screen appears and the quit key leaves cleanly, the alternate screen is left and the cursor shown again, and below `min_size` it says the terminal is too small.
 
 `build` runs these checks on every command with a prompt: without a terminal it names the missing input, in a terminal the first question appears and Ctrl+C exits with 130, and (when every question has a default) pressing Enter through all of them completes.
 

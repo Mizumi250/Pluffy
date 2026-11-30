@@ -105,18 +105,13 @@ test('regenerating keeps node_modules and drops stale files', async () => {
   assert.equal(fs.existsSync(path.join(out, 'src/stale.ts')), false)
 })
 
-test('refuses a tui project instead of generating half a program', async () => {
-  const model = await modelOf('term-shelf')
-  assert.throws(() => generateTs(model, dir()), err => err instanceof GenerateError && /terminal UI generator, which is not built yet/.test(err.message))
-})
-
 test('reports completion and unbuilt blocks as warnings, and leaves the command out', async () => {
   const model = await modelFromSource(META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: cli\nruntimes: [ts]\n*/\n' + CMD + HANDLER +
-    '/* @arkzen:term:command:completion\nbuiltin: completion\n*/\n/* @arkzen:term:config\nfile: t.json\n*/\n')
+    '/* @arkzen:term:command:completion\nbuiltin: completion\n*/\n/* @arkzen:term:export\nformats: [source]\n*/\n')
   const out = dir()
   const result = generateTs(model, out)
   assert.ok(result.warnings.some(w => /builtin: completion/.test(w)))
-  assert.ok(result.warnings.some(w => /term:config/.test(w)))
+  assert.ok(result.warnings.some(w => /term:export/.test(w)))
   assert.equal(/"completion"/.test(fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8')), false)
 })
 
@@ -280,4 +275,122 @@ test('it rebuilds into its own previous output', async () => {
   const out = dir()
   generateTs(model, out)
   assert.doesNotThrow(() => generateTs(model, out))
+})
+
+// ── terminal UIs, data and settings ──────────────────────
+
+const TUI_PROJECT = '/* @arkzen:term:project\nname: t\nbinary: t\nmode: tui\nruntimes: [ts]\n*/\n'
+const DATA = '/* @arkzen:term:data:items\nfields:\n  - name: title\n    type: string\n*/\n'
+const SCREEN = (panes, extra = '') => `/* @arkzen:term:screen:main\n${extra}panes:\n${panes}*/\n`
+const TABLE = '  - widget: table\n    data: items\n'
+
+test('a tui project gets the Ink runtime, its definitions and the data module', async () => {
+  const out = dir()
+  const result = generateTs(await modelOf('term-shelf'), out)
+  for (const f of ['src/data.ts', 'src/tui/app.tsx', 'src/tui/panes.tsx', 'src/tui/run.tsx', 'src/tui/defs.ts', 'src/tui/keys.ts', 'src/tui/theme.ts', 'src/tui/layout.ts', 'src/tui/ui.ts', 'src/tui/types.ts']) {
+    assert.ok(result.files.includes(f), `missing ${f}`)
+  }
+  assert.equal(fs.existsSync(path.join(out, 'src/commands')), false)
+  const pkg = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'))
+  assert.equal(pkg.dependencies.ink, '8.0.0')
+  assert.equal(pkg.dependencies.react, '19.3.0')
+  assert.match(pkg.devDependencies['@types/react'], /^\^19/)
+  const tsconfig = JSON.parse(fs.readFileSync(path.join(out, 'tsconfig.json'), 'utf8'))
+  assert.equal(tsconfig.compilerOptions.jsx, 'react-jsx')
+  assert.ok(tsconfig.include.includes('src/**/*.tsx'))
+  const cli = fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8')
+  assert.match(cli, /program\.action\(async \(\) => \{\n  const \{ runTui \} = await import\('\.\/tui\/run\.js'\)/)
+})
+
+test('the tui definitions carry the screens, keymaps, theme and data from the tatemono', async () => {
+  const out = dir()
+  generateTs(await modelOf('term-shelf'), out)
+  const defs = fs.readFileSync(path.join(out, 'src/tui/defs.ts'), 'utf8')
+  assert.match(defs, /"altScreen": true/)
+  assert.match(defs, /"minSize": \{\s*"width": 60,\s*"height": 18\s*\}/)
+  assert.match(defs, /"scope": "main"/)
+  assert.match(defs, /"fallback": \{\s*"moss": "green"/)
+  assert.match(defs, /"title": "Shelf"/)
+  assert.match(defs, /"file": "books\.json"/)
+  assert.match(defs, /"widget": "table"/)
+  const plain = dir()
+  generateTs(await modelOf('term-tui-notes'), plain)
+  assert.match(fs.readFileSync(path.join(plain, 'src/tui/defs.ts'), 'utf8'), /export const theme: ThemeDef = EMPTY_THEME/)
+})
+
+test('a tui project warns about what it ignores', async () => {
+  const result = generateTs(await modelOf('term-shelf'), dir())
+  assert.ok(result.warnings.some(w => /mouse input is not generated/.test(w)))
+  const model = await modelFromSource(META + TUI_PROJECT + DATA + SCREEN(TABLE) + '/* @arkzen:term:keymap\nactions:\n  quit: [q]\n  archive: [a]\n*/\n/* @arkzen:term:config\nfile: t.json\n*/\n')
+  const w = generateTs(model, dir()).warnings
+  assert.ok(w.some(x => /the action "archive" has no behavior/.test(x)), w.join('\n'))
+  assert.ok(w.some(x => /term:config is read by commands/.test(x)))
+})
+
+for (const [label, source, pattern] of [
+  ['a gauge widget', META + TUI_PROJECT + DATA + SCREEN('  - widget: gauge\n'), /gauge widget, which is not generated yet/],
+  ['a grid layout', META + TUI_PROJECT + DATA + SCREEN(TABLE, 'layout: grid\n'), /layout "grid", which is not generated yet/],
+  ['a tabs layout', META + TUI_PROJECT + DATA + SCREEN(TABLE, 'layout: tabs\n'), /layout "tabs"/],
+  ['sqlite storage', META + TUI_PROJECT + '/* @arkzen:term:data:items\nstorage: sqlite\nfields:\n  - name: title\n    type: string\n*/\n' + SCREEN(TABLE), /uses sqlite, which is not generated yet/],
+  ['a text widget whose bind is not a field', META + TUI_PROJECT + DATA + SCREEN(TABLE + '  - widget: text\n    data: items\n    bind: nope\n'), /bind: naming a field of items/],
+  ['a list widget with no data', META + TUI_PROJECT + DATA + SCREEN('  - widget: list\n'), /list widget needs data: naming a term:data block/],
+  ['on_start', META + TUI_PROJECT + DATA + '/* @arkzen:term:view:ts:boot\nkind: screen\n*/\nexport default function B() { return null }\n/* @arkzen:term:view:ts:boot:end */\n' + SCREEN(TABLE, 'on_start: boot\n'), /custom views \(term:view\) are not generated yet/],
+  ['a loop', META + TUI_PROJECT + '/* @arkzen:term:loop:g\ntick_rate: 5\n*/\n/* @arkzen:term:view:ts:g\nkind: loop\n*/\nexport function init() {}\nexport function update() {}\nexport function draw() {}\n/* @arkzen:term:view:ts:g:end */\n', /real-time loops \(term:loop\) are not generated yet/],
+  ['hybrid mode', META + TUI_PROJECT.replace('mode: tui', 'mode: hybrid') + CMD + HANDLER + DATA + SCREEN(TABLE), /mode "hybrid".*is not built yet/],
+  ['a soft delete field called deleted', META + TUI_PROJECT + '/* @arkzen:term:data:items\nsoft_delete: true\nfields:\n  - name: deleted\n    type: bool\n*/\n' + SCREEN(TABLE), /would collide with it/],
+]) {
+  test(`a tui project refuses ${label}, instead of leaving it out`, async () => {
+    const model = await modelFromSource(source)
+    assert.throws(() => generateTs(model, dir()), err => err instanceof GenerateError && pattern.test(err.message), `expected ${pattern}`)
+  })
+}
+
+test('commands in a tui project are left out with a warning, not an error', async () => {
+  const model = await modelFromSource(META + TUI_PROJECT + CMD + HANDLER + DATA + SCREEN(TABLE))
+  const out = dir()
+  const result = generateTs(model, out)
+  assert.ok(result.warnings.some(w => /commands are not reachable in a mode: tui program/.test(w)))
+  assert.equal(fs.existsSync(path.join(out, 'src/commands')), false)
+})
+
+test('a command line program with data and settings hands them to every handler', async () => {
+  const out = dir()
+  const result = generateTs(await modelOf('term-cli-data'), out)
+  for (const f of ['src/data.ts', 'src/config.ts', 'src/extras.ts']) assert.ok(result.files.includes(f), f)
+  const cli = fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8')
+  assert.match(cli, /import \{ withExtras \} from '\.\/extras\.js'/)
+  assert.match(cli, /createAction\(.*, withExtras\(handler\d+\)\)/)
+  const extras = fs.readFileSync(path.join(out, 'src/extras.ts'), 'utf8')
+  assert.match(extras, /"flagsOverride": true/)
+  assert.match(extras, /"envPrefix": "TASKS_"/)
+  const pkg = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'))
+  assert.equal(pkg.dependencies.yaml, '2.9.1')
+  assert.equal(pkg.dependencies['smol-toml'], undefined)
+  assert.match(fs.readFileSync(path.join(out, 'src/config.ts'), 'utf8'), /import \{ parse as parseYaml \} from 'yaml'/)
+})
+
+test('the config format decides which parser is installed', async () => {
+  const project = '/* @arkzen:term:project\nname: t\nbinary: t\nmode: cli\nruntimes: [ts]\n*/\n'
+  const toml = await modelFromSource(META + project + CMD + HANDLER + '/* @arkzen:term:config\nformat: toml\n*/\n')
+  const out = dir()
+  generateTs(toml, out)
+  const pkg = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'))
+  assert.equal(pkg.dependencies['smol-toml'], '1.9.1')
+  assert.equal(pkg.dependencies.yaml, undefined)
+  assert.match(fs.readFileSync(path.join(out, 'src/config.ts'), 'utf8'), /parseToml/)
+  const json = await modelFromSource(META + project + CMD + HANDLER + '/* @arkzen:term:config\nformat: json\n*/\n')
+  const out2 = dir()
+  generateTs(json, out2)
+  const pkg2 = JSON.parse(fs.readFileSync(path.join(out2, 'package.json'), 'utf8'))
+  assert.equal(pkg2.dependencies.yaml, undefined)
+  assert.equal(pkg2.dependencies['smol-toml'], undefined)
+  assert.equal(/parseYaml|parseToml|__CONFIG/.test(fs.readFileSync(path.join(out2, 'src/config.ts'), 'utf8')), false, 'no placeholder or parser left behind')
+})
+
+test('the config file name and format are inferred when not given', async () => {
+  const project = '/* @arkzen:term:project\nname: t\nbinary: tool\nmode: cli\nruntimes: [ts]\n*/\n'
+  const m = await modelFromSource(META + project + CMD + HANDLER + '/* @arkzen:term:config\nfile: app.toml\n*/\n')
+  assert.equal(m.config.format, 'toml')
+  const m2 = await modelFromSource(META + project + CMD + HANDLER + '/* @arkzen:term:config\nformat: yaml\n*/\n')
+  assert.equal(m2.config.file, 'tool.yaml')
 })

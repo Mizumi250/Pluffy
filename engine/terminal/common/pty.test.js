@@ -77,3 +77,14 @@ test('the environment and working folder are passed through', async t => {
   const r = await runInPty({ cmd: process.execPath, args: [file], cwd: tmp, env: { PTY_TEST: 'yes' } })
   assert.match(r.text, new RegExp(`yes ${tmp.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
 })
+
+test('delay waits for the output to go quiet, and a null env value removes a variable', async t => {
+  if (!await needPty(t)) return
+  const file = script(`
+    console.log('start'); let n = 0
+    const timer = setInterval(() => { console.log('tick ' + (++n)); if (n === 5) { clearInterval(timer); console.log('quiet') } }, 100)
+    process.stdin.once('data', d => { console.log('got ' + JSON.stringify(String(d)) + ' after ' + n + ' ticks, HOME=' + process.env.HOME); process.exit(0) })`)
+  const r = await runInPty({ cmd: process.execPath, args: [file], env: { HOME: null }, steps: [{ expect: 'start', delay: 0.5, send: 'x\r' }] })
+  assert.equal(r.error, null)
+  assert.match(r.text, /got "x\\n" after 5 ticks, HOME=undefined/, 'it waited until the ticking stopped')
+})

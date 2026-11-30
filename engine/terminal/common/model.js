@@ -3,6 +3,9 @@
 // only has to reshape. It throws for the few things the validator cannot see.
 
 export const SUPPORTED_FRAMEWORK = { ts: 'commander', py: 'typer', rs: 'clap', go: 'cobra' }
+export const TUI_FRAMEWORK = { ts: 'ink', py: 'textual', rs: 'ratatui', go: 'bubbletea' }
+
+const pascal = name => name.split(/[-_.]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ')
 
 // "dry-run" -> "dryRun", "my_arg" -> "myArg"
 export function camel(name) {
@@ -60,6 +63,13 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
     mode: p.mode,
     runtimes: [...p.runtimes],
     defaultCommand: p.default_command ?? null,
+    altScreen: p.alt_screen !== false,
+    mouse: p.mouse === true,
+    minSize: p.min_size ? { width: p.min_size.width ?? 0, height: p.min_size.height ?? 0 } : null,
+    color: String(p.color ?? 'auto'),
+    unicode: p.unicode ?? 'auto',
+    title: p.title ?? null,
+    tuiFlag: p.tui_flag ?? '--tui',
   }
 
   const runtimes = {}
@@ -68,7 +78,7 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
     const d = block ? block.data : {}
     runtimes[lang] = {
       lang,
-      framework: d.framework ?? SUPPORTED_FRAMEWORK[lang] ?? null,
+      framework: d.framework ?? (p.mode === 'cli' ? SUPPORTED_FRAMEWORK : TUI_FRAMEWORK)[lang] ?? null,
       tui: d.tui,
       dependencies: depMap(d.dependencies),
       devDependencies: depMap(d.dev_dependencies),
@@ -144,6 +154,61 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
     fallback: p.data.fallback ?? {},
   }))
 
+  const data = term.data.map(d => {
+    const x = d.data
+    const storage = x.storage ?? 'json'
+    return {
+      name: d.name,
+      storage,
+      file: x.file ?? `${d.name}.${storage === 'jsonl' ? 'jsonl' : 'json'}`,
+      location: x.location ?? 'xdg',
+      id: x.id ?? 'auto',
+      sort: x.sort ?? null,
+      softDelete: x.soft_delete === true,
+      seed: x.seed ?? [],
+      fields: (x.fields ?? []).map(f => ({
+        name: f.name, type: f.type, required: f.required === true, default: f.default, choices: f.choices ?? null,
+        searchable: f.searchable === true, sortable: f.sortable === true, display: f.display ?? null, validate: f.validate ?? null,
+      })),
+    }
+  })
+
+  const screens = term.screens.map(s => ({
+    name: s.name,
+    title: s.data.title ?? pascal(s.name),
+    layout: s.data.layout ?? 'rows',
+    size: s.data.size ?? null,
+    onStart: s.data.on_start ?? null,
+    onKey: s.data.on_key ?? null,
+    panes: (s.data.panes ?? []).map(q => ({
+      widget: q.widget, data: q.data ?? null, columns: q.columns ?? null, bind: q.bind ?? null,
+      focus: q.focus ?? null, keymap: q.keymap ?? null, refresh: q.refresh ?? null,
+    })),
+  }))
+
+  const keymaps = term.keymaps.map(k => ({
+    scope: k.data.scope ?? k.name ?? 'global',
+    actions: k.data.actions ?? {},
+    vim: k.data.vim === true,
+    help: k.data.help === true,
+    mouse: k.data.mouse ?? null,
+  }))
+
+  const t0 = term.theme ? term.theme.data : null
+  const theme = t0 ? { palette: t0.palette ?? {}, roles: t0.roles ?? {}, border: t0.border ?? 'rounded', fallback: t0.fallback ?? {} } : null
+
+  const c0 = term.config ? term.config.data : null
+  const config = c0 ? {
+    format: c0.format ?? (/\.ya?ml$/i.test(c0.file ?? '') ? 'yaml' : /\.toml$/i.test(c0.file ?? '') ? 'toml' : 'json'),
+    file: c0.file ?? null,
+    location: c0.location ?? 'xdg',
+    envPrefix: c0.env_prefix ?? null,
+    defaults: c0.defaults ?? {},
+    schema: c0.schema ?? {},
+    flagsOverride: c0.flags_override === true,
+  } : null
+  if (config && !config.file) config.file = `${project.binary}.${config.format === 'yaml' ? 'yaml' : config.format}`
+
   const a = term.assets ? term.assets.data : null
   const assets = a ? {
     include: a.include ?? [],
@@ -161,6 +226,11 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
     commandTree: roots,
     prompts,
     assets,
+    data,
+    screens,
+    keymaps,
+    theme,
+    config,
     handlers,
     scripts: byLang(term.scripts),
     tests: byLang(term.tests),

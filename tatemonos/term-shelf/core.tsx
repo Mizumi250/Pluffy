@@ -89,6 +89,7 @@ actions:
   edit: [e, enter]
   delete: [d]
   search: ["/"]
+  sort: [s]
   quit: [q, ctrl+c]
 vim: true
 help: true

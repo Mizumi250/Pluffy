@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { verifyCli, verifyPrompts, simulateDefaults } from './verify.js'
+import { verifyCli, verifyPrompts, simulateDefaults, verifyTui, keyBytes, quitKey } from './verify.js'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-term-verify-'))
 let n = 0
@@ -166,4 +166,83 @@ test('a command with required arguments is reported UNVERIFIED, not failed', asy
   model.commands[0].args = [{ required: true }]
   const steps = await verifyPrompts(model, fake('process.exit(0)'), { timeoutMs: 3000 })
   assert.deepEqual(steps.map(s => s.status), ['UNVERIFIED'])
+})
+
+// ── terminal UIs ─────────────────────────────────────────
+
+test('keyBytes writes keys the way a terminal sends them', () => {
+  assert.equal(keyBytes('q'), 'q')
+  assert.equal(keyBytes('esc'), '\u001b')
+  assert.equal(keyBytes('Enter'), '\r')
+  assert.equal(keyBytes('ctrl+c'), '\u0003')
+  assert.equal(keyBytes('Ctrl+D'), '\u0004')
+  assert.equal(keyBytes('space'), ' ')
+  assert.equal(keyBytes('f5'), null, 'a key that cannot be typed here')
+})
+
+const tuiModel = (over = {}) => ({
+  project: { binary: 'demo', version: '1.0.0', altScreen: true, minSize: null, ...over.project },
+  screens: [{ name: 'main', title: 'Demo', panes: [{ widget: 'table', data: 'x' }] }],
+  keymaps: over.keymaps ?? [{ scope: 'global', actions: { quit: ['q'] }, vim: false, help: false }],
+  commands: [],
+})
+
+test('quitKey prefers a plain key over ctrl+c, a screen keymap over the global one, and falls back to ctrl+c', () => {
+  assert.equal(quitKey(tuiModel()), 'q')
+  assert.equal(quitKey(tuiModel({ keymaps: [{ scope: 'global', actions: { quit: ['ctrl+c', 'x'] } }] })), 'x')
+  assert.equal(quitKey(tuiModel({ keymaps: [{ scope: 'main', actions: { quit: ['z'] } }, { scope: 'global', actions: { quit: ['q'] } }] })), 'z')
+  assert.equal(quitKey(tuiModel({ keymaps: [] })), 'ctrl+c')
+  assert.equal(quitKey(tuiModel({ keymaps: [{ scope: 'global', actions: { quit: ['f5'] } }] })), 'ctrl+c')
+})
+
+// The fake programs are built from lines, so the escape sequences stay exactly as written.
+const tuiProgram = ({ plain = true, enter = true, restore = true, showCursor = true, hideCursor = true, quit = true, tooSmall = false, crash = false } = {}) => [
+  plain ? "if (!process.stdout.isTTY) { console.log('title  author'); console.log('Dune  Frank'); process.exit(0) }" : "if (!process.stdout.isTTY) process.exit(0)",
+  crash ? "console.log('Demo'); throw new TypeError('boom')" : '',
+  `process.stdout.write(${JSON.stringify((enter ? '\u001b[?1049h' : '') + (hideCursor ? '\u001b[?25l' : ''))} + ${tooSmall ? "(process.stdout.columns < 60 ? 'Terminal too small' : 'Demo screen')" : "'Demo screen'"})`,
+  'process.stdin.setRawMode(true)',
+  `process.stdin.on('data', d => { if (${quit ? "String(d) === 'q' || d[0] === 3" : 'false'}) { process.stdout.write(${JSON.stringify((showCursor ? '\u001b[?25h' : '') + (restore ? '\u001b[?1049l' : ''))}); process.exit(0) } })`,
+].join('\n')
+const tuiStatus = (steps, part) => steps.find(s => s.name.includes(part))?.status
+
+test('a well behaved terminal program passes every terminal check', async () => {
+  const steps = await verifyTui(tuiModel(), fake(tuiProgram()), { timeoutMs: 5000 })
+  assert.deepEqual(steps.filter(s => s.status !== 'PASS'), [], JSON.stringify(steps))
+  assert.ok(steps.length >= 3)
+})
+
+test('a program that never draws the first screen fails', async () => {
+  const steps = await verifyTui(tuiModel(), fake("if (!process.stdout.isTTY) console.log('x'); else setInterval(() => {}, 1000)"), { timeoutMs: 3000 })
+  assert.equal(tuiStatus(steps, 'first screen appears'), 'FAIL')
+})
+
+test('a program that ignores the quit key fails', async () => {
+  const steps = await verifyTui(tuiModel(), fake(tuiProgram({ quit: false })), { timeoutMs: 3000 })
+  assert.equal(tuiStatus(steps, 'first screen appears'), 'FAIL')
+})
+
+test('a program that crashes while drawing fails', async () => {
+  const steps = await verifyTui(tuiModel(), fake(tuiProgram({ crash: true })), { timeoutMs: 3000 })
+  assert.equal(tuiStatus(steps, 'first screen appears'), 'FAIL')
+})
+
+test('leaving the alternate screen on, or the cursor hidden, fails the cleanup check', async () => {
+  const noRestore = await verifyTui(tuiModel(), fake(tuiProgram({ restore: false })), { timeoutMs: 5000 })
+  assert.equal(tuiStatus(noRestore, 'puts the terminal back'), 'FAIL')
+  const hidden = await verifyTui(tuiModel(), fake(tuiProgram({ showCursor: false })), { timeoutMs: 5000 })
+  assert.equal(tuiStatus(hidden, 'puts the terminal back'), 'FAIL')
+})
+
+test('without a terminal a listing program must print something', async () => {
+  const silent = tuiProgram().replace("console.log('title  author'); console.log('Dune  Frank'); process.exit(0)", 'process.exit(0)')
+  const steps = await verifyTui(tuiModel(), fake(silent), { timeoutMs: 5000 })
+  assert.equal(tuiStatus(steps, 'without a terminal'), 'FAIL')
+})
+
+test('min_size: a program must say the terminal is too small, not draw a broken screen', async () => {
+  const model = tuiModel({ project: { minSize: { width: 60, height: 18 } } })
+  const good = await verifyTui(model, fake(tuiProgram({ tooSmall: true })), { timeoutMs: 5000 })
+  assert.equal(tuiStatus(good, 'too small'), 'PASS', JSON.stringify(good))
+  const rude = await verifyTui(model, fake(tuiProgram()), { timeoutMs: 3000 })
+  assert.equal(tuiStatus(rude, 'too small'), 'FAIL')
 })

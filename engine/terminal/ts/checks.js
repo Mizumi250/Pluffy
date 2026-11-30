@@ -8,7 +8,7 @@ function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name)
     if (entry.isDirectory()) walk(p, out)
-    else if (entry.name.endsWith('.ts')) out.push(p)
+    else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) out.push(p)
   }
   return out
 }
@@ -44,8 +44,8 @@ export function checkTsImports(projectDir) {
       if (/arkzen|pluffy/i.test(spec)) { problems.push(`${rel} imports "${spec}", which points at Pluffy`); continue }
       if (spec.startsWith('.') || spec.startsWith('/')) {
         const base = path.resolve(path.dirname(file), spec)
-        const sourceTwin = base.replace(/\.js$/, '.ts')
-        if (!fs.existsSync(sourceTwin) && !fs.existsSync(base)) problems.push(`${rel} imports "${spec}", but that file does not exist`)
+        const twins = [base.replace(/\.js$/, '.ts'), base.replace(/\.js$/, '.tsx')]
+        if (!twins.some(f => fs.existsSync(f)) && !fs.existsSync(base)) problems.push(`${rel} imports "${spec}", but that file does not exist`)
         continue
       }
       if (spec.startsWith('node:') || builtins.has(spec) || builtins.has(packageOf(spec))) continue

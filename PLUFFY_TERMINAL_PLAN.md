@@ -717,3 +717,34 @@ Verified: 215 tests pass, including real `npm install` and `tsc` builds of five 
 Not verified: Windows (the pseudo-terminal harness is not supported there). `autocomplete` ignores `default` in a terminal (the search list has no default), the first match is chosen on Enter. `editor` was tested with `EDITOR=true`, not a real editor. Terminal screens do not exist yet.
 
 Next: step 4, the Ink TUI: declared screens and widgets, `term:data` record manager, keymaps, themes, `term:loop`, `term:config`. It reuses the pseudo-terminal harness.
+
+### Step 4 (done, first half): terminal UIs on Ink, data, themes, keymaps and config
+
+Built on commit `97d9057dc`. Nothing outside `engine/terminal/` and the fixtures changed.
+
+Work order change, again: step 4 in section 12 also lists `term:loop` games. They move to the next step with the remaining widgets, because games need the custom view contract and a raw render loop that the record manager does not share. This step is the record manager.
+
+New:
+- `engine/terminal/ts/templates/data.ts`, `config.ts` and `tui/*` (copied into generated projects): the store, the config loader, keys, theme, layout, the Ink app, its panes and the entry point.
+- Generator support: `mode: tui` (Ink 8.0.0, React 19.3.0), definitions from the model, `ctx.data` and `ctx.config` for command line programs, config parsers (`yaml` 2.9.1, `smol-toml` 1.9.1) installed only for the format in use.
+- `verifyTui` in `common/verify.js`.
+- Fixtures `tatemonos/term-cli-data`, `term-tui-notes`; `term-shelf` now builds (keymap gained `sort`).
+- 77 more tests (165 in `engine/terminal`, 292 with step 1).
+
+Decisions made while building:
+- Screens are an interpreter: the generated program reads `defs.ts` and draws it, instead of generating JSX per screen.
+- Action ids are fixed (see the README). `quit`, `help` and the movement keys have defaults, so a keymap only needs to add keys. `select` (enter) means edit.
+- A keymap's scope is its `scope` key, else its block name, else `global`. Pane keymap beats screen beats global.
+- Form editing appends at the end of a field. There is no cursor inside a field yet.
+- `text` widget: `bind` is a field of the selected record. A `status` widget shows the record count.
+- The data folder is `<BINARY>_DATA_DIR`, else XDG, home or cwd by `location`. The config folder is `<BINARY>_CONFIG_DIR`, else the same idea.
+- With no terminal a `mode: tui` program prints its first screen's tables. If it has none, it exits 1 with "needs a terminal".
+- Hybrid mode, loops, custom views, sqlite and the other widgets are refused with a clear message, not generated half-way.
+
+Bugs found by the tests and fixed in this step: records added from code had no field defaults, an update was validated as only the changed fields, the data block's declared `sort` was ignored, fields came out in the wrong order, keys arriving together were lost (state was read from a stale render), a Tab inside a pasted string was swallowed, the help overlay overflowed small terminals, and the generator could delete a source folder given as `--out` (it now refuses any folder that is not empty and not its own).
+
+Verified: 292 tests pass. The end to end suite does real `npm install` and `tsc` builds of nine projects and drives the two UI fixtures through the pseudo-terminal (add, validation, edit, delete, search, sort, vim keys, help, focus, colors at truecolor, 16 colors and NO_COLOR, a damaged data file, two screens, ASCII mode, soft delete), and ran three times in a row with the same result. The verifier has tests that feed it broken terminal programs.
+
+Not verified: Windows. A real terminal emulator (only the pseudo-terminal and escape codes were checked, not how a particular emulator draws them). Resizing a running program. Wide characters and right-to-left text. Mouse input does not exist.
+
+Next: the rest of the Ink widgets and layouts, `term:loop` and `term:view`, hybrid mode, and then other languages.

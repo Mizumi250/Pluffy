@@ -42,7 +42,17 @@ before(async () => {
     '/* @arkzen:term:command:make\ndescription: make files\nprompt: p\n*/',
     '/* @arkzen:term:assets\nembed: true\ntemplates:\n  - source: templates/a.txt\n    target: "{{name}}.txt"\n    variables: [name]\n  - source: templates/bin.dat\n    target: "{{name}}.dat"\n    variables: [name]\n*/',
   ].join('\n\n') + '\n')
-  for (const name of ['term-todo-cli', 'term-cli-features', 'term-cli-prompts', 'term-create-site', embed]) {
+  // a throwaway project with a TOML config and a JSON data file
+  const toml = path.join(tmp, 'src-toml')
+  fs.mkdirSync(toml, { recursive: true })
+  fs.writeFileSync(path.join(toml, 'core.tsx'), [
+    '/* @arkzen:meta\nname: toml-demo\nversion: 1.0.0\ndescription: x\nauth: false\n*/',
+    '/* @arkzen:term:project\nname: toml-demo\nbinary: tomlish\nmode: cli\nruntimes: [ts]\n*/',
+    '/* @arkzen:term:config\nfile: app.toml\nformat: toml\nenv_prefix: TOMLISH_\ndefaults:\n  depth: 1\nschema:\n  depth: int\n*/',
+    '/* @arkzen:term:command:show\ndescription: show settings\n*/',
+    '/* @arkzen:term:handler:ts:show */\nexport default function show({ config, out }) { out.json(config) }\n/* @arkzen:term:handler:ts:show:end */',
+  ].join('\n\n') + '\n')
+  for (const name of ['term-todo-cli', 'term-cli-features', 'term-cli-prompts', 'term-create-site', 'term-shelf', 'term-tui-notes', 'term-cli-data', embed, toml]) {
     built[path.basename(name)] = await build(name)
     const key = path.basename(name)
     const bad = built[key].steps.find(s => s.status !== 'PASS')
@@ -187,7 +197,7 @@ test('a closed pipe is not an error', async t => {
 
 const ptyOf = (name, args, steps, opts = {}) => {
   const cwd = opts.cwd ?? fs.mkdtempSync(path.join(tmp, 'cwd-'))
-  return runInPty({ cmd: process.execPath, args: [...cliOf(name).prefix, ...args], cwd, env: { NO_COLOR: '1', ...(opts.env ?? {}) }, timeout: opts.timeout ?? 40, steps })
+  return runInPty({ cmd: process.execPath, args: [...cliOf(name).prefix, ...args], cwd, env: { NO_COLOR: '1', ...(opts.env ?? {}) }, cols: opts.cols ?? 80, rows: opts.rows ?? 24, timeout: opts.timeout ?? 40, steps })
     .then(r => ({ ...r, cwd }))
 }
 async function needPty(t) {
@@ -240,7 +250,7 @@ test('survey: a "when" question appears only when its condition holds', async t 
     { expect: 'Where to look', send: KEY.enter },
     { expect: 'Pick a language', send: KEY.enter },
   ])
-  assert.equal(r.error, null, r.text)
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
   const out = lastJson(r.text)
   assert.equal(out.color, 'red')
   assert.equal(out.extra, 'too bright')
@@ -261,7 +271,7 @@ test('survey: an invalid answer is refused with the reason, and the person can f
     { expect: 'Where to look', send: KEY.enter },
     { expect: 'Pick a language', send: KEY.enter },
   ])
-  assert.equal(r.error, null, r.text)
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
   const out = lastJson(r.text)
   assert.equal(out.name, 'ada')
   assert.equal(out.age, 40)
@@ -279,7 +289,7 @@ test('survey: answering no opens the notes editor', async t => {
     { expect: 'Pick a language', send: KEY.enter },
     { expect: 'Notes', send: KEY.enter },
   ], { env: { EDITOR: 'true', VISUAL: 'true' } })
-  assert.equal(r.error, null, r.text)
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
   assert.equal(lastJson(r.text).ok, false)
   assert.equal(/Your name/.test(r.text), false, 'a value given on the command line is not asked again')
 })
@@ -321,7 +331,7 @@ test('scaffolder: answering in a terminal writes the files with the answers fill
     { expect: 'Pick a style', send: KEY.down + KEY.enter },
     { expect: 'Page title', send: 'My Site\r' },
   ])
-  assert.equal(r.error, null, r.text)
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
   assert.equal(r.exitCode, 0)
   assert.match(r.text, /created my-site\/index\.html/)
   const html = fs.readFileSync(path.join(r.cwd, 'my-site/index.html'), 'utf8')
@@ -336,7 +346,7 @@ test('scaffolder: a skipped question leaves its placeholder empty', async t => {
     { expect: 'Project name', send: 'plain-one\r' },
     { expect: 'Pick a style', send: KEY.enter },
   ])
-  assert.equal(r.error, null, r.text)
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
   assert.equal(/Page title/.test(r.text), false)
   assert.match(fs.readFileSync(path.join(r.cwd, 'plain-one/index.html'), 'utf8'), /<title><\/title>/)
 })
@@ -374,4 +384,360 @@ test('a template can never write outside the current folder', async t => {
   assert.equal(r.code, 1)
   assert.match(r.stderr, /outside the current folder/)
   assert.equal(fs.existsSync(path.join(cwd, 'escaped.txt')), false)
+})
+
+// ── terminal UIs ─────────────────────────────────────────
+
+const dataDirFor = (binary, over = {}) => ({ [`${binary.toUpperCase()}_DATA_DIR`]: over.dir })
+const freshData = () => fs.mkdtempSync(path.join(tmp, 'data-'))
+const book = (id, title, extra = {}) => ({ id, title, author: '', read: false, shelf: 'home', ...extra })
+const seedBooks = (dir, titles) => fs.writeFileSync(path.join(dir, 'books.json'), JSON.stringify(titles.map((t, i) => book(i + 1, t))))
+const readBooks = dir => JSON.parse(fs.readFileSync(path.join(dir, 'books.json'), 'utf8'))
+const CTRL_S = '\u0013'
+
+async function shelf(steps, { dir = freshData(), env = {}, rows = 30, cols = 100 } = {}) {
+  const r = await ptyOf('term-shelf', [], steps, { env: { SHELF_DATA_DIR: dir, TERM: 'xterm-256color', ...env }, cols, rows })
+  return { ...r, dir }
+}
+const withSize = (cols, rows) => ({ cols, rows })
+
+test('shelf: add a record with the form, and it is saved to the file', async t => {
+  if (!await needPty(t)) return
+  const r = await shelf([
+    { expect: 'books \\(1\\)', delay: 0.4, send: 'n' },
+    { expect: 'New record', send: 'Emma' },
+    { expect: 'Emma', send: '\t' },
+    { expect: 'author', send: 'Jane Austen\t' },
+    { expect: 'Jane Austen', send: ' ' },
+    { expect: '\\[x\\] yes', send: '\t' },
+    { expect: 'shelf', send: KEY.right },
+    { expect: 'library', send: CTRL_S },
+    { expect: 'added', delay: 0.3, send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.equal(r.exitCode, 0)
+  const rows = readBooks(r.dir)
+  assert.equal(rows.length, 2)
+  assert.deepEqual(rows[1], { id: 2, title: 'Emma', author: 'Jane Austen', read: true, shelf: 'library' })
+})
+
+test('shelf: an invalid record is refused with the reason and fixed in place', async t => {
+  if (!await needPty(t)) return
+  const r = await shelf([
+    { expect: 'books \\(1\\)', delay: 0.4, send: 'n' },
+    { expect: 'New record', send: CTRL_S },
+    { expect: 'title is required', send: 'Fixed' },
+    { expect: 'Fixed', send: CTRL_S },
+    { expect: 'added', delay: 0.3, send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.deepEqual(readBooks(r.dir).map(b => b.title), ['Dune', 'Fixed'])
+})
+
+test('shelf: edit changes a record and keeps its id, both with e and with enter', async t => {
+  if (!await needPty(t)) return
+  const r = await shelf([
+    { expect: 'books \\(1\\)', delay: 0.4, send: 'e' },
+    { expect: 'Edit record', send: KEY.backspace.repeat(4) + 'Dune II' },
+    { expect: 'Dune II', send: CTRL_S },
+    { expect: 'saved', delay: 0.3, send: '\r' },
+    { expect: 'Edit record', send: KEY.escape },
+    { expect: 'books \\(1\\)', delay: 0.3, send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.deepEqual(readBooks(r.dir).map(b => [b.id, b.title]), [[1, 'Dune II']])
+})
+
+test('shelf: delete asks first, n keeps the record, y removes it', async t => {
+  if (!await needPty(t)) return
+  const dir = freshData()
+  seedBooks(dir, ['Keep', 'Drop'])
+  const r = await shelf([
+    { expect: 'books \\(2\\)', delay: 0.4, send: 'd' },
+    { expect: 'Delete this books record', send: 'n' },
+    { expect: 'books \\(2\\)', delay: 0.3, send: 'd' },
+    { expect: 'Delete this books record', send: 'y' },
+    { expect: 'deleted', delay: 0.3, send: 'q' },
+  ], { dir })
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.deepEqual(readBooks(dir).map(b => b.title), ['Keep'])
+})
+
+test('shelf: search filters the table live, enter keeps the filter, esc clears it', async t => {
+  if (!await needPty(t)) return
+  const dir = freshData()
+  seedBooks(dir, ['Alpha', 'Beta', 'Gamma'])
+  const r = await shelf([
+    { expect: 'books \\(3\\)', delay: 0.4, send: '/' },
+    { expect: 'enter keeps the filter', send: 'bet' },
+    { expect: 'filter \"bet\"', send: '\r' },
+    { expect: 'books \\(1\\) · filter', delay: 0.3, send: '/' },
+    { expect: 'enter keeps the filter', send: KEY.escape },
+    { expect: 'books \\(3\\)', delay: 0.3, send: 'q' },
+  ], { dir })
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.equal(r.exitCode, 0)
+})
+
+test('shelf: sort cycles through the sortable fields and directions', async t => {
+  if (!await needPty(t)) return
+  const dir = freshData()
+  seedBooks(dir, ['Beta', 'Alpha', 'Gamma'])
+  const r = await shelf([
+    { expect: 'books \\(3\\)', delay: 0.4, send: 's' },
+    { expect: 'sorted by title ascending', send: 's' },
+    { expect: 'sorted by title descending', delay: 0.2, send: 'e' },
+    { expect: 'Gamma', send: KEY.escape },
+    { expect: 'books', delay: 0.3, send: 's' },
+    { expect: 'sorted the default way', delay: 0.2, send: 'q' },
+  ], { dir })
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+})
+
+test('shelf: vim keys move the selection, and g and G jump to the ends', async t => {
+  if (!await needPty(t)) return
+  const dir = freshData()
+  seedBooks(dir, ['Alpha', 'Beta', 'Gamma'])
+  const r = await shelf([
+    { expect: 'books \\(3\\)', delay: 0.4, send: 'G' },
+    { expect: 'books', delay: 0.3, send: 'e' },
+    { expect: 'Gamma', send: KEY.escape },
+    { expect: 'books', delay: 0.3, send: 'g' },
+    { expect: 'books', delay: 0.3, send: 'j' },
+    { expect: 'books', delay: 0.3, send: 'e' },
+    { expect: 'Beta', send: KEY.escape },
+    { expect: 'books', delay: 0.3, send: 'k' },
+    { expect: 'books', delay: 0.3, send: 'e' },
+    { expect: 'Alpha', send: KEY.escape },
+    { expect: 'books', delay: 0.3, send: 'q' },
+  ], { dir })
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+})
+
+test('shelf: the help overlay lists the keys, any key closes it', async t => {
+  if (!await needPty(t)) return
+  const r = await shelf([
+    { expect: 'books \\(1\\)', delay: 0.4, send: '?' },
+    { expect: 'Keys', send: 'x' },
+    { expect: 'books', delay: 0.3, send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  const overlay = r.text.slice(r.text.indexOf('Keys'))
+  assert.match(overlay, /new\s+n/)
+  assert.match(overlay, /quit\s+q\s+ctrl\+c/)
+  assert.match(overlay, /down\s+j down/)
+})
+
+test('shelf: the help overlay fits a small terminal', async t => {
+  if (!await needPty(t)) return
+  const r = await shelf([
+    { expect: 'books \\(1\\)', delay: 0.4, send: '?' },
+    { expect: 'Keys', delay: 0.3, send: 'x' },
+    { expect: 'books', delay: 0.3, send: 'q' },
+  ], { rows: 20, cols: 64 })
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  const frame = r.text.slice(r.text.indexOf('Keys'))
+  assert.match(frame, /quit/)
+  assert.match(frame, /press any key/)
+})
+
+test('shelf: ctrl+c quits, and so does tab to the form and back', async t => {
+  if (!await needPty(t)) return
+  const r = await shelf([
+    { expect: 'books \\(1\\)', delay: 0.4, send: '\t' },
+    { expect: 'books', delay: 0.3, send: '\u001b[Z' },
+    { expect: 'books', delay: 0.3, send: '\u0003' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.equal(r.exitCode, 0)
+  assert.ok(r.output.includes('\u001b[?1049l'), 'the alternate screen was left')
+})
+
+test('shelf: color follows the terminal: truecolor, the 16 color fallback, and NO_COLOR', async t => {
+  if (!await needPty(t)) return
+  const quit = [{ expect: 'books \\(1\\)', delay: 0.5, send: 'q' }]
+  const rich = await shelf(quit, { env: { COLORTERM: 'truecolor', TERM: 'xterm-256color', NO_COLOR: null } })
+  assert.ok(rich.output.includes('38;2;122;154;109'), 'the primary role is moss, #7a9a6d')
+  const basic = await shelf(quit, { env: { COLORTERM: null, TERM: 'xterm', NO_COLOR: null } })
+  assert.ok(basic.output.includes('\u001b[32m'), 'the fallback for moss is green')
+  assert.equal(basic.output.includes('38;2;'), false)
+  const none = await shelf(quit, { env: { NO_COLOR: '1', COLORTERM: 'truecolor' } })
+  assert.equal(/\u001b\[3[0-8]/.test(none.output), false, 'no color codes at all')
+  assert.match(none.text, /▸ Dune/, 'the selection is still visible')
+})
+
+test('shelf: a damaged data file is reported, not overwritten', async t => {
+  if (!await needPty(t)) return
+  const dir = freshData()
+  fs.writeFileSync(path.join(dir, 'books.json'), '{oops')
+  const r = await shelf([], { dir })
+  assert.equal(r.exitCode, 1)
+  assert.match(r.text, /cannot read .*books\.json/)
+  assert.equal(fs.readFileSync(path.join(dir, 'books.json'), 'utf8'), '{oops')
+})
+
+test('shelf: without a terminal it prints the records', async t => {
+  if (skipReason) return t.skip(skipReason)
+  const dir = freshData()
+  seedBooks(dir, ['Alpha', 'Beta'])
+  const r = await exec('term-shelf', [], { env: { SHELF_DATA_DIR: dir } })
+  assert.equal(r.code, 0, r.stderr)
+  assert.match(r.stdout, /^title +author +read\n/)
+  assert.match(r.stdout, /Alpha/)
+  assert.match(r.stdout, /Beta/)
+})
+
+// ── the notes fixture: lists, text, two screens, ascii, no alternate screen, jsonl, soft delete ──
+
+const notesDir = () => fs.mkdtempSync(path.join(tmp, 'notes-'))
+async function notes(steps, { dir = notesDir(), env = {} } = {}) {
+  const r = await ptyOf('term-tui-notes', [], steps, { env: { NOTES_DATA_DIR: dir, ...env }, cols: 100, rows: 30 })
+  return { ...r, dir }
+}
+const readNotes = dir => fs.readFileSync(path.join(dir, 'notes.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
+
+test('notes: ascii borders and marker, and the alternate screen is not used', async t => {
+  if (!await needPty(t)) return
+  const r = await notes([{ expect: 'Notes', delay: 0.5, send: 'q' }])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.match(r.text, /\+-{10,}\+/)
+  assert.equal(/[╭╮╰╯─│]/.test(r.text), false, 'no box drawing characters')
+  assert.match(r.text, /> Another note/)
+  assert.equal(r.output.includes('\u001b[?1049h'), false)
+})
+
+test('notes: the list picks a note and the text pane shows its body', async t => {
+  if (!await needPty(t)) return
+  const r = await notes([
+    { expect: 'Second body', delay: 0.4, send: KEY.down },
+    { expect: 'Hello from the seed', send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+})
+
+test('notes: next_screen and prev_screen switch screens', async t => {
+  if (!await needPty(t)) return
+  const r = await notes([
+    { expect: 'Notes', delay: 0.4, send: ']' },
+    { expect: 'Edit notes', send: '[' },
+    { expect: 'Notes', delay: 0.3, send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.match(r.text, /\(1\/2\)/)
+})
+
+test('notes: new on a screen with no form says so instead of failing', async t => {
+  if (!await needPty(t)) return
+  const r = await notes([
+    { expect: 'Notes', delay: 0.4, send: 'n' },
+    { expect: 'this screen has no form for notes', send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+})
+
+test('notes: every field type is checked, errors are listed, and a fixed record is saved', async t => {
+  if (!await needPty(t)) return
+  const r = await notes([
+    { expect: 'Notes', delay: 0.4, send: ']' },
+    { expect: 'Edit notes', send: 'n' },
+    { expect: 'New record', send: 'Third\t' },
+    { expect: 'body', send: 'some text\t' },
+    { expect: 'pinned', send: ' \t' },
+    { expect: 'tags', send: 'a, b\t' },
+    { expect: 'due', send: '31/01/2026\t' },
+    { expect: 'count', send: '12' + CTRL_S },
+    { expect: 'date like 2026-01-31', send: '' },
+    { expect: 'at most 9', send: '\u0015' + '3' + '\u001b[Z' + '\u0015' + '2026-01-31' + CTRL_S },
+    { expect: 'added', delay: 0.3, send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  const saved = readNotes(r.dir).find(n => n.title === 'Third')
+  assert.deepEqual({ ...saved, id: undefined }, { id: undefined, title: 'Third', body: 'some text', pinned: true, tags: ['a', 'b'], due: '2026-01-31', count: 3 })
+})
+
+test('notes: soft delete keeps the record in the file but hides it', async t => {
+  if (!await needPty(t)) return
+  const r = await notes([
+    { expect: 'Notes', delay: 0.4, send: ']' },
+    { expect: 'Edit notes', send: 'd' },
+    { expect: 'Delete this notes record', send: 'y' },
+    { expect: 'deleted', delay: 0.3, send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  const lines = readNotes(r.dir)
+  assert.equal(lines.length, 2, 'both records are still in the file')
+  assert.equal(lines.filter(n => n.deleted).length, 1)
+  assert.match(r.text, /notes \(1\)/)
+})
+
+// ── command line programs with data and settings ─────────
+
+function dirs() {
+  const base = fs.mkdtempSync(path.join(tmp, 'tasks-'))
+  const data = path.join(base, 'data'), config = path.join(base, 'config')
+  fs.mkdirSync(data); fs.mkdirSync(config)
+  return { data, config, env: { TASKS_DATA_DIR: data, TASKS_CONFIG_DIR: config } }
+}
+
+test('tasks: records are added, listed, found, updated and kept in a jsonl file', async t => {
+  if (skipReason) return t.skip(skipReason)
+  const d = dirs()
+  assert.match((await exec('term-cli-data', ['add', 'buy milk'], { env: d.env })).stdout, /added 1/)
+  assert.match((await exec('term-cli-data', ['add', 'call mum'], { env: d.env })).stdout, /added 2/)
+  const list = await exec('term-cli-data', ['list'], { env: d.env })
+  assert.match(list.stdout, /^id +title +done\n/, list.stdout)
+  assert.match(list.stdout, /buy milk/)
+  assert.match(list.stdout, /call mum/)
+  assert.equal((await exec('term-cli-data', ['list', '--find', 'MUM'], { env: d.env })).stdout.includes('buy milk'), false)
+  assert.match((await exec('term-cli-data', ['done', '1'], { env: d.env })).stdout, /done 1/)
+  const lines = fs.readFileSync(path.join(d.data, 'tasks.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l))
+  assert.deepEqual(lines.map(l => [l.id, l.title, l.done]), [[1, 'buy milk', true], [2, 'call mum', false]])
+  const missing = await exec('term-cli-data', ['done', '99'], { env: d.env })
+  assert.equal(missing.code, 1)
+  assert.match(missing.stderr, /no task 99/)
+  const refused = await exec('term-cli-data', ['add', ''], { env: d.env })
+  assert.equal(refused.code, 1)
+  assert.match(refused.stderr, /title is required/)
+})
+
+test('tasks: settings come from defaults, then the yaml file, then the environment, then flags', async t => {
+  if (skipReason) return t.skip(skipReason)
+  const d = dirs()
+  for (const n of ['a', 'b', 'c']) await exec('term-cli-data', ['add', n], { env: d.env })
+  const rows = async (args, env = {}) => (await exec('term-cli-data', ['list', ...args], { env: { ...d.env, ...env } })).stdout.trim().split('\n').length - 1
+  assert.equal(await rows([]), 3, 'the default limit of 5 shows all three')
+  fs.writeFileSync(path.join(d.config, 'tasks.yaml'), 'limit: 2\ngreeting: hi\n')
+  assert.equal(await rows([]), 2, 'the file lowers it')
+  assert.equal(await rows([], { TASKS_LIMIT: '1' }), 1, 'the environment beats the file')
+  assert.equal(await rows(['--limit', '3'], { TASKS_LIMIT: '1' }), 3, 'a flag beats the environment')
+  const settings = JSON.parse((await exec('term-cli-data', ['settings'], { env: { ...d.env, TASKS_LOUD: 'yes' } })).stdout)
+  assert.deepEqual(settings, { limit: 2, greeting: 'hi', loud: true })
+})
+
+test('tasks: a broken settings file is reported by path, and data is only opened when used', async t => {
+  if (skipReason) return t.skip(skipReason)
+  const d = dirs()
+  fs.writeFileSync(path.join(d.config, 'tasks.yaml'), 'limit: [1\n')
+  const bad = await exec('term-cli-data', ['settings'], { env: d.env })
+  assert.equal(bad.code, 1)
+  assert.match(bad.stderr, /cannot read .*tasks\.yaml/)
+  fs.writeFileSync(path.join(d.config, 'tasks.yaml'), 'limit: 4\n')
+  fs.writeFileSync(path.join(d.data, 'tasks.jsonl'), 'not json\n')
+  const settings = await exec('term-cli-data', ['settings'], { env: d.env })
+  assert.equal(settings.code, 0, 'settings does not touch the damaged data file')
+  assert.equal(JSON.parse(settings.stdout).limit, 4)
+  const list = await exec('term-cli-data', ['list'], { env: d.env })
+  assert.equal(list.code, 1)
+  assert.match(list.stderr, /cannot read .*tasks\.jsonl/)
+})
+
+test('toml settings are read, typed by the schema, and overridden by the environment', async t => {
+  if (skipReason) return t.skip(skipReason)
+  const cfg = fs.mkdtempSync(path.join(tmp, 'toml-'))
+  fs.writeFileSync(path.join(cfg, 'app.toml'), 'depth = 3\nname = "from toml"\n[nested]\nok = true\n')
+  const env = { TOMLISH_CONFIG_DIR: cfg }
+  const r = await exec('src-toml', ['show'], { env })
+  assert.equal(r.code, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.stdout), { depth: 3, name: 'from toml', nested: { ok: true } })
+  assert.equal(JSON.parse((await exec('src-toml', ['show'], { env: { ...env, TOMLISH_DEPTH: '9' } })).stdout).depth, 9)
 })

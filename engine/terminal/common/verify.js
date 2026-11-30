@@ -16,14 +16,20 @@ export async function inFreshDir(fn) {
   try { return await fn(dir) } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
-function launcher(launch, env, timeoutMs) {
-  return args => inFreshDir(cwd => run(launch.cmd, [...launch.prefix, ...args], { cwd, env: { ...process.env, NO_COLOR: '1', ...env }, timeoutMs }))
+// A program that keeps data or settings in files must never touch the real ones while it is verified.
+export function sandboxEnv(binary, dir) {
+  const name = binary.toUpperCase().replace(/[^A-Z0-9]/g, '_')
+  return { [`${name}_DATA_DIR`]: path.join(dir, '.data'), [`${name}_CONFIG_DIR`]: path.join(dir, '.config') }
+}
+
+function launcher(launch, env, timeoutMs, binary) {
+  return args => inFreshDir(cwd => run(launch.cmd, [...launch.prefix, ...args], { cwd, env: { ...process.env, NO_COLOR: '1', ...(binary ? sandboxEnv(binary, cwd) : {}), ...env }, timeoutMs }))
 }
 
 // Returns steps: { name, status: PASS | FAIL, detail }
 export async function verifyCli(model, launch, { timeoutMs = 30_000 } = {}) {
   const steps = []
-  const exec = launcher(launch, {}, timeoutMs)
+  const exec = launcher(launch, {}, timeoutMs, model.project.binary)
   const add = (name, ok, detail) => steps.push({ name, status: ok ? 'PASS' : 'FAIL', detail: ok ? undefined : detail })
 
   const help = await exec(['--help'])
@@ -55,7 +61,7 @@ export async function verifyCli(model, launch, { timeoutMs = 30_000 } = {}) {
   }
 
   // No terminal, no color, a dumb TERM: the program must still work and must not print escape codes.
-  const plain = await launcher(launch, { TERM: 'dumb', CI: '1' }, timeoutMs)(['--help'])
+  const plain = await launcher(launch, { TERM: 'dumb', CI: '1' }, timeoutMs, model.project.binary)(['--help'])
   add('non-interactive run (no TTY, NO_COLOR, TERM=dumb)', plain.code === 0 && !ANSI.test(plain.stdout + plain.stderr), `exit ${plain.code}${ANSI.test(plain.stdout) ? ', output contains escape codes' : ''}`)
 
   return steps
@@ -102,7 +108,7 @@ export async function verifyPrompts(model, launch, { timeoutMs = 30_000 } = {}) 
     const prompt = c.prompt && !c.builtin ? model.prompts.find(p => p.name === c.prompt) : null
     if (!prompt) continue
     const label = c.path.join(' ')
-    const add = (what, status, detail) => steps.push({ name: `${label}: ${what}`, status, detail })
+    const add = (what, status, detail) => steps.push({ name: `${label}: ${what}`, status, detail: status === 'PASS' ? undefined : detail })
     if (needsInput(c)) {
       add('prompt checks', 'UNVERIFIED', 'the command has required arguments or flags, so it cannot be started without them')
       continue
@@ -110,7 +116,7 @@ export async function verifyPrompts(model, launch, { timeoutMs = 30_000 } = {}) 
 
     // 1. No terminal and no answers: it must not hang, and it must say what is missing.
     const plain = simulateDefaults(prompt, { interactive: false })
-    const r = await inFreshDir(cwd => run(launch.cmd, [...launch.prefix, ...c.path], { cwd, env: { ...process.env, NO_COLOR: '1' }, timeoutMs }))
+    const r = await inFreshDir(cwd => run(launch.cmd, [...launch.prefix, ...c.path], { cwd, env: { ...process.env, NO_COLOR: '1', ...sandboxEnv(model.project.binary, cwd) }, timeoutMs }))
     if (plain.blocker) {
       const ok = !r.timedOut && r.code !== 0 && r.stderr.includes(`missing value for "${plain.blocker.step.id}"`)
       add('without a terminal it names the missing input', ok ? 'PASS' : 'FAIL', `expected a non-zero exit and "missing value for \\"${plain.blocker.step.id}\\"", got exit ${r.code}${r.timedOut ? ' (timed out)' : ''}\nstderr: ${clip(r.stderr)}`)
@@ -124,16 +130,88 @@ export async function verifyPrompts(model, launch, { timeoutMs = 30_000 } = {}) 
     if (!can.ok) { add('interactive run', 'UNVERIFIED', can.reason); continue }
     if (interactive.asked.length === 0) { add('interactive run', 'UNVERIFIED', 'no question applies without answers'); continue }
     const first = interactive.asked[0]
-    const cancel = await inFreshDir(cwd => runInPty({ cmd: launch.cmd, args: [...launch.prefix, ...c.path], cwd, env: { NO_COLOR: '1' }, timeout: timeoutMs / 1000, steps: [{ expect: escapeRegExp(first.message), send: KEY.ctrlC }] }))
+    const cancel = await inFreshDir(cwd => runInPty({ cmd: launch.cmd, args: [...launch.prefix, ...c.path], cwd, env: { NO_COLOR: '1', ...sandboxEnv(model.project.binary, cwd) }, timeout: timeoutMs / 1000, steps: [{ expect: escapeRegExp(first.message), send: KEY.ctrlC }] }))
     add('the first question appears and Ctrl+C exits with 130', cancel.ok ? (cancel.exitCode === 130 && !cancel.error ? 'PASS' : 'FAIL') : 'UNVERIFIED',
       cancel.ok ? `exit ${cancel.exitCode}${cancel.error ? `, ${cancel.error}` : ''}\n${clip(cancel.text)}` : cancel.unavailable)
     if (interactive.blocker) { add('accepting every default', 'UNVERIFIED', interactive.blocker.reason); continue }
     const full = await inFreshDir(cwd => runInPty({
-      cmd: launch.cmd, args: [...launch.prefix, ...c.path], cwd, env: { NO_COLOR: '1' }, timeout: timeoutMs / 1000,
+      cmd: launch.cmd, args: [...launch.prefix, ...c.path], cwd, env: { NO_COLOR: '1', ...sandboxEnv(model.project.binary, cwd) }, timeout: timeoutMs / 1000,
       steps: interactive.asked.map(s => ({ expect: escapeRegExp(s.message), send: KEY.enter })),
     }))
     add('accepting every default completes', full.ok ? (full.exitCode === 0 && !full.error ? 'PASS' : 'FAIL') : 'UNVERIFIED',
       full.ok ? `exit ${full.exitCode}${full.error ? `, ${full.error}` : ''}\n${clip(full.text)}` : full.unavailable)
   }
+  return steps
+}
+
+// ── terminal UIs ─────────────────────────────────────────
+
+const CRASH = /TypeError|ReferenceError|RangeError|SyntaxError|Unhandled|ERR_|\bat [^\n]*\.(?:js|tsx?):\d+/
+
+// The bytes that press a key written the way the DSL writes it ("q", "esc", "ctrl+c").
+export function keyBytes(spec) {
+  const s = spec.toLowerCase()
+  if (spec.length === 1) return spec
+  if (s === 'esc' || s === 'escape') return '\u001b'
+  if (s === 'enter' || s === 'return') return '\r'
+  if (s === 'tab') return '\t'
+  if (s === 'space') return ' '
+  const ctrl = /^ctrl\+([a-z])$/.exec(s)
+  if (ctrl) return String.fromCharCode(ctrl[1].charCodeAt(0) - 96)
+  return null
+}
+
+// The key this program quits with: the first binding of the quit action that can be typed.
+export function quitKey(model) {
+  const first = model.screens[0]?.name
+  const maps = [...model.keymaps.filter(k => k.scope === first), ...model.keymaps.filter(k => k.scope === 'global')]
+  const keys = maps.flatMap(k => k.actions.quit ?? []).filter(k => keyBytes(k) !== null)
+  return keys.find(k => !/^ctrl\+/i.test(k)) ?? keys[0] ?? 'ctrl+c'
+}
+
+// Returns steps: { name, status: PASS | FAIL | UNVERIFIED, detail }
+export async function verifyTui(model, launch, { timeoutMs = 30_000 } = {}) {
+  const steps = []
+  const add = (name, status, detail) => steps.push({ name, status, detail: status === 'PASS' ? undefined : detail })
+  const { runInPty, ptyAvailable } = await import('./pty.js')
+  const envName = `${model.project.binary.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_DATA_DIR`
+  const first = model.screens[0]
+  const lists = first.panes.some(p => p.data && (p.widget === 'table' || p.widget === 'list'))
+
+  await inFreshDir(async data => {
+    // 1. No terminal: print the data, or say a terminal is needed. Never hang.
+    const plain = await inFreshDir(cwd => run(launch.cmd, [...launch.prefix], { cwd, env: { ...process.env, NO_COLOR: '1', [envName]: data }, timeoutMs }))
+    const ok = lists ? (plain.code === 0 && plain.stdout.trim() !== '') : (plain.code !== 0 && /needs a terminal/.test(plain.stderr))
+    add(lists ? 'without a terminal it prints the data' : 'without a terminal it says a terminal is needed', plain.timedOut ? 'FAIL' : ok ? 'PASS' : 'FAIL',
+      `exit ${plain.code}${plain.timedOut ? ' (timed out)' : ''}\nstdout: ${clip(plain.stdout)}\nstderr: ${clip(plain.stderr)}`)
+
+    const can = await ptyAvailable()
+    if (!can.ok) { add('terminal run', 'UNVERIFIED', can.reason); return }
+    const min = model.project.minSize
+    const size = { cols: Math.max(100, min?.width ?? 0), rows: Math.max(30, min?.height ?? 0) }
+    const quit = quitKey(model)
+    const env = { [envName]: data, TERM: 'xterm-256color' }
+
+    // 2. A terminal: the first screen appears, the quit key leaves cleanly, the terminal is put back.
+    const r = await inFreshDir(cwd => runInPty({ cmd: launch.cmd, args: [...launch.prefix], cwd, env, ...size, timeout: timeoutMs / 1000,
+      steps: [{ expect: escapeRegExp(first.title), delay: 0.8, send: keyBytes(quit) }] }))
+    if (!r.ok) { add('terminal run', 'UNVERIFIED', r.unavailable); return }
+    add(`the first screen appears and "${quit}" quits`, !r.error && r.exitCode === 0 && !CRASH.test(r.text) ? 'PASS' : 'FAIL',
+      `exit ${r.exitCode}${r.error ? `, ${r.error}` : ''}\n${clip(r.text)}`)
+    if (model.project.altScreen) {
+      const entered = r.output.includes('\u001b[?1049h'), left = r.output.lastIndexOf('\u001b[?1049l') > r.output.lastIndexOf('\u001b[?1049h')
+      const hidden = r.output.lastIndexOf('\u001b[?25l'), shown = r.output.lastIndexOf('\u001b[?25h')
+      add('it uses the alternate screen and puts the terminal back', entered && left && shown > hidden ? 'PASS' : 'FAIL',
+        `entered the alternate screen: ${entered}, left it: ${left}, cursor shown again: ${shown > hidden}`)
+    }
+
+    // 3. Smaller than min_size: say so instead of drawing a broken screen.
+    if (min && min.width > 1) {
+      const small = await inFreshDir(cwd => runInPty({ cmd: launch.cmd, args: [...launch.prefix], cwd, env, cols: min.width - 1, rows: Math.max(min.height, 10), timeout: timeoutMs / 1000,
+        steps: [{ expect: 'Terminal too small', delay: 0.5, send: '\u0003' }] }))
+      add(`below ${min.width}x${min.height} it says the terminal is too small`, small.ok ? (!small.error ? 'PASS' : 'FAIL') : 'UNVERIFIED',
+        small.ok ? `${small.error ?? ''}\n${clip(small.text)}` : small.unavailable)
+    }
+  })
   return steps
 }
