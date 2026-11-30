@@ -829,9 +829,13 @@ add(OSB({ key: 'os:scheduler', sub: 'scheduling policy and tick rate', name: nul
 add(OSB({ key: 'os:syscall', sub: 'one syscall: number, arguments, return type, handler (<source>::<function>)', name: { prompt: 'Syscall name', def: 'write' },
   tag: n => `os:syscall:${n}`,
   build: ({ name }) => shapeA(`os:syscall:${name}`, `number: 1\nargs:\n  - name: fd\n    type: u64\nreturns: i64\nhandler: syscalls::sys_${name}`) }))
-add(OSB({ key: 'os:driver', sub: 'one driver: class, bus, ports or mmio, model', name: { prompt: 'Driver name', def: 'serial' },
+add(OSB({ key: 'os:driver', sub: 'one driver: class, bus, ports or mmio, model (name it keyboard or screen for those defaults)', name: { prompt: 'Driver name', def: 'serial' },
   tag: n => `os:driver:${n}`,
-  build: ({ name }) => shapeA(`os:driver:${name}`, `class: serial\nbus: platform\nports: [0x3F8]\nmodel: polling\nexposes: ${name}`) }))
+  build: ({ name }) => shapeA(`os:driver:${name}`,
+    // The name picks the defaults: keyboard and screen (or console, framebuffer, display) are generated for x86_64.
+    name === 'keyboard' ? `class: keyboard\nbus: platform\nports: [0x60, 0x64]\nirq: 1\nmodel: interrupt\nexposes: keyboard`
+      : ['screen', 'console', 'framebuffer', 'display'].includes(name) ? `class: framebuffer\nbus: platform\nmmio:\n  base: 0xB8000\n  size: 0x1000\nexposes: console`
+      : `class: serial\nbus: platform\nports: [0x3F8]\nmodel: polling\nexposes: ${name}`) }))
 add(OSB({ key: 'os:fs', sub: 'filesystem type, root folder under assets/ and mounts', name: null, once: true,
   tag: () => 'os:fs',
   build: () => shapeA('os:fs', `type: tarfs\nroot: initrd\nvfs: true`) }))

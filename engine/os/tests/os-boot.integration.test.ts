@@ -12,6 +12,7 @@ import { exportOs } from '../export.js'
 // @ts-ignore
 import { findRust, hasTool } from '../common/toolchain.js'
 import { tmpRoot, writeTatemono, kernel, sourceBlock, META, quiet } from './helpers'
+import { screenshot, count } from './screenshot'
 
 const rust = findRust()
 const missing: string[] = []
@@ -21,7 +22,9 @@ if (!hasTool('objcopy')) missing.push('objcopy')
 const skip = process.env.PLUFFY_OS_SKIP_BOOT ? 'PLUFFY_OS_SKIP_BOOT is set' : missing.length ? `not installed: ${missing.join(', ')}` : false
 const skipIso = skip || (hasTool('grub-mkrescue') ? false : 'grub-mkrescue is not installed')
 
-const targetDir = path.join(tmpRoot, 'cargo-target')
+// PLUFFY_OS_TARGET_DIR reuses one compiled core between runs (it is not removed). Without it, core is compiled
+// into the temp folder, which is removed when the run ends.
+const targetDir = process.env.PLUFFY_OS_TARGET_DIR ?? path.join(tmpRoot, 'cargo-target')
 const ROOT = path.resolve(import.meta.dirname ?? __dirname, '..', '..', '..')
 const fixture = (name: string) => path.join(ROOT, 'tatemonos', name)
 const out = (name: string) => path.join(tmpRoot, `out-${name}`)
@@ -290,4 +293,96 @@ test('a heap outside the RAM the emulator was given is refused at boot with a me
   const src = memKernel('physical: bitmap\nheap:\n  start: "0x2000000"\n  initial_size: 64K\n', '    halt()', '"heap: the heap region is not inside usable RAM"', 'exit: serial\n', run)
   const p = only(await exportOs(writeTatemono(src).dir, opts('heapram')))
   assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+// ── drivers (step 3): keyboard and console, end to end ───
+test('os-keyboard: typed keys arrive through the PS/2 interrupt, with shift handled', { skip, timeout: 600000 }, async () => {
+  const p = only(await exportOs(fixture('os-keyboard'), opts('keyboard')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.match(p.tests[0].output, /typed: hi!A\nkey events: 14 handler: 14/)
+})
+
+const typingKernel = (driver: string, loop: string, inputs: string, expect: string, interrupts = true) => kernel({
+  drivers: driver,
+  ...(interrupts ? { interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n' } : {}),
+  source: sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', `use crate::platform::{exit_qemu, halt, QemuExit};
+
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    kprintln!("ready for keys");
+    let mut typed = [0u8; 16];
+    let mut length = 0;
+    loop {
+${loop}
+        match keyboard::read_char() {
+            Some('\\n') => break,
+            Some(c) => { if length < typed.len() { typed[length] = c as u8; length += 1; } }
+            None => {}
+        }
+    }
+    kprintln!("typed: {}", core::str::from_utf8(&typed[..length]).unwrap_or("?"));
+    exit_qemu(QemuExit::Success);
+    halt()
+}`),
+  test: bootTest(`timeout: 20\ninput: [${inputs}]\nexpect: ["ready for keys", ${expect}]\nforbid: ["exception:"]\nexit: isa-debug-exit\n`),
+})
+
+test('caps lock toggles letters, and shift reverses it', { skip, timeout: 600000 }, async () => {
+  const driver = '/* @arkzen:os:driver:keyboard\nclass: keyboard\nmodel: interrupt\n*/\n'
+  const src = typingKernel(driver, '        unsafe { core::arch::asm!("hlt") }', '"caps_lock", "a", "shift-b", "caps_lock", "c", "shift-d", "ret"', '"typed: AbcD"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('caps')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('a polling keyboard works with no interrupts at all', { skip, timeout: 600000 }, async () => {
+  const driver = '/* @arkzen:os:driver:keyboard\nclass: keyboard\nmodel: polling\n*/\n'
+  const src = typingKernel(driver, '        keyboard::poll();', '"o", "k", "1", "ret"', '"typed: ok1"', false)
+  const p = only(await exportOs(writeTatemono(src).dir, opts('polling')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('an invalid key name fails the test instead of reaching the emulator', { skip, timeout: 600000 }, async () => {
+  const driver = '/* @arkzen:os:driver:keyboard\nclass: keyboard\nmodel: polling\n*/\n'
+  const src = typingKernel(driver, '        keyboard::poll();', '"h; quit"', '"typed: h"', false)
+  const p = only(await exportOs(writeTatemono(src).dir, opts('badkey')))
+  assert.equal(p.status, 'TEST FAILED')
+  assert.match(p.tests[0].reason, /not a valid key name/)
+})
+
+test('os-console: video memory holds the text, colours, scrolling and clearing the kernel wrote', { skip, timeout: 600000 }, async () => {
+  const p = only(await exportOs(fixture('os-console'), opts('console')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.match(p.tests[0].output, /screen row 2: colored line\nattribute 0x1e then 0x7/)
+})
+
+test('the screen really shows it: a screenshot has the right colours in the right rows', { skip, timeout: 600000 }, async () => {
+  const code = `use crate::platform::halt;
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    vga::set_color(vga::Color::Yellow, vga::Color::Blue);
+    vprintln!("YELLOW ON BLUE");
+    vga::set_color(vga::Color::White, vga::Color::Black);
+    vprintln!("white on black");
+    kprintln!("screen ready");
+    halt()
+}`
+  const src = kernel({ drivers: '/* @arkzen:os:driver:screen\nclass: framebuffer\nbus: platform\n*/\n', source: sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', code) })
+  const p = only(await exportOs(writeTatemono(src).dir, { ...opts('shot'), test: false }))
+  assert.equal(p.status, 'BUILT', JSON.stringify(p.errors))
+  const shot = await screenshot(path.join(p.dir, 'images', 'k-x86_64.elf'), 'screen ready')
+  assert.deepEqual([shot.width, shot.height], [720, 400], 'an 80x25 text screen is 720x400 pixels')
+  const blue = (c: number[]) => c[0] < 20 && c[1] < 20 && c[2] > 150
+  const yellow = (c: number[]) => c[0] > 240 && c[1] > 240 && c[2] > 60 && c[2] < 120
+  const white = (c: number[]) => c[0] > 240 && c[1] > 240 && c[2] > 240
+  const grey = (c: number[]) => c[0] > 150 && c[0] < 190 && c[0] === c[1] && c[1] === c[2]
+  const rows = (r: number, f: (c: [number, number, number]) => boolean) => count(shot, 0, r * 16, shot.width, r * 16 + 16, f)
+  // Row 0: yellow letters on a blue background (14 characters). Row 1: white letters, no blue.
+  assert.ok(rows(0, blue) > 1000, 'row 0 has a blue background')
+  assert.ok(rows(0, yellow) > 200, 'row 0 has yellow text')
+  assert.equal(rows(1, blue), 0)
+  assert.ok(rows(1, white) > 200, 'row 1 has white text')
+  assert.equal(rows(1, yellow), 0)
+  // Nothing else is drawn, apart from the text cursor (a short grey bar) on row 2.
+  assert.equal(rows(3, (c) => c[0] + c[1] + c[2] > 0), 0)
+  assert.ok(rows(2, grey) > 0 && rows(2, grey) < 40, 'the cursor sits on row 2')
 })

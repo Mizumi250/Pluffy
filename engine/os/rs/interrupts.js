@@ -26,7 +26,7 @@ export const IDT_VECTORS = 48               // 32 exceptions then 16 PIC lines
 const handlerPath = ref => `crate::${ref.replace('::', '::')}`
 
 // Reads os:interrupts and returns what to generate, or errors for what cannot be honored.
-export function planInterrupts(os, serialIrqDriver = null) {
+export function planInterrupts(os, extra = {}) {
   const errors = [], notes = []
   if (!os.interrupts) return { enabled: false, errors, notes }
   const d = os.interrupts.data ?? {}
@@ -58,8 +58,13 @@ export function planInterrupts(os, serialIrqDriver = null) {
   }
   const lines = new Set(irqs.map(i => i.line))
   if (timer !== undefined) lines.add(0)
-  if (serialIrqDriver) notes.push('serial interrupts are not generated; the serial driver polls.')
-  return { enabled: true, errors, notes, controller, hz, exceptions, irqs, lines: [...lines].sort((a, b) => a - b), enableAtBoot: timer !== undefined || irqs.length > 0 }
+  // The keyboard driver (model: interrupt) owns its line: the generated handler runs first.
+  const keyboardLine = extra.keyboard ? extra.keyboard.irq : null
+  if (keyboardLine !== null) {
+    lines.add(keyboardLine)
+    if (keyboardLine === 0 && timer !== undefined) errors.push('the keyboard irq cannot be line 0, which the timer uses.')
+  }
+  return { enabled: true, errors, notes, controller, hz, exceptions, irqs, keyboardLine, lines: [...lines].sort((a, b) => a - b), enableAtBoot: timer !== undefined || irqs.length > 0 || keyboardLine !== null }
 }
 
 function stubs() {
@@ -418,7 +423,11 @@ export function interruptFiles(plan, ir) {
   const hasHigh = ir.lines.some(l => l >= 8)
   const master = mask(ir.lines.filter(l => l < 8)) | (hasHigh ? 1 << 2 : 0)
   const slave = mask(ir.lines.filter(l => l >= 8).map(l => l - 8))
-  const irqArms = ir.irqs.filter(i => i.handler).map(i => `        ${i.line} => ${handlerPath(i.handler)}(),\n`).join('')
+  // One match arm per line: the keyboard driver first (if it owns the line), then your handlers in order.
+  const calls = new Map()
+  if (ir.keyboardLine !== null) calls.set(ir.keyboardLine, ['crate::keyboard::irq()'])
+  for (const i of ir.irqs.filter(x => x.handler)) calls.set(i.line, [...(calls.get(i.line) ?? []), `${handlerPath(i.handler)}()`])
+  const irqArms = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([line, list]) => list.length === 1 ? `        ${line} => ${list[0]},\n` : `        ${line} => {\n${list.map(c => `            ${c};\n`).join('')}        }\n`).join('')
   const excArms = ir.exceptions.filter(x => x.handler).map(x => `            ${x.vector} => ${handlerPath(x.handler)}(frame),\n`).join('')
   const files = new Map()
   files.set('src/gdt.rs', GDT_RS)

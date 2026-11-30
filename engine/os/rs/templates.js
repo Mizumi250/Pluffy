@@ -266,7 +266,7 @@ impl fmt::Write for Writer {
 #[doc(hidden)]
 pub fn _print(args: fmt::Arguments) {
     let _ = fmt::Write::write_fmt(&mut Writer, args);
-}
+@@ALSO_VGA@@}
 
 #[macro_export]
 macro_rules! kprint {

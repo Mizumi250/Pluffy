@@ -733,9 +733,9 @@ Decisions and limits:
 
 Next: step 3, memory, interrupts and core drivers (serial exists; framebuffer, keyboard and timer, the heap and paging, and the IDT).
 
-### Step 3, part 1 (done): interrupts, timer and memory. Keyboard and framebuffer console are NOT done yet.
+### Step 3, part 1 (done): interrupts, timer and memory
 
-Built on GitHub `main` after step 2 was pushed (`68330e88f`). Step 3 is split so each part is verified before the next starts. This part covers `os:interrupts` and `os:memory`. The keyboard driver and the framebuffer console (the rest of "core drivers") are still to do, so step 3 is not complete.
+Built on GitHub `main` after step 2 was pushed (`68330e88f`). Step 3 is split so each part is verified before the next starts. This part covers `os:interrupts` and `os:memory`. The keyboard and console are part 2, below.
 
 What exists (all in `engine/os/rs/`, no shared engine file changed):
 - `interrupts.js`: planner and templates for `gdt.rs`, `idt.rs`, `time.rs`. GDT with a TSS so a double fault runs on its own stack, a 48 vector IDT (32 exceptions and 16 PIC lines), assembly stubs that save registers and call one Rust dispatcher, the 8259 PIC remapped to vectors 32 to 47 with only the declared lines unmasked, spurious IRQ 7 and 15 handling, the PIT as timer and a tick counter. Handlers are referenced as `<source>::<function>` (IRQ: `pub fn f()`, exception: `pub fn f(frame: &mut ExceptionFrame)`). A generated default handler prints the exception and halts for anything without a handler.
@@ -760,4 +760,30 @@ Decisions and limits:
 - Exceptions use one stack, except the double fault, which has its own. A stack overflow therefore shows as a double fault, not a page fault.
 - An `os:interrupts` irq or exception handler that is declared but whose source does not define the function is a Rust compile error, reported as a build failure with the compiler output.
 
-Next: the keyboard driver (PS/2, IRQ 1, scancodes) and the framebuffer console (VGA text mode on BIOS and direct boot), then step 3 is done.
+### Step 3, part 2 (done): keyboard and VGA text console. Step 3 is complete.
+
+Built on GitHub `97d9057dc` (your push of part 1).
+
+What exists (`engine/os/rs/drivers.js`, plus changes in `interrupts.js`, `generate.js`, `templates.js` and the harness):
+- `keyboard.rs` from an `os:driver` of class `keyboard`: PS/2 scancode set 1, US layout, tables built programmatically. Make and break codes, the 0xE0 prefix, shift (left and right), caps lock (xor with shift for letters only), ctrl, alt, arrows, home/end/page keys, insert/delete, F1 to F12. A 64 entry character queue (`read_char()`), `KeyEvent` per press or release, counters, and your own `handler` called for every event. `model: interrupt` wires and unmasks the IRQ in the PIC and runs the driver first, then any handlers you declared on the same line. `model: polling` needs no interrupts (`poll()`).
+- `vga.rs` from an `os:driver` of class `framebuffer`: 80x25 text at `0xB8000` (or the declared `mmio.base`), 16 colours, scrolling, tab, backspace, hardware cursor, `read_row` and `attribute_at` for tests. `features: [framebuffer_console]` makes `kprint!` also write to the screen. The screen is cleared right after the serial port starts, so the banner shows.
+- Test harness: a boot test can have `input: [...]`. Keys go through QEMU's monitor on a free loopback port (only when `input` is used) with `sendkey`, after the first `expect` line appears. Key names are checked against `^[A-Za-z0-9_-]{1,32}$`, so a test cannot inject a monitor command.
+- Generated files now always use LF (a CRLF checkout on Windows used to leak into the Rust and shell files).
+- Fixtures `os-keyboard` and `os-console`. The scaffold `os:driver` block gives keyboard or framebuffer defaults when it is named `keyboard` or `screen`.
+
+Verified by booting:
+- Real keystrokes injected through the monitor: `h`, `i`, `shift-1`, `shift-a`, `ret` arrive as `hi!A`, and the driver and the user handler both count the same 14 events (5 keys, shift pressed and released twice, so shift tracking works). Caps lock gives `AbcD` for `caps_lock a shift-b caps_lock c shift-d`. A polling keyboard with no interrupts types `ok1`. An invalid key name fails the test with a clear reason and never reaches the emulator.
+- The console's video memory holds the banner, the mirrored `kprintln!`, colour attributes (yellow on blue is `0x1e`), 30 lines scrolled so the first visible row is `line 6`, and a cleared screen.
+- A real screenshot (`screendump` through the monitor, 720x400 pixels) confirms what is drawn: row 0 yellow text on a blue background, row 1 white text on black, a grey cursor bar on row 2 and nothing below.
+
+Findings from running it (all fixed): a real race in my own fixture (the kernel reported the event count before the last key release had arrived, so it now waits for all 14 events), `serial::_print` being mirrored to the screen (documented, and `serial::write_str` is serial only), and a stale "not generated yet" note for `framebuffer_console`.
+
+Limits:
+- Text mode only. A linear framebuffer (`os:boot requests.framebuffer`, a graphics mode) needs a loader that switches modes and is not generated. The screenshot check was done on QEMU's VGA only.
+- The keyboard is the PS/2 controller (QEMU's default, which translates to scancode set 1). USB keyboards, other layouts and the Pause key are not decoded. Keypad numbers are reported as `Key::Other`.
+- `input` needs QEMU's monitor, so it cannot be combined with a test that uses `serial: none`. The key timing (150 ms between keys) is not configurable.
+- The monitor listens on `127.0.0.1` for the length of the test.
+
+Test hygiene, found the hard way: every test run used to leave a 270 MB temp folder (a freshly compiled `core`), and enough runs filled the build sandbox's disk, which made `npm install` fail with `nospc` and looked like failures in the package and extension suites. The tests now remove their temp folder when the run ends (checked: disk usage is identical before and after a full boot run). When a suite fails with `nospc`, free disk space before looking at the code.
+
+Next: step 4 (scheduler, syscalls, userland, filesystem, shell).

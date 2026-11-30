@@ -6,6 +6,12 @@ import * as path from 'node:path'
 import { parseTatemono } from '../common/core/parser'
 
 export const tmpRoot = fs.mkdtempSync(path.join(osmod.tmpdir(), 'pluffy-os-gen-'))
+
+// A test run builds kernels and a compiled copy of core (about 270 MB). Remove it all when the run ends, so
+// repeated runs never fill the disk. Set PLUFFY_OS_KEEP_TMP=1 to keep it for inspection.
+process.on('exit', () => {
+  if (!process.env.PLUFFY_OS_KEEP_TMP) { try { fs.rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* best effort */ } }
+})
 let counter = 0
 
 export function quiet<T>(fn: () => T): T {

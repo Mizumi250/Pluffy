@@ -17,6 +17,7 @@ import { licenseText } from '../common/license.js'
 import { BOOT_RS, PLATFORM_RS, SERIAL_RS, PANIC_RS, PANIC_ACTION, BUILD_RS, fill } from './templates.js'
 import { planInterrupts, interruptFiles } from './interrupts.js'
 import { planMemory, memoryFiles } from './memory.js'
+import { planDrivers, driverFiles } from './drivers.js'
 
 export const TRIPLE = 'x86_64-unknown-none'
 const RESERVED_CRATES = ['test', 'core', 'std', 'alloc', 'proc_macro', 'self', 'super', 'crate']
@@ -72,14 +73,17 @@ export function planRustKernel({ os, meta, project, arch }) {
   if (entry && !/\bfn\s+kernel_main\b/.test(entry.raw)) E(`the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
   if (RESERVED_CRATES.includes(p.name)) E(`the project name "${p.name}" is reserved by Rust or Cargo. Choose another.`)
 
-  const ir = planInterrupts(os)
+  const drv = planDrivers(os)
+  errors.push(...drv.errors)
+  notes.push(...drv.notes)
+  const ir = planInterrupts(os, { keyboard: drv.keyboard?.model === 'interrupt' ? { irq: drv.keyboard.irq } : null })
   errors.push(...ir.errors)
   notes.push(...ir.notes)
   const mem = planMemory(os, load.base)
   errors.push(...mem.errors)
   notes.push(...mem.notes)
   if (mem.guard && !ir.enabled) N('os:memory guard_pages is on but there is no os:interrupts block, so touching a guard page ends in a CPU reset instead of a message.')
-  const reserved = [...GENERATED_MODULES, ...(ir.enabled ? ['gdt', 'idt', ...(ir.hz ? ['time'] : [])] : []), ...(mem.enabled ? ['memory'] : []), ...(mem.heap ? ['heap'] : []), ...(mem.guard ? ['paging'] : [])]
+  const reserved = [...GENERATED_MODULES, ...(drv.keyboard ? ['keyboard'] : []), ...(drv.vga ? ['vga'] : []), ...(ir.enabled ? ['gdt', 'idt', ...(ir.hz ? ['time'] : [])] : []), ...(mem.enabled ? ['memory'] : []), ...(mem.heap ? ['heap'] : []), ...(mem.guard ? ['paging'] : [])]
   const modules = []
   for (const s of rsSources) {
     if (s === entry) continue
@@ -112,7 +116,7 @@ export function planRustKernel({ os, meta, project, arch }) {
   const hasPanicHandler = rsKernel.some(s => /#\s*\[\s*panic_handler\s*\]/.test(s.raw))
 
   // things that are declared but not generated yet
-  for (const d of os.drivers) if (d !== serial) N(`os:driver:${d.name} (class ${d.data?.class}) is declared but not generated yet (step 3 of the work order).`)
+  for (const d of os.drivers) if (d !== serial && !['keyboard', 'framebuffer'].includes(d.data?.class)) N(`os:driver:${d.name} (class ${d.data?.class}) is declared but not generated yet.`)
   if (os.scheduler) N('os:scheduler is declared but not generated yet (step 4).')
   if (os.syscalls.length) N(`os:syscall (${os.syscalls.length}) is declared but not generated yet (step 4).`)
   if (os.fs) N('os:fs is declared but not generated yet (step 4).')
@@ -123,7 +127,7 @@ export function planRustKernel({ os, meta, project, arch }) {
   if (boot.requests && Object.keys(boot.requests).length) N(`os:boot requests are not parsed for you. The Multiboot information pointer is available as boot::multiboot_info_addr().`)
   for (const s of sources) if (s.header.part === 'user') N(`source ${s.lang}:${s.name} (part: user) is not built yet (userland is step 4).`)
   const features = Array.isArray(config.features) ? config.features : []
-  for (const f of features) if (f !== 'serial_log') N(`os:config feature "${f}" is declared but nothing is generated for it yet.`)
+  for (const f of features) if (f !== 'serial_log' && f !== 'framebuffer_console') N(`os:config feature "${f}" is declared but nothing is generated for it yet.`)
 
   // image formats
   const formats = os.image?.data?.formats ?? []
@@ -133,7 +137,7 @@ export function planRustKernel({ os, meta, project, arch }) {
     license: p.license, author: p.author, arch, triple: TRIPLE,
     firmware, loader, direct, grub,
     loadAddress: load.base, loadSource: load.source, stackSize,
-    interrupts: ir, memoryPlan: mem, serialBase, serialDriver: serial?.name ?? 'default COM1',
+    interrupts: ir, memoryPlan: mem, drivers: drv, serialBase, serialDriver: serial?.name ?? 'default COM1',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
     panicMode: config.panic ?? 'halt', hasPanicHandler,
     entry, modules, formats, target, config, memory,
@@ -302,7 +306,8 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   const { plan } = planned
   const notes = [...planned.notes]
   const files = new Map()
-  const put = (rel, text, exec = false) => files.set(rel, { text, exec })
+  // Generated files always use LF, even if this engine's own files were checked out with CRLF (Windows).
+  const put = (rel, text, exec = false) => files.set(rel, { text: String(text).replace(/\r\n?/g, '\n'), exec })
 
   const base = `${plan.name}-${plan.arch}`
   const imageFormats = plan.formats.length ? plan.formats : ['elf']
@@ -327,7 +332,9 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   const ir = plan.interrupts
   put('src/boot.rs', fill(BOOT_RS, {
     STACK_SIZE: plan.stackSize,
-    INIT: (ir.enabled ? `    crate::gdt::init();\n    crate::idt::init();\n${ir.hz ? '    crate::time::init();\n' : ''}` : '')
+    INIT: (plan.drivers.vga ? '    crate::vga::init();\n' : '')
+      + (ir.enabled ? `    crate::gdt::init();\n    crate::idt::init();\n${ir.hz ? '    crate::time::init();\n' : ''}` : '')
+      + (plan.drivers.keyboard ? '    crate::keyboard::init();\n' : '')
       + (plan.memoryPlan.enabled ? initStep('memory') : '')
       + (plan.memoryPlan.heap ? initStep('heap') : '')
       + (plan.memoryPlan.guard ? initStep('paging') : ''),
@@ -336,8 +343,9 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   }))
   if (ir.enabled) for (const [rel, text] of interruptFiles(plan, ir)) put(rel, text)
   if (plan.memoryPlan.enabled) for (const [rel, text] of memoryFiles(plan.memoryPlan)) put(rel, text)
+  for (const [rel, text] of driverFiles(plan.drivers)) put(rel, text)
   put('src/platform.rs', fill(PLATFORM_RS, { EXIT_SUCCESS: `0x${DEBUG_EXIT.success.toString(16)}`, EXIT_FAILURE: `0x${DEBUG_EXIT.failure.toString(16)}` }))
-  put('src/serial.rs', fill(SERIAL_RS, { BASE: `0x${plan.serialBase.toString(16).toUpperCase()}`, DRIVER: plan.serialDriver === 'default COM1' ? 'the default COM1 port' : `the "${plan.serialDriver}" driver declaration` }))
+  put('src/serial.rs', fill(SERIAL_RS, { ALSO_VGA: plan.drivers.vga && plan.drivers.consoleMirror ? '    crate::vga::_print(args);\n' : '', BASE: `0x${plan.serialBase.toString(16).toUpperCase()}`, DRIVER: plan.serialDriver === 'default COM1' ? 'the default COM1 port' : `the "${plan.serialDriver}" driver declaration` }))
   if (os.config) put('src/config.rs', configRs(plan))
   else if (plan.banner) notes.push('a banner needs an os:config block, so none is printed.')
   if (!plan.hasPanicHandler) {
@@ -346,7 +354,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   }
 
   // serial comes first: its kprint! macros are textually scoped, so the modules after it can use them.
-  const mods = [{ name: 'serial', macroUse: true }, { name: 'platform' }, { name: 'boot' }]
+  const mods = [{ name: 'serial', macroUse: true }, ...(plan.drivers.vga ? [{ name: 'vga', macroUse: true }] : []), { name: 'platform' }, { name: 'boot' }, ...(plan.drivers.keyboard ? [{ name: 'keyboard' }] : [])]
   if (ir.enabled) mods.push({ name: 'gdt' }, { name: 'idt' }, ...(ir.hz ? [{ name: 'time' }] : []))
   if (plan.memoryPlan.enabled) mods.push({ name: 'memory' }, ...(plan.memoryPlan.heap ? [{ name: 'heap' }] : []), ...(plan.memoryPlan.guard ? [{ name: 'paging' }] : []))
   if (os.config) mods.push({ name: 'config' })

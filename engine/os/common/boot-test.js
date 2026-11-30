@@ -8,7 +8,8 @@
 //   UNVERIFIED  the emulator is not installed, so nothing was run. Never reported as a pass.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
-import { EXIT_STATUS } from './qemu.js'
+import net from 'node:net'
+import { EXIT_STATUS, KEY_NAME_RE } from './qemu.js'
 
 const MAX_OUTPUT = 20000
 const FORBID_GRACE_MS = 400
@@ -29,7 +30,37 @@ export function evaluateOutput(output, expect, forbid) {
 
 // exitMode: 'serial' (pass as soon as every expected line appeared) or 'isa-debug-exit'
 // (the guest ends QEMU itself; status 33 is success and 35 is failure).
-export function runBootTest({ cmd, args, timeoutSec, expect = [], forbid = [], exitMode = 'serial', serialFile = null, cwd }) {
+// Finds a free loopback port for the emulator's monitor.
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)) })
+  })
+}
+
+// Sends keys (QEMU key names) to the guest through the monitor, one sendkey command each.
+function sendKeys(port, keys, gapMs = 150) {
+  return new Promise(resolve => {
+    let socket, tries = 0
+    const connect = () => {
+      socket = net.createConnection({ host: '127.0.0.1', port })
+      socket.on('error', () => { if (++tries < 50) setTimeout(connect, 100); else resolve(false) })
+      socket.on('connect', async () => {
+        socket.on('data', () => {})
+        for (const key of keys) { socket.write(`sendkey ${key}\n`); await new Promise(r => setTimeout(r, gapMs)) }
+        socket.end()
+        resolve(true)
+      })
+    }
+    connect()
+  })
+}
+
+// input: QEMU key names, sent once the guest has printed its first expected line (or after a second when
+// there are no expected lines). monitorPort must be the port the emulator was started with.
+export function runBootTest({ cmd, args, timeoutSec, expect = [], forbid = [], exitMode = 'serial', serialFile = null, cwd, input = [], monitorPort = null }) {
+  for (const key of input) if (typeof key !== 'string' || !KEY_NAME_RE.test(key)) throw new Error(`input key "${key}" is not a valid key name (letters, digits, - and _ only, for example shift-a or ret)`)
   const expectRe = compile(expect, 'expect')
   const forbidRe = compile(forbid, 'forbid')
   const started = Date.now()
@@ -59,9 +90,15 @@ export function runBootTest({ cmd, args, timeoutSec, expect = [], forbid = [], e
     // A forbidden line fails the test, but the guest is given a moment to finish the line (a panic message
     // arrives in pieces), so the report shows what actually happened instead of half a message.
     let graceTimer = null
+    let keysSent = false
+    const maybeSendKeys = ev => {
+      if (keysSent || !input.length || !monitorPort) return
+      if (expectRe.length === 0 || ev.matched.length > 0) { keysSent = true; sendKeys(monitorPort, input) }
+    }
     const check = () => {
       if (settled) return
       const ev = evaluateOutput(snapshot(), expectRe, forbidRe)
+      maybeSendKeys(ev)
       if (ev.forbidden.length) {
         if (!graceTimer) graceTimer = setTimeout(() => { const f = evaluateOutput(snapshot(), expectRe, forbidRe).forbidden; finish('FAIL', `forbidden output appeared: ${f.join(', ')}`) }, FORBID_GRACE_MS)
         return
@@ -105,6 +142,7 @@ export function runBootTest({ cmd, args, timeoutSec, expect = [], forbid = [], e
       const ev = evaluateOutput(snapshot(), expectRe, forbidRe)
       finish('FAIL', `timeout after ${timeoutSec}s${ev.missing.length ? `; missing: ${ev.missing.join(', ')}` : ''}`)
     }, Math.max(1, timeoutSec) * 1000)
+    if (expectRe.length === 0 && input.length && monitorPort) setTimeout(() => maybeSendKeys({ matched: [] }), 1000)
     check()
   })
 }

@@ -13,7 +13,7 @@ const DEVICE_ARG_RE = /(^|[=,:])(\/dev\/|\/proc\/|\/sys\/|\\\\\.\\)/i
 // Splits one extra_args entry into arguments (plain whitespace split: no shell is ever involved).
 const splitArgs = text => String(text).trim().split(/\s+/).filter(Boolean)
 
-export function qemuArgs({ arch = 'x86_64', run = {}, targetMachine, image, serialFile, display, debugExit = true, pause = false } = {}) {
+export function qemuArgs({ arch = 'x86_64', run = {}, targetMachine, image, serialFile, display, debugExit = true, pause = false, monitorPort } = {}) {
   const cmd = QEMU_BINARY[arch]
   if (!cmd) throw new Error(`no QEMU system emulator is known for architecture "${arch}"`)
   const args = []
@@ -27,9 +27,11 @@ export function qemuArgs({ arch = 'x86_64', run = {}, targetMachine, image, seri
   const shown = display ?? run.display ?? 'none'
   args.push('-display', shown === 'vnc' ? 'vnc=:0' : shown)
 
+  // The monitor is off unless a test has keys to send. It only listens on the loopback interface.
+  const monitor = monitorPort ? ['-monitor', `tcp:127.0.0.1:${Number(monitorPort)},server,nowait`] : ['-monitor', 'none']
   const serial = run.serial ?? 'stdio'
-  if (serial === 'stdio') args.push('-serial', 'stdio', '-monitor', 'none')
-  else if (serial === 'file') args.push('-serial', `file:${serialFile ?? 'serial.log'}`, '-monitor', 'none')
+  if (serial === 'stdio') args.push('-serial', 'stdio', ...monitor)
+  else if (serial === 'file') args.push('-serial', `file:${serialFile ?? 'serial.log'}`, ...monitor)
   else args.push('-serial', 'none')
 
   if (run.accel === 'tcg') args.push('-accel', 'tcg')
@@ -61,3 +63,7 @@ export function qemuArgs({ arch = 'x86_64', run = {}, targetMachine, image, seri
 // A copy-pasteable command line for run scripts and the README (not used to spawn anything).
 export const shellQuote = a => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)
 export const commandLine = ({ cmd, args }) => [cmd, ...args].map(shellQuote).join(' ')
+
+// Key names QEMU's sendkey understands are letters, digits, - and _ (shift-a, ret, caps_lock). Anything else
+// is refused so a test's input can never become an arbitrary monitor command.
+export const KEY_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/

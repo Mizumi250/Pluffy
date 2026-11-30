@@ -306,7 +306,7 @@ test('declared but not generated features are listed as notes', () => {
     scheduler: '/* @arkzen:os:scheduler\npolicy: round_robin\n*/\n',
     fs: '/* @arkzen:os:fs\ntype: ramfs\n*/\n',
     assets: '/* @arkzen:os:assets\ninclude: ["x"]\n*/\n',
-    drivers: '/* @arkzen:os:driver:kbd\nclass: keyboard\nbus: platform\n*/\n',
+    drivers: '/* @arkzen:os:driver:kbd\nclass: disk\nbus: platform\n*/\n',
   })
   const notes = plan(src).notes.join('\n')
   for (const word of ['os:scheduler', 'os:fs', 'os:assets', 'os:driver:kbd']) assert.ok(notes.includes(word), word)
@@ -671,4 +671,153 @@ test('memory: the boot code keeps page tables global and puts a guard page below
 test('memory: the exported project stays free of Pluffy with every module on', () => {
   const g = generate(memory('physical: freelist\nheap:\n  allocator: linked_list\n  initial_size: 256K\nguard_pages: true\n', { interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\ntimer:\n  hz: 100\n*/\n' }))
   for (const [rel, { text }] of g.contents as Map<string, { text: string }>) assert.ok(!/pluffy|arkzen|mizumi/i.test(text), rel)
+})
+
+// ── drivers (step 3): keyboard and VGA console ───────────
+const keyboardBlock = (body = 'class: keyboard\nbus: platform\nports: [0x60, 0x64]\nirq: 1\nmodel: interrupt\n') => `/* @arkzen:os:driver:keyboard\n${body}*/\n`
+const withKeyboard = (body?: string, extra: Record<string, string | null> = {}) => kernel({ interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n', drivers: keyboardBlock(body), ...extra })
+const screenBlock = (body = 'class: framebuffer\nbus: platform\n') => `/* @arkzen:os:driver:screen\n${body}*/\n`
+
+test('keyboard: keyboard.rs is generated, declared, initialised and its IRQ is wired and unmasked', () => {
+  const g = generate(withKeyboard())
+  assert.ok(g.files.includes('src/keyboard.rs'))
+  assert.match(text(g, 'src/main.rs'), /mod keyboard;/)
+  assert.match(text(g, 'src/boot.rs'), /crate::keyboard::init\(\);/)
+  assert.match(text(g, 'src/boot.rs'), /crate::idt::enable\(\);/, 'a keyboard interrupt turns interrupts on at boot')
+  assert.match(text(g, 'src/idt.rs'), /1 => crate::keyboard::irq\(\),/)
+  assert.match(text(g, 'src/idt.rs'), /PIC1_MASK: u8 = 0xFD;/)
+  assert.match(text(g, 'src/keyboard.rs'), /pub const DATA_PORT: u16 = 0x60;/)
+  assert.match(text(g, 'src/keyboard.rs'), /pub const STATUS_PORT: u16 = 0x64;/)
+})
+
+test('keyboard: the scancode tables are right at the positions that matter', () => {
+  const k = text(generate(withKeyboard()), 'src/keyboard.rs')
+  const table = (name: string): number[] => [...new RegExp(`const ${name}: \\[u8; 58\\] = \\[([^\\]]*)\\];`).exec(k)![1].matchAll(/0x([0-9a-f]{2})/g)].map(m => parseInt(m[1], 16))
+  const base = table('BASE'), shifted = table('SHIFTED')
+  assert.equal(base.length, 58)
+  assert.equal(shifted.length, 58)
+  const at = (t: number[], sc: number) => String.fromCharCode(t[sc])
+  assert.equal(at(base, 0x10), 'q'); assert.equal(at(shifted, 0x10), 'Q')
+  assert.equal(at(base, 0x1e), 'a'); assert.equal(at(shifted, 0x1e), 'A')
+  assert.equal(at(base, 0x2c), 'z'); assert.equal(at(shifted, 0x2c), 'Z')
+  assert.equal(at(base, 0x02), '1'); assert.equal(at(shifted, 0x02), '!')
+  assert.equal(at(base, 0x0b), '0'); assert.equal(at(shifted, 0x0b), ')')
+  assert.equal(at(base, 0x0c), '-'); assert.equal(at(shifted, 0x0c), '_')
+  assert.equal(at(base, 0x29), '`'); assert.equal(at(shifted, 0x29), '~')
+  assert.equal(at(base, 0x2b), '\\'); assert.equal(at(shifted, 0x2b), '|')
+  assert.equal(at(base, 0x35), '/'); assert.equal(at(shifted, 0x35), '?')
+  assert.equal(at(base, 0x39), ' ')
+  for (const sc of [0x00, 0x01, 0x0e, 0x0f, 0x1c, 0x1d, 0x2a, 0x36, 0x38]) assert.equal(base[sc], 0, `scancode ${sc.toString(16)} is not a printable key`)
+})
+
+test('keyboard: the user handler is called for every event, and a line shared with your irq calls both', () => {
+  const handlers = sourceBlock('rs', 'handlers', 'part: kernel\n', 'pub fn on_key(_e: &crate::keyboard::KeyEvent) {}\npub fn also() {}')
+  const g = generate(withKeyboard('class: keyboard\nirq: 1\nmodel: interrupt\nhandler: handlers::on_key\n', { handlers, interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\nirqs:\n  - {name: extra, line: 1, handler: "handlers::also"}\n*/\n' }))
+  assert.match(text(g, 'src/keyboard.rs'), /crate::handlers::on_key\(&event\);/)
+  assert.match(text(g, 'src/idt.rs'), /1 => \{\n\s+crate::keyboard::irq\(\);\n\s+crate::handlers::also\(\);\n\s+\}/)
+})
+
+test('keyboard: a polling keyboard needs no interrupts and defines no handler call', () => {
+  const g = generate(kernel({ drivers: keyboardBlock('class: keyboard\nmodel: polling\n') }))
+  assert.ok(g.files.includes('src/keyboard.rs'))
+  assert.ok(!g.files.includes('src/idt.rs'))
+  assert.match(text(g, 'src/keyboard.rs'), /pub fn poll\(\) -> bool/)
+  assert.match(text(g, 'src/keyboard.rs'), /let _ = event;/)
+})
+
+test('keyboard: model defaults to interrupt when there is an interrupt controller, polling otherwise', () => {
+  assert.equal(plan(withKeyboard('class: keyboard\n')).plan.drivers.keyboard.model, 'interrupt')
+  assert.equal(plan(kernel({ drivers: keyboardBlock('class: keyboard\n') })).plan.drivers.keyboard.model, 'polling')
+})
+
+test('keyboard and console: what cannot be generated is refused', () => {
+  const cases: [string, string][] = [
+    [kernel({ drivers: keyboardBlock('class: keyboard\nmodel: interrupt\n') }), 'model: interrupt needs an os:interrupts block'],
+    [withKeyboard('class: keyboard\nmodel: dma\n'), 'model: dma is not supported for a keyboard'],
+    [kernel({ interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\ntimer:\n  hz: 100\n*/\n', drivers: keyboardBlock('class: keyboard\nirq: 0\nmodel: interrupt\n') }), 'cannot be line 0'],
+    [kernel({ config: '/* @arkzen:os:config\nfeatures: [framebuffer_console]\n*/\n' }), 'framebuffer_console but there is no os:driver of class framebuffer'],
+    [kernel({ drivers: screenBlock('class: framebuffer\nmmio:\n  base: "0x40000000"\n  size: 0x1000\n') }), 'mmio base must be inside the first GiB'],
+  ]
+  for (const [src, needle] of cases) {
+    const p = plan(src)
+    assert.ok(p.errors.some((e: string) => e.includes(needle)), `expected "${needle}", got ${JSON.stringify(p.errors)}`)
+  }
+})
+
+test('console: vga.rs is generated, declared right after serial, and cleared before anything prints', () => {
+  const g = generate(kernel({ drivers: screenBlock() }))
+  assert.ok(g.files.includes('src/vga.rs'))
+  const main = text(g, 'src/main.rs')
+  assert.ok(main.indexOf('mod serial;') < main.indexOf('mod vga;') && main.indexOf('mod vga;') < main.indexOf('mod boot;'))
+  assert.match(main, /#\[macro_use\]\nmod vga;/)
+  assert.match(text(g, 'src/boot.rs'), /crate::serial::init\(\);\n\s+crate::vga::init\(\);/)
+  assert.match(text(g, 'src/vga.rs'), /const BUFFER: usize = 0xB8000;/)
+  assert.ok(g.notes.some((n: string) => /80x25 VGA text console/.test(n)))
+})
+
+test('console: kprint! is mirrored to the screen only with framebuffer_console', () => {
+  const on = generate(kernel({ drivers: screenBlock(), config: '/* @arkzen:os:config\nfeatures: [framebuffer_console]\n*/\n' }))
+  const off = generate(kernel({ drivers: screenBlock() }))
+  assert.match(text(on, 'src/serial.rs'), /crate::vga::_print\(args\);/)
+  assert.ok(!/crate::vga/.test(text(off, 'src/serial.rs')))
+  assert.ok(!on.notes.some((n: string) => /framebuffer_console.*nothing is generated/.test(n)))
+  assert.ok(!/crate::vga/.test(text(generate(kernel()), 'src/serial.rs')))
+})
+
+test('console: the VGA base comes from the driver mmio', () => {
+  assert.match(text(generate(kernel({ drivers: screenBlock('class: framebuffer\nmmio:\n  base: 0xB0000\n  size: 0x1000\n') })), 'src/vga.rs'), /const BUFFER: usize = 0xB0000;/)
+})
+
+test('drivers: a source named keyboard or vga clashes only when that driver is generated', () => {
+  const named = (n: string) => sourceBlock('rs', n, 'part: lib\n', 'pub fn x() {}')
+  assert.ok(plan(withKeyboard(undefined, { clash: named('keyboard') })).errors.some((e: string) => e.includes('the module "keyboard"')))
+  assert.ok(plan(kernel({ drivers: screenBlock(), clash: named('vga') })).errors.some((e: string) => e.includes('the module "vga"')))
+  assert.deepEqual(plan(kernel({ clash: named('keyboard') })).errors, [])
+  assert.deepEqual(plan(kernel({ clash: named('vga') })).errors, [])
+})
+
+test('drivers: other classes are still reported as not generated, keyboard and framebuffer are not', () => {
+  const p = plan(kernel({ drivers: keyboardBlock('class: keyboard\nmodel: polling\n') + screenBlock() + '/* @arkzen:os:driver:disk\nclass: disk\nbus: platform\n*/\n' }))
+  const notes = p.notes.join('\n')
+  assert.match(notes, /os:driver:disk \(class disk\) is declared but not generated yet/)
+  assert.ok(!/os:driver:keyboard .*not generated yet/.test(notes))
+  assert.ok(!/os:driver:screen \(class framebuffer\) is declared but not generated yet/.test(notes))
+})
+
+// ── line endings ─────────────────────────────────────────
+test('generated files always use LF, even when a source was written with CRLF', () => {
+  const crlf = kernel({ source: sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', '// a comment\r\nuse crate::platform::halt;\r\n#[no_mangle]\r\npub extern "C" fn kernel_main() -> ! { halt() }') })
+  const g = generate(crlf)
+  for (const [rel, { text }] of g.contents as Map<string, { text: string }>) assert.ok(!text.includes('\r'), `${rel} contains a carriage return`)
+})
+
+// ── harness: keys through the monitor ────────────────────
+test('qemu: the monitor is off unless a port is given, and then it listens on loopback only', () => {
+  const none = qemuArgs({ image: { kind: 'kernel', path: 'k' } }).args.join(' ')
+  assert.match(none, /-monitor none/)
+  const some = qemuArgs({ image: { kind: 'kernel', path: 'k' }, monitorPort: 4455 }).args.join(' ')
+  assert.match(some, /-monitor tcp:127\.0\.0\.1:4455,server,nowait/)
+  assert.ok(!/-monitor none/.test(some))
+})
+
+test('harness: only plain key names are accepted as input', () => {
+  const bad = ['quit', 'a b', 'shift-a; quit', 'x\nquit', '', '../etc', 'a'.repeat(40)].filter(k => k !== 'quit')
+  for (const key of bad) assert.throws(() => runBootTest({ cmd: process.execPath, args: ['-e', ''], timeoutSec: 1, input: [key], monitorPort: 1 }), /not a valid key name/, JSON.stringify(key))
+  for (const key of ['h', 'shift-a', 'ret', 'caps_lock', 'kp_enter', 'f1']) assert.doesNotThrow(() => runBootTest({ cmd: process.execPath, args: ['-e', ''], timeoutSec: 1, input: [key], monitorPort: 1 }).catch(() => {}), key)
+})
+
+test('harness: keys are sent through the monitor only after the first expected line appeared', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const net = await import('node:net')
+  const received: { line: string; at: number }[] = []
+  const server = net.createServer(socket => { socket.on('data', d => { for (const line of d.toString().split('\n').filter(Boolean)) received.push({ line, at: Date.now() }) }) })
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()))
+  const port = (server.address() as any).port
+  const started = Date.now()
+  const script = `setTimeout(() => console.log('ready'), 700); setTimeout(() => process.exit(${EXIT_STATUS.success}), 2500)`
+  const r = await runBootTest({ cmd: process.execPath, args: ['-e', script], timeoutSec: 10, expect: ['ready'], exitMode: 'isa-debug-exit', input: ['h', 'shift-a', 'ret'], monitorPort: port })
+  server.close()
+  assert.equal(r.status, 'PASS')
+  assert.deepEqual(received.map(x => x.line), ['sendkey h', 'sendkey shift-a', 'sendkey ret'])
+  assert.ok(received[0].at - started >= 650, 'no key may be sent before the guest printed its first expected line')
 })

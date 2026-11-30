@@ -11,7 +11,7 @@ import { readTatemono, ROOT_DIR } from './common/read.js'
 import { findRust, hasTool } from './common/toolchain.js'
 import { buildImages, safeOutPath } from './common/image.js'
 import { qemuArgs, QEMU_BINARY } from './common/qemu.js'
-import { runBootTest } from './common/boot-test.js'
+import { runBootTest, freePort } from './common/boot-test.js'
 import { planRustKernel, generateRustKernel, TRIPLE } from './rs/generate.js'
 import { cargoBuild } from './rs/build.js'
 
@@ -95,9 +95,13 @@ async function exportOne({ tatemono, os, meta, project, arch, root, opts }) {
     if (!(opts.hasTool ?? hasTool)(emulator)) { res.tests.push({ name: t.name, kind: 'boot', status: 'UNVERIFIED', reason: `${emulator} is not installed, so the image was not booted` }); continue }
     const serialFile = plan.plan.run.serial === 'file' ? path.join(cacheDir, `serial-${t.name}.log`) : null
     if (serialFile) fs.rmSync(serialFile, { force: true })
-    const q = qemuArgs({ arch, run: plan.plan.run, targetMachine: plan.plan.target.machine, image: img.testImage, serialFile: serialFile ?? undefined, display: 'none', debugExit: true })
-    const r = await runBootTest({ cmd: q.cmd, args: q.args, timeoutSec: d.timeout ?? 20, expect: d.expect ?? [], forbid: d.forbid ?? [], exitMode, serialFile })
-    const ignored = Array.isArray(d.input) && d.input.length ? ' (input: lines are not sent in this step)' : ''
+    const input = Array.isArray(d.input) ? d.input : []
+    const monitorPort = input.length ? await freePort() : null
+    const q = qemuArgs({ arch, run: plan.plan.run, targetMachine: plan.plan.target.machine, image: img.testImage, serialFile: serialFile ?? undefined, display: 'none', debugExit: true, monitorPort })
+    let r
+    try { r = await runBootTest({ cmd: q.cmd, args: q.args, timeoutSec: d.timeout ?? 20, expect: d.expect ?? [], forbid: d.forbid ?? [], exitMode, serialFile, input, monitorPort }) }
+    catch (e) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: e.message }); continue }
+    const ignored = ''
     res.tests.push({ name: t.name, kind: 'boot', status: r.status, reason: r.reason + ignored, matched: r.matched, missing: r.missing, forbidden: r.forbidden, exitCode: r.exitCode, seconds: Math.round(r.durationMs / 100) / 10, output: r.output })
   }
   const bad = res.tests.filter(t => t.status === 'FAIL')

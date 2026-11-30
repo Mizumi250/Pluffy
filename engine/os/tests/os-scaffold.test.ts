@@ -53,6 +53,7 @@ test('a kernel assembled from scaffolded blocks lints clean and validates with n
   ].join('\n')
   assert.deepEqual(lintErrors(src), [])
   const dir = fs.mkdtempSync(path.join(osmod.tmpdir(), 'pluffy-os-scaffold-'))
+  process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ } })
   fs.writeFileSync(path.join(dir, 'core.tsx'), src)
   const r = quiet(() => validateTatemono(path.join(dir, 'core.tsx')))
   assert.deepEqual(r.errors, [])
