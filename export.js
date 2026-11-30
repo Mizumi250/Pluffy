@@ -1872,6 +1872,21 @@ if (!isInertia && !isNative) {
     const rootAppDir = path.join(PROJ_FRONT, 'app')
     if (fs.existsSync(tatAppDir)) {
       for (const entry of fs.readdirSync(tatAppDir)) {
+        if (entry === 'layout.tsx' && fs.existsSync(path.join(rootAppDir, 'layout.tsx'))) {
+          // The tatemono layout is a fragment with no <html>/<body> and no Tailwind reset import.
+          // Renaming it over the root layout dropped globals.css (browser default 8px body margin)
+          // and the Toast provider. Keep the root layout, merge in the tatemono's CSS import + metadata.
+          const rootFile = path.join(rootAppDir, 'layout.tsx')
+          let root = fs.readFileSync(rootFile, 'utf8')
+          const tat  = fs.readFileSync(path.join(tatAppDir, entry), 'utf8')
+          const cssImport = tat.match(/^import\s+['"]\.\/styles\/global\.css['"]\s*$/m)
+          const meta = tat.match(/export const metadata: Metadata = \{[\s\S]*?\n\}\n/)
+          if (cssImport && !root.includes(cssImport[0])) root = root.replace(/(import '@\/styles\/globals\.css'\n)/, `$1${cssImport[0]}\n`)
+          if (meta) root = root.replace(/export const metadata: Metadata = \{[\s\S]*?\n\}\n/, () => meta[0])
+          fs.writeFileSync(rootFile, root)
+          fs.rmSync(path.join(tatAppDir, entry))
+          continue
+        }
         fs.renameSync(path.join(tatAppDir, entry), path.join(rootAppDir, entry))
       }
       fs.rmdirSync(tatAppDir)
