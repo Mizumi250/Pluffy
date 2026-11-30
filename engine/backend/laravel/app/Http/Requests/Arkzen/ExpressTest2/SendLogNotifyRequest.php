@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — SendLogNotifyRequest
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:02:48.323543Z
+// Generated: 2026-11-30T05:53:03.410833Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\ExpressTest2;

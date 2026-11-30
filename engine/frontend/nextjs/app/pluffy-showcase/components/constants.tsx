@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — pluffy-showcase
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:24:55.949Z
+// Generated: 2026-11-30T05:53:28.360Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

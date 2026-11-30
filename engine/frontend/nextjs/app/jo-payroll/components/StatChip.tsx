@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — StatChip
 // Source: @arkzen:components (jo-payroll)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:12:05.630Z
+// Generated: 2026-11-30T05:53:10.395Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

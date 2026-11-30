@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Queue
 // Tatemono: queue-flow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:03:18.649254Z
+// Generated: 2026-11-30T05:53:29.548820Z
 // ============================================================
 
 namespace App\Models\Arkzen\QueueFlow;

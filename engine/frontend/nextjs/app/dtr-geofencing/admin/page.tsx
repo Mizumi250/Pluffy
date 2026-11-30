@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — dtr-geofencing/admin
 // Layout: app | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:11:57.620Z
+// Generated: 2026-11-30T05:52:57.977Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

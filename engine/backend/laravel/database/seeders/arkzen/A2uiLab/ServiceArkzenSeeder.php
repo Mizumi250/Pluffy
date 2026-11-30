@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — ServiceArkzenSeeder
 // Tatemono: a2ui-lab  |  Connection: a2ui_lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:10:51.883829Z
+// Generated: 2026-11-30T05:52:45.898789Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\A2uiLab;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — TicketArkzenSeeder
 // Tatemono: fastapi-test  |  Connection: fastapi_test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:02:51.477144Z
+// Generated: 2026-11-30T05:53:05.724905Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\FastapiTest;

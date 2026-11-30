@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — UploadedFileController
 // Tatemono: upload-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:03:29.122725Z
+// Generated: 2026-11-30T05:53:38.874764Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\UploadTest;

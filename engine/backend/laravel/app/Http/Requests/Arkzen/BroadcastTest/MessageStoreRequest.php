@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — MessageStoreRequest
 // Tatemono: broadcast-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:02:41.024324Z
+// Generated: 2026-11-30T05:52:55.487215Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\BroadcastTest;

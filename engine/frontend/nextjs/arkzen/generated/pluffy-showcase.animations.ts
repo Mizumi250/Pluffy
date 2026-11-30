@@ -1,7 +1,7 @@
 // ============================================================
 // ARKZEN GENERATED ANIMATIONS — pluffy-showcase
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:24:55.866Z
+// Generated: 2026-11-30T05:53:28.333Z
 // ============================================================
 
 import { gsap } from 'gsap'

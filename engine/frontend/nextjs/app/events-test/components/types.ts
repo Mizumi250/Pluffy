@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — events-test
 // Source: @arkzen:components (events-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:11:59.265Z
+// Generated: 2026-11-30T05:53:01.295Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

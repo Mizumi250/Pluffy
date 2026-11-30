@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — EpPromoModal
 // Source: @arkzen:components (ethan-pool)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:11:58.504Z
+// Generated: 2026-11-30T05:53:00.340Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

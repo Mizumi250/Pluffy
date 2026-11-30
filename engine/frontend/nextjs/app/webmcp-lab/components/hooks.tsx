@@ -3,7 +3,7 @@
 // ARKZEN GENERATED HOOKS — webmcp-lab
 // Source: @arkzen:components (webmcp-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:12:26.211Z
+// Generated: 2026-11-30T05:53:39.737Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

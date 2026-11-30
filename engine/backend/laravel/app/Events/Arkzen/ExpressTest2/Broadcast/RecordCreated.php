@@ -5,7 +5,7 @@
 // Tatemono: express-test-2
 // Channel: express-test-2-public (public)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:02:48.925180Z
+// Generated: 2026-11-30T05:53:03.937114Z
 // ============================================================
 
 namespace App\Events\Arkzen\ExpressTest2\Broadcast;

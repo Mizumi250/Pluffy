@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — BenchCard
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:11:51.748Z
+// Generated: 2026-11-30T05:52:42.414Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

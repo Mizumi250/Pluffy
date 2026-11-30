@@ -5,7 +5,7 @@
 // Tatemono: fastapi-test
 // Queue: default | Tries: 2 | Timeout: 20s
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:02:51.756538Z
+// Generated: 2026-11-30T05:53:05.985469Z
 // ============================================================
 
 namespace App\Jobs\Arkzen\FastapiTest;

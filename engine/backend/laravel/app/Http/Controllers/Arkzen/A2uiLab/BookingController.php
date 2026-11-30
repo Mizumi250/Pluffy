@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — BookingController
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:10:51.802326Z
+// Generated: 2026-11-30T05:52:45.642902Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\A2uiLab;

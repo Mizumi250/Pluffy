@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — mobile-sdui
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-29T12:03:10.202600Z
+// Generated: 2026-11-30T05:53:20.957002Z
 // Resources: UiRelease
 // Custom controllers: 
 // ============================================================

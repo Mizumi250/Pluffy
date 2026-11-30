@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — mizumi-try/projects
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:12:11.086Z
+// Generated: 2026-11-30T05:53:20.536Z
 // ============================================================
 
 import React, { useEffect, useRef } from 'react'

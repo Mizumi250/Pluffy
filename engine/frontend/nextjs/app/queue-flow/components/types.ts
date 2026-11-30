@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — queue-flow
 // Source: @arkzen:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:12:17.563Z
+// Generated: 2026-11-30T05:53:29.346Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
