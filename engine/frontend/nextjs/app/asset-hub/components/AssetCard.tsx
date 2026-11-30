@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — AssetCard
 // Source: @arkzen:components (asset-hub)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T04:21:26.346Z
+// Generated: 2026-11-30T05:11:54.060Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -1,7 +1,7 @@
 // ============================================================
 // ARKZEN GENERATED ANIMATIONS — dtr-geofencing
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T04:21:29.756Z
+// Generated: 2026-11-30T05:11:57.503Z
 // ============================================================
 
 import { gsap } from 'gsap'

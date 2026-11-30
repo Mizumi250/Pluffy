@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — PayBar
 // Source: @arkzen:components (pay-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T04:21:48.229Z
+// Generated: 2026-11-30T05:12:16.113Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

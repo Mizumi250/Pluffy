@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — errors-test
 // Source: @arkzen:components (errors-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T04:21:30.358Z
+// Generated: 2026-11-30T05:11:58.068Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

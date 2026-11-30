@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — StatusDot
 // Source: @arkzen:components (body-mail-notification)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T04:21:27.561Z
+// Generated: 2026-11-30T05:11:55.361Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

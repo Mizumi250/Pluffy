@@ -1876,6 +1876,17 @@ if (!isInertia && !isNative) {
       }
       fs.rmdirSync(tatAppDir)
       success(`app/${tatName}/ → app/ (folder hoisted)`)
+      // The hoist put the tatemono layout (a bare fragment) over the engine's root layout, which was the
+      // only file importing the base stylesheet (Tailwind reset). Without it the browser's default 8px
+      // body margin shows as a border. Add the import back; nothing else in the layout changes.
+      const hoistedLayout = path.join(rootAppDir, 'layout.tsx')
+      if (fs.existsSync(hoistedLayout)) {
+        const src = fs.readFileSync(hoistedLayout, 'utf8')
+        if (!/styles\/globals\.css/.test(src)) {
+          fs.writeFileSync(hoistedLayout, src.replace(/^import /m, "import '@/styles/globals.css'\nimport "))
+          success('app/layout.tsx → base stylesheet import restored')
+        }
+      }
     } else {
       warn(`app/${tatName}/ not found — skipping folder hoist`)
     }

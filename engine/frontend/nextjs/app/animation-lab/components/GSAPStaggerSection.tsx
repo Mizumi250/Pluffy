@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — GSAPStaggerSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T04:21:25.044Z
+// Generated: 2026-11-30T05:11:52.652Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

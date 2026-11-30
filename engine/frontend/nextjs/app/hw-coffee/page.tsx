@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — hw-coffee/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T04:21:37.008Z
+// Generated: 2026-11-30T05:12:04.731Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Dial
 // Source: @arkzen:components (webmcp-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T04:21:58.093Z
+// Generated: 2026-11-30T05:12:26.226Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
