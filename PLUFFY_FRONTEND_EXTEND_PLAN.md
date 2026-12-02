@@ -465,7 +465,7 @@ Add Vue 3 (Vite). It's the top non-React framework and the first one to build.
 Add Vue with Inertia. It's the Laravel monolith version, like react-inertia but for Vue.
 Add Nuxt. It's the Vue counterpart of Next.
 Add Svelte 5 (Vite). Developers love it and it's cheap once Vue is done.
-Add SvelteKit. It's the Svelte counterpart of Next.
+Add SvelteKit. It's the Svelte counterpart of Next. 
 Add Angular. It's tied with Vue for second place and dominates enterprise hiring.
 Cut Solid. It's too new and too small.
 Cut plain html. It's not a framework people look for.
