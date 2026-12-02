@@ -165,11 +165,12 @@ func writeAPISpec(source *strings.Builder, moduleName string, api APIBlock, regi
 	if usedVars[modBase] > 1 {
 		varName = fmt.Sprintf("%s%d", modBase, usedVars[modBase])
 	}
-	fmt.Fprintf(source, "\n\t%s := modulespec.APIModule{Name: %s, Table: %s, Middleware: []string{%s}, SoftDeletes: %v, Resource: %v%s}\n",
+	fmt.Fprintf(source, "\n\t%s := modulespec.APIModule{Name: %s, Table: %s, Middleware: []string{%s}, Policy: %v, SoftDeletes: %v, Resource: %v%s}\n",
 		varName,
 		strconv.Quote(moduleName),
 		strconv.Quote(api.Table),
 		quotedCSV(api.Middleware),
+		api.Policy,
 		api.SoftDeletes,
 		api.Resource,
 		policiesLiteral(api, registration))

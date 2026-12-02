@@ -1457,7 +1457,8 @@ func normalizeStruct(value reflect.Value) (any, error) {
 		}
 		object[name] = item
 	}
-	if embedded.IsValid() && !embedded.IsNil() {		inner, err := normalizeValue(embedded)
+	if embedded.IsValid() && !embedded.IsNil() {
+		inner, err := normalizeValue(embedded)
 		if err != nil {
 			return nil, err
 		}

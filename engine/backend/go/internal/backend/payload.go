@@ -13,21 +13,22 @@ var (
 )
 
 type BuildPayload struct {
-	Name           string               `json:"name"`
-	BackendVariant string               `json:"backendVariant"`
-	Auth           bool                 `json:"auth"`
-	AuthSeed       *AuthSeed            `json:"authSeed"`
-	OAuth          *OAuthConfig         `json:"oauth"`
-	Databases      []DatabaseDefinition `json:"databases"`
-	APIs           []APIBlock           `json:"apis"`
-	CustomRoutes   []CustomRoute        `json:"customRoutes"`
-	Realtimes      []string             `json:"realtimes"`
-	Events         []string             `json:"events"`
-	Jobs           []string             `json:"jobs"`
-	Notifications  []string             `json:"notifications"`
-	Consoles       []string             `json:"consoles"`
-	Mails          []string             `json:"mails"`
-	PolicySnippets map[string]string    `json:"policySnippets"`
+	Name               string               `json:"name"`
+	BackendVariant     string               `json:"backendVariant"`
+	Auth               bool                 `json:"auth"`
+	AuthSeed           *AuthSeed            `json:"authSeed"`
+	OAuth              *OAuthConfig         `json:"oauth"`
+	Databases          []DatabaseDefinition `json:"databases"`
+	APIs               []APIBlock           `json:"apis"`
+	CustomRoutes       []CustomRoute        `json:"customRoutes"`
+	Realtimes          []string             `json:"realtimes"`
+	Events             []string             `json:"events"`
+	Jobs               []string             `json:"jobs"`
+	Notifications      []string             `json:"notifications"`
+	Consoles           []string             `json:"consoles"`
+	Mails              []string             `json:"mails"`
+	MiddlewareSnippets map[string]string    `json:"middlewareSnippets"`
+	PolicySnippets     map[string]string    `json:"policySnippets"`
 }
 
 type AuthSeed struct {
@@ -226,8 +227,8 @@ func ValidateBuild(payload BuildPayload) []string {
 				if _, exists := endpoints[method]; !exists {
 					continue
 				}
-				if !validGoPolicySnippet(payload.PolicySnippets[method]) {
-					problems = append(problems, fmt.Sprintf("api block %q enables policy but the Go engine does not support its %q policy", api.Name, method))
+				if snippet := strings.TrimSpace(payload.PolicySnippets[method]); snippet != "" && !validGoPolicySnippet(snippet) {
+					problems = append(problems, fmt.Sprintf("api block %q has invalid Go %q policy source", api.Name, method))
 				}
 			}
 		}

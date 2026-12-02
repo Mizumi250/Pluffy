@@ -30,9 +30,10 @@ type APIModule struct {
 	Name        string
 	Table       string
 	Middleware  []string
+	Policy      bool
 	SoftDeletes bool
 	Resource    bool
-	Policies    map[string]string // action ("update"/"delete") → base64 Go expression
+	Policies    map[string]string // action ("update"/"delete") → base64 Go body
 }
 
 // Services is the engine-facing interface handed to generated modules at

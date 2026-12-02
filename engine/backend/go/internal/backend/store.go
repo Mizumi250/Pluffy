@@ -12,24 +12,25 @@ import (
 )
 
 type Registration struct {
-	Name            string               `json:"name"`
-	BackendVariant  string               `json:"backendVariant"`
-	Auth            bool                 `json:"auth,omitempty"`
-	OAuth           *OAuthConfig         `json:"oauth,omitempty"`
-	Tables          []string             `json:"tables"`
-	Databases       []DatabaseDefinition `json:"databases,omitempty"`
-	APIs            []APIBlock           `json:"apis,omitempty"`
-	GeneratedRoutes []GeneratedRoute     `json:"generatedRoutes,omitempty"`
-	GeneratedFiles  []string             `json:"generatedFiles,omitempty"`
-	CustomRoutes    []CustomRoute        `json:"customRoutes,omitempty"`
-	Realtimes       []string             `json:"realtimes,omitempty"`
-	Events          []string             `json:"events,omitempty"`
-	Jobs            []string             `json:"jobs,omitempty"`
-	Notifications   []string             `json:"notifications,omitempty"`
-	Consoles        []string             `json:"consoles,omitempty"`
-	Mails           []string             `json:"mails,omitempty"`
-	PolicySnippets  map[string]string    `json:"policySnippets,omitempty"`
-	RegisteredAt    time.Time            `json:"registeredAt"`
+	Name               string               `json:"name"`
+	BackendVariant     string               `json:"backendVariant"`
+	Auth               bool                 `json:"auth,omitempty"`
+	OAuth              *OAuthConfig         `json:"oauth,omitempty"`
+	Tables             []string             `json:"tables"`
+	Databases          []DatabaseDefinition `json:"databases,omitempty"`
+	APIs               []APIBlock           `json:"apis,omitempty"`
+	GeneratedRoutes    []GeneratedRoute     `json:"generatedRoutes,omitempty"`
+	GeneratedFiles     []string             `json:"generatedFiles,omitempty"`
+	CustomRoutes       []CustomRoute        `json:"customRoutes,omitempty"`
+	Realtimes          []string             `json:"realtimes,omitempty"`
+	Events             []string             `json:"events,omitempty"`
+	Jobs               []string             `json:"jobs,omitempty"`
+	Notifications      []string             `json:"notifications,omitempty"`
+	Consoles           []string             `json:"consoles,omitempty"`
+	Mails              []string             `json:"mails,omitempty"`
+	MiddlewareSnippets map[string]string    `json:"middlewareSnippets,omitempty"`
+	PolicySnippets     map[string]string    `json:"policySnippets,omitempty"`
+	RegisteredAt       time.Time            `json:"registeredAt"`
 }
 
 type GeneratedRoute struct {

@@ -54,6 +54,12 @@ func (s engineServices) allow(w http.ResponseWriter, r *http.Request, registrati
 				return false
 			}
 		case "requireJson":
+			if strings.TrimSpace(registration.MiddlewareSnippets[name]) != "" {
+				if !s.runCustomMiddleware(w, r, registration, name) {
+					return false
+				}
+				continue
+			}
 			contentType := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
 			if contentType != "application/json" && !strings.HasSuffix(contentType, "+json") {
 				writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{
@@ -70,13 +76,64 @@ func (s engineServices) allow(w http.ResponseWriter, r *http.Request, registrati
 				}
 				continue
 			}
-			writeJSON(w, http.StatusNotImplemented, map[string]string{
-				"message": fmt.Sprintf("Middleware %q is not implemented by the Go engine", name),
-			})
-			return false
+			if !s.runCustomMiddleware(w, r, registration, name) {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+func (s engineServices) runCustomMiddleware(w http.ResponseWriter, r *http.Request, registration Registration, name string) bool {
+	if strings.TrimSpace(registration.MiddlewareSnippets[name]) == "" {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{
+			"message": fmt.Sprintf("Middleware %q is not implemented by the Go engine", name),
+		})
+		return false
+	}
+	runtime, err := s.handler.service.moduleRuntimeFor(registration.Name)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to initialize Go middleware runtime"})
+		return false
+	}
+	operation := "middleware:" + name
+	value, runErr, problem := runtime.executeValue(
+		w,
+		r,
+		modulespec.EndpointSpec{Operation: operation, Body: runtime.operations[operation]},
+		registration,
+	)
+	if problem != "" {
+		log.Printf("[error] %s: middleware %q failed to compile: %s", registration.Name, name, problem)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": fmt.Sprintf("Go middleware %q failed", name)})
+		return false
+	}
+	if runErr != nil {
+		log.Printf("[error] %s: middleware %q failed: %v", registration.Name, name, runErr)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": fmt.Sprintf("Go middleware %q failed", name)})
+		return false
+	}
+	if value == nil {
+		return true
+	}
+	status := http.StatusOK
+	payload := value
+	if result, ok := value.(*rt.Result); ok && result != nil {
+		status = result.Status
+		payload = result.Payload
+		if status == 0 {
+			status = http.StatusOK
+		}
+	}
+	encoded, err := rt.EncodeResult(payload)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": fmt.Sprintf("Unable to encode Go middleware %q response", name)})
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(encoded)
+	return false
 }
 
 // allowRole implements the generic role:<a>,<b> middleware. It requires the module's auth to be
@@ -143,7 +200,7 @@ func apiBlockFromSpec(registration Registration, module modulespec.APIModule, sp
 		Name:        spec.Operation,
 		Table:       module.Table,
 		Middleware:  module.Middleware,
-		Policy:      len(module.Policies) > 0,
+		Policy:      module.Policy,
 		SoftDeletes: module.SoftDeletes,
 		Resource:    module.Resource,
 		Endpoints:   map[string]EndpointConfig{},
@@ -216,7 +273,7 @@ func (s engineServices) Modify(w http.ResponseWriter, r *http.Request, module mo
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to inspect module table"})
 		return
 	}
-	s.handler.updateRecord(w, r, db, quoteIdentifier(module.Table), api, columns, primaryKey, routeID(r, spec), module.Policies)
+	s.handler.updateRecord(w, r, db, quoteIdentifier(module.Table), api, columns, primaryKey, routeID(r, spec), module.Name, module.Policies)
 }
 
 func (s engineServices) Remove(w http.ResponseWriter, r *http.Request, module modulespec.APIModule, spec modulespec.EndpointSpec) {
@@ -229,7 +286,7 @@ func (s engineServices) Remove(w http.ResponseWriter, r *http.Request, module mo
 		s.handler.uploadDestroy(w, db, module.Table, routeID(r, spec))
 		return
 	}
-	s.handler.destroyRecord(w, db, quoteIdentifier(module.Table), api, primaryKey, routeID(r, spec), module.Policies)
+	s.handler.destroyRecord(w, r, db, quoteIdentifier(module.Table), api, primaryKey, routeID(r, spec), module.Name, module.Policies)
 }
 
 // routeID reads the {id} route parameter from chi, falling back to the

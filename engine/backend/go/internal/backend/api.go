@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -694,7 +695,7 @@ func (h *Handler) storeRecord(w http.ResponseWriter, r *http.Request, db *sql.DB
 	writeJSON(w, http.StatusCreated, map[string]any{"data": record})
 }
 
-func (h *Handler) updateRecord(w http.ResponseWriter, r *http.Request, db *sql.DB, table string, api APIBlock, columns map[string]struct{}, primary, id string, policies map[string]string) {
+func (h *Handler) updateRecord(w http.ResponseWriter, r *http.Request, db *sql.DB, table string, api APIBlock, columns map[string]struct{}, primary, id, moduleName string, policies map[string]string) {
 	input, ok := readObjectBody(w, r)
 	if !ok {
 		return
@@ -709,7 +710,7 @@ func (h *Handler) updateRecord(w http.ResponseWriter, r *http.Request, db *sql.D
 		return
 	}
 	input = validated
-	if api.Policy && !h.authorizeCRUDPolicy(w, db, api, policies, "update", primary, id) {
+	if api.Policy && !h.authorizeCRUDPolicy(w, r, db, api, policies, "update", primary, id, moduleName) {
 		return
 	}
 	prepareTimestamps(input, columns, false)
@@ -741,8 +742,8 @@ func (h *Handler) updateRecord(w http.ResponseWriter, r *http.Request, db *sql.D
 	writeJSON(w, http.StatusOK, map[string]any{"data": record})
 }
 
-func (h *Handler) destroyRecord(w http.ResponseWriter, db *sql.DB, table string, api APIBlock, primary, id string, policies map[string]string) {
-	if api.Policy && !h.authorizeCRUDPolicy(w, db, api, policies, "delete", primary, id) {
+func (h *Handler) destroyRecord(w http.ResponseWriter, r *http.Request, db *sql.DB, table string, api APIBlock, primary, id, moduleName string, policies map[string]string) {
+	if api.Policy && !h.authorizeCRUDPolicy(w, r, db, api, policies, "delete", primary, id, moduleName) {
 		return
 	}
 	var result sql.Result
@@ -776,9 +777,10 @@ func (h *Handler) destroyRecord(w http.ResponseWriter, db *sql.DB, table string,
 	writeJSON(w, http.StatusOK, map[string]string{"message": message})
 }
 
-func (h *Handler) authorizeCRUDPolicy(w http.ResponseWriter, db *sql.DB, api APIBlock, policies map[string]string, action, primary, id string) bool {
-	if !validGoPolicySnippet(policies[action]) {
-		writeJSON(w, http.StatusNotImplemented, map[string]string{"message": "Go policy implementation is unavailable"})
+func (h *Handler) authorizeCRUDPolicy(w http.ResponseWriter, r *http.Request, db *sql.DB, api APIBlock, policies map[string]string, action, primary, id, moduleName string) bool {
+	registration, exists := h.service.store.Registration(moduleName)
+	if !exists {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Module is not registered"})
 		return false
 	}
 	record, err := selectRecord(db, quoteIdentifier(api.Table), api, primary, id)
@@ -790,16 +792,51 @@ func (h *Handler) authorizeCRUDPolicy(w http.ResponseWriter, db *sql.DB, api API
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to evaluate record policy"})
 		return false
 	}
-	allowed, err := evaluateGoPolicy(policies[action], record)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to evaluate record policy"})
-		return false
+	var allowed bool
+	if strings.TrimSpace(policies[action]) != "" {
+		runtime, runtimeErr := h.service.moduleRuntimeFor(moduleName)
+		if runtimeErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to initialize Go policy runtime"})
+			return false
+		}
+		allowed, err = runtime.evaluatePolicy(r, registration, action, record)
+		if err != nil {
+			log.Printf("[error] %s: %s policy evaluation failed: %v", moduleName, action, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to evaluate record policy"})
+			return false
+		}
+	} else {
+		var user authUser
+		var authenticated bool
+		if registration.Auth {
+			user, _, authenticated, err = h.resolveAuthUser(r, moduleName)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to resolve user for record policy"})
+				return false
+			}
+		}
+		allowed = defaultGoPolicyAllowed(authenticated, user, record)
 	}
 	if !allowed {
 		writeJSON(w, http.StatusForbidden, map[string]string{"message": "This action is unauthorized."})
 		return false
 	}
 	return true
+}
+
+func defaultGoPolicyAllowed(authenticated bool, user authUser, record map[string]any) bool {
+	if !authenticated {
+		return false
+	}
+	if user.Role == "admin" {
+		return true
+	}
+	for _, ownerColumn := range []string{"user_id", "owner_id", "created_by", "author_id"} {
+		if owner, exists := record[ownerColumn]; exists && fmt.Sprint(owner) == fmt.Sprint(user.ID) {
+			return true
+		}
+	}
+	return false
 }
 
 func apiColumnExists(db *sql.DB, table, name string) bool {

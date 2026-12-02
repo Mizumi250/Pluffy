@@ -47,7 +47,11 @@ fn main() {
                     .to_string_lossy()
                     .as_ref()
             ));
-            modules.push((name, identifier));
+            let source = fs::read_to_string(&path)
+                .expect("read generated Rust module while building registry");
+            let has_middleware = source.contains("pub async fn middleware(");
+            let has_policy = source.contains("pub fn policy(");
+            modules.push((name, identifier, has_middleware, has_policy));
             println!("cargo:rerun-if-changed={}", path.display());
         }
     }
@@ -55,9 +59,39 @@ fn main() {
         "\npub fn dispatch(slug: &str, handler: &str, request: crate::generated_runtime::RequestContext, database: crate::generated_runtime::Database, response: crate::generated_runtime::ResponseContext) -> Option<Result<crate::generated_runtime::HandlerResponse, crate::generated_runtime::HandlerError>> {\n\
              match slug {\n",
     );
-    for (name, identifier) in modules {
+    for (name, identifier, _, _) in &modules {
         registry.push_str(&format!(
             "        {name:?} => Some({identifier}::dispatch(handler, request, database, response)),\n"
+        ));
+    }
+    registry.push_str("        _ => None,\n    }\n}\n");
+    registry.push_str(
+        "\npub async fn middleware(slug: &str, name: &str, request: &crate::generated_runtime::RequestContext, response: &crate::generated_runtime::ResponseContext) -> Option<Result<crate::generated_runtime::HandlerResponse, crate::generated_runtime::HandlerError>> {\n\
+             match slug {\n",
+    );
+    for (module, identifier, has_middleware, _) in &modules {
+        let call = if *has_middleware {
+            format!("{identifier}::middleware(name, request, response).await")
+        } else {
+            "None".to_owned()
+        };
+        registry.push_str(&format!(
+            "        {module:?} => {call},\n"
+        ));
+    }
+    registry.push_str("        _ => None,\n    }\n}\n");
+    registry.push_str(
+        "\npub fn policy(slug: &str, name: &str, user: Option<&crate::generated_runtime::User>, item: &serde_json::Value) -> Option<bool> {\n\
+             match slug {\n",
+    );
+    for (module, identifier, _, has_policy) in &modules {
+        let call = if *has_policy {
+            format!("{identifier}::policy(name, user, item)")
+        } else {
+            "None".to_owned()
+        };
+        registry.push_str(&format!(
+            "        {module:?} => {call},\n"
         ));
     }
     registry.push_str("        _ => None,\n    }\n}\n");

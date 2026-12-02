@@ -176,6 +176,16 @@ func registrationBodies(registration Registration) map[string]string {
 			}
 		}
 	}
+	for name, body := range registration.MiddlewareSnippets {
+		if strings.TrimSpace(body) != "" {
+			operations["middleware:"+name] = decodeInterpretedBody(body)
+		}
+	}
+	for action, body := range registration.PolicySnippets {
+		if strings.TrimSpace(body) != "" {
+			operations["policy:"+action] = decodeInterpretedBody(body)
+		}
+	}
 	return operations
 }
 
@@ -196,14 +206,14 @@ var interpretedImportPattern = regexp.MustCompile(`(?m)^import\s+"([\w./-]+)"\s*
 
 var hoistedImportAllowlist = map[string]bool{
 	"context": true, "errors": true, "fmt": true, "math": true, "reflect": true,
-	"sort": true, "strconv": true, "strings": true, "time": true, "regexp": true,
+	"sort": true, "strconv": true, "strings": true, "time": true, "regexp": true, "mime": true,
 	"encoding/json": true, "database/sql": true,
 }
 
 func hoistedImports(operations map[string]string) []string {
 	found := map[string]bool{"context": true, "database/sql": true, "encoding/json": true,
 		"errors": true, "fmt": true, "math": true, "reflect": true, "sort": true,
-		"strconv": true, "strings": true, "time": true}
+		"strconv": true, "strings": true, "time": true, "mime": true}
 	for _, body := range operations {
 		for _, match := range interpretedImportPattern.FindAllStringSubmatch(body, -1) {
 			if hoistedImportAllowlist[match[1]] {
@@ -1270,6 +1280,48 @@ func (m *moduleRuntime) Execute(w http.ResponseWriter, r *http.Request, spec mod
 	return interpretedRun{Status: 200, Bytes: payload}
 }
 
+func (m *moduleRuntime) executeValue(
+	w http.ResponseWriter,
+	r *http.Request,
+	spec modulespec.EndpointSpec,
+	module Registration,
+) (value any, runErr error, problem string) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			runErr = fmt.Errorf("interpreted body panicked: %v", recovered)
+			value = nil
+			problem = ""
+		}
+	}()
+	return m.run(w, r, spec, module)
+}
+
+func (m *moduleRuntime) evaluatePolicy(r *http.Request, module Registration, action string, item map[string]any) (bool, error) {
+	operation := "policy:" + action
+	body := m.operations[operation]
+	if strings.TrimSpace(body) == "" {
+		return false, fmt.Errorf("Go %s policy body is empty", action)
+	}
+	ctx := context.WithValue(r.Context(), interpretedPayloadContextKey{}, map[string]any{"item": item})
+	value, runErr, problem := m.executeValue(
+		httptest.NewRecorder(),
+		r.WithContext(ctx),
+		modulespec.EndpointSpec{Operation: operation, Body: body},
+		module,
+	)
+	if problem != "" {
+		return false, fmt.Errorf("compile policy: %s", problem)
+	}
+	if runErr != nil {
+		return false, runErr
+	}
+	allowed, ok := value.(bool)
+	if !ok {
+		return false, fmt.Errorf("Go %s policy must return bool, got %T", action, value)
+	}
+	return allowed, nil
+}
+
 func (m *moduleRuntime) ExecuteJob(ctx context.Context, name string, data map[string]any, module Registration) (runErr error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -1551,6 +1603,15 @@ func (m *moduleRuntime) wrapperSource(operation string, module Registration, rew
 	builder.WriteString("\tdatabase := func() *rt.Database { return __s.Database }()\n")
 	builder.WriteString("\tparams := func() rt.Params { return __s.Params }()\n")
 	builder.WriteString("\tctx := func() context.Context { return __s.Context }()\n")
+	if strings.HasPrefix(operation, "middleware:") {
+		builder.WriteString("\tnext := func() any { return nil }\n")
+	}
+	if strings.HasPrefix(operation, "policy:") {
+		builder.WriteString("\tdata := func() map[string]any { return __s.Data }()\n")
+		builder.WriteString("\tuser := request.User()\n")
+		builder.WriteString("\titem := map[string]any{}\n")
+		builder.WriteString("\tif value, ok := data[\"item\"].(map[string]any); ok { item = value }\n")
+	}
 	if strings.HasPrefix(operation, "job:") || strings.HasPrefix(operation, "console:") {
 		builder.WriteString("\tdata := func() map[string]any { return __s.Data }()\n")
 	}

@@ -33,7 +33,7 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 - **Database:** SQLite (a file per tatemono) or PostgreSQL (a database per tatemono)
 - **BrowserExtension:** in progress...phase 7
 - **TUI/CLI:** in progress...phase 4.5
-- **Packages:** in progress...phase 9
+- **Packages:** JavaScript/TypeScript (npm, GitHub Packages, JSR), Python (PyPI), Rust (crates.io), Go modules, Java (Maven), C#/.NET (NuGet) and PHP (Packagist); outputs include libraries, CLIs, components, configs, assets, templates, plugins, SDKs, types, validators and OpenAPI specs
 - **OS:** in progress...phase 3
 
 Pick the stack you like, and the same tatemono runs on it.
@@ -133,12 +133,12 @@ Almost everything Pluffy can do is in that menu, and each item also works as a d
 - **Screenshot** takes a screenshot of a tatemono's web page.
 
 **Write it**
-- **New tatemono** creates a `core.tsx` from a template: web, crud, routes, auth, native, multi, lynx, files, godot, unity or unreal.
+- **New tatemono** creates a `core.tsx` from a template: web, crud, routes, auth, native, multi, lynx, files, godot, unity, unreal or package.
 - **Add DSL block** adds a block to a tatemono. You pick the tatemono, the kind of block (data, backend code, web, native, Lynx, frames, files, Godot, Unity, Unreal), the block, and the backend language if it needs one. Pluffy writes the starting block with the right tags, and you fill in the rest.
 - **List modules** shows every tatemono Pluffy knows about.
 
 **Package it**
-- **Export a package** (`node mizumi.js export <tatemono> package`) turns a tatemono into a real package for npm, GitHub Packages, JSR or PyPI: a library, a command line tool, React components, config, assets, a project template, a plugin, or a typed client, types, validators and OpenAPI spec generated from your own `database` and `api` blocks. Pluffy builds it, packs it, installs the packed archive into a fresh project and checks that it works. It never publishes and never stores credentials.
+- **Export a package** (`node mizumi.js export <tatemono> package`) builds packages for npm, GitHub Packages, JSR, PyPI, crates.io, Go, Maven, NuGet and Packagist. Package kinds include libraries, CLIs, React components, configs, assets, templates, plugins, and SDKs, types, validators and OpenAPI specs derived from `database` and `api` blocks. npm and PyPI packages are verified from their built archives; other registries get static checks and native-toolchain checks when available. Pluffy never publishes packages or stores registry credentials. See the [package run guide](./PLUFFY_RUN_GUIDE.md#7b-build-a-package).
 
 **Choose your stack**
 - Switch the web stack, app stack or desktop stack.

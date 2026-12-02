@@ -175,12 +175,18 @@ return item?["status"]?.ToString() != "archived";
 
 /* @arkzen:policy:go:update
 */
-return item == nil || item.Status != "archived"
+if item["status"] == "archived" {
+	return false
+}
+return true
 /* @arkzen:policy:go:update:end */
 
 /* @arkzen:policy:go:delete
 */
-return item == nil || item.Status != "archived"
+if item["status"] == "archived" {
+	return false
+}
+return true
 /* @arkzen:policy:go:delete:end */
 
 /* @arkzen:web:components:shared */
@@ -1133,12 +1139,10 @@ const IndexScreen = () => {
 
 /* @arkzen:policy:rs:update
 */
-// Documentary Rust variant; intended behavior follows the existing reference body.
-// The Rust engine does not evaluate arbitrary snippets and has no named emulation for this operation (501).
+return item.get("status").and_then(Value::as_str) != Some("archived");
 /* @arkzen:policy:rs:update:end */
 
 /* @arkzen:policy:rs:delete
 */
-// Documentary Rust variant; intended behavior follows the existing reference body.
-// The Rust engine does not evaluate arbitrary snippets and has no named emulation for this operation (501).
+return item.get("status").and_then(Value::as_str) != Some("archived");
 /* @arkzen:policy:rs:delete:end */

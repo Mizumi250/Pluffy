@@ -1,5 +1,6 @@
+pub(crate) use crate::auth::User;
 use crate::db::{self, Connection};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use serde_json::{json, Map, Value};
 use std::{
     path::{Path, PathBuf},
@@ -10,6 +11,7 @@ pub struct RequestContext {
     body: Value,
     path: String,
     query: String,
+    headers: HeaderMap,
     user: Option<crate::auth::User>,
     database_dir: PathBuf,
     module: Value,
@@ -24,10 +26,31 @@ impl RequestContext {
         database_dir: PathBuf,
         module: Value,
     ) -> Self {
+        Self::new_with_headers(
+            body,
+            path,
+            query,
+            user,
+            database_dir,
+            module,
+            HeaderMap::new(),
+        )
+    }
+
+    pub fn new_with_headers(
+        body: Value,
+        path: String,
+        query: String,
+        user: Option<crate::auth::User>,
+        database_dir: PathBuf,
+        module: Value,
+        headers: HeaderMap,
+    ) -> Self {
         Self {
             body,
             path,
             query,
+            headers,
             user,
             database_dir,
             module,
@@ -51,6 +74,10 @@ impl RequestContext {
 
     pub fn query(&self) -> &str {
         &self.query
+    }
+
+    pub fn headers(&self) -> &HeaderMap {
+        &self.headers
     }
 
     pub fn user(&self) -> Option<&crate::auth::User> {
@@ -224,7 +251,11 @@ impl ResponseContext {
         status: StatusCode,
         payload: Value,
     ) -> Result<HandlerResponse, HandlerError> {
-        Ok(HandlerResponse { status, payload })
+        Ok(HandlerResponse {
+            status,
+            payload,
+            continue_next: false,
+        })
     }
 
     pub fn validation_error(&self, message: &str) -> Result<HandlerResponse, HandlerError> {
@@ -233,11 +264,20 @@ impl ResponseContext {
             json!({"message": "Validation failed", "errors": [message]}),
         )
     }
+
+    pub fn next(&self) -> Result<HandlerResponse, HandlerError> {
+        Ok(HandlerResponse {
+            status: StatusCode::OK,
+            payload: Value::Null,
+            continue_next: true,
+        })
+    }
 }
 
 pub struct HandlerResponse {
     pub status: StatusCode,
     pub payload: Value,
+    pub continue_next: bool,
 }
 
 #[derive(Debug)]

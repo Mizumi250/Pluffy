@@ -137,7 +137,7 @@ Game blocks are separate export targets; they are not web or native UI blocks.
 
 | DSL marker | Purpose |
 |---|---|
-| `@arkzen:file:id` | Writes any text file to a `path:` you choose. Default location is `engine/custom/<tatemono-name>/`; `{frontend}`, `{app}`, `{desktop}`, `{backend}` start the path inside the active stack; a leading `/` means the project root. Always overwrites. Valid in a tatemono that has only `@arkzen:meta` and file blocks. Also works in Godot and Unity tatemonos, where `path:` is relative to the generated game project. |
+| `@arkzen:file:id` | Writes any text file to a `path:` you choose. Default location is `engine/custom/<tatemono-name>/`; `{frontend}`, `{app}`, `{desktop}`, `{backend}` start the path inside the active stack; a leading `/` means the project root. Always overwrites. Valid in a tatemono that has only `@arkzen:meta` and file blocks. Also works in Godot and Unity tatemonos, where `path:` is relative to the generated game project, and in package tatemonos, where `path:` is relative to the package folder (optional `package:`, `registry:` and `ship:` keys). |
 
 ## Packages
 
@@ -148,7 +148,7 @@ builds it, packs it and checks the installed archive. Kinds, keys and limits are
 | DSL marker | Purpose |
 |---|---|
 | `@arkzen:pkg:project[:id]` | Package identity: name, kind, version, license, registry targets. |
-| `@arkzen:pkg:target:<registry>[:id]` | Registry-specific fields for `npm`, `github`, `jsr` or `pypi`. |
+| `@arkzen:pkg:target:<registry>[:id]` | Registry-specific fields for `npm`, `github`, `jsr`, `pypi`, `crates`, `go`, `maven`, `nuget` or `packagist`. |
 | `@arkzen:pkg:exports[:id]` | Public surface: entry points, output formats, commands. |
 | `@arkzen:pkg:build[:id]` | Build options for npm packages. |
 | `@arkzen:pkg:verify[:id]` | What the installed package must export and which commands must run. |

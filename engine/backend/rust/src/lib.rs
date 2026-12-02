@@ -561,6 +561,7 @@ async fn dispatch(
 ) -> Response {
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
+    let request_headers = request.headers().clone();
     if matches!(method, ref m if m == Method::GET || m == Method::HEAD)
         && path.starts_with("/storage/")
     {
@@ -1095,6 +1096,52 @@ async fn dispatch(
             }
             let mut authenticated_user = None;
             for middleware in &route.middleware {
+                if let Some(name) = middleware.as_str() {
+                    if !matches!(name, "auth" | "auth:sanctum")
+                        && !name.starts_with("role:")
+                        && module["middlewareSnippets"]
+                            .get(name)
+                            .and_then(Value::as_str)
+                            .is_some_and(generator::has_executable_body)
+                    {
+                        let context = generated_runtime::RequestContext::new_with_headers(
+                            body.clone(),
+                            path.clone(),
+                            query_string.clone(),
+                            authenticated_user.clone(),
+                            state.config.database_dir.clone(),
+                            module.clone(),
+                            request_headers.clone(),
+                        );
+                        match generated_registry::middleware(
+                            &slug,
+                            name,
+                            &context,
+                            &generated_runtime::ResponseContext,
+                        )
+                        .await
+                        {
+                            Some(Ok(response)) if response.continue_next => {}
+                            Some(Ok(response)) => {
+                                return (response.status, Json(response.payload)).into_response()
+                            }
+                            Some(Err(error)) => {
+                                return internal_error(format!(
+                                    "Rust middleware {name} failed: {error}"
+                                ))
+                                .into_response()
+                            }
+                            None => {
+                                return (
+                                    StatusCode::NOT_IMPLEMENTED,
+                                    Json(json!({"message": format!("Middleware {name} is not compiled by the Rust engine")})),
+                                )
+                                    .into_response()
+                            }
+                        }
+                        continue;
+                    }
+                }
                 match middleware.as_str() {
                     Some("auth") | Some("auth:sanctum") => {
                         if module.get("auth").and_then(Value::as_bool) != Some(true) {
@@ -1206,6 +1253,38 @@ async fn dispatch(
                             Json(json!({"message": format!("Middleware {} is not implemented by the Rust engine", middleware)})),
                         )
                             .into_response();
+                    }
+                }
+            }
+            if route.policy
+                && matches!(route.name.as_str(), "update" | "destroy")
+                && authenticated_user.is_none()
+                && module.get("auth").and_then(Value::as_bool) == Some(true)
+            {
+                let database_dir = state.config.database_dir.clone();
+                let auth_module = slug.clone();
+                let authorization = authorization.clone();
+                match tokio::task::spawn_blocking(move || {
+                    auth::authenticated_user(
+                        &database_dir,
+                        &auth_module,
+                        authorization.as_deref(),
+                    )
+                })
+                .await
+                {
+                    Ok(Ok(user)) => authenticated_user = user,
+                    Ok(Err(error)) => {
+                        return internal_error(format!(
+                            "Unable to resolve policy user: {error}"
+                        ))
+                        .into_response()
+                    }
+                    Err(error) => {
+                        return internal_error(format!(
+                            "Policy user worker failed: {error}"
+                        ))
+                        .into_response()
                     }
                 }
             }
@@ -1445,6 +1524,12 @@ async fn dispatch(
             let database_dir = state.config.database_dir.clone();
             let action = route.name.clone();
             let resource = route.resource;
+            let policy = route.policy;
+            let custom_policy = module["policySnippets"]
+                .get(if action == "destroy" { "delete" } else { action.as_str() })
+                .and_then(Value::as_str)
+                .is_some_and(generator::has_executable_body);
+            let policy_user = authenticated_user.clone();
             let endpoint = route.endpoint.clone();
             let table = route.table.clone();
             let schema = route.schema.clone();
@@ -1458,6 +1543,9 @@ async fn dispatch(
                     &slug_for_db,
                     &table,
                     &action,
+                    policy,
+                    custom_policy,
+                    policy_user.as_ref(),
                     resource,
                     &endpoint,
                     &schema,

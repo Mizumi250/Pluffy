@@ -1,8 +1,12 @@
-use axum::{http::header, response::IntoResponse, Json};
-use crate::db::{
+use axum::{
+    http::{header, StatusCode},
+    response::IntoResponse,
+    Json,
+};
+use crate::{auth::User, db::{
     types::{Value as SqlValue, ValueRef},
     Connection, OptionalExtension,
-};
+}};
 use serde_json::{json, Map, Value};
 use std::{
     collections::HashMap,
@@ -17,6 +21,7 @@ pub struct MatchedRoute {
     pub schema: Value,
     pub model: String,
     pub middleware: Vec<Value>,
+    pub policy: bool,
     pub resource: bool,
     pub supported: bool,
 }
@@ -89,6 +94,7 @@ pub fn match_route(module: &Value, method: &str, path: &str) -> Option<MatchedRo
                         schema: schema.clone(),
                         model: model.to_owned(),
                         middleware: route_middleware,
+                        policy: api.get("policy").and_then(Value::as_bool) == Some(true),
                         resource: api.get("resource").and_then(Value::as_bool) == Some(true),
                         supported: supported_endpoint(name, endpoint, model)
                             && (is_emulated_endpoint(name, endpoint, model)
@@ -111,6 +117,7 @@ pub fn match_route(module: &Value, method: &str, path: &str) -> Option<MatchedRo
                         schema: schema.clone(),
                         model: model.to_owned(),
                         middleware,
+                        policy: api.get("policy").and_then(Value::as_bool) == Some(true),
                         resource: api.get("resource").and_then(Value::as_bool) == Some(true),
                         supported: true,
                     });
@@ -151,6 +158,7 @@ pub fn match_route(module: &Value, method: &str, path: &str) -> Option<MatchedRo
                 schema: json!({}),
                 model: String::new(),
                 middleware: middleware.clone(),
+                policy: false,
                 resource: false,
                 supported: false,
             });
@@ -205,6 +213,10 @@ pub fn warnings(module: &Value) -> Vec<String> {
                 middleware
                     .iter()
                     .any(|middleware| match middleware.as_str() {
+                        Some(value)
+                            if module["middlewareSnippets"][value]
+                                .as_str()
+                                .is_some_and(super::generator::has_executable_body) => false,
                         Some("requireJson") => false,
                         Some("auth") | Some("auth:sanctum") => {
                             module.get("auth").and_then(Value::as_bool) != Some(true)
@@ -217,7 +229,7 @@ pub fn warnings(module: &Value) -> Vec<String> {
             })
         {
             warnings.push(format!(
-                "API {} declares middleware; matched routes return 501 until Rust middleware execution is implemented",
+                "API {} declares unsupported middleware; matched routes return 501 for those middleware entries",
                 api["model"].as_str().unwrap_or("unknown")
             ));
         }
@@ -281,6 +293,10 @@ pub fn warnings(module: &Value) -> Vec<String> {
                 middleware
                     .iter()
                     .any(|middleware| match middleware.as_str() {
+                        Some(value)
+                            if module["middlewareSnippets"][value]
+                                .as_str()
+                                .is_some_and(super::generator::has_executable_body) => false,
                         Some("requireJson") => false,
                         Some("auth") | Some("auth:sanctum") => {
                             module.get("auth").and_then(Value::as_bool) != Some(true)
@@ -290,7 +306,7 @@ pub fn warnings(module: &Value) -> Vec<String> {
             });
         if has_unsupported_middleware {
             warnings.push(format!(
-                "Custom route group {} declares middleware that returns 501 in the Rust engine",
+                "Custom route group {} declares unsupported middleware that returns 501 in the Rust engine",
                 group["controller"].as_str().unwrap_or("unknown")
             ));
         }
@@ -336,17 +352,6 @@ pub fn warnings(module: &Value) -> Vec<String> {
         {
             warnings.push(format!(
                 "{label} DSL is registered but is not executed by the Rust engine"
-            ));
-        }
-    }
-    for field in ["middlewareSnippets", "policySnippets"] {
-        if module
-            .get(field)
-            .and_then(Value::as_object)
-            .is_some_and(|snippets| !snippets.is_empty())
-        {
-            warnings.push(format!(
-                "{field} are registered but are not executed by the Rust engine"
             ));
         }
     }
@@ -477,6 +482,9 @@ pub fn execute(
     slug: &str,
     table: &str,
     action: &str,
+    policy: bool,
+    custom_policy: bool,
+    user: Option<&User>,
     resource: bool,
     endpoint: &Value,
     schema: &Value,
@@ -489,6 +497,41 @@ pub fn execute(
         Ok(connection) => connection,
         Err(error) => return internal_error(error),
     };
+    if policy && matches!(action, "update" | "destroy") {
+        let Some(id) = route_id(path) else {
+            return (
+                StatusCode::NOT_FOUND,
+                json!({"message": "Not Found"}),
+            );
+        };
+        let soft_deletes = schema["softDeletes"].as_bool() == Some(true);
+        let item = match find_row(&connection, table, &id, schema, soft_deletes) {
+            Ok(Some(item)) => item,
+            Ok(None) => {
+                return (
+                    StatusCode::NOT_FOUND,
+                    json!({"message": "Not Found"}),
+                )
+            }
+            Err(error) => return internal_error(format!("Could not load {table} policy item: {error}")),
+        };
+        let policy_name = if action == "destroy" { "delete" } else { action };
+        let allowed = match crate::generated_registry::policy(slug, policy_name, user, &item) {
+            Some(allowed) => allowed,
+            None if custom_policy => {
+                return internal_error(format!(
+                    "Rust {policy_name} policy body is unavailable in the compiled engine"
+                ))
+            }
+            None => default_policy(user, &item, &schema["columns"]),
+        };
+        if !allowed {
+            return (
+                StatusCode::FORBIDDEN,
+                json!({"message": "This action is unauthorized."}),
+            );
+        }
+    }
     let mut response = match action {
         "index" => index(&connection, table, endpoint, schema, query_string),
         "show" => with_id(
@@ -531,6 +574,24 @@ pub fn execute(
         project_resource_response(action, &mut response.1);
     }
     response
+}
+
+fn default_policy(user: Option<&User>, item: &Value, columns: &Value) -> bool {
+    let Some(user) = user else {
+        return false;
+    };
+    if user.role == "admin" {
+        return true;
+    }
+    let user_id = user.id.to_string();
+    ["user_id", "owner_id", "created_by", "author_id"]
+        .iter()
+        .find(|column| columns.get(*column).is_some())
+        .and_then(|column| item.get(*column))
+        .is_some_and(|owner| {
+            owner.as_i64() == Some(user.id)
+                || owner.as_str() == Some(user_id.as_str())
+        })
 }
 
 fn project_resource_response(action: &str, value: &mut Value) {
@@ -1815,6 +1876,7 @@ fn pluralize(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{engine::general_purpose::STANDARD, Engine};
     use serde_json::json;
 
     #[test]
@@ -2220,6 +2282,17 @@ mod tests {
             }]
         });
         assert!(warnings(&supported_auth).is_empty());
+        let custom_middleware = json!({
+            "middlewareSnippets": {
+                "customCheck": STANDARD.encode("next().await")
+            },
+            "apis": [{
+                "model": "Private",
+                "middleware": ["customCheck"],
+                "endpoints": {}
+            }]
+        });
+        assert!(warnings(&custom_middleware).is_empty());
         let supported_event = json!({
             "events": ["user-signed-up:\\n  listeners: [SendWelcomeEmail]"],
             "apis": [{
@@ -2253,6 +2326,34 @@ mod tests {
             .iter()
             .any(|warning| warning.contains("middleware")));
         assert!(warnings.iter().any(|warning| warning.contains("Job DSL")));
+    }
+
+    #[test]
+    fn default_policy_allows_only_admins_or_declared_owners() {
+        let columns = json!({"user_id": {"type": "integer"}});
+        let item = json!({"user_id": 8});
+        let owner = User {
+            id: 8,
+            name: "Owner".to_owned(),
+            email: "owner@example.test".to_owned(),
+            role: "user".to_owned(),
+            email_verified_at: None,
+            created_at: None,
+            updated_at: None,
+        };
+        let other_user = User {
+            id: 9,
+            ..owner.clone()
+        };
+        let admin = User {
+            role: "admin".to_owned(),
+            ..other_user.clone()
+        };
+
+        assert!(default_policy(Some(&owner), &item, &columns));
+        assert!(!default_policy(Some(&other_user), &item, &columns));
+        assert!(default_policy(Some(&admin), &item, &columns));
+        assert!(!default_policy(None, &item, &columns));
     }
 
     #[test]

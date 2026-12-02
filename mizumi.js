@@ -192,6 +192,19 @@ function listExtensionTatemonoNames() {
     })
     .map(entry => entry.name)
 }
+// Tatemonos that describe a package (an @arkzen:pkg:project block): the export wizard offers "Package" for them.
+function listPackageTatemonoNames() {
+  const dir = path.join(ROOT_DIR, 'tatemonos')
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter(d => d.isDirectory())
+    .filter(d => {
+      const file = path.join(dir, d.name, 'core.tsx')
+      return fs.existsSync(file) && /@arkzen:pkg:project\b/.test(fs.readFileSync(file, 'utf8'))
+    })
+    .map(d => d.name)
+}
+
 // Backends that setup.js / deps know how to install today.
 const BACKEND_STACKS = {
   'laravel':         'engine/backend/laravel',
@@ -584,7 +597,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     // Scan tatemonos/ (like the openapi command does) instead of trusting only arkzen.json: the registry gets an
     // entry only after the engine has built a tatemono, so a new one (or one added while the engine was off)
     // would otherwise be missing from this list.
-    const modules = [...new Set([...discoverTatemonos(config).map(m => m.name), ...listGodotTatemonoNames(), ...listUnityTatemonoNames(), ...listUnrealTatemonoNames(), ...listExtensionTatemonoNames()])]
+    const modules = [...new Set([...discoverTatemonos(config).map(m => m.name), ...listGodotTatemonoNames(), ...listUnityTatemonoNames(), ...listUnrealTatemonoNames(), ...listExtensionTatemonoNames(), ...listPackageTatemonoNames()])]
     if (modules.length === 0) { warn('タテモノなし — No tatemonos registered yet.'); return }
     divider()
     const chosen = await picker('どのタテモノ？ Which tatemono to export?', modules.map(m => ({ label: m, value: m })))
@@ -615,10 +628,16 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     if (listExtensionTatemonoNames().includes(tatName)) {
       platforms.push({ label: 'Browser extension', sub: 'build a browser extension for Chrome and Firefox (.zip + unpacked folders)', value: 'extension' })
     }
+    if (listPackageTatemonoNames().includes(tatName)) {
+      platforms.push({ label: 'Package', sub: 'build, pack and verify its packages (npm, PyPI, JSR, crates.io, Go, Maven, NuGet, Packagist)', value: 'package' })
+    }
     const platform = await picker('どのプラットフォーム？ Export for which platform?', platforms)
 
     if (platform.value === 'godot' || platform.value === 'unity' || platform.value === 'unreal') {
       stack = platform.value
+    } else if (platform.value === 'package') {
+      runPackageCli(['build', tatName])
+      return
     } else if (platform.value === 'extension') {
       stack = 'wxt'
     } else {

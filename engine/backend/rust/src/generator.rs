@@ -38,12 +38,14 @@ pub fn write_module(module_dir: &Path, payload: &Value) -> Result<bool, String> 
     handlers.extend(job_handlers(payload)?);
     handlers.extend(console_handlers(payload)?);
     handlers.extend(event_listener_handlers(payload)?);
+    let middleware = custom_body_snippets(payload, "middlewareSnippets", "middleware")?;
+    let policies = custom_body_snippets(payload, "policySnippets", "policy")?;
 
     let prelude = payload["rustPrelude"]
         .as_str()
         .filter(|source| !only_comments_or_whitespace(source));
     let path = generated_dir.join(format!("{name}.rs"));
-    if handlers.is_empty() && prelude.is_none() {
+    if handlers.is_empty() && middleware.is_empty() && policies.is_empty() && prelude.is_none() {
         match fs::remove_file(&path) {
             Ok(()) => return Ok(true),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
@@ -56,8 +58,9 @@ pub fn write_module(module_dir: &Path, payload: &Value) -> Result<bool, String> 
     }
 
     let mut source = String::from(
-        "use crate::generated_runtime::{Database, HandlerError, HandlerResponse, RequestContext, ResponseContext, ValidationError, utc_now_rfc3339};\n\
-         use axum::http::StatusCode;\n\
+        "use crate::generated_runtime::{Database, HandlerError, HandlerResponse, RequestContext, ResponseContext, User, ValidationError, utc_now_rfc3339};\n\
+         use axum::http::{header, StatusCode};\n\
+         use axum::http::header::CONTENT_TYPE;\n\
          use serde_json::{json, Map, Value};\n\n\
          ",
     );
@@ -77,6 +80,32 @@ pub fn write_module(module_dir: &Path, payload: &Value) -> Result<bool, String> 
              }\n\
          }\n",
     );
+    source.push_str(
+        "\npub async fn middleware(name: &str, request: &RequestContext, response: &ResponseContext) -> Option<Result<HandlerResponse, HandlerError>> {\n\
+             match name {\n",
+    );
+    for (name, body) in middleware {
+        source.push_str(&format!(
+            "        {name:?} => Some(async {{\n\
+                 let next = || async {{ response.next() }};\n\
+{body}\n\
+             }}.await),\n"
+        ));
+    }
+    source.push_str("        _ => None,\n    }\n}\n");
+    source.push_str(
+        "\npub fn policy(name: &str, user: Option<&User>, item: &Value) -> Option<bool> {\n\
+             match name {\n",
+    );
+    for name in policies.keys() {
+        source.push_str(&format!("        {name:?} => Some(policy_{name}(user, item)),\n"));
+    }
+    source.push_str("        _ => None,\n    }\n}\n");
+    for (name, body) in policies {
+        source.push_str(&format!(
+            "\nfn policy_{name}(user: Option<&User>, item: &Value) -> bool {{\n{body}\n}}\n"
+        ));
+    }
     if fs::read_to_string(&path).is_ok_and(|existing| existing == source) {
         return Ok(false);
     }
@@ -86,6 +115,8 @@ pub fn write_module(module_dir: &Path, payload: &Value) -> Result<bool, String> 
 }
 
 pub fn validate_payload_sources(payload: &Value) -> Result<(), String> {
+    custom_body_snippets(payload, "middlewareSnippets", "middleware")?;
+    custom_body_snippets(payload, "policySnippets", "policy")?;
     if let Some(source) = payload["rustPrelude"].as_str() {
         if source.trim().is_empty() {
             return Err("Rust module source block must not be empty".to_owned());
@@ -115,6 +146,31 @@ pub fn validate_payload_sources(payload: &Value) -> Result<(), String> {
     console_handlers(payload)?;
     event_listener_handlers(payload)?;
     Ok(())
+}
+
+fn custom_body_snippets(
+    payload: &Value,
+    field: &str,
+    label: &str,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut snippets = BTreeMap::new();
+    for (name, encoded) in payload
+        .get(field)
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        if label == "policy" && !matches!(name.as_str(), "update" | "delete") {
+            return Err(format!("Rust policy body {name} is unsupported; use update or delete"));
+        }
+        let encoded = encoded
+            .as_str()
+            .ok_or_else(|| format!("Rust {label} body for {name} must be a base64 string"))?;
+        if let Some(body) = decode_body(encoded, &format!("{label} {name}"))? {
+            snippets.insert(name.clone(), body);
+        }
+    }
+    Ok(snippets)
 }
 
 fn console_handlers(payload: &Value) -> Result<BTreeMap<String, String>, String> {
@@ -326,6 +382,35 @@ mod tests {
         assert!(source.contains("\"handler:ping\""));
         assert!(source.contains("from_tatemono"));
         assert!(!source.contains("\"handler:empty\""));
+    }
+
+    #[test]
+    fn generates_custom_middleware_and_policy_sources() {
+        let directory = tempfile::tempdir().unwrap();
+        let payload = json!({
+            "name": "sample",
+            "middlewareSnippets": {
+                "requireJson": STANDARD.encode(
+                    "if request.headers().get(CONTENT_TYPE).is_none() { return response.json(StatusCode::UNSUPPORTED_MEDIA_TYPE, json!({\"message\":\"JSON required\"})); }\nnext().await"
+                )
+            },
+            "policySnippets": {
+                "update": STANDARD.encode(
+                    "return item.get(\"status\").and_then(Value::as_str) != Some(\"archived\");"
+                ),
+                "delete": STANDARD.encode(
+                    "return item.get(\"status\").and_then(Value::as_str) != Some(\"archived\");"
+                )
+            }
+        });
+
+        assert!(write_module(directory.path(), &payload).unwrap());
+        let source = fs::read_to_string(directory.path().join("generated/sample.rs")).unwrap();
+        assert!(source.contains("pub async fn middleware"));
+        assert!(source.contains("requireJson"));
+        assert!(source.contains("pub fn policy"));
+        assert!(source.contains("fn policy_update"));
+        assert!(source.contains("fn policy_delete"));
     }
 
     #[test]

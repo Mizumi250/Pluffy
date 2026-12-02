@@ -1655,8 +1655,14 @@ func TestCrudTestGoPolicyBlocksArchivedMutations(t *testing.T) {
 		Name:           "crud-test",
 		BackendVariant: "go",
 		PolicySnippets: map[string]string{
-			"update": base64.StdEncoding.EncodeToString([]byte(`return item == nil || item.Status != "archived"`)),
-			"delete": base64.StdEncoding.EncodeToString([]byte(`return item == nil || item.Status != "archived"`)),
+			"update": base64.StdEncoding.EncodeToString([]byte(`if item["status"] == "archived" {
+	return false
+}
+return true`)),
+			"delete": base64.StdEncoding.EncodeToString([]byte(`if item["status"] == "archived" {
+	return false
+}
+return true`)),
 		},
 		Databases: []DatabaseDefinition{{
 			Table: "items",

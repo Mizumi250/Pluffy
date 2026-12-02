@@ -968,7 +968,7 @@ function validatePkg(parsed: ParsedTatemono, filePath: string): { errors: string
       if (d[key] !== undefined && typeof d[key] !== 'boolean') errors.push(`${tag} ${key} must be true or false`)
     }
     for (const key of ['import', 'pack_contents', 'consumers'] as const) {
-      if (d[key] !== undefined && !isTexts(d[key])) errors.push(`${tag} ${key} must be a list of strings`)
+      if (d[key] !== undefined && !isTexts(d[key]) && !(key === 'import' && isMap(d[key]) && Object.values(d[key]).every(v => isTexts(v)))) errors.push(`${tag} ${key} must be a list of strings`)
     }
   }
 

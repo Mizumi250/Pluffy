@@ -133,6 +133,8 @@
     - [SECTION 32B - THE @arkzen:pkg BLOCKS](#section-32b---the-arkzenpkg-blocks)
     - [SECTION 32C - KINDS AND REGISTRIES](#section-32c---kinds-and-registries)
     - [SECTION 32D - WHAT IS CHECKED, AND GOTCHAS](#section-32d---what-is-checked-and-gotchas)
+    - [SECTION 32E - FREE FILES IN A PACKAGE (@arkzen:file)](#section-32e---free-files-in-a-package-arkzenfile)
+    - [SECTION 32F - crates.io, GO, MAVEN CENTRAL, NUGET AND PACKAGIST](#section-32f---cratesio-go-maven-central-nuget-and-packagist)
   - **[PART H - ONLINE TATEMONO INDEX (GENERATED)](#part-h--online-tatemono-index-generated)**
     - [SECTION 31 - ONLINE TATEMONO INDEX (FETCH REAL EXAMPLES)](#section-31--online-tatemono-index-fetch-real-examples)
 
@@ -1632,6 +1634,14 @@
     `assets` block.
   - Unity creates `.meta` files for new scripts when the project is opened. For a fixed GUID,
     write the `.meta` file yourself with another file block.
+
+  **In package tatemonos**
+
+  `@arkzen:file` also works next to `@arkzen:pkg:*` blocks (Part I, Section 32E). The package builder writes the files INTO the package (`projects/package/<tatemono>/<package-id>/<registry>/`) and the web watcher only checks them and writes nothing, so they never land in `custom/`.
+
+  - `path` is relative to the package folder; `{package}/` and a leading `/` mean the same folder. The other tokens are not available.
+  - Optional header keys: `package:` (several packages), `registry:` (one registry or a list), `ship:` (is it inside the published archive).
+  - Written after the generator's own files and before the build; a free file with the same path as a generated one replaces it (reported). Manifests (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `pom.xml`, `composer.json`, ...) cannot be replaced.
 
 ## PART C - BACKEND - BACKENDS, DATABASE, API, REALTIME, JOBS, MAIL
 
@@ -4258,7 +4268,7 @@
   - `FAILED`: a step failed; the step names which and why.
   - `UNVERIFIED`: a tool was missing or a check could not run (for example the JSR dry run needs Deno). Nothing is claimed as passed.
 
-  **Not implemented yet** (the build prints "not implemented yet" instead of guessing): kind `backend`, registries crates.io, Go, Maven, NuGet and Packagist, `types_only`, `assets` `optimize`, and the `{package}` prefix of `@arkzen:file`.
+  **Not implemented yet** (the build prints "not implemented yet" instead of guessing): kind `backend` (a generated backend module imports the Pluffy runtime of its backend, which is not published as a package, so there is nothing honest to ship until the runtimes are packaged), `types_only` and `assets` `optimize`. The registries crates.io, Go, Maven, NuGet and Packagist are implemented as libraries (Section 32F), and `@arkzen:file` works in packages (Section 32E).
 
 ## SECTION 32B - THE @arkzen:pkg BLOCKS
 
@@ -4288,6 +4298,11 @@
   - `github` (GitHub Packages, an npm package scoped to its owner): `owner` (required), `name`; the package is published as `@owner/name` to `npm.pkg.github.com`. Set `repository` in `pkg:project`.
   - `jsr`: `name` must be `@scope/name`. TypeScript is shipped as written plus a `jsr.json`.
   - `pypi`: `name`, `requires_python`, `import_name` (default: the normalised name with `_`), `typed` (adds `py.typed`), `classifiers`, `dependencies` (map `name: ">=1"` or a list of requirement strings), `extras`, `entry_points`.
+  - `crates` (crates.io): `name`, `edition`, `rust_version`, `dependencies`, `dev_dependencies`, `features`, `categories`. Section 32F.
+  - `go`: `module_path` (required), `major_version`, `go_version`, `dependencies`. Section 32F.
+  - `maven`: `group_id`, `artifact_id` (required), `java_version`, `packaging`, `name`, `url`, `dependencies`. Section 32F.
+  - `nuget`: `name` (the package id), `target_framework` / `target_frameworks`, `authors`, `tags`, `dependencies`. Section 32F.
+  - `packagist`: `name` (`vendor/package`), `php`, `require`, `require_dev`, `namespace`. Section 32F.
 
 ## SECTION 32C - KINDS AND REGISTRIES
 
@@ -4331,6 +4346,47 @@
   - Licenses with full text bundled: MIT, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Unlicense. Any other SPDX id gets a placeholder LICENSE and a warning.
 
   **Real examples** live in `engine/package/fixtures/`: `greet-kit` (library), `greet-py`, `greet-both` (npm and PyPI from one file), `demo-cli`, `demo-py-cli`, `ui-kit` (components), `eslint-config-kit` (config), `brand-assets` (assets), `create-demo-app` (template), `vite-plugin-demo` (plugin), `greet-github`, `greet-jsr`, `notes-sdk`, `notes-types`, `notes-validators`, `notes-openapi`. Copy one folder into `tatemonos/` (same folder name) to try it, and delete the copy afterwards.
+
+## SECTION 32E - FREE FILES IN A PACKAGE (@arkzen:file)
+
+  A package tatemono can carry hand-written files, the same freedom the game and web DSLs have: any text file, any language, for the custom things the generated parts do not cover (a CHANGELOG, a TypeScript helper your source imports, a Python data file, an extra config, docs). The block is the normal one:
+
+  ```
+  /* @arkzen:file:helper
+  path: src/helper.ts
+  registry: npm
+  */
+  export const shout = (text: string): string => text.toUpperCase() + '!'
+  /* @arkzen:file:helper:end */
+  ```
+
+  - **`path`** is relative to the package folder (`projects/package/<tatemono>/<package-id>/<registry>/`). A leading `/` or a `{package}/` prefix mean the same folder. `{frontend}`, `{app}`, `{desktop}` and `{backend}` are not available in a package.
+  - **`package:`** names the package when the tatemono holds more than one (required then). **`registry:`** is one registry or a list (`npm`, `github`, `jsr`, `pypi`, `crates`, `go`, `maven`, `nuget`, `packagist`); without it the file goes to every registry of the package.
+  - **`ship:`** `true` or `false`: is the file inside the published archive? Default: not for paths under `src/`, `test/`, `tests/`; yes for everything else. npm gets it in the `files` list, PyPI in the sdist (files inside `src/<import_name>/` are in the wheel), JSR in `publish.include`, crates.io in `include`. A file that is not shipped still sits in the build folder.
+  - **When it is written:** after the generator wrote its own files and before the build. A TypeScript helper in `src/` is therefore part of the build and type check, and a free file with the same path as a generated one (for example `README.md` or `tsconfig.json`) replaces it and is reported as a warning. Always overwrites.
+  - **Nothing is written unless every block is valid.** Ids and paths are unique per registry. Paths cannot escape the package (`..`, drive letters, null bytes), cannot touch `.git`, `node_modules`, `.env*`, `dist`, `build`, `target`, `__pycache__` or `.venv`, and cannot replace the manifest the tool derives from the build (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `pom.xml`, `composer.json`, `jsr.json`, `*.csproj`, `*.nuspec`, `PLUFFY_REPORT.json`; the same names are fine in a sub-folder).
+  - **The web watcher leaves these blocks alone.** In a tatemono that has an `@arkzen:pkg:project` block the watcher only checks the paths and writes nothing, so they never land in `custom/`.
+  - Do not put other `@arkzen:` markers inside a file body.
+
+  Example: `engine/package/fixtures/greet-free` (an npm helper, a Python helper and data file, a changelog, a guide, a file that is not shipped).
+
+## SECTION 32F - crates.io, GO, MAVEN CENTRAL, NUGET AND PACKAGIST
+
+  These five registries build `library` packages from `@arkzen:pkg:source:<lang>` blocks (`rs`, `go`, `java`, `cs`, `php`) and `@arkzen:pkg:test:<lang>` blocks. One tatemono can build all of them: `engine/package/fixtures/greet-all` makes the same helper for seven registries.
+
+  | Registry | Layout written | `pkg:target` keys |
+  |---|---|---|
+  | `crates` | `Cargo.toml`, `src/lib.rs` (the entry source), `src/<name>.rs`, `tests/<name>.rs` | `name`, `edition`, `rust_version`, `dependencies`, `dev_dependencies`, `features`, `categories` |
+  | `go` | `go.mod`, `<name>.go` and `<name>_test.go` at the module root | `module_path` (required), `major_version`, `go_version`, `dependencies` |
+  | `maven` | `pom.xml`, `src/main/java/<package>/<Class>.java`, `src/test/java/...` (JUnit 5 added) | `group_id`, `artifact_id` (required), `java_version`, `packaging`, `name`, `url`, `dependencies` (`group:artifact:version[:scope]`) |
+  | `nuget` | `src/<id>.csproj`, `src/<name>.cs`, and `tests/<id>.Tests.csproj` (xUnit) when there are tests | `name` (the package id), `target_framework` or `target_frameworks`, `authors`, `tags`, `dependencies` |
+  | `packagist` | `composer.json` (PSR-4 `Vendor\Package\` to `src/`), `src/<Class>.php`, `tests/`, `phpunit.xml.dist` | `name` (`vendor/package`), `php`, `require`, `require_dev`, `namespace` |
+
+  **What is checked, and what is not.**
+  - **Always:** the manifest parses (TOML, XML or JSON), the registry's name rules, every file sits where the registry expects it (Go package clauses agree, Java `package` lines match their folders, PHP files declare the PSR-4 namespace), and every `verify.import` symbol is declared in a source (a `pub` item, a capitalised Go identifier, a public Java, C# or PHP type).
+  - **Only when the language's tool is installed** (`cargo`, `go`, `mvn`, `dotnet`, `php` with `composer`): build, test, pack, and a throwaway project that depends on the result. Without the tool the step is reported `UNVERIFIED`. The code for those toolchain steps was written without these tools available to the author, so treat the first run on a machine that has them as the real test, and report anything that fails.
+  - Pluffy never tags, pushes, signs or uploads. Go and Packagist publish from a git tag, Maven Central needs a signed release (the generated `pom.xml` has a `release` profile for it) and your credentials, NuGet needs `dotnet nuget push` with your key, crates.io needs `cargo publish` with your token.
+  - `verify.import` can name symbols per registry or language, because the names differ (Go exports `Greet`, Java has the class `Greeter`): `import: { default: [greet], go: [Greet], java: [Greeter] }`. A registry key wins over a language key, which wins over `default`.
 
 ## PART H - ONLINE TATEMONO INDEX (GENERATED)
 
