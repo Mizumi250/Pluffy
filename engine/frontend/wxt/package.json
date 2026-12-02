@@ -17,7 +17,8 @@
     "typecheck": "node scripts/typecheck.mjs",
     "emit": "tsx arkzen/emit.ts",
     "test": "tsx --test arkzen/core/ext-router.test.ts arkzen/core/scaffold-lint.test.ts arkzen/runtime/ext.test.ts arkzen/runtime/runtime.test.ts",
-    "check:backend": "tsx scripts/check-backend.mts"
+    "check:backend": "tsx scripts/check-backend.mts",
+    "check:realtime": "tsx scripts/check-realtime.mts"
   },
   "dependencies": {
     "js-yaml": "^5.4.3",

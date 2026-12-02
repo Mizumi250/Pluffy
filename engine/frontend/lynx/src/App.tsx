@@ -34,6 +34,21 @@ interface HubRegistry {
   modules?: Array<{ name: string; frontend?: string[]; backend?: string[] }>
 }
 
+function backendLabel(backend?: string): string | null {
+  const labels: Record<string, string> = {
+    laravel: 'Laravel',
+    'laravel-inertia': 'Laravel',
+    express: 'Express',
+    fastapi: 'FastAPI / Django',
+    django: 'FastAPI / Django',
+    'spring-boot': 'Spring Boot',
+    aspnet: 'ASP.NET',
+    go: 'Go',
+    rust: 'Rust',
+  }
+  return backend ? labels[backend] ?? null : null
+}
+
 const stackGroups = [
   { label: 'Frontend', key: 'activeStack' as const, tone: '#007aff', options: [['nextjs', 'Next.js'], ['react-vite', 'React + Vite'], ['react-inertia', 'React + Inertia'], ['astro', 'Astro'], ['tanstack-start', 'TanStack Start'], ['expo', 'Expo'], ['react-native', 'React Native'], ['lynx', 'Lynx'], ['tauri', 'Tauri'], ['electron', 'Electron']] },
   { label: 'Backend', key: 'activeBackend' as const, tone: '#30c75a', options: [['laravel', 'Laravel'], ['laravel-inertia', 'Laravel + Inertia'], ['express', 'Express'], ['fastapi', 'FastAPI'], ['django', 'Django'], ['spring-boot', 'Spring Boot'], ['aspnet', 'ASP.NET'], ['go', 'Go'], ['rust', 'Rust']] },
@@ -81,6 +96,7 @@ function TatemonoCard({ mod, onNavigate }: { mod: RegistryModule; onNavigate: (m
       <view className="px-4 pb-3 flex-col gap-2">
         <CompatibilityRow label="Frontend" items={mod.frontend ?? []} />
         <CompatibilityRow label="Backend" items={mod.backend ?? []} />
+        <CompatibilityRow label="Start.js" items={['app']} />
       </view>
       <view className="border-t border-neutral-50 py-3 px-4">
         <text className="text-xs text-neutral-400">{routeText}</text>
@@ -165,6 +181,7 @@ export function App() {
   const [metadataUnavailable, setMetadataUnavailable] = useState(false)
   const [query, setQuery] = useState('')
   const [frameworkFilter, setFrameworkFilter] = useState('All')
+  const [backendFilter, setBackendFilter] = useState('active')
   const [active404, setActive404]     = useState<{ mod: string; page: string } | null>(null)
   const [currentRoute, setCurrentRoute] = useState<{ mod: string; page: string } | null>(null)
 
@@ -211,12 +228,18 @@ export function App() {
   const active  = modules.filter(m => m.status === 'active').length
   const total   = modules.length
   const removed = modules.filter(m => m.status === 'removed').length
-  const frameworks = [...new Set(modules.flatMap(module => [...(module.frontend ?? []), ...(module.backend ?? [])]))].sort()
+  const frameworks = [...new Set(modules.flatMap(module => module.frontend ?? []))].sort()
+  const backends = [...new Set(modules.flatMap(module => module.backend ?? []))].sort()
+  const activeBackend = backendLabel(registry?.activeBackend)
   const normalizedQuery = query.trim().toLowerCase()
   const filteredModules = modules.filter(module => {
     const compatible = [...(module.frontend ?? []), ...(module.backend ?? [])]
     const matchesQuery = !normalizedQuery || [module.name, ...compatible].some(value => value.toLowerCase().includes(normalizedQuery))
-    return matchesQuery && (frameworkFilter === 'All' || compatible.includes(frameworkFilter))
+    const matchesFramework = frameworkFilter === 'All' || (module.frontend ?? []).includes(frameworkFilter)
+    const supportedBackends = module.backend ?? []
+    const matchesBackend = backendFilter === 'all' ||
+      (backendFilter === 'active' ? supportedBackends.length === 0 || Boolean(activeBackend && supportedBackends.includes(activeBackend)) : supportedBackends.length === 0 || supportedBackends.includes(backendFilter))
+    return matchesQuery && matchesFramework && matchesBackend
   })
 
   function handleNavigate(mod: string, page: string) {
@@ -291,6 +314,7 @@ export function App() {
             className="mb-3 h-12 rounded-2xl border border-neutral-200 bg-white px-4 text-sm text-neutral-900"
           />
 
+          <text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Frontend framework</text>
           {frameworks.length > 0 && (
             <scroll-view className="mb-5" scroll-orientation="horizontal" show-scrollbar={false}>
               <view className="flex-row gap-2">
@@ -302,13 +326,35 @@ export function App() {
                       bindtap={() => setFrameworkFilter(framework)}
                       className={'rounded-full border px-3.5 py-2 ' + (selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white')}
                     >
-                      <text className={'text-xs font-medium ' + (selected ? 'text-white' : 'text-neutral-500')}>{framework === 'All' ? 'All frameworks' : framework}</text>
+                      <text className={'text-xs font-medium ' + (selected ? 'text-white' : 'text-neutral-500')}>{framework === 'All' ? 'Any framework' : framework}</text>
                     </view>
                   )
                 })}
               </view>
             </scroll-view>
           )}
+
+          <text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Backend</text>
+          <scroll-view className="mb-5" scroll-orientation="horizontal" show-scrollbar={false}>
+            <view className="flex-row gap-2">
+              {([
+                ['active', `Active backend (${activeBackend ?? 'unknown'})`],
+                ['all', 'Any backend'],
+                ...backends.map(backend => [backend, backend]),
+              ] as string[][]).map(([value, label]) => {
+                const selected = backendFilter === value
+                return (
+                  <view
+                    key={value}
+                    bindtap={() => setBackendFilter(value)}
+                    className={'rounded-full border px-3.5 py-2 ' + (selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white')}
+                  >
+                    <text className={'text-xs font-medium ' + (selected ? 'text-white' : 'text-neutral-500')}>{label}</text>
+                  </view>
+                )
+              })}
+            </view>
+          </scroll-view>
 
           <view className="flex-row items-center justify-between mb-3">
             <text className="text-xs font-semibold text-neutral-900 uppercase tracking-wider">Tatemonos · {filteredModules.length}</text>

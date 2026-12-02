@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — BookingStoreRequest
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:52:45.574314Z
+// Generated: 2026-12-02T05:41:06.590841Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\A2uiLab;

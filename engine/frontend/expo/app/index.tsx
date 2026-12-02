@@ -56,6 +56,21 @@ interface HubRegistry {
   modules?: Array<{ name: string; frontend?: string[]; backend?: string[] }>
 }
 
+function backendLabel(backend?: string): string | null {
+  const labels: Record<string, string> = {
+    laravel: 'Laravel',
+    'laravel-inertia': 'Laravel',
+    express: 'Express',
+    fastapi: 'FastAPI / Django',
+    django: 'FastAPI / Django',
+    'spring-boot': 'Spring Boot',
+    aspnet: 'ASP.NET',
+    go: 'Go',
+    rust: 'Rust',
+  }
+  return backend ? labels[backend] ?? null : null
+}
+
 const stackGroups = [
   { label: 'Frontend', key: 'activeStack' as const, tone: '#007aff', options: [['nextjs', 'Next.js'], ['react-vite', 'React + Vite'], ['react-inertia', 'React + Inertia'], ['astro', 'Astro'], ['tanstack-start', 'TanStack Start'], ['expo', 'Expo'], ['react-native', 'React Native'], ['lynx', 'Lynx'], ['tauri', 'Tauri'], ['electron', 'Electron']] },
   { label: 'Backend', key: 'activeBackend' as const, tone: '#30c75a', options: [['laravel', 'Laravel'], ['laravel-inertia', 'Laravel + Inertia'], ['express', 'Express'], ['fastapi', 'FastAPI'], ['django', 'Django'], ['spring-boot', 'Spring Boot'], ['aspnet', 'ASP.NET'], ['go', 'Go'], ['rust', 'Rust']] },
@@ -161,6 +176,7 @@ function TatemonoCard({ tatemono, onNavigate }: {
       <View className="px-4 pb-3 gap-2">
         <CompatibilityRow label="Frontend" items={tatemono.frontend ?? []} />
         <CompatibilityRow label="Backend" items={tatemono.backend ?? []} />
+        <CompatibilityRow label="Start.js" items={['app']} />
       </View>
 
       {/* Footer — route + copy, mirrors Next.js card actions */}
@@ -273,6 +289,7 @@ function ArkzenHub() {
   const [metadataUnavailable, setMetadataUnavailable] = useState(false)
   const [query, setQuery] = useState('')
   const [frameworkFilter, setFrameworkFilter] = useState('All')
+  const [backendFilter, setBackendFilter] = useState('active')
 
   const fetchRegistry = useCallback(async (silent = false) => {
     try {
@@ -335,12 +352,19 @@ function ArkzenHub() {
   const active  = registry?.modules.filter(m => m.status === 'active').length ?? 0
   const total   = registry?.modules.length ?? 0
   const errors  = registry?.modules.filter(m => m.status === 'removed').length ?? 0
-  const frameworks = [...new Set((registry?.modules ?? []).flatMap(module => [...(module.frontend ?? []), ...(module.backend ?? [])]))].sort()
+  const modules = registry?.modules ?? []
+  const frameworks = [...new Set(modules.flatMap(module => module.frontend ?? []))].sort()
+  const backends = [...new Set(modules.flatMap(module => module.backend ?? []))].sort()
+  const activeBackend = backendLabel(registry?.activeBackend)
   const normalizedQuery = query.trim().toLowerCase()
-  const filteredModules = (registry?.modules ?? []).filter(module => {
+  const filteredModules = modules.filter(module => {
     const compatible = [...(module.frontend ?? []), ...(module.backend ?? [])]
     const matchesQuery = !normalizedQuery || [module.name, ...compatible].some(value => value.toLowerCase().includes(normalizedQuery))
-    return matchesQuery && (frameworkFilter === 'All' || compatible.includes(frameworkFilter))
+    const matchesFramework = frameworkFilter === 'All' || (module.frontend ?? []).includes(frameworkFilter)
+    const supportedBackends = module.backend ?? []
+    const matchesBackend = backendFilter === 'all' ||
+      (backendFilter === 'active' ? supportedBackends.length === 0 || Boolean(activeBackend && supportedBackends.includes(activeBackend)) : supportedBackends.length === 0 || supportedBackends.includes(backendFilter))
+    return matchesQuery && matchesFramework && matchesBackend
   })
 
   return (
@@ -399,8 +423,8 @@ function ArkzenHub() {
           />
         </View>
 
-        {frameworks.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-5">
+          <Text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Frontend framework</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-4">
             <View className="flex-row gap-2 pr-4">
               {['All', ...frameworks].map(framework => {
                 const selected = frameworkFilter === framework
@@ -411,13 +435,35 @@ function ArkzenHub() {
                     activeOpacity={0.75}
                     className={`rounded-full border px-3.5 py-2 ${selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white'}`}
                   >
-                    <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{framework === 'All' ? 'All frameworks' : framework}</Text>
+                    <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{framework === 'All' ? 'Any framework' : framework}</Text>
                   </TouchableOpacity>
                 )
               })}
             </View>
           </ScrollView>
-        )}
+
+          <Text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Backend</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-5">
+            <View className="flex-row gap-2 pr-4">
+              {([
+                ['active', `Active backend (${activeBackend ?? 'unknown'})`],
+                ['all', 'Any backend'],
+                ...backends.map(backend => [backend, backend]),
+              ] as string[][]).map(([value, label]) => {
+                const selected = backendFilter === value
+                return (
+                  <TouchableOpacity
+                      key={value}
+                      onPress={() => setBackendFilter(value)}
+                    activeOpacity={0.75}
+                    className={`rounded-full border px-3.5 py-2 ${selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white'}`}
+                  >
+                      <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{label}</Text>
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+          </ScrollView>
 
         {/* Section label */}
         <View className="flex-row items-center justify-between mb-3">

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — CheckController
 // Tatemono: aspnet-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:52:50.658435Z
+// Generated: 2026-12-02T05:41:16.373882Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\AspnetTest;

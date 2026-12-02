@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — new-updates-styles
 // Source: @arkzen:components (new-updates-styles)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:21.551Z
+// Generated: 2026-12-02T05:41:53.573Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

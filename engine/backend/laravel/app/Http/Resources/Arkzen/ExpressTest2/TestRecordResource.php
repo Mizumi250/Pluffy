@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — TestRecordResource
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:03.528471Z
+// Generated: 2026-12-02T05:41:34.259895Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\ExpressTest2;

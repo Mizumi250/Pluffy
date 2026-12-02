@@ -16,10 +16,11 @@ const TYPES_SOURCE = path.join(ROOT_DIR, 'engine', 'frontend', 'react-vite', 'ar
 
 export const CORE_FILES = ['parser.ts', 'validator.ts', 'backends.ts', 'file-writer.ts']
 
-// Shared web data hooks. They only depend on zustand and on arkzenFetch from stores/authStore, and this stack
-// has its own authStore at that path, so they run in an extension unchanged.
+// Shared web data hooks. They only depend on zustand and on the auth store (arkzenFetch, the token), and this stack
+// has its own authStore at that path, so they run in an extension unchanged. useWebSocket reads
+// process.env.NEXT_PUBLIC_REVERB_*, which wxt.config.ts supplies with Vite's define.
 const SHARED_WEB = path.join(ROOT_DIR, 'engine', 'shared', 'arkzen', 'web-core')
-export const WEB_HOOK_FILES = ['hooks/useQuery.ts', 'hooks/useMutation.ts', 'lib/cache.ts']
+export const WEB_HOOK_FILES = ['hooks/useQuery.ts', 'hooks/useMutation.ts', 'hooks/useWebSocket.ts', 'lib/cache.ts']
 
 function copyIfChanged(from: string, to: string): boolean {
   if (!fs.existsSync(from)) throw new Error(`[wxt sync] source file missing: ${path.relative(ROOT_DIR, from)}`)

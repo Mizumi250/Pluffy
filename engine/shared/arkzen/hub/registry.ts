@@ -1,5 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { classifyTatemonoTargets } from './filters.js'
 
 type RegistryModule = {
   name?: string
@@ -9,6 +10,8 @@ type RegistryModule = {
   pages?: string[]
   frontend?: string[]
   backend?: string[]
+  targetKinds?: string[]
+  startModes?: string[]
   [key: string]: unknown
 }
 
@@ -150,7 +153,9 @@ export function enrichHubRegistry(registry: HubRegistry, repoRoot: string): HubR
     activeDatabase: registry.activeDatabase ?? 'sqlite',
     modules: [...modulesByName.values()].map(module => {
       const sourcePath = path.resolve(repoRoot, module.filePath ?? '')
-      if (!module.filePath || !fs.existsSync(sourcePath)) return { ...module, frontend: [], backend: [] }
+      if (!module.filePath || !fs.existsSync(sourcePath)) {
+        return { ...module, frontend: [], backend: [], targetKinds: ['unknown'], startModes: [] }
+      }
 
       const source = fs.readFileSync(sourcePath, 'utf8')
       const backend = moduleBackends(source, activeBackend)
@@ -158,17 +163,21 @@ export function enrichHubRegistry(registry: HubRegistry, repoRoot: string): HubR
       const hasApp = /\/\* @arkzen:native:page:(?!lynx:)[a-zA-Z0-9_-]+/.test(source)
       const hasLynx = /\/\* @arkzen:native:page:lynx:[a-zA-Z0-9_-]+/.test(source)
       const hasDesktop = hasWeb || /@arkzen:desktop:|desktopConfig|@arkzen:meta:desktop/.test(source)
+      const frontend = [
+        ...(hasWeb ? WEB_FRONTENDS : []),
+        ...(hasApp ? APP_FRONTENDS : []),
+        ...(hasLynx ? ['Lynx'] : []),
+        ...(hasDesktop ? DESKTOP_FRONTENDS : []),
+      ]
+      const { targetKinds, startModes } = classifyTatemonoTargets(source, frontend, backend)
 
       return {
         ...module,
-        frontend: [
-          ...(hasWeb ? WEB_FRONTENDS : []),
-          ...(hasApp ? APP_FRONTENDS : []),
-          ...(hasLynx ? ['Lynx'] : []),
-          ...(hasDesktop ? DESKTOP_FRONTENDS : []),
-        ],
+        frontend,
         pages: module.pages?.length ? module.pages : pageNames(source),
         backend: [...new Set(backend)],
+        targetKinds,
+        startModes,
       }
     }),
   }

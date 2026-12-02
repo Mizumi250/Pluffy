@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — AnnounceBadge
 // Source: @arkzen:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:29.366Z
+// Generated: 2026-12-02T05:42:01.585Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — TaskStoreRequest
 // Tatemono: go-concurrency-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:07.543483Z
+// Generated: 2026-12-02T05:41:38.454029Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\GoConcurrencyLab;

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — notification-test
 // Source: @arkzen:components (notification-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:21.957Z
+// Generated: 2026-12-02T05:41:54.012Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

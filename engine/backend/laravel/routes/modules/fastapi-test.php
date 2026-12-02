@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/fastapi-test/auth')->gr
 // ============================================================
 // ARKZEN GENERATED ROUTES — fastapi-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:05.672272Z
+// Generated: 2026-12-02T05:41:36.668142Z
 // Resources: Ticket, JobResult
 // Custom controllers: ProbeController
 // ============================================================

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — asset-hub
 // Source: @arkzen:components (asset-hub)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:52:51.987Z
+// Generated: 2026-12-02T05:41:19.443Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

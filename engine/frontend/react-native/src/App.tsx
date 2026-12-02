@@ -51,6 +51,21 @@ interface HubRegistry {
   modules?: Array<{ name: string; frontend?: string[]; backend?: string[] }>
 }
 
+function backendLabel(backend?: string): string | null {
+  const labels: Record<string, string> = {
+    laravel: 'Laravel',
+    'laravel-inertia': 'Laravel',
+    express: 'Express',
+    fastapi: 'FastAPI / Django',
+    django: 'FastAPI / Django',
+    'spring-boot': 'Spring Boot',
+    aspnet: 'ASP.NET',
+    go: 'Go',
+    rust: 'Rust',
+  }
+  return backend ? labels[backend] ?? null : null
+}
+
 const stackGroups = [
   { label: 'Frontend', key: 'activeStack' as const, tone: '#007aff', options: [['nextjs', 'Next.js'], ['react-vite', 'React + Vite'], ['react-inertia', 'React + Inertia'], ['astro', 'Astro'], ['tanstack-start', 'TanStack Start'], ['expo', 'Expo'], ['react-native', 'React Native'], ['lynx', 'Lynx'], ['tauri', 'Tauri'], ['electron', 'Electron']] },
   { label: 'Backend', key: 'activeBackend' as const, tone: '#30c75a', options: [['laravel', 'Laravel'], ['laravel-inertia', 'Laravel + Inertia'], ['express', 'Express'], ['fastapi', 'FastAPI'], ['django', 'Django'], ['spring-boot', 'Spring Boot'], ['aspnet', 'ASP.NET'], ['go', 'Go'], ['rust', 'Rust']] },
@@ -62,6 +77,7 @@ function HubScreen({ navigation }: HubScreenProps) {
   const [metadataUnavailable, setMetadataUnavailable] = useState(false)
   const [query, setQuery] = useState('')
   const [frameworkFilter, setFrameworkFilter] = useState('All')
+  const [backendFilter, setBackendFilter] = useState('active')
   const modules = useMemo(() => {
     const grouped = new Map<string, Array<(typeof ARKZEN_NATIVE_ROUTES)[number]>>()
     for (const route of ARKZEN_NATIVE_ROUTES) {
@@ -105,12 +121,17 @@ function HubScreen({ navigation }: HubScreenProps) {
     }
   }, [])
 
-  const frameworks = [...new Set(modules.flatMap(module => [...module.frontend, ...module.backend]))].sort()
+  const frontendFrameworks = [...new Set(modules.flatMap(module => module.frontend))].sort()
+  const backends = [...new Set(modules.flatMap(module => module.backend))].sort()
+  const activeBackend = backendLabel(registry?.activeBackend)
   const normalizedQuery = query.trim().toLowerCase()
   const filteredModules = modules.filter(module => {
     const compatible = [...module.frontend, ...module.backend]
     const matchesQuery = !normalizedQuery || [module.name, ...compatible].some(value => value.toLowerCase().includes(normalizedQuery))
-    return matchesQuery && (frameworkFilter === 'All' || compatible.includes(frameworkFilter))
+    const matchesFramework = frameworkFilter === 'All' || module.frontend.includes(frameworkFilter)
+    const matchesBackend = backendFilter === 'all' ||
+      (backendFilter === 'active' ? module.backend.length === 0 || Boolean(activeBackend && module.backend.includes(activeBackend)) : module.backend.length === 0 || module.backend.includes(backendFilter))
+    return matchesQuery && matchesFramework && matchesBackend
   })
 
   return (
@@ -170,10 +191,11 @@ function HubScreen({ navigation }: HubScreenProps) {
         />
       </View>
 
-      {frameworks.length > 0 && (
+      <Text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Frontend framework</Text>
+      {frontendFrameworks.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-5">
           <View className="flex-row gap-2 pr-4">
-            {['All', ...frameworks].map(framework => {
+            {['All', ...frontendFrameworks].map(framework => {
               const selected = frameworkFilter === framework
               return (
                 <TouchableOpacity
@@ -181,13 +203,35 @@ function HubScreen({ navigation }: HubScreenProps) {
                   onPress={() => setFrameworkFilter(framework)}
                   className={`rounded-full border px-3.5 py-2 ${selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white'}`}
                 >
-                  <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{framework === 'All' ? 'All frameworks' : framework}</Text>
+                  <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{framework === 'All' ? 'Any framework' : framework}</Text>
                 </TouchableOpacity>
               )
             })}
           </View>
         </ScrollView>
       )}
+
+      <Text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Backend</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-5">
+        <View className="flex-row gap-2 pr-4">
+          {([
+            ['active', `Active backend (${activeBackend ?? 'unknown'})`],
+            ['all', 'Any backend'],
+            ...backends.map(backend => [backend, backend]),
+          ] as string[][]).map(([value, label]) => {
+            const selected = backendFilter === value
+            return (
+              <TouchableOpacity
+                key={value}
+                onPress={() => setBackendFilter(value)}
+                className={`rounded-full border px-3.5 py-2 ${selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white'}`}
+              >
+                <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{label}</Text>
+              </TouchableOpacity>
+            )
+          })}
+        </View>
+      </ScrollView>
 
       <View className="mb-3 flex-row items-center justify-between">
         <Text className="text-xs font-semibold uppercase tracking-wider text-neutral-900">Tatemonos · {filteredModules.length}</Text>
@@ -228,6 +272,12 @@ function HubScreen({ navigation }: HubScreenProps) {
               <Text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Backend</Text>
               <View className="flex-1 flex-row flex-wrap gap-1.5">
                 {module.backend.length ? module.backend.map(item => <View key={item} className="rounded-full border border-neutral-200 bg-white px-2.5 py-1"><Text className="text-[10px] text-neutral-600">{item}</Text></View>) : <Text className="pt-1 text-[10px] text-neutral-400">None</Text>}
+              </View>
+            </View>
+            <View className="mt-2 flex-row items-start gap-2">
+              <Text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Start.js</Text>
+              <View className="rounded-full border border-neutral-200 bg-white px-2.5 py-1">
+                <Text className="text-[10px] text-neutral-600">app</Text>
               </View>
             </View>
           </TouchableOpacity>

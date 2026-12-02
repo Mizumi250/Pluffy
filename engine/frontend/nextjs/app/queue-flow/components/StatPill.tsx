@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — StatPill
 // Source: @arkzen:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:29.358Z
+// Generated: 2026-12-02T05:42:01.573Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

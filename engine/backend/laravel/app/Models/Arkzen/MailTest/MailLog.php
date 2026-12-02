@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — MailLog
 // Tatemono: mail-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:18.941346Z
+// Generated: 2026-12-02T05:41:50.800895Z
 // ============================================================
 
 namespace App\Models\Arkzen\MailTest;

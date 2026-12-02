@@ -1,3 +1,13 @@
+import {
+  activeBackendLabel,
+  frontendTarget,
+  matchesHubFilters,
+  startModesOf,
+  TARGET_KIND_LABELS,
+  TARGET_KIND_OPTIONS,
+  targetKindsOf,
+} from './filters.js'
+
 const styles = `
 .arkhub{--ink:#151515;--muted:#858585;--line:#e7e7e7;min-height:100vh;background:#f7f7f5;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .arkhub *{box-sizing:border-box}.arkhub button,.arkhub input,.arkhub select{font:inherit}
@@ -11,10 +21,10 @@ const styles = `
 .arkhub-stackrow{display:flex;align-items:center;gap:10px}.arkhub-stacklabel{width:58px;flex:none;color:#a0a0a0;font-size:9px;font-weight:700;letter-spacing:.13em;text-transform:uppercase}
 .arkhub-pills{display:flex;flex-wrap:wrap;gap:6px}.arkhub-pill{display:inline-flex;align-items:center;border:1px solid #e8e8e8;border-radius:999px;background:#f3f3f3;color:#aaa;padding:4px 10px;font-size:10px;font-weight:550;white-space:nowrap}
 .arkhub-pill.is-active{border-color:var(--tone);background:var(--tone);color:white;box-shadow:0 3px 10px color-mix(in srgb,var(--tone) 24%,transparent)}
-.arkhub-controls{margin-top:44px;padding:0 0 18px;border-bottom:1px solid var(--line);display:flex;gap:10px;justify-content:space-between}
-.arkhub-searchwrap{position:relative;flex:1;max-width:460px}.arkhub-searchicon{position:absolute;left:15px;top:50%;transform:translateY(-50%);color:#aaa;font-size:17px}
+.arkhub-controls{margin-top:44px;padding:0 0 18px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between}
+.arkhub-searchwrap{position:relative;flex:1 1 250px;max-width:460px}.arkhub-searchicon{position:absolute;left:15px;top:50%;transform:translateY(-50%);color:#aaa;font-size:17px}
 .arkhub-search,.arkhub-filter{height:46px;border:1px solid #e5e5e5;border-radius:15px;background:white;color:#222;outline:none}
-.arkhub-search{width:100%;padding:0 15px 0 42px}.arkhub-filter{min-width:190px;padding:0 38px 0 14px}
+.arkhub-search{width:100%;padding:0 15px 0 42px}.arkhub-filter{flex:1 1 150px;min-width:150px;padding:0 28px 0 12px}
 .arkhub-search:focus,.arkhub-filter:focus{border-color:#222;box-shadow:0 0 0 4px #1111110a}
 .arkhub-section{margin:28px 0 14px;display:flex;justify-content:space-between;align-items:center}.arkhub-title{font-size:14px;font-weight:650;letter-spacing:-.02em}.arkhub-total{color:#999;margin-left:8px;font-weight:500}
 .arkhub-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
@@ -25,6 +35,7 @@ const styles = `
 .arkhub-name{font-weight:650;font-size:16px;letter-spacing:-.03em}.arkhub-ver{margin-top:3px;color:#aaa;font:11px ui-monospace,monospace}
 .arkhub-compat{margin-top:18px}.arkhub-caption{margin-bottom:7px;color:#a2a2a2;font-size:9px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
 .arkhub-cardpills{display:flex;flex-wrap:wrap;gap:5px}.arkhub-cardpill{border:1px solid #e9e9e9;border-radius:999px;padding:3px 8px;color:#777;background:#fff;font-size:9px}
+.arkhub-start{margin-top:10px;color:#888;font-size:10px}.arkhub-start strong{color:#555;font-weight:650}
 .arkhub-actions{display:flex;gap:8px;margin-top:auto;padding-top:18px}.arkhub-open{flex:1;border:0;border-radius:12px;background:#151515;color:#fff;text-align:center;padding:9px 12px;text-decoration:none;font-size:11px;font-weight:600;cursor:pointer}
 .arkhub-open:hover{background:#414141}.arkhub-copy{border:1px solid #e7e7e7;border-radius:12px;background:white;color:#666;padding:8px 11px;font-size:11px;cursor:pointer}
 .arkhub-skel{height:256px;border-radius:26px;background:#e5e5e199;animation:arkhub-pulse 1.4s ease-in-out infinite}@keyframes arkhub-pulse{50%{opacity:.5}}
@@ -44,11 +55,14 @@ const stackGroups = [
 
 export function createArkzenHub(React, { registryPath = '/api/arkzen/registry', platform = '' } = {}) {
   const h = React.createElement
+  const initialTarget = frontendTarget(platform)
 
   return function ArkzenHub() {
     const [registry, setRegistry] = React.useState(null)
     const [query, setQuery] = React.useState('')
-    const [filter, setFilter] = React.useState('All')
+    const [targetFilter, setTargetFilter] = React.useState(initialTarget)
+    const [frontendFilter, setFrontendFilter] = React.useState('all')
+    const [backendFilter, setBackendFilter] = React.useState('active')
     const [loading, setLoading] = React.useState(true)
     const [error, setError] = React.useState('')
 
@@ -78,12 +92,21 @@ export function createArkzenHub(React, { registryPath = '/api/arkzen/registry', 
     }, [])
 
     const modules = registry?.modules ?? []
-    const frameworkNames = [...new Set(modules.flatMap(module => [...(module.frontend ?? []), ...(module.backend ?? [])]))].sort()
+    const targetModules = modules.filter(module => matchesHubFilters(module, { target: targetFilter }))
+    const frontendNames = [...new Set(targetModules.flatMap(module => module.frontend ?? []))]
+      .filter(name => targetFilter === 'all' || frontendTarget(name) === targetFilter)
+      .sort()
+    const backendNames = [...new Set(targetModules.flatMap(module => module.backend ?? []))].sort()
     const normalizedQuery = query.trim().toLowerCase()
     const filtered = modules.filter(module => {
       const names = [...(module.frontend ?? []), ...(module.backend ?? [])]
       const matchesQuery = !normalizedQuery || [module.name, ...names].some(name => name.toLowerCase().includes(normalizedQuery))
-      return matchesQuery && (filter === 'All' || names.includes(filter))
+      return matchesQuery && matchesHubFilters(module, {
+        target: targetFilter,
+        frontend: frontendFilter,
+        backend: backendFilter,
+        activeBackend: registry?.activeBackend,
+      })
     })
     const count = (selector) => new Set(modules.flatMap(module => selector(module) ?? [])).size
     const stats = [
@@ -106,6 +129,8 @@ export function createArkzenHub(React, { registryPath = '/api/arkzen/registry', 
     const cards = filtered.map((module, index) => {
       const frontend = module.frontend ?? []
       const backend = module.backend ?? []
+      const targetKinds = targetKindsOf(module)
+      const startModes = startModesOf(module)
       const status = module.status ?? 'active'
       return h('article', { className: 'arkhub-card', key: module.name, style: { animationDelay: `${Math.min(index, 12) * 45}ms` } },
         h('div', { className: 'arkhub-cardtop' },
@@ -122,6 +147,14 @@ export function createArkzenHub(React, { registryPath = '/api/arkzen/registry', 
           h('div', { className: 'arkhub-caption', style: { marginTop: '10px' } }, 'Backend'),
           h('div', { className: 'arkhub-cardpills' },
             ...(backend.length ? backend.map(name => h('span', { className: 'arkhub-cardpill', key: name }, name)) : [h('span', { className: 'arkhub-cardpill', key: 'none' }, 'None')]),
+          ),
+          h('div', { className: 'arkhub-caption', style: { marginTop: '10px' } }, 'Targets'),
+          h('div', { className: 'arkhub-cardpills' },
+            ...targetKinds.map(kind => h('span', { className: 'arkhub-cardpill', key: kind }, TARGET_KIND_LABELS[kind] ?? kind)),
+          ),
+          h('div', { className: 'arkhub-start' },
+            h('strong', null, 'start.js: '),
+            startModes.length ? startModes.join(' · ') : 'not supported',
           ),
         ),
         h('div', { className: 'arkhub-actions' },
@@ -165,17 +198,36 @@ export function createArkzenHub(React, { registryPath = '/api/arkzen/registry', 
           ),
           h('select', {
             className: 'arkhub-filter',
-            value: filter,
-            onChange: event => setFilter(event.target.value),
-            'aria-label': 'Filter by framework',
+            value: targetFilter,
+            onChange: event => {
+              setTargetFilter(event.target.value)
+              setFrontendFilter('all')
+            },
+            'aria-label': 'Filter by target',
+          }, TARGET_KIND_OPTIONS.map(([value, label]) => h('option', { value, key: value }, label))),
+          h('select', {
+            className: 'arkhub-filter',
+            value: frontendFilter,
+            onChange: event => setFrontendFilter(event.target.value),
+            'aria-label': 'Filter by frontend framework',
           }, [
-            h('option', { value: 'All', key: 'all' }, 'All frameworks'),
-            ...frameworkNames.map(name => h('option', { value: name, key: name }, name)),
+            h('option', { value: 'all', key: 'all' }, 'Any framework'),
+            ...frontendNames.map(name => h('option', { value: name, key: name }, name)),
+          ]),
+          h('select', {
+            className: 'arkhub-filter',
+            value: backendFilter,
+            onChange: event => setBackendFilter(event.target.value),
+            'aria-label': 'Filter by backend',
+          }, [
+            h('option', { value: 'active', key: 'active' }, `Active backend (${activeBackendLabel(registry?.activeBackend) ?? 'unknown'})`),
+            h('option', { value: 'all', key: 'all' }, 'Any backend'),
+            ...backendNames.map(name => h('option', { value: name, key: name }, name)),
           ]),
         ),
         error ? h('div', { className: 'arkhub-error', role: 'status' }, error) : null,
         h('div', { className: 'arkhub-section' },
-          h('div', { className: 'arkhub-title' }, 'All Tatemono', h('span', { className: 'arkhub-total' }, filtered.length)),
+          h('div', { className: 'arkhub-title' }, targetFilter === 'all' ? 'All Tatemono' : `${TARGET_KIND_LABELS[targetFilter] ?? targetFilter} Tatemono`, h('span', { className: 'arkhub-total' }, filtered.length)),
         ),
         h('div', { className: 'arkhub-grid' },
           loading ? Array.from({ length: 6 }, (_, index) => h('div', { className: 'arkhub-skel', key: index }))

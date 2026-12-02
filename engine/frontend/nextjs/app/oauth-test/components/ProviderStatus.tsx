@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ProviderStatus
 // Source: @arkzen:components (oauth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:22.691Z
+// Generated: 2026-12-02T05:41:54.809Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

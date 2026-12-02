@@ -5,7 +5,7 @@
 // Tatemono: fastapi-test
 // Subject: Welcome to Pluff
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:05.993551Z
+// Generated: 2026-12-02T05:41:36.982909Z
 // ============================================================
 
 namespace App\Mail\Arkzen\FastapiTest;

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SCRIPT — ethereane
 // Source: @arkzen:script (global)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:00.712Z
+// Generated: 2026-12-02T05:41:29.279Z
 // ============================================================
 
 import * as THREE from 'three'

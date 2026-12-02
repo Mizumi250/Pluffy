@@ -139,7 +139,12 @@ class RegistryReader
         $relativePath = $module['filePath'] ?? ('tatemonos/' . ($module['name'] ?? '') . '/core.tsx');
         $sourcePath = $repoRoot . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $relativePath);
         if (!is_file($sourcePath)) {
-            return array_merge($module, ['frontend' => [], 'backend' => []]);
+            return array_merge($module, [
+                'frontend' => [],
+                'backend' => [],
+                'targetKinds' => ['unknown'],
+                'startModes' => [],
+            ]);
         }
 
         $source = File::get($sourcePath);
@@ -152,11 +157,33 @@ class RegistryReader
         $hasWeb = preg_match('/@arkzen:(?:web:|meta:web\\b)/', $source) === 1;
         $hasApp = preg_match('/@arkzen:(?:native:|meta:native\\b)/', $source) === 1;
         $frontend = [];
+        $targetKinds = [];
+        $startModes = [];
         if ($hasWeb) {
             $frontend = array_merge($frontend, ['Next.js', 'React + Vite', 'React + Inertia', 'Astro', 'TanStack Start', 'Tauri', 'Electron']);
+            $targetKinds[] = 'web';
+            $targetKinds[] = 'desktop';
+            $startModes[] = 'web';
+            $startModes[] = 'desktop';
         }
         if ($hasApp) {
             $frontend = array_merge($frontend, ['Expo', 'React Native', 'Lynx']);
+            $targetKinds[] = 'mobile';
+            $startModes[] = 'app';
+        }
+        foreach ([
+            'game' => '/@arkzen:(?:godot|unity|unreal):project\\b/',
+            'terminal' => '/@arkzen:term:project\\b/',
+            'os' => '/@arkzen:os:project\\b/',
+            'package' => '/@arkzen:pkg:project\\b/',
+            'extension' => '/@arkzen:ext:project\\b/',
+        ] as $kind => $pattern) {
+            if (preg_match($pattern, $source) === 1) {
+                $targetKinds[] = $kind;
+            }
+        }
+        if (!$targetKinds) {
+            $targetKinds[] = $variants ? 'backend' : 'unknown';
         }
 
         return array_merge($module, [
@@ -164,6 +191,8 @@ class RegistryReader
             'pages' => $module['pages'] ?? self::pageNames($source),
             'frontend' => array_values(array_unique($frontend)),
             'backend' => array_values(array_unique($variants)),
+            'targetKinds' => array_values(array_unique($targetKinds)),
+            'startModes' => array_values(array_unique($startModes)),
         ]);
     }
 

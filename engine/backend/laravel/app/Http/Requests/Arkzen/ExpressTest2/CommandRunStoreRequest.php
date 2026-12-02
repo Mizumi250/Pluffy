@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — CommandRunStoreRequest
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:03.376174Z
+// Generated: 2026-12-02T05:41:33.914055Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\ExpressTest2;

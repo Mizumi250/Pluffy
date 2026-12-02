@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — RepairTicket
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:52:45.436409Z
+// Generated: 2026-12-02T05:41:06.429423Z
 // ============================================================
 
 namespace App\Models\Arkzen\A2uiLab;

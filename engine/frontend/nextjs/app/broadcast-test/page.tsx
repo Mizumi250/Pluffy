@@ -2,7 +2,7 @@
 // ARKZEN GENERATED ROOT REDIRECT — broadcast-test
 // Visiting /broadcast-test redirects to /broadcast-test/login
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:52:55.237Z
+// Generated: 2026-12-02T05:41:24.964Z
 // ============================================================
 
 import { redirect } from 'next/navigation'

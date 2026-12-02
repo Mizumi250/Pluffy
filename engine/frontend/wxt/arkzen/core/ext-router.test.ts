@@ -255,19 +255,13 @@ test('devtools-panel: with an own devtools page, it warns and does not generate 
 
 // ── not emitted yet ──
 
-test('only rules and locale are still not emitted, and they warn', () => {
-  const e = emit(META + PROJECT('default_locale: en\napi:\n  base_url: https://example.com\n') + POPUP +
-    `/* @arkzen:ext:rules\nrulesets:\n  - id: r\n    rules: []\n*/\n/* @arkzen:ext:locale:en\nmessages:\n  a:\n    message: A\n*/\n`)
-  for (const tag of ['rules', 'locale']) {
-    assert.ok(e.warnings.some(w => w.startsWith(`@arkzen:ext:${tag} is not emitted yet`)), tag)
-  }
-  assert.ok(e.warnings.some(w => w.startsWith('default_locale was left out')))
-  assert.equal(e.manifest.default_locale, undefined)
-  assert.ok(!e.warnings.some(w => w.includes('api')), 'api settings are used now, no warning about them')
+test('api settings produce no "not used" warning any more', () => {
+  const e = emit(META + PROJECT('api:\n  base_url: https://api.example.com\n') + POPUP)
+  assert.ok(!e.warnings.some(w => w.includes('not used') || w.includes('not emitted')), JSON.stringify(e.warnings))
 })
 
 test('nothing to build is an error', () => {
-  assert.throws(() => emit(META + PROJECT() + `/* @arkzen:ext:rules\nrulesets:\n  - id: r\n    rules: []\n*/\n`), /Nothing to build/)
+  assert.throws(() => emit(META + PROJECT() + `/* @arkzen:ext:export\nzip: true\n*/\n`), /Nothing to build/)
 })
 
 // ── writeEmit ──
@@ -503,9 +497,9 @@ test('firefox: data_collection_permissions values must be ones Mozilla accepts',
 
 test('ext.json carries the build settings, including sources_zip', () => {
   const read = (e: ReturnType<typeof emit>) => JSON.parse(fileOf(e, 'arkzen/generated/ext.json')!.content!)
-  assert.deepEqual(read(emit(META + PROJECT() + POPUP)), { slug: 'case', name: 'Case', version: '1.0.0', zipName: 'case', browsers: ['chrome'], zip: true, sourcesZip: false, apiBase: null })
+  assert.deepEqual(read(emit(META + PROJECT() + POPUP)), { slug: 'case', name: 'Case', version: '1.0.0', zipName: 'case', browsers: ['chrome'], zip: true, sourcesZip: false, apiBase: null, realtime: null })
   const e = emit(META + PROJECT() + POPUP + `/* @arkzen:ext:export\nbrowsers: [chrome, firefox]\nsources_zip: true\nname_suffix: -x\n*/\n`)
-  assert.deepEqual(read(e), { slug: 'case', name: 'Case', version: '1.0.0', zipName: 'case-x', browsers: ['chrome', 'firefox'], zip: true, sourcesZip: true, apiBase: null })
+  assert.deepEqual(read(e), { slug: 'case', name: 'Case', version: '1.0.0', zipName: 'case-x', browsers: ['chrome', 'firefox'], zip: true, sourcesZip: true, apiBase: null, realtime: null })
 })
 
 test('writeEmit: replaces ext-scripts too and refuses to wipe one it did not write', () => {
@@ -629,6 +623,176 @@ test('ext-lite: UI surfaces and content scripts pick the module the same way', (
   const script = (body: string) => fileOf(emit(META + PROJECT() + CONTENT('s', 'matches: ["<all_urls>"]\nmode: script', body)), 'entrypoints/s.content/index.ts')!.content!
   assert.match(script(`ext.menus.on('a', () => {})`), /runtime\/ext-lite'/)
   assert.match(script(`ext.messages.send('a')`), /runtime\/ext'/)
+})
+
+
+// ══════════════ Phase 6: locales, rules, alarms, omnibox, oauth2, realtime ══════════════
+
+const LOCALE = (code: string, messages: string) => `/* @arkzen:ext:locale:${code}\nmessages:\n${messages}*/\n`
+const MSG = (key: string, text: string, extra = '') => `  ${key}:\n    message: ${text}\n${extra}`
+const RULES = (body: string) => `/* @arkzen:ext:rules\nrulesets:\n${body}*/\n`
+const readJson = (e: ReturnType<typeof emit>, p: string) => JSON.parse(fileOf(e, p)!.content!)
+
+test('locale: each locale becomes _locales/<code>/messages.json and the manifest names the default', () => {
+  const e = emit(META + PROJECT('default_locale: en\n') + POPUP +
+    LOCALE('en', MSG('extName', 'Focus Guard', '    description: Name of the extension\n') + MSG('greet', 'Hello $USER$', '    placeholders:\n      user:\n        content: $1\n        example: Ada\n')) +
+    LOCALE('pt_BR', MSG('extName', 'Guarda de Foco')))
+  assert.equal(e.manifest.default_locale, 'en')
+  assert.deepEqual(readJson(e, 'public/_locales/en/messages.json'), {
+    extName: { message: 'Focus Guard', description: 'Name of the extension' },
+    greet: { message: 'Hello $USER$', placeholders: { user: { content: '$1', example: 'Ada' } } },
+  })
+  assert.deepEqual(readJson(e, 'public/_locales/pt_BR/messages.json'), { extName: { message: 'Guarda de Foco' } })
+  assert.ok(!e.warnings.some(w => w.includes('default_locale')))
+})
+
+test('locale: default_locale is required, must match a locale, and is dropped without locales', () => {
+  assert.throws(() => emit(META + PROJECT() + POPUP + LOCALE('en', MSG('a', 'A'))), /needs default_locale/)
+  assert.throws(() => emit(META + PROJECT('default_locale: fr\n') + POPUP + LOCALE('en', MSG('a', 'A'))), /default_locale "fr" has no @arkzen:ext:locale:fr/)
+  const none = emit(META + PROJECT('default_locale: en\n') + POPUP)
+  assert.equal(none.manifest.default_locale, undefined)
+  assert.ok(none.warnings.some(w => w.includes('default_locale was left out')))
+})
+
+test('locale: bad message keys and messages are rejected, case-only duplicates warn', () => {
+  const loc = (messages: string) => emit(META + PROJECT('default_locale: en\n') + POPUP + LOCALE('en', messages))
+  assert.throws(() => loc(MSG('bad-key', 'x')), /message key "bad-key" is not valid/)
+  assert.throws(() => loc('  a:\n    description: no text\n'), /message "a" needs a message/)
+  assert.throws(() => loc(MSG('a', 'A', '    placeholders: nope\n')), /placeholders must be a mapping/)
+  const dup = loc(MSG('Title', 'A') + MSG('title', 'B'))
+  assert.ok(dup.warnings.some(w => w.includes('differ only in case')))
+  assert.doesNotThrow(() => loc(MSG('"@@ok_Key9"', 'fine')))   // @ is allowed in a message name, and has to be quoted in YAML
+})
+
+test('locale: __MSG_key__ in a page title is resolved, in a popup or side panel title it is kept for the browser', () => {
+  const e = emit(META + PROJECT('name: __MSG_extName__\ndefault_locale: en\n').replace('name: Case\nname: __MSG_extName__', 'name: __MSG_extName__') + POPUP + SIDEPANEL('title: __MSG_panel__\n') +
+    page('home', 'title: __MSG_missing__') + LOCALE('en', MSG('extName', 'Focus Guard') + MSG('panel', 'My panel')))
+  assert.equal(e.manifest.name, '__MSG_extName__', 'the manifest keeps the placeholder, the browser resolves it')
+  // the popup and side panel <title> becomes action.default_title / sidebar_action.default_title, which the browser localizes
+  assert.match(fileOf(e, 'entrypoints/popup/index.html')!.content!, /<title>__MSG_extName__<\/title>/)
+  assert.match(fileOf(e, 'entrypoints/sidepanel/index.html')!.content!, /<title>__MSG_panel__<\/title>/)
+  // a page <title> is shown as written, so it gets the default locale text
+  const pages = emit(META + PROJECT('default_locale: en\n') + POPUP + page('home', 'title: __MSG_panel__') + page('other', 'title: __MSG_missing__') + LOCALE('en', MSG('panel', 'My panel')))
+  assert.match(fileOf(pages, 'entrypoints/home/index.html')!.content!, /<title>My panel<\/title>/)
+  assert.match(fileOf(pages, 'entrypoints/other/index.html')!.content!, /<title>__MSG_missing__<\/title>/, 'an unknown key stays as written')
+})
+
+test('rules: rule sets become public/rules/<id>.json, rule_resources and the permission', () => {
+  const e = emit(META + PROJECT('permissions: [storage]\n') + POPUP + RULES(`  - id: block-ads
+    rules:
+      - id: 1
+        priority: 2
+        action: { type: block }
+        condition: { urlFilter: "||ads.example.test^", resourceTypes: [script, image] }
+  - id: upgrade
+    enabled: false
+    rules:
+      - id: 1
+        action: { type: upgradeScheme }
+        condition: { requestDomains: [example.test], resourceTypes: [main_frame] }
+`))
+  assert.deepEqual(e.manifest.declarative_net_request, { rule_resources: [
+    { id: 'block-ads', enabled: true, path: 'rules/block-ads.json' },
+    { id: 'upgrade', enabled: false, path: 'rules/upgrade.json' },
+  ] })
+  assert.deepEqual(e.manifest.permissions, ['storage', 'declarativeNetRequest'])
+  assert.deepEqual(readJson(e, 'public/rules/block-ads.json'), [{ id: 1, priority: 2, action: { type: 'block' }, condition: { urlFilter: '||ads.example.test^', resourceTypes: ['script', 'image'] } }])
+  assert.equal(readJson(e, 'public/rules/upgrade.json')[0].action.type, 'upgradeScheme')
+  assert.deepEqual(emit(META + PROJECT('permissions: [declarativeNetRequest]\n') + POPUP + RULES('  - id: a\n    rules: []\n')).manifest.permissions, ['declarativeNetRequest'], 'not duplicated')
+  assert.deepEqual(readJson(emit(META + PROJECT() + POPUP + RULES('  - id: a\n    rules: []\n')), 'public/rules/a.json'), [], 'an empty rule set is fine')
+})
+
+test('rules: each Chrome rule requirement is checked at export time', () => {
+  const rule = (body: string) => emit(META + PROJECT() + POPUP + RULES(`  - id: set\n    rules:\n${body}`))
+  const ok = '      - id: 1\n        action: { type: block }\n        condition: { urlFilter: x }\n'
+  assert.doesNotThrow(() => rule(ok))
+  assert.throws(() => rule(ok.replace('id: 1', 'id: 0')), /needs id: \(a whole number from 1\)/)
+  assert.throws(() => rule(ok + ok), /duplicate rule id 1/)
+  assert.throws(() => rule(ok.replace('id: 1\n', 'id: 1\n        priority: 0\n')), /priority must be a whole number from 1/)
+  assert.throws(() => rule(ok.replace('block', 'explode')), /action.type must be one of/)
+  assert.throws(() => rule(ok.replace('{ urlFilter: x }', '{}')), /needs a condition/)
+  assert.throws(() => rule(ok.replace('block', 'redirect')), /redirect rule needs action.redirect/)
+  assert.throws(() => rule(ok.replace('block', 'modifyHeaders')), /modifyHeaders rule needs action.requestHeaders or action.responseHeaders/)
+  assert.throws(() => emit(META + PROJECT() + POPUP + RULES(`  - id: _reserved\n    rules: []\n`)), /may use letters, digits/)
+  assert.throws(() => emit(META + PROJECT() + POPUP + RULES(`  - id: has space\n    rules: []\n`)), /may use letters, digits/)
+})
+
+test('rules: redirect and modifyHeaders warn without host permissions, block does not', () => {
+  const redirect = `      - id: 1\n        action: { type: redirect, redirect: { url: "https://example.test/" } }\n        condition: { urlFilter: x }\n`
+  const block = `      - id: 1\n        action: { type: block }\n        condition: { urlFilter: x }\n`
+  const warns = (project: string, rule: string) => emit(META + PROJECT(project) + POPUP + RULES(`  - id: s\n    rules:\n${rule}`)).warnings.some(w => w.includes('host permission'))
+  assert.equal(warns('', redirect), true)
+  assert.equal(warns('host_permissions: ["https://*/*"]\n', redirect), false)
+  assert.equal(warns('permissions: [declarativeNetRequestWithHostAccess]\n', redirect), false)
+  assert.equal(warns('', block), false)
+})
+
+test('alarms: the alarms permission is added when the code uses ext.alarms or the alarms API', () => {
+  assert.deepEqual(emit(META + PROJECT() + POPUP + BACKGROUND(`ext.alarms.on('tick', () => {})`)).manifest.permissions, ['alarms'])
+  assert.deepEqual(emit(META + PROJECT() + POPUP + BACKGROUND(`browser.alarms.create('a', { delayInMinutes: 1 })`)).manifest.permissions, ['alarms'])
+  assert.equal(emit(META + PROJECT() + POPUP + BACKGROUND(`console.log('no alarms here')`)).manifest.permissions, undefined)
+  assert.deepEqual(emit(META + PROJECT('permissions: [alarms, storage]\n') + POPUP + BACKGROUND(`ext.alarms.on('t', () => {})`)).manifest.permissions, ['alarms', 'storage'])
+})
+
+test('runtime tiers: commands and menus get ext-lite, alarms and omnibox get ext-plus, the rest gets the full ext', () => {
+  const bg = (code: string) => fileOf(emit(META + PROJECT() + POPUP + BACKGROUND(code)), 'entrypoints/background.ts')!.content!
+  assert.match(bg(`ext.commands.on('a', () => {})\next.menus.on('m', () => {})`), /import \{ ext \} from '@\/arkzen\/runtime\/ext-lite'/)
+  const plus = bg(`ext.alarms.on('a', () => {})\next.omnibox.on('entered', () => {})\next.commands.on('c', () => {})`)
+  assert.match(plus, /import \{ ext \} from '@\/arkzen\/runtime\/ext-plus'/)
+  assert.doesNotMatch(plus, /runtime\/ext-lite|runtime\/ext'/)
+  assert.match(bg(`ext.alarms.on('a', () => {})\next.api.get('/x')`), /runtime\/ext'/)
+  // generated helpers always come from the light module, whatever tier `ext` is
+  const mixed = fileOf(emit(META + PROJECT() + POPUP + `/* @arkzen:ext:menus\n- id: m\n  title: M\n*/\n` + BACKGROUND(`ext.alarms.on('a', () => {})`)), 'entrypoints/background.ts')!.content!
+  assert.match(mixed, /import \{ registerMenus \} from '@\/arkzen\/runtime\/ext-lite'\nimport \{ ext \} from '@\/arkzen\/runtime\/ext-plus'\n/)
+  const ui = (body: string) => fileOf(emit(META + PROJECT() + `/* @arkzen:ext:popup */\n${body}\n/* @arkzen:ext:popup:end */\n`), 'entrypoints/popup/Popup.tsx')!.content!
+  assert.match(ui(`export default function P() { ext.alarms.get('a'); return <main/> }`), /^import \{ ext \} from '@\/arkzen\/runtime\/ext-plus'/)
+})
+
+test('omnibox: the code needs an omnibox_keyword in the project, and gets a warning without one', () => {
+  const warn = (project: string) => emit(META + PROJECT(project) + POPUP + BACKGROUND(`ext.omnibox.on('entered', () => {})`)).warnings.some(w => w.includes('omnibox_keyword'))
+  assert.equal(warn(''), true)
+  assert.equal(warn('omnibox_keyword: fg\n'), false)
+})
+
+test('oauth2: the manifest key and the identity permission, invalid settings rejected', () => {
+  const e = emit(META + PROJECT('oauth2:\n  client_id: abc.apps.googleusercontent.com\n  scopes: [email, profile]\n') + POPUP)
+  assert.deepEqual(e.manifest.oauth2, { client_id: 'abc.apps.googleusercontent.com', scopes: ['email', 'profile'] })
+  assert.deepEqual(e.manifest.permissions, ['identity'])
+  assert.deepEqual(emit(META + PROJECT('oauth2:\n  client_id: abc\n') + POPUP).manifest.oauth2, { client_id: 'abc', scopes: [] })
+  assert.throws(() => emit(META + PROJECT('oauth2:\n  scopes: [email]\n') + POPUP), /oauth2 needs client_id/)
+  assert.throws(() => emit(META + PROJECT('oauth2:\n  client_id: abc\n  scopes: email\n') + POPUP), /oauth2 needs client_id/)
+  assert.ok(emit(META + PROJECT('identity:\n  client_id: abc\n') + POPUP).warnings.some(w => w.includes('identity is not used')))
+})
+
+test('realtime: settings come from api.realtime, or from the api base, and only when it is used', () => {
+  const ws = `export default function P() { const { isConnected } = useWebSocket({ channel: 'x' }); return <main>{String(isConnected)}</main> }`
+  const popup = `/* @arkzen:ext:popup */\nimport { useWebSocket } from '@/arkzen/core/hooks/useWebSocket'\n${ws}\n/* @arkzen:ext:popup:end */\n`
+  assert.equal(emit(META + PROJECT('api:\n  base_url: https://api.example.com\n') + POPUP).realtime, null, 'not used, not configured')
+
+  const derived = emit(META + PROJECT('api:\n  base_url: https://api.example.com\n') + popup)
+  assert.deepEqual(derived.realtime, { host: 'api.example.com', port: '8080', scheme: 'wss', key: 'arkzen' })
+  assert.ok(derived.warnings.some(w => w.includes('api.realtime.key is not set')))
+  assert.deepEqual(emit(META + PROJECT('api:\n  base_url: http://localhost:8000\n') + popup).realtime, { host: 'localhost', port: '8080', scheme: 'ws', key: 'arkzen' })
+
+  const explicit = emit(META + PROJECT('api:\n  base_url: https://api.example.com\n  realtime:\n    host: rt.example.com\n    port: 443\n    scheme: wss\n    key: pluff-key\n') + popup)
+  assert.deepEqual(explicit.realtime, { host: 'rt.example.com', port: '443', scheme: 'wss', key: 'pluff-key' })
+  assert.ok(!explicit.warnings.some(w => w.includes('useWebSocket')))
+  assert.deepEqual(JSON.parse(fileOf(explicit, 'arkzen/generated/ext.json')!.content!).realtime, explicit.realtime)
+
+  const configuredOnly = emit(META + PROJECT('api:\n  base_url: https://a.example\n  realtime:\n    key: k\n') + POPUP)
+  assert.deepEqual(configuredOnly.realtime, { host: 'a.example', port: '8080', scheme: 'wss', key: 'k' })
+  assert.ok(emit(META + PROJECT() + popup).warnings.some(w => w.includes('assumed to be on localhost')))
+})
+
+test('realtime: bad settings are rejected, and a WebSocket in the background warns', () => {
+  const rt = (body: string) => emit(META + PROJECT('api:\n  base_url: https://a.example\n  realtime:\n' + body) + POPUP)
+  assert.throws(() => rt('    scheme: http\n'), /scheme must be ws or wss/)
+  assert.throws(() => rt('    port: abc\n'), /port must be a port number/)
+  assert.throws(() => rt('    port: 70000\n'), /port must be a port number/)
+  assert.throws(() => rt('    port: 65536\n'), /port must be a port number/)
+  assert.doesNotThrow(() => rt('    port: 65535\n'))
+  assert.throws(() => rt('    key: ""\n'), /key must be a non-empty string/)
+  assert.ok(emit(META + PROJECT() + POPUP + BACKGROUND(`const ws = new WebSocket('wss://x.example')`)).warnings.some(w => w.includes('service worker is stopped when idle')))
 })
 
 test('emitExtension: needs ext blocks', () => {

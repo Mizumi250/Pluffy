@@ -4,8 +4,15 @@ import { useEffect, useMemo, useState } from 'react'
 import type React from 'react'
 import { motion } from 'framer-motion'
 import { CheckCircle, ChevronDown, Copy, ExternalLink, Layers, Search, Terminal } from 'lucide-react'
-
-type Filter = 'All' | string
+import {
+  activeBackendLabel,
+  frontendTarget,
+  matchesHubFilters,
+  startModesOf,
+  TARGET_KIND_LABELS,
+  TARGET_KIND_OPTIONS,
+  targetKindsOf,
+} from '../../../shared/arkzen/hub/filters.js'
 
 interface TatemonoEntry {
   name: string
@@ -15,6 +22,8 @@ interface TatemonoEntry {
   lastUpdated: string
   frontend?: string[]
   backend?: string[]
+  targetKinds?: string[]
+  startModes?: string[]
 }
 
 interface RegistryData {
@@ -114,6 +123,7 @@ function ActiveStackRows({ registry }: { registry: RegistryData | null }) {
 
 function TatemonoCard({ tatemono, index }: { tatemono: TatemonoEntry; index: number }) {
   const routePath = `/${tatemono.name}`
+  const startModes = startModesOf(tatemono)
 
   return (
     <motion.article
@@ -147,6 +157,16 @@ function TatemonoCard({ tatemono, index }: { tatemono: TatemonoEntry; index: num
             </div>
           </div>
         ))}
+        <div>
+          <p className="mb-1.5 text-[9px] font-semibold uppercase tracking-[0.18em] text-neutral-400">Targets</p>
+          <div className="flex flex-wrap gap-1.5">
+            {targetKindsOf(tatemono).map(kind => <Pill key={kind}>{TARGET_KIND_LABELS[kind] ?? kind}</Pill>)}
+          </div>
+        </div>
+        <p className="text-[10px] text-neutral-500">
+          <span className="font-semibold text-neutral-700">start.js:</span>{' '}
+          {startModes.length ? startModes.join(' · ') : 'not supported'}
+        </p>
       </div>
 
       <div className="mt-6 flex items-center gap-2 border-t border-neutral-100 pt-4">
@@ -164,7 +184,9 @@ function TatemonoCard({ tatemono, index }: { tatemono: TatemonoEntry; index: num
 export default function ArkzenHub() {
   const [registry, setRegistry] = useState<RegistryData | null>(null)
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('All')
+  const [targetFilter, setTargetFilter] = useState(frontendTarget('Next.js'))
+  const [frontendFilter, setFrontendFilter] = useState('all')
+  const [backendFilter, setBackendFilter] = useState('active')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -187,16 +209,24 @@ export default function ArkzenHub() {
   }, [])
 
   const modules = registry?.modules ?? []
-  const frameworks = useMemo(() => Array.from(new Set(modules.flatMap(module => [...(module.frontend ?? []), ...(module.backend ?? [])]))).sort(), [modules])
+  const targetModules = useMemo(() => modules.filter(module => matchesHubFilters(module, { target: targetFilter })), [modules, targetFilter])
+  const frameworks = useMemo(() => Array.from(new Set(targetModules.flatMap(module => module.frontend ?? [])))
+    .filter(framework => targetFilter === 'all' || frontendTarget(framework) === targetFilter)
+    .sort(), [targetModules, targetFilter])
+  const backends = useMemo(() => Array.from(new Set(targetModules.flatMap(module => module.backend ?? []))).sort(), [targetModules])
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase()
-    return modules.filter(module => {
+    return targetModules.filter(module => {
       const names = [...(module.frontend ?? []), ...(module.backend ?? [])]
       const matchesQuery = !normalized || [module.name, ...names].some(value => value.toLowerCase().includes(normalized))
-      const matchesFilter = filter === 'All' || names.includes(filter)
-      return matchesQuery && matchesFilter
+      return matchesQuery && matchesHubFilters(module, {
+        target: targetFilter,
+        frontend: frontendFilter,
+        backend: backendFilter,
+        activeBackend: registry?.activeBackend,
+      })
     })
-  }, [filter, modules, query])
+  }, [backendFilter, frontendFilter, query, registry?.activeBackend, targetFilter, targetModules])
 
   const active = modules.filter(module => module.status === 'active').length
   const frontendCount = new Set(modules.flatMap(module => module.frontend ?? [])).size
@@ -224,22 +254,27 @@ export default function ArkzenHub() {
           <ActiveStackRows registry={registry} />
         </div>
 
-        <div className="mt-12 flex flex-col gap-3 border-b border-neutral-200 pb-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="mt-12 grid gap-3 border-b border-neutral-200 pb-5 lg:grid-cols-[minmax(240px,1fr)_repeat(3,minmax(150px,200px))]">
           <div className="relative w-full lg:max-w-md">
             <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-neutral-400" size={16} />
             <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search Tatemono or framework" className="h-12 w-full rounded-2xl border border-neutral-200 bg-white pl-11 pr-4 text-sm outline-none transition placeholder:text-neutral-400 focus:border-neutral-950 focus:ring-4 focus:ring-neutral-950/5" />
           </div>
-          <div className="relative">
-            <select value={filter} onChange={event => setFilter(event.target.value)} className="h-12 w-full appearance-none rounded-2xl border border-neutral-200 bg-white pl-4 pr-11 text-sm font-medium outline-none focus:border-neutral-950 sm:w-56">
-              <option value="All">All frameworks</option>
-              {frameworks.map(framework => <option key={framework} value={framework}>{framework}</option>)}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-neutral-500" size={15} />
-          </div>
+          <FilterSelect ariaLabel="Filter by target" value={targetFilter} onChange={value => { setTargetFilter(value); setFrontendFilter('all') }}>
+            {TARGET_KIND_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </FilterSelect>
+          <FilterSelect ariaLabel="Filter by frontend framework" value={frontendFilter} onChange={setFrontendFilter}>
+            <option value="all">Any framework</option>
+            {frameworks.map(framework => <option key={framework} value={framework}>{framework}</option>)}
+          </FilterSelect>
+          <FilterSelect ariaLabel="Filter by backend" value={backendFilter} onChange={setBackendFilter}>
+            <option value="active">Active backend ({activeBackendLabel(registry?.activeBackend) ?? 'unknown'})</option>
+            <option value="all">Any backend</option>
+            {backends.map(backend => <option key={backend} value={backend}>{backend}</option>)}
+          </FilterSelect>
         </div>
 
         <div className="mb-5 mt-8 flex items-center justify-between">
-          <h2 className="text-sm font-semibold tracking-[-0.02em]">All Tatemono <span className="ml-1 text-neutral-400">{filtered.length}</span></h2>
+          <h2 className="text-sm font-semibold tracking-[-0.02em]">{targetFilter === 'all' ? 'All Tatemono' : `${TARGET_KIND_LABELS[targetFilter] ?? targetFilter} Tatemono`} <span className="ml-1 text-neutral-400">{filtered.length}</span></h2>
           <div className="hidden items-center gap-2 text-[10px] text-neutral-400 sm:flex"><Layers size={12} /> Live registry</div>
         </div>
 
@@ -251,5 +286,21 @@ export default function ArkzenHub() {
           : <div className="rounded-[26px] border border-dashed border-neutral-300 bg-white/50 py-20 text-center"><Terminal className="mx-auto mb-4 text-neutral-300" size={22} /><p className="text-sm font-medium">No matching Tatemono</p><p className="mt-1 text-xs text-neutral-400">Try another name or framework.</p></div>}
       </section>
     </main>
+  )
+}
+
+function FilterSelect({ ariaLabel, value, onChange, children }: {
+  ariaLabel: string
+  value: string
+  onChange: (value: string) => void
+  children: React.ReactNode
+}) {
+  return (
+    <div className="relative">
+      <select aria-label={ariaLabel} value={value} onChange={event => onChange(event.target.value)} className="h-12 w-full appearance-none rounded-2xl border border-neutral-200 bg-white pl-4 pr-11 text-sm font-medium outline-none focus:border-neutral-950">
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-neutral-500" size={15} />
+    </div>
   )
 }

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — EpGalleryModal
 // Source: @arkzen:components (ethan-pool)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:00.343Z
+// Generated: 2026-12-02T05:41:28.878Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

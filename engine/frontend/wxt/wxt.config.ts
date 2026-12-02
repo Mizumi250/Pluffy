@@ -29,13 +29,20 @@ function readJson(file: string): Record<string, unknown> {
 // arkzen/generated/ext.json is written by the emitter (build settings of the tatemono)
 const settings = reference ? {} : readJson('arkzen/generated/ext.json')
 
+/** One value of the realtime settings as a Vite define string, or 'undefined' when there are none. */
+function realtimeDefine(key: 'host' | 'port' | 'scheme' | 'key'): string {
+  const realtime = settings.realtime
+  const value = realtime && typeof realtime === 'object' ? (realtime as Record<string, unknown>)[key] : undefined
+  return typeof value === 'string' ? JSON.stringify(value) : 'undefined'
+}
+
 /** The manifest data for one browser. Chrome gets it as written. */
 function manifestFor(browser: string): Record<string, unknown> {
   const data = readJson(manifestFile)
   if (browser !== 'firefox') return data
 
-  // Firefox warns about keys it does not know: minimum_chrome_version, and commands[].global (a Chrome feature).
-  const { minimum_chrome_version: _chromeOnly, ...rest } = data
+  // Firefox warns about keys it does not know: minimum_chrome_version, oauth2 (chrome.identity.getAuthToken) and commands[].global.
+  const { minimum_chrome_version: _chromeOnly, oauth2: _oauth2, ...rest } = data
   const commands = rest.commands
   if (commands && typeof commands === 'object') {
     rest.commands = Object.fromEntries(Object.entries(commands as Record<string, Record<string, unknown>>).map(([id, command]) => {
@@ -72,6 +79,12 @@ export default defineConfig({
       __ARKZEN_EXT__: JSON.stringify(
         typeof settings.slug === 'string' ? { slug: settings.slug, apiBase: typeof settings.apiBase === 'string' ? settings.apiBase : null } : null,
       ),
+      // The shared useWebSocket hook reads these (a browser has no process.env). Without realtime settings they are
+      // undefined, which makes the hook fall back to its own defaults.
+      'process.env.NEXT_PUBLIC_REVERB_HOST':    realtimeDefine('host'),
+      'process.env.NEXT_PUBLIC_REVERB_PORT':    realtimeDefine('port'),
+      'process.env.NEXT_PUBLIC_REVERB_SCHEME':  realtimeDefine('scheme'),
+      'process.env.NEXT_PUBLIC_REVERB_APP_KEY': realtimeDefine('key'),
     },
   }),
 })

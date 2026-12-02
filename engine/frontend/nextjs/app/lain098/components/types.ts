@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — lain098
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:17.764Z
+// Generated: 2026-12-02T05:41:49.815Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

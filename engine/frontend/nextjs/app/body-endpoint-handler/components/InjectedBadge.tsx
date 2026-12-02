@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — InjectedBadge
 // Source: @arkzen:components (body-endpoint-handler)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:52:52.861Z
+// Generated: 2026-12-02T05:41:21.428Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

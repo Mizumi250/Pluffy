@@ -12,12 +12,12 @@
 // The output for tatemonos/ext-tab-notes must stay identical to reference/ext-tab-notes/.
 //
 // Emits: ext:project, ext:popup, ext:sidepanel, ext:background, ext:page, ext:content, ext:script,
-// ext:commands, ext:menus and ext:export (Chrome and Firefox, Manifest V3). With backend blocks it also writes the
-// API base URL into the build and adds the host permission for it.
-// ext:rules and ext:locale are reported in `warnings` and not emitted yet.
+// ext:commands, ext:menus, ext:rules, ext:locale and ext:export (Chrome and Firefox, Manifest V3). With backend blocks
+// it also writes the API base URL into the build and adds the host permission for it.
+// Locales go to public/_locales/<code>/messages.json, rule sets to public/rules/<id>.json.
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import type { ParsedTatemono, ArkzenExt, ArkzenExtNamedCodeBlock } from '../types'
+import type { ParsedTatemono, ArkzenExtNamedCodeBlock } from '../types'
 import type { ExtMenuItem } from '../runtime/ext-lite'
 
 export interface EmittedFile {
@@ -38,6 +38,7 @@ export interface ExtEmit {
   zip:        boolean
   sourcesZip: boolean              // also zip the sources (Firefox reviewers ask for them)
   apiBase:    string | null        // backend base URL the build talks to (ext.api, ext.auth)
+  realtime:   { host: string; port: string; scheme: string; key: string } | null   // WebSocket server for useWebSocket
   warnings:   string[]
 }
 
@@ -63,17 +64,25 @@ const WXT_ENTRY_NAMES = new Set([
   'sidepanel', 'side-panel', 'background', 'content', 'content-script', 'content-scripts',
 ])
 
-// Blocks the parser reads but this version does not emit yet.
-const NOT_EMITTED: Array<[key: keyof ArkzenExt, tag: string, phase: string]> = [
-  ['rules',     '@arkzen:ext:rules',       'Phase 6'],
-]
-const NOT_EMITTED_LISTS: Array<[key: 'locales', tag: string, phase: string]> = [
-  ['locales',  '@arkzen:ext:locale',  'Phase 6'],
-]
+// What a declarativeNetRequest rule may do (Chrome and Firefox).
+const DNR_ACTIONS = ['block', 'redirect', 'allow', 'upgradeScheme', 'modifyHeaders', 'allowAllRequests']
+const MESSAGE_KEY = /^[A-Za-z0-9_@]+$/
 
 // ── small text helpers ────────────────────────────────────────────────
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/**
+ * A title such as __MSG_extName__ is resolved by the browser in the manifest, but a static <title> would show it
+ * literally. Replaces it with the text of the default locale when the message exists.
+ * Used for pages only: the popup and side panel <title> is copied into the manifest (action.default_title,
+ * sidebar_action.default_title), where the browser localizes the placeholder itself.
+ */
+function resolveMessage(text: string, messages: Record<string, unknown>): string {
+  const m = /^__MSG_([A-Za-z0-9_@]+)__$/.exec(text)
+  const entry = m ? messages[m[1] as string] : undefined
+  return isObj(entry) && typeof entry.message === 'string' ? entry.message : text
+}
 
 /** assets/icon.png, ./icon.png and icon.png all mean tatemonos/<name>/assets/icon.png */
 const assetRel = (rel: string) => rel.replace(/^(?:\.\/)?\/?(?:assets\/)?/, '').replace(/\\/g, '/')
@@ -108,14 +117,21 @@ export function usesExt(code: string): boolean {
   return /(^|[^.\w$])ext\./.test(code)
 }
 
-/** Parts of `ext` that need the full runtime (React, zustand, the auth store). commands and menus do not. */
-function needsFullExt(code: string): boolean {
-  return [...code.matchAll(/(?:^|[^.\w$])ext\.(\w+)/g)].some(m => m[1] !== 'commands' && m[1] !== 'menus')
+/**
+ * The smallest runtime module that has every part of `ext` the code uses:
+ *   ext-lite  commands, menus                      (browser API only)
+ *   ext-plus  + alarms, omnibox                    (browser API only)
+ *   ext       + api, auth, storage, messages       (React, zustand, the auth store)
+ */
+type ExtModule = 'ext-lite' | 'ext-plus' | 'ext'
+function extModule(code: string): ExtModule {
+  const used = [...code.matchAll(/(?:^|[^.\w$])ext\.(\w+)/g)].map(m => m[1] as string)
+  if (used.some(n => n !== 'commands' && n !== 'menus' && n !== 'alarms' && n !== 'omnibox')) return 'ext'
+  return used.some(n => n === 'alarms' || n === 'omnibox') ? 'ext-plus' : 'ext-lite'
 }
 
-/** The import line for `ext`: the light module when the code only handles commands and menus. */
 function extImport(code: string): string {
-  return `import { ext } from '@/arkzen/runtime/${needsFullExt(code) ? 'ext' : 'ext-lite'}'`
+  return `import { ext } from '@/arkzen/runtime/${extModule(code)}'`
 }
 
 /** `ext` works without an import. Adds it when the code uses it and does not import its own `ext`. */
@@ -241,15 +257,15 @@ function backgroundTs(body: string, type: string, gen: BackgroundGen = { names: 
   // only handles commands and menus, so a plain background does not carry React and the auth store.
   const names = [...gen.names]
   const wantsExt = !imports.some(i => /\bext\b/.test(i)) && usesExt(rest)
-  const fullExt  = wantsExt && needsFullExt(rest)
-  if (wantsExt && !fullExt) names.unshift('ext')
+  const tier     = wantsExt ? extModule(rest) : null
+  if (tier === 'ext-lite') names.unshift('ext')
 
   const generated = gen.calls.length ? indent(gen.calls.join('\n'), 4) : ''
   const author    = rest.trim() ? indent(rest.trim(), 4) : ''
   return [
     `import { defineBackground } from 'wxt/utils/define-background'`,
     ...(names.length ? [`import { ${names.join(', ')} } from '@/arkzen/runtime/ext-lite'`] : []),
-    ...(fullExt ? [`import { ext } from '@/arkzen/runtime/ext'`] : []),
+    ...(tier === 'ext-plus' || tier === 'ext' ? [`import { ext } from '@/arkzen/runtime/${tier}'`] : []),
     ...imports,
     '',
     'export default defineBackground({',
@@ -525,6 +541,130 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string;
     if (!hosts.includes(`${apiOrigin}/*`)) hosts.push(`${apiOrigin}/*`)
     manifest.host_permissions = hosts
   }
+  const usesCode = (pattern: RegExp) => codeBodies.some(b => b !== undefined && pattern.test(b))
+  if (usesCode(/\bext\.alarms\b|\b(?:browser|chrome)\.alarms\b/) && !permissions.includes('alarms')) {
+    permissions.push('alarms')
+    manifest.permissions = permissions
+  }
+
+  // oauth2 is the manifest key of chrome.identity.getAuthToken (Google sign-in for the extension itself)
+  if (project.oauth2 !== undefined) {
+    const oauth2 = project.oauth2
+    if (!isObj(oauth2) || typeof oauth2.client_id !== 'string' || oauth2.client_id.trim() === '' ||
+        (oauth2.scopes !== undefined && !(Array.isArray(oauth2.scopes) && oauth2.scopes.every(s => typeof s === 'string')))) {
+      throw new ExtEmitError('@arkzen:ext:project oauth2 needs client_id: and, optionally, scopes: (a list of strings).')
+    }
+    manifest.oauth2 = { client_id: oauth2.client_id, scopes: oauth2.scopes ?? [] }
+    if (!permissions.includes('identity')) { permissions.push('identity'); manifest.permissions = permissions }
+  }
+
+  // ── locales ─────────────────────────────────
+  // Each @arkzen:ext:locale:<code> becomes _locales/<code>/messages.json, and the manifest names the default one.
+  const defaultMessages: Obj = {}
+  if (ext.locales.length) {
+    const defaultLocale = typeof project.default_locale === 'string' ? project.default_locale : undefined
+    if (!defaultLocale) throw new ExtEmitError('@arkzen:ext:project needs default_locale: when @arkzen:ext:locale blocks exist.')
+    if (!ext.locales.some(l => l.name === defaultLocale)) {
+      throw new ExtEmitError(`@arkzen:ext:project default_locale "${defaultLocale}" has no @arkzen:ext:locale:${defaultLocale} block.`)
+    }
+    manifest.default_locale = defaultLocale
+    for (const locale of ext.locales) {
+      const messages = isObj(locale.data) && isObj(locale.data.messages) ? locale.data.messages : {}
+      const lowered  = new Map<string, string>()
+      for (const [key, entry] of Object.entries(messages)) {
+        if (!MESSAGE_KEY.test(key)) throw new ExtEmitError(`@arkzen:ext:locale:${locale.name} message key "${key}" is not valid. Use letters, digits, _ and @ only.`)
+        if (!isObj(entry) || typeof entry.message !== 'string') throw new ExtEmitError(`@arkzen:ext:locale:${locale.name} message "${key}" needs a message: text.`)
+        if (entry.placeholders !== undefined && !isObj(entry.placeholders)) throw new ExtEmitError(`@arkzen:ext:locale:${locale.name} message "${key}": placeholders must be a mapping.`)
+        const clash = lowered.get(key.toLowerCase())
+        if (clash) warnings.push(`@arkzen:ext:locale:${locale.name}: "${clash}" and "${key}" differ only in case. Browsers treat message names as case-insensitive.`)
+        lowered.set(key.toLowerCase(), key)
+      }
+      if (locale.name === defaultLocale) Object.assign(defaultMessages, messages)
+      files.push({ path: `public/_locales/${locale.name}/messages.json`, content: JSON.stringify(messages, null, 2) + '\n' })
+    }
+  } else if (project.default_locale !== undefined) {
+    warnings.push('default_locale was left out of the manifest because there is no @arkzen:ext:locale block (Chrome rejects default_locale without a _locales folder).')
+  }
+
+  // ── rules ───────────────────────────────────
+  // Each rule set becomes public/rules/<id>.json and one entry of declarative_net_request.rule_resources.
+  if (ext.rules) {
+    const rulesets = isObj(ext.rules.data) && Array.isArray(ext.rules.data.rulesets) ? ext.rules.data.rulesets : []
+    const resources: Obj[] = []
+    let needsHostAccess = false
+    for (const set of rulesets) {
+      if (!isObj(set) || typeof set.id !== 'string') continue
+      const label = `@arkzen:ext:rules ruleset "${set.id}"`
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(set.id)) throw new ExtEmitError(`${label}: the id may use letters, digits, - and _, and must start with a letter or digit.`)
+      const rules = Array.isArray(set.rules) ? set.rules : []
+      const seen = new Set<number>()
+      rules.forEach((rule, i) => {
+        const at = `${label} rule ${i + 1}`
+        if (!isObj(rule)) throw new ExtEmitError(`${at} must be a mapping.`)
+        if (!Number.isInteger(rule.id) || (rule.id as number) < 1) throw new ExtEmitError(`${at} needs id: (a whole number from 1).`)
+        if (seen.has(rule.id as number)) throw new ExtEmitError(`${at}: duplicate rule id ${rule.id}.`)
+        seen.add(rule.id as number)
+        if (rule.priority !== undefined && (!Number.isInteger(rule.priority) || (rule.priority as number) < 1)) throw new ExtEmitError(`${at}: priority must be a whole number from 1.`)
+        if (!isObj(rule.action) || typeof rule.action.type !== 'string' || !DNR_ACTIONS.includes(rule.action.type)) {
+          throw new ExtEmitError(`${at}: action.type must be one of ${DNR_ACTIONS.join(', ')}.`)
+        }
+        if (!isObj(rule.condition) || Object.keys(rule.condition).length === 0) throw new ExtEmitError(`${at} needs a condition: (for example urlFilter).`)
+        if (rule.action.type === 'redirect' && !isObj(rule.action.redirect)) throw new ExtEmitError(`${at}: a redirect rule needs action.redirect.`)
+        if (rule.action.type === 'modifyHeaders' && !Array.isArray(rule.action.requestHeaders) && !Array.isArray(rule.action.responseHeaders)) {
+          throw new ExtEmitError(`${at}: a modifyHeaders rule needs action.requestHeaders or action.responseHeaders.`)
+        }
+        if (rule.action.type === 'redirect' || rule.action.type === 'modifyHeaders') needsHostAccess = true
+      })
+      files.push({ path: `public/rules/${set.id}.json`, content: JSON.stringify(rules, null, 2) + '\n' })
+      resources.push({ id: set.id, enabled: set.enabled !== false, path: `rules/${set.id}.json` })
+    }
+    if (resources.length) {
+      manifest.declarative_net_request = { rule_resources: resources }
+      if (!permissions.includes('declarativeNetRequest')) { permissions.push('declarativeNetRequest'); manifest.permissions = permissions }
+      const hasHosts = Array.isArray(manifest.host_permissions) && (manifest.host_permissions as unknown[]).length > 0
+      if (needsHostAccess && !hasHosts && !permissions.includes('declarativeNetRequestWithHostAccess')) {
+        warnings.push('@arkzen:ext:rules has redirect or modifyHeaders rules, which only apply to sites the extension has host permission for. Add host_permissions in @arkzen:ext:project.')
+      }
+    }
+  }
+
+  // ── realtime ────────────────────────────────
+  // useWebSocket (the shared hook) connects to ws(s)://host:port/app/<key>. It reads process.env.NEXT_PUBLIC_REVERB_*,
+  // which wxt.config.ts defines from these values.
+  let realtime: ExtEmit['realtime'] = null
+  const usesRealtime = usesCode(/useWebSocket/)
+  const rtSettings   = isObj(apiSettings.realtime) ? apiSettings.realtime : undefined
+  if (rtSettings) {
+    if (rtSettings.scheme !== undefined && rtSettings.scheme !== 'ws' && rtSettings.scheme !== 'wss') throw new ExtEmitError('@arkzen:ext:project api.realtime.scheme must be ws or wss.')
+    if (rtSettings.port !== undefined && !(/^[1-9][0-9]{0,4}$/.test(String(rtSettings.port)) && Number(rtSettings.port) <= 65535)) {
+      throw new ExtEmitError('@arkzen:ext:project api.realtime.port must be a port number (1 to 65535).')
+    }
+    for (const k of ['host', 'key']) {
+      if (rtSettings[k] !== undefined && text(rtSettings[k]) === undefined) throw new ExtEmitError(`@arkzen:ext:project api.realtime.${k} must be a non-empty string.`)
+    }
+  }
+  if (usesRealtime || rtSettings) {
+    const secure = apiBase ? new URL(apiBase).protocol === 'https:' : false
+    realtime = {
+      host:   text(rtSettings?.host) ?? (apiBase ? new URL(apiBase).hostname : 'localhost'),
+      port:   String(rtSettings?.port ?? 8080),
+      scheme: text(rtSettings?.scheme) ?? (secure ? 'wss' : 'ws'),
+      key:    text(rtSettings?.key) ?? 'arkzen',
+    }
+    if (usesRealtime && text(rtSettings?.key) === undefined) {
+      warnings.push(`The code uses useWebSocket but api.realtime.key is not set in @arkzen:ext:project, so the key "${realtime.key}" is used. Set it to the backend's REVERB_APP_KEY.`)
+    }
+    if (usesRealtime && !rtSettings && !apiBase) {
+      warnings.push('The code uses useWebSocket but there is no API base URL or api.realtime.host, so the realtime server is assumed to be on localhost.')
+    }
+  }
+  if (ext.background && /useWebSocket|new\s+WebSocket/.test(ext.background.raw)) {
+    warnings.push('@arkzen:ext:background opens a WebSocket. A Manifest V3 service worker is stopped when idle, so the connection will not stay open. Use realtime in a popup, side panel or page.')
+  }
+  if (usesCode(/\bext\.omnibox\b/) && typeof project.omnibox_keyword !== 'string') {
+    warnings.push('The code uses ext.omnibox but @arkzen:ext:project has no omnibox_keyword, so the browser will never send it input.')
+  }
+
   if (!apiBase && codeBodies.some(b => b !== undefined && /\bext\.(auth|api)\b|arkzenFetch|useQuery|useMutation/.test(b))) {
     warnings.push('The code calls the backend (ext.api, ext.auth, useQuery, ...) but no API base URL is set. Set api.base_url in @arkzen:ext:project, or pass --api-url when exporting.')
   }
@@ -634,7 +774,7 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string;
     }
     usedDirs.set(dir, page.name)
 
-    const title = typeof page.header.title === 'string' ? page.header.title : page.name
+    const title = resolveMessage(typeof page.header.title === 'string' ? page.header.title : page.name, defaultMessages)
     const meta  = role === 'options' && page.header.open_in_tab === true ? '    <meta name="manifest.open_in_tab" content="true" />\n' : ''
     files.push(...surfaceFiles(dir, 'Page', title, page.raw, { meta, scripts }))
 
@@ -669,19 +809,12 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string;
   // ext:script:<name> is written to ext-scripts/<name>.ts and imported as '@ext/<name>' (alias in wxt.config.ts)
   for (const script of ext.scripts) files.push({ path: `ext-scripts/${script.name}.ts`, content: `${withExtImport(script.raw)}\n` })
 
-  // ── what is not emitted yet ─────────────────
-  for (const [key, tag, phase] of NOT_EMITTED) {
-    if (ext[key]) warnings.push(`${tag} is not emitted yet (${phase})`)
+  if (project.identity !== undefined) {
+    warnings.push('@arkzen:ext:project identity is not used. Use oauth2: { client_id, scopes } for chrome.identity.getAuthToken.')
   }
-  for (const [key, tag, phase] of NOT_EMITTED_LISTS) {
-    if (ext[key].length) warnings.push(`${tag} is not emitted yet (${phase})`)
-  }
-  if (project.default_locale !== undefined) {
-    warnings.push('default_locale was left out of the manifest because @arkzen:ext:locale is not emitted yet (Chrome rejects default_locale without a _locales folder)')
-  }
-  for (const key of ['identity', 'oauth2']) {
-    if (project[key] !== undefined) warnings.push(`@arkzen:ext:project ${key} is not emitted yet (Phase 6)`)
-  }
+
+  // the manifest keeps __MSG_...__ for the browser to resolve. Messages to people (summary, INSTALL.md) show the text.
+  const displayName = resolveMessage(name, defaultMessages)
 
   // manifest_extra is merged last, so it can override anything above
   if (isObj(project.manifest_extra)) deepMerge(manifest, project.manifest_extra)
@@ -724,10 +857,10 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string;
   files.push(
     { path: 'arkzen/generated/manifest.json', content: JSON.stringify(manifest, null, 2) + '\n' },
     ...(firefoxManifest ? [{ path: 'arkzen/generated/manifest.firefox.json', content: JSON.stringify(firefoxManifest, null, 2) + '\n' }] : []),
-    { path: 'arkzen/generated/ext.json',      content: JSON.stringify({ slug, name, version, zipName, browsers, zip, sourcesZip, apiBase: apiBase ?? null }, null, 2) + '\n' },
+    { path: 'arkzen/generated/ext.json',      content: JSON.stringify({ slug, name: displayName, version, zipName, browsers, zip, sourcesZip, apiBase: apiBase ?? null, realtime }, null, 2) + '\n' },
   )
 
-  return { slug, name, version, files, manifest, firefoxManifest, zipName, browsers, zip, sourcesZip, apiBase: apiBase ?? null, warnings }
+  return { slug, name: displayName, version, files, manifest, firefoxManifest, zipName, browsers, zip, sourcesZip, apiBase: apiBase ?? null, realtime, warnings }
 }
 
 // ── writing ───────────────────────────────────────────────────────────

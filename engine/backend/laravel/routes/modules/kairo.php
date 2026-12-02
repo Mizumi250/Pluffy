@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — kairo
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:12.500245Z
+// Generated: 2026-12-02T05:41:44.753071Z
 // Resources: Chip
 // Custom controllers: 
 // ============================================================

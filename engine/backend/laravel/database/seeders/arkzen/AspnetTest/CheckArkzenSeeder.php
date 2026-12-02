@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — CheckArkzenSeeder
 // Tatemono: aspnet-test  |  Connection: aspnet_test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:52:51.428681Z
+// Generated: 2026-12-02T05:41:18.394546Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\AspnetTest;

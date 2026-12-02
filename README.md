@@ -28,7 +28,7 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 - **Games:** Godot 4, Unity and Unreal Engine 5 projects generated from dedicated game DSLs
 - **Backend:** Laravel (PHP), Express (TypeScript), FastAPI (Python), Spring Boot (Java), ASP.NET Core (C#), Go, or Rust
 - **Database:** SQLite (a file per tatemono) or PostgreSQL (a database per tatemono)
-- **BrowserExtension:** in progress...phase 6
+- **BrowserExtension:** in progress...phase 7
 - **TUI/CLI:** in progress...phase 4.5
 - **Packages:** in progress...phase 8
 - **OS:** in progress...phase 3

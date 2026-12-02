@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — jo-payroll/payslip
 // Layout: app | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:53:10.630Z
+// Generated: 2026-12-02T05:41:41.855Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

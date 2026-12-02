@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — MessageController
 // Tatemono: broadcast-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-30T05:52:55.495745Z
+// Generated: 2026-12-02T05:41:25.509007Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\BroadcastTest;

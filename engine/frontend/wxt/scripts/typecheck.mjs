@@ -1,8 +1,11 @@
 // Type-checks the stack: sync the shared parser, generate WXT's types, run tsc.
 //
 // `wxt prepare` needs at least one entrypoint, and entrypoints/ only exists after an export (it is generated and
-// gitignored). So types are generated from the committed reference extension, which is always there.
+// gitignored). When an extension has been emitted, its types are generated (that includes the typed message names of
+// its _locales, so a typo in browser.i18n.getMessage('...') is a compile error). On a fresh checkout there is no
+// emitted extension, so the committed reference extension is used, which is always there.
 import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,6 +21,8 @@ function run(label, args, env = {}) {
 }
 
 run('sync',        [bin('tsx', 'dist', 'cli.mjs'), 'arkzen/sync.ts'])
-run('wxt prepare', [bin('wxt', 'bin', 'wxt.mjs'), 'prepare'], { ARKZEN_EXT_REFERENCE: 'ext-tab-notes' })
+const emitted = existsSync(resolve(root, 'entrypoints'))
+run('wxt prepare', [bin('wxt', 'bin', 'wxt.mjs'), 'prepare'], emitted ? {} : { ARKZEN_EXT_REFERENCE: 'ext-tab-notes' })
+console.log(`  types from the ${emitted ? 'emitted extension' : 'reference extension'}`)
 run('tsc',         [bin('typescript', 'bin', 'tsc'), '--noEmit'])
 console.log('  ✓ typecheck passed')
