@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "7e057503-9c8f-4a40-9ad3-81597d50b7de"
+      }
+    },
+    "android": {
+      "package": "com.mizumi.pluffy"
+    }
+  }
+}
