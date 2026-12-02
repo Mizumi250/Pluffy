@@ -1,6 +1,6 @@
 # Pluffy Frontend Extension Plan (non-React web, native mobile, native desktop)
 
-Status: plan only. Nothing in this document has been implemented. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the three existing plans (`PLUFFY_EXTENSION_PLAN.md`, `PLUFFY_PACKAGE_PLAN.md`, `PLUFFY_TERMINAL_PLAN.md`), `FUTURE_PLANS.md`, the DSL catalog, and checked framework versions on npm.
+Status: plan only. Nothing in this document has been implemented. Revised 2026-12-02 (see section 1A). Originally written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the three existing plans (`PLUFFY_EXTENSION_PLAN.md`, `PLUFFY_PACKAGE_PLAN.md`, `PLUFFY_TERMINAL_PLAN.md`), `FUTURE_PLANS.md`, the DSL catalog, and checked framework versions on npm.
 
 This is NOT a phase of `FUTURE_PLANS.md` yet. It widens what the existing `web`, `app` and `desktop` categories can produce. It is separate from Phase 6 (Operating System).
 
@@ -23,6 +23,26 @@ Today every UI Pluffy generates is React written in TypeScript: 5 web stacks, 3 
 7. **Standalone toolchains.** Each new stack uses its own tools and its own dependencies. Nothing borrows packages from another stack.
 
 Not chosen, with reasons, in section 11.
+
+---
+
+## 1A. Revision 2026-12-02 (this supersedes conflicting text below)
+
+Mizumi asked whether to replace or add. Decision: ADD. The React stacks stay, because the AI training data, guardrails, Tauri wrapper and every existing tatemono depend on them.
+
+Changes from the 2026-11-25 draft:
+
+1. **Priority order for web.** `vue`, then Vue with Inertia (`vue-inertia`, for the Laravel monolith), then `svelte`, then `angular`, then `nuxt` and `sveltekit`. `html` is cheap and can go any time. `solid` is last and may be served through Astro islands instead of its own stack (Astro integrations for Vue, Svelte and Solid exist from knowledge, not checked here).
+2. **Angular moves up.** A developer search (AI Mode summary, 2026-12-02, percentages unsourced) puts Angular and Vue about tied behind React, with Angular dominant in enterprise hiring. It stays behind Vue and Svelte because it needs the newest Node and has no React counterpart in Pluffy.
+3. **Flutter is added to scope** (`engine/native/flutter`, Dart). The same search puts it level with React Native in cross-platform share. It reaches mobile, desktop and web from one codebase. It is a separate toolchain, so it follows the same generate-only pattern as the other native targets.
+4. **Kotlin Multiplatform and Compose Multiplatform are added to scope** (`engine/native/kmp`). It was "not chosen" before because Mizumi asked for actual native. It stays an option behind Android Kotlin: build `android` first, then decide between `kmp` and the separate Swift generators.
+5. **C# desktop is added to scope.** Avalonia (C#, Windows, macOS, Linux) after Compose Desktop. It fits because Pluffy already has an ASP.NET backend. WPF and WinUI are Windows only and stay out. Java UI (Swing, JavaFX) and Qt (C++) stay out.
+6. **Swift (iOS, macOS) is held until a Mac is available** to run the verify step.
+7. **Placeholder folders.** `engine/frontend/{vue,nuxt,svelte,sveltekit,angular,solid,html}` and `engine/native/{common,android,ios,flutter,kmp,compose-desktop,macos}` exist as README-only placeholders in local commit 78283b3e. Not pushed. Mizumi has not confirmed keeping them. No folder yet for `vue-inertia` or `avalonia`.
+8. **Export changes landed after the original draft** (commit 2d92fab9). Every new web stack must follow them: read `BACKEND_URL` in its proxy or rewrite config, take part in `.env.production` generation, and keep the database file and secrets on re-export. Tauri `frontendDist` must follow the active web stack or desktop export breaks for non-React stacks.
+9. **Unread items still block the second stack.** Check `lib/cache.ts`, `lib/dsl-style-emitter.ts`, `export-docker.js` and `export-openapi.js` assumptions before building anything after `vue`.
+
+Source caveat: the search result is a popularity summary. Use it for ordering only, not as proof of ease of generation.
 
 ---
 
@@ -140,10 +160,11 @@ Each new web stack has its own `node_modules`, installed and pruned like the oth
 | `svelte` | Svelte 5 + Vite | `react-vite` | static SPA |
 | `sveltekit` | SvelteKit | `nextjs` | SSR |
 | `angular` | Angular | none | SPA |
-| `solid` | SolidJS + Vite | `react-vite` | static SPA |
+| `solid` | SolidJS + Vite (last, may go through Astro islands) | `react-vite` | static SPA |
 | `html` | plain HTML, CSS, JS, no framework | none | static pages |
+| `vue-inertia` | Vue with Inertia for the Laravel monolith | `react-inertia` | monolith |
 
-Possible candidate, not decided: Inertia with Vue or Svelte for the Laravel monolith (`react-inertia` is React only). The Inertia project supports those adapters from knowledge; not checked.
+`vue-inertia` is now in scope (revision 1A). Inertia Vue adapter details were not checked. Svelte Inertia is optional after it.
 
 ### 5.2 DSL design: copy the Lynx precedent, but without field explosion
 
@@ -233,7 +254,9 @@ onMounted(async () => {
 | Target | Language | UI toolkit | Build tool | Runs on |
 |---|---|---|---|---|
 | `android` | Kotlin | Jetpack Compose | Gradle | Android |
-| `ios` | Swift | SwiftUI | Xcode (`xcodebuild`) | iOS |
+| `ios` | Swift | SwiftUI | Xcode (`xcodebuild`) | iOS (held until a Mac is available) |
+| `flutter` | Dart | Flutter | `flutter build` | Android, iOS, desktop, web (added in revision 1A) |
+| `kmp` | Kotlin | Compose Multiplatform | Gradle | Android, iOS, desktop (added in revision 1A, decide after `android`) |
 
 Java is not a UI language here. Compose is Kotlin only. Java and the old View system are excluded (section 11). Java stays in Pluffy as a backend language.
 
@@ -298,6 +321,7 @@ fun IndexScreen(api: Api) {
 |---|---|---|---|---|
 | `compose-desktop` | Kotlin | Compose for Desktop (JVM) | Windows, macOS, Linux | `android` |
 | `macos` | Swift | SwiftUI (macOS) | macOS | `ios` |
+| `avalonia` | C# | Avalonia | Windows, macOS, Linux | none (added in revision 1A, after `compose-desktop`) |
 
 Honest note on `compose-desktop`: Compose draws its own widgets with Skia (from knowledge). It is native code with no web view and no Electron, but it does not use each OS's own widget set. This decision gives all three desktop OSes from Kotlin that Part B already needs. A Windows-only WinUI or a Linux GTK or Qt stack is not added (section 11). Mizumi should confirm this tradeoff (section 12).
 
@@ -364,24 +388,27 @@ Honest note on `compose-desktop`: Compose draws its own widgets with Skia (from 
 
 ## 10. Work order (order only, everything above is in scope)
 
-1. Register the new block families in the parser, validator, types, scaffold and VS Code, in the same pass as `ext`, `pkg` and `term`. Done when a tatemono with `web:page:vue:*` blocks parses with zero errors in all existing stacks and existing tatemonos parse exactly as before.
-2. `vue` stack (Vite), with framework equivalents of hooks and auth. Closest to `react-vite`, so it proves the model. Done when `vue-notes` runs against the Laravel and Express backends.
-3. `svelte`, then `solid`, then `html`.
-4. `nuxt` and `sveltekit` (SSR stacks), then `angular`.
-5. Tauri `frontendDist` follows the active web stack.
-6. `android` generator (Kotlin and Compose). Gradle is the most testable native toolchain on Linux and Windows.
-7. `compose-desktop`, reusing the Kotlin blocks from step 6.
-8. `ios` and `macos` generators, each only once a Mac is available to run the verify step.
-9. Tooling and docs: scaffold templates, menus, VS Code, guideline Part, catalog, README, run guide, `FUTURE_PLANS.md`, AI training data.
+1. Register the new block families in the parser, validator, types, scaffold and VS Code, in the same pass as `ext`, `pkg` and `term`. Done when a tatemono with `web:page:vue:*` blocks parses with zero errors in all existing stacks and existing tatemonos parse exactly as before. Start from the CURRENT `parser.ts`.
+2. Check the unread items from revision 1A point 9.
+3. `vue` stack (Vite), with framework equivalents of hooks and auth, `BACKEND_URL` proxy, and export integration. Done when `vue-notes` runs against the Laravel and Express backends and exports with `.env.production`.
+4. `vue-inertia`, then `svelte`, then `html`.
+5. `angular`, then `nuxt` and `sveltekit`, then `solid` (or Astro islands).
+6. Tauri `frontendDist` follows the active web stack.
+7. `android` generator (Kotlin and Compose).
+8. `compose-desktop`, reusing the Kotlin blocks from step 7.
+9. Decide `kmp` versus Swift. Then `flutter`.
+10. `avalonia` (C#).
+11. `ios` and `macos` generators, only once a Mac is available.
+12. Tooling and docs: scaffold templates, menus, VS Code, guideline Part, catalog, README, run guide, `FUTURE_PLANS.md`, AI training data.
 
 ---
 
 ## 11. Out of scope and not chosen
 
-- Flutter and Dart: a separate ecosystem with its own language. Not in Pluffy today.
-- Kotlin Multiplatform and Compose Multiplatform as one stack for Android and iOS: not chosen because Mizumi asked for actual native. Revisit if the Swift generator proves too costly.
+- Flutter and Dart: moved into scope by revision 1A.
+- Kotlin Multiplatform and Compose Multiplatform: moved into scope by revision 1A, decided after `android`.
 - Java UI (Android Views, Swing, JavaFX): Compose is Kotlin only, and Views are the older system. Java stays a backend language.
-- .NET MAUI, WinUI, WPF, Avalonia, Qt, GTK: each adds a toolkit and a verification path. Windows and Linux are covered by Compose Desktop for now.
+- .NET MAUI, WinUI, WPF, Qt, GTK: each adds a toolkit and a verification path. Avalonia (C#) is in scope by revision 1A. Windows and Linux are otherwise covered by Compose Desktop.
 - Preact: React compatible, so existing React blocks mostly apply. Not checked.
 - Qwik, htmx, Lit as separate stacks: not checked, or not a full app framework. `html` covers framework-free pages.
 - Translating existing React tatemonos to other frameworks automatically.
@@ -429,3 +456,35 @@ Paste this into the new Claude session along with the repo URL:
 > Read `PLUFFY_FRONTEND_EXTEND_PLAN.md`, `PLUFFY_EXTENSION_PLAN.md`, `PLUFFY_PACKAGE_PLAN.md` and `PLUFFY_TERMINAL_PLAN.md`, then read the CURRENT `engine/shared/arkzen/engine-core/parser.ts` (`validateDslTags`, `validatePages`, `parseTatemono`, the Lynx parse functions and the frame list), `engine/frontend/lynx/arkzen/types/index.ts` and `shared-sync.ts`. Do work order step 1 only: register the new web framework, Kotlin and Swift block families so tatemonos containing them parse with zero errors in every stack and existing tatemonos are unchanged. Show complete files, not diffs.
 
 Constraints Mizumi has stated for this work: direct and decisive answers instead of option lists, complete file outputs instead of snippets or diffs, no unsolicited feature suggestions, read the actual source files before suggesting fixes, no em dashes. Mizumi wants the full scope listed, not split into versions, and wants the native targets to be actual native, not React.
+
+
+Web
+
+Next.js, React Vite, TanStack Start, Astro and React Inertia are already in Pluffy. Keep all five.
+Add Vue 3 (Vite). It's the top non-React framework and the first one to build.
+Add Vue with Inertia. It's the Laravel monolith version, like react-inertia but for Vue.
+Add Nuxt. It's the Vue counterpart of Next.
+Add Svelte 5 (Vite). Developers love it and it's cheap once Vue is done.
+Add SvelteKit. It's the Svelte counterpart of Next.
+Add Angular. It's tied with Vue for second place and dominates enterprise hiring.
+Cut Solid. It's too new and too small.
+Cut plain html. It's not a framework people look for.
+
+Mobile
+
+Expo, React Native and Lynx are already in Pluffy. Keep all three.
+Add Flutter (Dart). It's level with React Native in market share.
+Add Android native (Kotlin and Jetpack Compose). This is the official modern Android way.
+Add iOS native (Swift and SwiftUI), later. It's the official modern iOS way, but it needs a Mac to check the output.
+Cut Kotlin Multiplatform for now. It overlaps with Android Kotlin and Flutter, and we can revisit it after Android works.
+
+Desktop
+
+Tauri and Electron are already in Pluffy. Keep both, and make Tauri follow whichever web stack is active.
+Add Flutter Desktop. It comes almost free with the Flutter work.
+Add Compose Desktop (Kotlin). It comes almost free with the Android work.
+Add macOS native (Swift and SwiftUI), later. It comes with iOS and needs a Mac.
+Cut Avalonia (C#). I suggested it earlier, but it isn't famous enough to pass your filter.
+Cut Qt, Java Swing, JavaFX and WPF. They aren't what people build with today.
+
+Order to build: Vue, then Vue Inertia, Svelte, Angular, Nuxt, SvelteKit. Then Android Kotlin, Compose Desktop, Flutter. Swift comes last, when you have a Mac.
