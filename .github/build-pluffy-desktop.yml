@@ -1,0 +1,44 @@
+
+name: Build Pluffy Desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        working-directory: gui
+        run: npm ci
+
+      - name: Build Pluffy Desktop
+        working-directory: gui
+        run: npm run dist
+
+      - name: Upload desktop build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pluffy-Desktop-Windows-x64
+          path: gui/dist/
+          if-no-files-found: error
+          retention-days: 7
