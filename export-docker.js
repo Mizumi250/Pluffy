@@ -522,8 +522,11 @@ ${volumeLines}
 
 function deployEnv(ctx, withSecrets) {
   const n = names(ctx)
-  const secret = withSecrets ? crypto.randomBytes(24).toString('hex') : ''
-  const dbPass = withSecrets ? crypto.randomBytes(18).toString('hex') : ''
+  // A re-export keeps the secrets of the previous deploy.env. The database password is stored inside the
+  // existing Postgres volume and APP_KEY signs existing sessions, so new random ones would lock you out.
+  const kept = (key, make) => (withSecrets && ctx.prevDeployEnv?.match(new RegExp(`^${key}=(.+)$`, 'm'))?.[1]?.trim()) || make()
+  const secret = withSecrets ? kept('ARKZEN_ENGINE_SECRET', () => crypto.randomBytes(24).toString('hex')) : ''
+  const dbPass = withSecrets ? kept('DB_PASSWORD', () => crypto.randomBytes(18).toString('hex')) : ''
   const lines = [
     '# Settings for docker compose. Use it with:',
     '#   docker compose --env-file deploy.env up -d --build',
@@ -542,12 +545,12 @@ function deployEnv(ctx, withSecrets) {
     `ARKZEN_ENGINE_SECRET=${secret}`,
   ]
   if (ctx.isPg) lines.push('', '# --- PostgreSQL ---', 'DB_USERNAME=postgres', `DB_PASSWORD=${dbPass}`, `POSTGRES_VERSION=${ctx.pgVersion || '16'}`)
-  if (n.backend.php) lines.push('', '# Laravel app key (created for you). Keep it: changing it logs every user out.', `APP_KEY=${withSecrets ? 'base64:' + crypto.randomBytes(32).toString('base64') : ''}`)
+  if (n.backend.php) lines.push('', '# Laravel app key (created for you). Keep it: changing it logs every user out.', `APP_KEY=${withSecrets ? kept('APP_KEY', () => 'base64:' + crypto.randomBytes(32).toString('base64')) : ''}`)
   if (ctx.hasBackend && ctx.hasRealtime) {
     lines.push('', '# --- Realtime (websockets) ---',
       '# Only change these when you use a domain with HTTPS: REALTIME_HOST=yourdomain.com REALTIME_PORT=443 REALTIME_SCHEME=wss',
       '# They are baked into the website at build time, so run "up -d --build" again after changing them.',
-      'REALTIME_HOST=localhost', 'REALTIME_PORT=8080', 'REALTIME_SCHEME=ws', 'REVERB_APP_KEY=arkzen-key', `REVERB_APP_SECRET=${withSecrets ? crypto.randomBytes(16).toString('hex') : ''}`)
+      'REALTIME_HOST=localhost', 'REALTIME_PORT=8080', 'REALTIME_SCHEME=ws', 'REVERB_APP_KEY=arkzen-key', `REVERB_APP_SECRET=${withSecrets ? kept('REVERB_APP_SECRET', () => crypto.randomBytes(16).toString('hex')) : ''}`)
   }
   lines.push('', '# --- Email: "log" writes mails to the log. Use "smtp" and add MAIL_HOST/PORT/USERNAME/PASSWORD for real mail ---', 'MAIL_MAILER=log', 'MAIL_FROM_ADDRESS=hello@example.com')
   return lines.join('\n') + '\n'
@@ -816,10 +819,12 @@ ${fence('bash', ['rsync -av --exclude node_modules --exclude vendor --exclude .v
 ${dbLine || 'No backend in this export, so no database.'}
 
 ${ctx.hasBackend ? `### Step 4 — Start the backend
+First switch the backend to its production settings. The export wrote them to \`${n.inertia ? '' : 'backend/'}.env.production\` (debug off, production mode, your own secrets). Open it, set the public address, then copy it over the dev file:
+${fence('bash', [`cd ${n.inertia ? '.' : 'backend'}`, 'cp .env.production .env'])}
 ${fence('bash', mb.run)}
 It listens on port ${n.backend.port}.${mb.queue && ctx.hasJobs ? `\nBackground jobs need a **second** process, in the same folder:\n${fence('bash', mb.queue)}` : ''}${mb.rt && ctx.hasRealtime ? `\nRealtime needs a **third** process:\n${fence('bash', mb.rt)}` : ''}
 ` : ''}${mf ? `### Step ${S.front} — Build and start the website
-${fence('bash', mf.run)}
+${ctx.hasBackend && !n.inertia && mf.staticDir == null ? `If the website and the backend run on different machines, tell the website where the backend is **before you build**: set \`BACKEND_URL\` (see \`frontend/.env.production.example\`).\n` : ''}${fence('bash', mf.run)}
 ${mf.staticDir ? `Serve the folder \`${mf.staticDir}\` with Caddy (next step).` : 'It listens on port 3001.'}
 ` : ''}### Step ${S.proxy} — Make it one public website (HTTPS)
 Create \`/etc/caddy/Caddyfile\` and replace \`yourdomain.com\`:

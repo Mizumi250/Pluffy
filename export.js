@@ -30,6 +30,8 @@
 
 import { execSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
+import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { supportsDocker, dockerRejectionMessage, writeDockerFiles, writeDeployGuide } from './export-docker.js'
@@ -503,6 +505,63 @@ if (isNative)  console.log(`  Mode:     React Native (frontend only, no backend)
 if (noBackend) console.log(`  Mode:     Frontend only (--backend=none)`)
 if (isTauri)    console.log(`  Mode:     Tauri desktop — React+Vite renderer`)
 if (isElectron) console.log(`  Mode:     Electron desktop — React+Vite renderer`)
+
+// ─────────────────────────────────────────────
+// KEEP WHAT A PREVIOUS EXPORT ALREADY HOLDS
+//
+// Exporting again rebuilds the project folder from scratch, which used to throw away the
+// previous export's database file (all its data) and its .env (so the app key and the
+// secrets changed on every export). Both are saved before the clean-up and put back after.
+// ─────────────────────────────────────────────
+
+const KEPT_DIR = path.join(os.tmpdir(), `pluff-export-keep-${process.pid}-${Date.now()}`)
+const keptDbs = []        // [{ rel: 'database/arkzen/<name>.sqlite', tmp }]
+let prevEnv = ''
+let prevDeployEnv = ''   // deploy.env of a previous Docker export: its passwords belong to the existing volumes
+if (fs.existsSync(PROJECT_DIR)) {
+  try { prevDeployEnv = fs.readFileSync(path.join(PROJECT_DIR, 'deploy.env'), 'utf-8') } catch { /* none */ }
+  for (const base of [path.join(PROJECT_DIR, 'backend'), PROJECT_DIR]) {
+    if (!prevEnv && fs.existsSync(path.join(base, '.env'))) {
+      try { prevEnv = fs.readFileSync(path.join(base, '.env'), 'utf-8') } catch { /* unreadable: new secrets are made */ }
+    }
+    for (const dir of ['database/arkzen', 'storage/databases']) {
+      const file = path.join(base, dir, `${tatName}.sqlite`)
+      if (keptDbs.some(k => k.rel === `${dir}/${tatName}.sqlite`)) continue
+      try {
+        if (!fs.existsSync(file) || fs.statSync(file).size === 0) continue
+        const tmp = path.join(KEPT_DIR, `${keptDbs.length}.sqlite`)
+        fs.mkdirSync(KEPT_DIR, { recursive: true })
+        fs.copyFileSync(file, tmp)
+        keptDbs.push({ rel: `${dir}/${tatName}.sqlite`, tmp })
+      } catch (e) { warn(`Could not save the existing database ${file}: ${e.message}`) }
+    }
+  }
+  if (keptDbs.length) success(`Existing database kept (${keptDbs.map(k => k.rel).join(', ')})`)
+}
+
+// Secrets. A previous export keeps its own (changing the app key logs every user out and
+// makes encrypted data unreadable). A first export gets fresh random ones, never a shared default.
+const prevValue = (key) => (prevEnv.match(new RegExp(`^${key}=(.*)$`, 'm'))?.[1] ?? '').trim().replace(/^["']|["']$/g, '')
+const DEFAULT_SECRETS = new Set(['', 'arkzen-engine-secret', 'arkzen-secret', 'pluff-secret'])
+const ENGINE_SECRET   = DEFAULT_SECRETS.has(prevValue('ARKZEN_ENGINE_SECRET')) ? crypto.randomBytes(24).toString('hex') : prevValue('ARKZEN_ENGINE_SECRET')
+const REALTIME_SECRET = DEFAULT_SECRETS.has(prevValue('REVERB_APP_SECRET')) ? crypto.randomBytes(16).toString('hex') : prevValue('REVERB_APP_SECRET')
+const APP_KEY         = /^base64:.{40,}$/.test(prevValue('APP_KEY')) ? prevValue('APP_KEY') : 'base64:' + crypto.randomBytes(32).toString('base64')
+
+// Set (or add) KEY=value in env text.
+function setEnv(text, key, value) {
+  const line = `${key}=${value}`
+  const re = new RegExp(`^#?[ \t]*${key}=.*$`, 'm')
+  if (re.test(text)) return text.replace(re, () => line)
+  return text.replace(/\s*$/, '\n') + line + '\n'
+}
+// Add KEY=value to a file unless the file already sets KEY.
+function appendEnvFile(file, key, value, comment) {
+  let text = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : ''
+  if (new RegExp(`^${key}=`, 'm').test(text)) return
+  if (text && !text.endsWith('\n')) text += '\n'
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, text + (comment ? `# ${comment}\n` : '') + `${key}=${value}\n`)
+}
 
 // ─────────────────────────────────────────────
 // CLEAN OUTPUT DIRECTORY
@@ -1056,7 +1115,12 @@ if (!isNative && hasBackend && isPg) {
 
   fs.mkdirSync(destDbDir, { recursive: true })
 
-  if (fs.existsSync(engSqlite) && fs.statSync(engSqlite).size > 0) {
+  const kept = keptDbs.find(k => k.rel === `${databaseRelativeDir.replace(/\\/g, '/')}/${tatName}.sqlite`)
+  if (kept) {
+    // The database of the previous export wins over the engine's development copy: it holds your data.
+    fs.copyFileSync(kept.tmp, destSqlite)
+    success(`${databaseRelativeDir}/${tatName}.sqlite kept from the previous export (your data is untouched; new tables are added by the migration step)`)
+  } else if (fs.existsSync(engSqlite) && fs.statSync(engSqlite).size > 0) {
     fs.copyFileSync(engSqlite, destSqlite)
     success(`${databaseRelativeDir}/${tatName}.sqlite copied (pre-built, already migrated)`)
   } else {
@@ -1283,24 +1347,25 @@ if (!isNative && hasBackend) {
     env = [
       `PORT=${backendPort}`,
       `APP_URL=http://localhost:${backendPort}`,
+      `ARKZEN_ENGINE_SECRET=${ENGINE_SECRET}`,
       `ARKZEN_DB_DRIVER=${isPg ? 'pgsql' : 'sqlite'}`,
       `ARKZEN_DB_PREFIX=${tatSnake}`,
       'QUEUE_CONNECTION=database',
       hasRealtime ? 'REVERB_PORT=8081' : '',
       hasRealtime ? 'REVERB_APP_KEY=arkzen-key' : '',
-      hasRealtime ? 'REVERB_APP_SECRET=arkzen-secret' : '',
+      hasRealtime ? `REVERB_APP_SECRET=${REALTIME_SECRET}` : '',
     ].filter(Boolean).join('\n') + '\n'
   } else if (isFastapi) {
     env = [
       `PORT=${backendPort}`,
       `APP_URL=http://localhost:${backendPort}`,
-      'ARKZEN_ENGINE_SECRET=arkzen-engine-secret',
+      `ARKZEN_ENGINE_SECRET=${ENGINE_SECRET}`,
       `ARKZEN_DB_DRIVER=${isPg ? 'pgsql' : 'sqlite'}`,
       `ARKZEN_DB_PREFIX=${engineEnvValue('ARKZEN_DB_PREFIX', 'pluff')}`,
       'QUEUE_CONNECTION=database',
       hasRealtime ? 'REVERB_PORT=8080' : '',
       hasRealtime ? 'REVERB_APP_KEY=pluff-key' : '',
-      hasRealtime ? 'REVERB_APP_SECRET=pluff-secret' : '',
+      hasRealtime ? `REVERB_APP_SECRET=${REALTIME_SECRET}` : '',
       ...(isPg ? [
         `DB_HOST=${engineEnvValue('DB_HOST', '127.0.0.1')}`,
         `DB_PORT=${engineEnvValue('DB_PORT', '5432')}`,
@@ -1313,7 +1378,7 @@ if (!isNative && hasBackend) {
     env = [
       `PORT=${backendPort}`,
       `APP_URL=http://localhost:${backendPort}`,
-      'ARKZEN_ENGINE_SECRET=arkzen-engine-secret',
+      `ARKZEN_ENGINE_SECRET=${ENGINE_SECRET}`,
       `ARKZEN_DB_DRIVER=${isPg ? 'pgsql' : 'sqlite'}`,
       `ARKZEN_DB_PREFIX=${engineEnvValue('ARKZEN_DB_PREFIX', 'pluff')}`,
       'QUEUE_CONNECTION=database',
@@ -1329,7 +1394,7 @@ if (!isNative && hasBackend) {
   } else if (isAspnet) {
     env = [
       `ASPNETCORE_URLS=http://0.0.0.0:${backendPort}`,
-      'ARKZEN_ENGINE_SECRET=arkzen-engine-secret',
+      `ARKZEN_ENGINE_SECRET=${ENGINE_SECRET}`,
       `ARKZEN_DB_DRIVER=${isPg ? 'pgsql' : 'sqlite'}`,
       `ARKZEN_DB_PREFIX=${engineEnvValue('ARKZEN_DB_PREFIX', 'pluff')}`,
       ...(isPg ? [
@@ -1343,13 +1408,13 @@ if (!isNative && hasBackend) {
   } else if (isGo) {
     env = [
       `PORT=${backendPort}`,
-      'ARKZEN_ENGINE_SECRET=arkzen-engine-secret',
+      `ARKZEN_ENGINE_SECRET=${ENGINE_SECRET}`,
       'PLUFF_STORAGE_DIR=storage',
       `ARKZEN_DB_DRIVER=${isPg ? 'pgsql' : 'sqlite'}`,
       `ARKZEN_DB_PREFIX=${engineEnvValue('ARKZEN_DB_PREFIX', 'pluff')}`,
       hasRealtime ? 'REVERB_PORT=8080' : '',
       hasRealtime ? 'REVERB_APP_KEY=arkzen-key' : '',
-      hasRealtime ? 'REVERB_APP_SECRET=arkzen-secret' : '',
+      hasRealtime ? `REVERB_APP_SECRET=${REALTIME_SECRET}` : '',
       ...(isPg ? [
         `DB_HOST=${engineEnvValue('DB_HOST', '127.0.0.1')}`,
         `DB_PORT=${engineEnvValue('DB_PORT', '5432')}`,
@@ -1361,7 +1426,7 @@ if (!isNative && hasBackend) {
   } else if (isRust) {
     env = [
       `PORT=${backendPort}`,
-      'ARKZEN_ENGINE_SECRET=arkzen-engine-secret',
+      `ARKZEN_ENGINE_SECRET=${ENGINE_SECRET}`,
       'ARKZEN_MODULE_DIR=storage/arkzen-modules',
       'ARKZEN_DATABASE_DIR=database/arkzen',
       `ARKZEN_DB_DRIVER=${isPg ? 'pgsql' : 'sqlite'}`,
@@ -1389,6 +1454,9 @@ if (!isNative && hasBackend) {
     .replace(/SESSION_DRIVER=.*/,       'SESSION_DRIVER=file')
     .replace(/CACHE_STORE=.*/,          'CACHE_STORE=file')
     .replace(/BROADCAST_CONNECTION=.*/, hasRealtime ? 'BROADCAST_CONNECTION=reverb' : 'BROADCAST_CONNECTION=log')
+  if (!isExpress && !isFastapi && !isAspnet && !isSpring && !isGo && !isRust) {
+    env = setEnv(setEnv(env, 'APP_KEY', APP_KEY), 'ARKZEN_ENGINE_SECRET', ENGINE_SECRET)
+  }
 
   if (isPg && !isExpress && !isFastapi && !isAspnet && !isSpring && !isGo && !isRust) {
     env = env
@@ -1406,7 +1474,7 @@ if (!isNative && hasBackend) {
       '',
       'REVERB_APP_ID=arkzen',
       'REVERB_APP_KEY=arkzen-key',
-      'REVERB_APP_SECRET=arkzen-secret',
+      `REVERB_APP_SECRET=${REALTIME_SECRET}`,
       'REVERB_HOST=localhost',
       'REVERB_PORT=8081',
       'REVERB_SCHEME=http',
@@ -1414,6 +1482,24 @@ if (!isNative && hasBackend) {
   }
 
   fs.writeFileSync(path.join(PROJ_BACK, '.env'), env)
+
+  // .env.production — the same app with production settings. On the server: copy it to .env.
+  // It holds the same generated secrets as .env, so it is git-ignored like .env.
+  const publicBackendUrl = (openApiServerUrl || 'https://your-domain.example').replace(/\/+$/, '')
+  let prod = env
+  for (const [key, value] of [['APP_ENV', 'production'], ['APP_DEBUG', 'false'], ['APP_URL', publicBackendUrl], ['LOG_LEVEL', 'warning'], ['ASPNETCORE_ENVIRONMENT', 'Production']]) {
+    if (new RegExp(`^${key}=`, 'm').test(prod) || (key === 'ASPNETCORE_ENVIRONMENT' && isAspnet)) prod = setEnv(prod, key, value)
+  }
+  fs.writeFileSync(path.join(PROJ_BACK, '.env.production'), [
+    '# PRODUCTION settings. On your server copy this file to ".env" in this folder.',
+    '# Before you do: set APP_URL (or the public address) to your real address' + (openApiServerUrl ? '' : ' (it says your-domain.example now)') + '.',
+    `# ${isPg ? 'Set DB_HOST / DB_USERNAME / DB_PASSWORD to your production PostgreSQL.' : 'The SQLite file lives in database/ (or storage/databases/ for Go). Put it on a persistent disk.'}`,
+    '# Keep the secrets below safe and unchanged: APP_KEY logs users out when it changes.',
+    '',
+    prod.trimEnd(),
+    '',
+  ].join('\n'))
+  success('.env.production written (production settings, same secrets)')
   success(`.env written (${isExpress ? 'Express' : isFastapi ? 'FastAPI' : isAspnet ? 'ASP.NET Core' : isSpring ? 'Spring Boot' : isGo ? 'Go' : isRust ? 'Rust' : 'Laravel'}; DB → ${isPg ? `pgsql ${pgDatabaseName}` : backendDatabasePath}, port → ${backendPort})`)
 } else {
   skip('.env (Native)')
@@ -1486,6 +1572,31 @@ if (fs.existsSync(engGenDir)) {
   })
 }
 
+// Where the backend lives. The dev proxies (Vite, Astro, TanStack Start) and the Next.js rewrites used a
+// hard-coded http://127.0.0.1:8001, so a production build could only ever talk to a backend on the same
+// machine. (Astro's config used http://localhost:8000, the ENGINE port, which the old patch never matched,
+// and React+Vite only patched the first of its two proxy entries; this patches every entry.) They now read BACKEND_URL: a shell variable, or a line in the frontend's .env / .env.local.
+function backendEnvPatch(src) {
+  const re = /target:\s*(['"])http:\/\/(?:127\.0\.0\.1|localhost):800[01]\1/g
+  if (!new RegExp(re.source).test(src)) return src
+  const helper = [
+    "import { readFileSync as __readFileSync } from 'node:fs'",
+    '// Where the backend runs: BACKEND_URL (shell variable or a line in .env / .env.local). Default: this computer.',
+    'function __backendUrl() {',
+    "  const clean = (v) => String(v).trim().replace(/^[\"']|[\"']$/g, '').replace(/\\/+$/, '')",
+    '  if (process.env.BACKEND_URL) return clean(process.env.BACKEND_URL)',
+    "  for (const f of ['.env.local', '.env']) {",
+    "    try { const m = __readFileSync(f, 'utf8').match(/^BACKEND_URL=(.+)$/m); if (m) return clean(m[1]) } catch { /* no such file */ }",
+    '  }',
+    "  return 'http://127.0.0.1:8001'",
+    '}',
+    'const BACKEND_URL = __backendUrl()',
+    '',
+    '',
+  ].join('\n')
+  return helper + src.replace(re, 'target: BACKEND_URL')
+}
+
 // ── Stack-specific glue
 if (activeStack === 'nextjs') {
 
@@ -1506,19 +1617,24 @@ export default nextConfig
 `)
     success('next.config.js (no backend proxy)')
   } else {
-    fs.writeFileSync(path.join(PROJ_FRONT, 'next.config.js'), `/** @type {import('next').NextConfig} */
+    fs.writeFileSync(path.join(PROJ_FRONT, 'next.config.js'), `// Where the backend runs. Set BACKEND_URL as an environment variable or in .env.local (development) /
+// .env.production (production). Next.js loads those files before it reads this file.
+// The rewrites below are fixed when you run "next build", so set BACKEND_URL BEFORE you build.
+const BACKEND_URL = (process.env.BACKEND_URL || 'http://127.0.0.1:8001').trim().replace(/\\/+$/, '')
+
+/** @type {import('next').NextConfig} */
 const nextConfig = {
   experimental: { forceSwcTransforms: false },
   async rewrites() {
     return [
-      { source: '/storage/:path*', destination: 'http://127.0.0.1:8001/storage/:path*' },
-      { source: '/api/:path*',     destination: 'http://127.0.0.1:8001/api/:path*' },
+      { source: '/storage/:path*', destination: \`\${BACKEND_URL}/storage/:path*\` },
+      { source: '/api/:path*',     destination: \`\${BACKEND_URL}/api/:path*\` },
     ]
   },
 }
 export default nextConfig
 `)
-    success('next.config.js (proxy → localhost:8001)')
+    success('next.config.js (proxy → BACKEND_URL, default http://127.0.0.1:8001)')
   }
 
   // package.json — rename + standalone dev scripts
@@ -1589,8 +1705,8 @@ export default nextConfig
     vc = vc.replace(/function arkzenApiPlugin[\s\S]*?^}\n/m, '')
     vc = vc.replace(/\s*arkzenReadyPlugin\(\),/g, '')
     vc = vc.replace(/\s*arkzenApiPlugin\(\),/g, '')
-    fs.writeFileSync(vcPath, vc)
-    success('vite.config.ts patched (port + engine plugins removed)')
+    fs.writeFileSync(vcPath, backendEnvPatch(vc))
+    success('vite.config.ts patched (proxy → BACKEND_URL, engine plugins removed)')
   }
 
   // The engine hub is dev-only. src/api/arkzen/registry.ts reads arkzen.json and imports
@@ -1677,8 +1793,8 @@ export default function App() {
   if (fs.existsSync(astroConfig)) {
     let ac = fs.readFileSync(astroConfig, 'utf-8')
     ac = ac.replace(/target:\s*['"]http:\/\/127\.0\.0\.1:8000['"]/g, `target: 'http://127.0.0.1:8001'`)
-    fs.writeFileSync(astroConfig, ac)
-    success('astro.config.mjs proxy port patched (8000 → 8001)')
+    fs.writeFileSync(astroConfig, backendEnvPatch(ac))
+    success('astro.config.mjs proxy → BACKEND_URL (default http://127.0.0.1:8001)')
   }
 
   if (hasRealtime) {
@@ -1710,8 +1826,8 @@ export default function App() {
   if (fs.existsSync(vcPath)) {
     let vc = fs.readFileSync(vcPath, 'utf-8')
     vc = vc.replace(/target:\s*['"]http:\/\/127\.0\.0\.1:8000['"]/g, `target: 'http://127.0.0.1:8001'`)
-    fs.writeFileSync(vcPath, vc)
-    success('vite.config.ts proxy port patched (8000 → 8001)')
+    fs.writeFileSync(vcPath, backendEnvPatch(vc))
+    success('vite.config.ts proxy → BACKEND_URL (default http://127.0.0.1:8001)')
   }
 
   if (hasRealtime) {
@@ -1746,6 +1862,22 @@ export default function App() {
     success('package.json (name updated — run: npx expo start)')
   }
 
+}
+
+// ── BACKEND_URL for the frontend (every web stack that proxies /api and /storage)
+if (hasBackend && !isInertia && !isNative) {
+  const devEnvFile = activeStack === 'nextjs' ? '.env.local' : '.env'
+  appendEnvFile(path.join(PROJ_FRONT, devEnvFile), 'BACKEND_URL', 'http://127.0.0.1:8001', 'Where the backend runs. /api and /storage are forwarded there.')
+  fs.writeFileSync(path.join(PROJ_FRONT, '.env.production.example'), [
+    '# Settings for a PRODUCTION build. Set these as environment variables on your host,',
+    `# or copy this file to ".env.production" ${activeStack === 'nextjs' ? '' : '(and rename it ".env" if your host builds from files) '}before you build.`,
+    '',
+    '# Where your backend runs. The website forwards /api and /storage to this address.',
+    activeStack === 'nextjs' ? '# It is read when you run "next build", so set it BEFORE building.' : '# It is read by the dev/preview proxy. A static build needs a web server that forwards /api (see DEPLOY.md).',
+    `BACKEND_URL=${(openApiServerUrl || 'https://api.your-domain.example').replace(/\/+$/, '')}`,
+    '',
+  ].join('\n'))
+  success(`frontend/${devEnvFile} (BACKEND_URL) + .env.production.example`)
 }
 
 // ─────────────────────────────────────────────
@@ -2085,11 +2217,17 @@ if (!isNative && hasBackend && isSpring) {
   // STEP 12 — APP KEY + STORAGE LINK
   // ─────────────────────────────────────────────
 
-  log('Generating app key...')
-  try {
-    execSync('php artisan key:generate --force', { cwd: PROJ_BACK, stdio: 'pipe' })
-    success('App key generated')
-  } catch { warn('App key failed — run: php artisan key:generate') }
+  // The app key was generated with the .env (and is kept across re-exports). `key:generate --force`
+  // here would replace it with a different one, so it only runs if the key is somehow missing.
+  log('Checking app key...')
+  if (/^APP_KEY=base64:.{40,}$/m.test(fs.readFileSync(path.join(PROJ_BACK, '.env'), 'utf-8'))) {
+    success('App key set in .env')
+  } else {
+    try {
+      execSync('php artisan key:generate --force', { cwd: PROJ_BACK, stdio: 'pipe' })
+      success('App key generated')
+    } catch { warn('App key failed — run: php artisan key:generate') }
+  }
 
   try {
     execSync('php artisan storage:link --force', { cwd: PROJ_BACK, stdio: 'pipe' })
@@ -2361,7 +2499,7 @@ ${hasBackend && !isInertia ? `
 
 \`\`\`bash
 cd backend
-${isExpress ? 'npm install\nnpm start' : isFastapi ? 'python -m venv .venv\n.venv/bin/python -m pip install -r requirements.txt\n# Windows: .venv\\\\Scripts\\\\python.exe -m pip install -r requirements.txt' : isAspnet ? 'dotnet restore Pluff.AspNet.csproj\ndotnet run --project Pluff.AspNet.csproj' : isSpring ? 'mvn -B dependency:build-classpath -Dmdep.outputFile=target/classpath.txt\nmvn -B compile\n# then run: java -cp "target/classes:$(cat target/classpath.txt)" ${SPRING_SERVER_CLASS}   (Windows uses ; instead of :)' : isGo ? 'go mod download\ncd ..\nnode start.js   # loads backend/.env and starts both services' : isRust ? 'cargo fetch\ncargo run' : 'composer install\nphp artisan key:generate\nphp artisan migrate\nphp artisan db:seed   # if seeders exist'}
+${isExpress ? 'npm install\nnpm start' : isFastapi ? 'python -m venv .venv\n.venv/bin/python -m pip install -r requirements.txt\n# Windows: .venv\\\\Scripts\\\\python.exe -m pip install -r requirements.txt' : isAspnet ? 'dotnet restore Pluff.AspNet.csproj\ndotnet run --project Pluff.AspNet.csproj' : isSpring ? 'mvn -B dependency:build-classpath -Dmdep.outputFile=target/classpath.txt\nmvn -B compile\n# then run: java -cp "target/classes:$(cat target/classpath.txt)" ${SPRING_SERVER_CLASS}   (Windows uses ; instead of :)' : isGo ? 'go mod download\ncd ..\nnode start.js   # loads backend/.env and starts both services' : isRust ? 'cargo fetch\ncargo run' : 'composer install\nphp artisan migrate\nphp artisan db:seed   # if seeders exist'}
 \`\`\`
 ` : ''}`)
 
@@ -2374,7 +2512,7 @@ const deployCtx = {
   tatName, stack: activeStack, backend: activeBackend,
   isPg, hasBackend: isInertia ? true : (!isNative && hasBackend), hasRealtime, hasJobs, pgDatabaseName,
   dbPrefix: engineEnvValue('ARKZEN_DB_PREFIX', 'pluff'),
-  docker: wantsDocker, springServerClass: SPRING_SERVER_CLASS,
+  docker: wantsDocker, springServerClass: SPRING_SERVER_CLASS, prevDeployEnv,
   pg: {
     host: engineEnvValue('DB_HOST', '127.0.0.1'), port: engineEnvValue('DB_PORT', '5432'),
     user: engineEnvValue('DB_USERNAME', 'postgres'), password: engineEnvValue('DB_PASSWORD', ''),
@@ -2406,6 +2544,7 @@ fs.writeFileSync(path.join(PROJECT_DIR, '.gitignore'), [
   '**/.next/',
   '**/.env',
   '**/.env.local',
+  '**/.env.production',
   'deploy.env',
   ...(isGo ? ['backend/storage/'] : []),
   ...(isRust ? ['backend/target/'] : []),
@@ -2453,6 +2592,7 @@ console.log(`\n  ✓ EXPORTED: ${tatName}`)
 console.log(`  Version:  v10`)
 console.log(`  Stack:    ${activeStack}`)
 if (noBackend) console.log(`  Backend:  none (frontend only)`)
+fs.rmSync(KEPT_DIR, { recursive: true, force: true })
 if (hasBackend) console.log(`  DB:       ${isPg ? `PostgreSQL database ${pgDatabaseName}` : `${isInertia ? '' : 'backend/'}${isGo ? `storage/databases/${tatName}.sqlite` : `database/arkzen/${tatName}.sqlite`}`}`)
 console.log(`  Run:      cd projects/${tatName} && node start.js`)
 console.log(`  Deploy:   projects/${tatName}/DEPLOY.md${wantsDocker ? '  (Docker: docker compose --env-file deploy.env up -d --build)' : ''}`)
