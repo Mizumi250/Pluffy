@@ -10,7 +10,7 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 1. Register the `os` family (parser, validator, types, scaffold, VS Code) | done |
 | 2. `engine/os/common/` and the Rust `x86_64` bare kernel: boot, serial driver, image, headless QEMU boot test | done |
 | 3. Memory, interrupts, core drivers | done: interrupts, timer, memory, keyboard, VGA text console |
-| 4. Scheduler, syscalls, userland, filesystem, shell | not started |
+| 4. Scheduler, syscalls, userland, filesystem, shell | in progress: the scheduler is done; syscalls, ring 3 userland with an ELF loader, the filesystem and the shell are not |
 | 5 to 10. Other architectures, bootloader kinds, firmware, distro, host drivers, tooling | not started |
 
 ## What builds today
@@ -32,9 +32,11 @@ On top of that, these blocks generate real code (all verified by booting, see th
 | `os:driver` class `keyboard` | `keyboard.rs`: PS/2 keyboard, scancode set 1, US layout. `keyboard::read_char()`, `poll()`, shift, caps lock, ctrl, alt, arrows and function keys decoded into `KeyEvent`s | `model: interrupt` (needs `os:interrupts` with `controller: pic`; the IRQ is wired and unmasked for you) or `model: polling`; `handler: <source>::<fn>` is called with each `&KeyEvent` |
 | `os:driver` class `framebuffer` | `vga.rs`: an 80x25 VGA text console at `0xB8000`: `vprint!`, `vprintln!`, colours, scrolling, `clear()`, a cursor. With `os:config` `features: [framebuffer_console]`, `kprint!` is mirrored to the screen | text mode only. A linear framebuffer needs loader support and is not generated yet |
 
+| `os:scheduler` | `scheduler.rs`: kernel tasks with their own stacks and a context switch. `scheduler::spawn(name, fn)`, `yield_now()`, `exit()`, `sleep_ticks(n)`, `current_id()`, `task_count()`, `switches()`. The boot context is task 0 (`main`). An idle task runs when nothing else can | `policy: round_robin` (preemptive by the timer, `tick_hz` sets the slice) or `cooperative`, `max_tasks`, `stack_size`, `idle_task`; one CPU. Preemption needs an `os:interrupts` timer. `priority`, `mlfq` and `smp: true` are refused |
+
 Handlers you reference from `os:interrupts` are plain functions in your own sources: an IRQ handler is `pub fn name()`, an exception handler is `pub fn name(frame: &mut crate::idt::ExceptionFrame)`. An exception without a handler prints `exception: <name> (vector N) ...` and halts. With a timer or irqs declared, interrupts are switched on just before `kernel_main`.
 
-Anything else is refused with the reason (for example `uefi`, `limine`, `bootloader_crate`, `higher_half: true`, `controller: apic`, `physical: buddy`, heap `slab`, other kinds, other architectures, other languages). Blocks that are declared but not generated yet (scheduler, syscalls, drivers other than the serial one, filesystem, userland, shell, assets) are listed as notes in the report so nothing is silently ignored.
+Anything else is refused with the reason (for example `uefi`, `limine`, `bootloader_crate`, `higher_half: true`, `controller: apic`, `physical: buddy`, heap `slab`, other kinds, other architectures, other languages). Blocks that are declared but not generated yet (syscalls, drivers other than the serial, keyboard and framebuffer ones, filesystem, userland, shell, assets) are listed as notes in the report so nothing is silently ignored.
 
 ## Use
 
@@ -52,7 +54,7 @@ A boot test can type: `input: ["h", "shift-a", "ret"]` lists QEMU key names. The
 Options: `--arch=x86_64`, `--id=<project>`, `--out=<dir>`, `--no-build`, `--no-test`, `--display=none|gtk|sdl|vnc` (run).
 Output goes to `projects/os/<tatemono>/<id>/<arch>/` (gitignored). The cargo target folder and test images live in `projects/os/<tatemono>/<id>/.cache/<arch>/`, and `projects/os/<tatemono>/report.json` has the result.
 
-Fixtures: `os-tiny-kernel` (direct boot), `os-tiny-iso` (GRUB CD image), `os-interrupts` (exceptions, IRQs, timer), `os-memory` (memory map, frames, heap, guard pages), `os-keyboard` (typed input), `os-console` (VGA text console). The other `os-*` fixtures parse and validate but are not generated yet. `node mizumi.js new <name> --template=kernel` scaffolds a kernel that builds and boots.
+Fixtures: `os-tiny-kernel` (direct boot), `os-tiny-iso` (GRUB CD image), `os-interrupts` (exceptions, IRQs, timer), `os-memory` (memory map, frames, heap, guard pages), `os-keyboard` (typed input), `os-console` (VGA text console), `os-scheduler` (preemption). The other `os-*` fixtures parse and validate but are not generated yet. `node mizumi.js new <name> --template=kernel` scaffolds a kernel that builds and boots.
 
 ## Tools needed
 
@@ -84,4 +86,4 @@ tests/    registration, scaffold, generator and real boot tests
 ## The exported project
 
 A plain Cargo project: `Cargo.toml`, `.cargo/config.toml` (build-std), `rust-toolchain.toml`, `build.rs`, `linker.ld`, `src/`, `build.sh`, `run.sh`, `LICENSE`, `README.md`. It has no Pluffy files, no Pluffy imports and no runtime: `./build.sh` then `./run.sh` work on their own (a test copies one out of the repository and does exactly that).
-Your entry source becomes `src/main.rs` unchanged. The generated modules (`serial`, `platform`, `boot`, and `gdt`, `idt`, `time`, `memory`, `heap`, `paging`, `keyboard`, `vga` when declared) are declared in it, so inside the entry source they are already in scope (write `memory::alloc_frame()`, not `use crate::memory`). Other sources reach them as `crate::memory::...`. Generated `mod` lines are added after its `#![...]` attributes, and `#![no_std]` and `#![no_main]` are added if missing. It must define `fn kernel_main() -> !`. Generated helpers: `kprint!`, `kprintln!`, `crate::platform::{outb, inb, halt, exit_qemu, QemuExit}`, `crate::boot::{multiboot_magic, multiboot_info_addr, kernel_range}` and `crate::config::*` (from `os:config`). A default panic handler is added unless a source defines `#[panic_handler]`.
+Your entry source becomes `src/main.rs` unchanged. The generated modules (`serial`, `platform`, `boot`, and `gdt`, `idt`, `time`, `memory`, `heap`, `paging`, `keyboard`, `vga`, `scheduler` when declared) are declared in it, so inside the entry source they are already in scope (write `memory::alloc_frame()`, not `use crate::memory`). Other sources reach them as `crate::memory::...`. Generated `mod` lines are added after its `#![...]` attributes, and `#![no_std]` and `#![no_main]` are added if missing. It must define `fn kernel_main() -> !`. Generated helpers: `kprint!`, `kprintln!`, `crate::platform::{outb, inb, halt, exit_qemu, QemuExit}`, `crate::boot::{multiboot_magic, multiboot_info_addr, kernel_range}` and `crate::config::*` (from `os:config`). A default panic handler is added unless a source defines `#[panic_handler]`.

@@ -787,3 +787,33 @@ Limits:
 Test hygiene, found the hard way: every test run used to leave a 270 MB temp folder (a freshly compiled `core`), and enough runs filled the build sandbox's disk, which made `npm install` fail with `nospc` and looked like failures in the package and extension suites. The tests now remove their temp folder when the run ends (checked: disk usage is identical before and after a full boot run). When a suite fails with `nospc`, free disk space before looking at the code.
 
 Next: step 4 (scheduler, syscalls, userland, filesystem, shell).
+
+### Step 4, part 1 (done): the scheduler. Syscalls, userland, filesystem and shell are NOT done yet.
+
+Built on GitHub `ac79c462d` (your push of step 3b). Step 4 is split again. This part is `os:scheduler`. The rest of step 4 (syscalls, ring 3 userland with an ELF loader, the filesystem and the shell) is still to do, so step 4 is not complete.
+
+What exists (`engine/os/rs/scheduler.js`, small hooks in `interrupts.js` and `generate.js`):
+- `scheduler.rs`: a task table and one stack per task in `.bss`, a context switch that saves exactly the callee saved registers (`rbp rbx r12 to r15`), a trampoline that turns interrupts on and runs the task's `fn()` then calls `exit()`, round robin selection, an idle task, sleeping tasks woken by the timer, task slots that are reused after a task ends.
+- Preemption: the timer interrupt calls `scheduler::tick()` after it has acknowledged the interrupt, so a task switch can never block the PIC. A task that was switched out inside an interrupt resumes by returning through that interrupt.
+- `policy: cooperative` switches only on `yield_now()`, `sleep_ticks()` and `exit()`; with a timer it still wakes sleepers.
+- Fixture `os-scheduler`.
+
+Verified by booting:
+- Three tasks that never yield and never sleep each get CPU time within 3x of each other while `main` sleeps 50 ticks, which only preemption can do. `main` sleeps 51 ticks. More than 10 switches happened.
+- A cooperative scheduler switches in exactly the expected order (`A0B0A1B1A2B2`).
+- Two tasks computing a value that lives in callee saved registers across yields both get the correct result, so no register is lost in a switch.
+- With 6 slots, four sleepers fit and the fifth spawn fails with `no free task slot`. Twelve more short tasks then run through only four free slots, so slots are reused and `task_count()` goes back to 1.
+- With `idle_task: false` the CPU waits inside the scheduler and the only sleeper still wakes.
+- A 5 tick slice switches much less than a 1 tick slice with two competing tasks.
+
+Finding from running it: my first version of the slice test used one spinner, got 2 switches for both slices and failed. That was the test, not the scheduler: with nothing else to run, switching to the same task is correctly not counted.
+
+Decisions and limits:
+- One CPU. `smp: true` is refused. `policy: priority` and `mlfq` are refused (round robin and cooperative are the two policies built).
+- Task stacks are fixed arrays in the kernel image (`max_tasks` times `stack_size`, 16 tasks of 16 KiB by default), with no guard page. A task that overflows its stack corrupts the next one.
+- Tasks are plain `fn()` with no arguments. Pass data through statics for now.
+- `sleep_ticks` needs interrupts on, or the task never wakes. It only exists when there is an `os:interrupts` timer.
+- A preemptive scheduler requires a timer and a `tick_hz` that divides the timer rate. There are no task priorities, no blocking primitives (mutexes, semaphores, channels) and no task kill.
+- The scheduler and the heap lock by turning interrupts off, which is enough on one CPU.
+
+Next: syscalls (the `syscall` instruction, an ABI table from `os:syscall`), then ring 3 userland and the loader, then the filesystem and shell.

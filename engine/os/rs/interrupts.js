@@ -389,7 +389,7 @@ fn irq(line: u8) {
 @@IRQ_ARMS@@        _ => {}
     }
     eoi(line);
-}
+@@SCHED@@}
 
 fn default_exception(frame: &mut ExceptionFrame) {
     let vector = frame.vector as usize;
@@ -437,6 +437,7 @@ export function interruptFiles(plan, ir) {
     PIC1_MASK: `0x${(~master & 0xFF).toString(16).toUpperCase().padStart(2, '0')}`,
     PIC2_MASK: `0x${(~slave & 0xFF).toString(16).toUpperCase().padStart(2, '0')}`,
     TICK: ir.hz ? '    if line == 0 {\n        crate::time::tick();\n    }\n' : '',
+    SCHED: ir.schedulerTick ? '    // The scheduler runs after the acknowledgement, so a task switch cannot block the controller.\n    if line == 0 {\n        crate::scheduler::tick();\n    }\n' : '',
     IRQ_ARMS: irqArms, EXCEPTION_ARMS: excArms,
   }))
   if (ir.hz) files.set('src/time.rs', fill(TIME_RS, { HZ: ir.hz, PIT_HZ }))

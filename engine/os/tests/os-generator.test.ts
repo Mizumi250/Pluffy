@@ -303,13 +303,12 @@ const BASE_TARGETS = '/* @arkzen:os:target:x86_64\ntriple: x86_64-unknown-none\n
 
 test('declared but not generated features are listed as notes', () => {
   const src = kernel({
-    scheduler: '/* @arkzen:os:scheduler\npolicy: round_robin\n*/\n',
     fs: '/* @arkzen:os:fs\ntype: ramfs\n*/\n',
     assets: '/* @arkzen:os:assets\ninclude: ["x"]\n*/\n',
     drivers: '/* @arkzen:os:driver:kbd\nclass: disk\nbus: platform\n*/\n',
   })
   const notes = plan(src).notes.join('\n')
-  for (const word of ['os:scheduler', 'os:fs', 'os:assets', 'os:driver:kbd']) assert.ok(notes.includes(word), word)
+  for (const word of ['os:fs', 'os:assets', 'os:driver:kbd']) assert.ok(notes.includes(word), word)
 })
 
 // ── generated files ──────────────────────────────────────
@@ -820,4 +819,88 @@ test('harness: keys are sent through the monitor only after the first expected l
   assert.equal(r.status, 'PASS')
   assert.deepEqual(received.map(x => x.line), ['sendkey h', 'sendkey shift-a', 'sendkey ret'])
   assert.ok(received[0].at - started >= 650, 'no key may be sent before the guest printed its first expected line')
+})
+
+// ── scheduler (step 4) ───────────────────────────────────
+const TIMER = '/* @arkzen:os:interrupts\ncontroller: pic\ntimer:\n  hz: 100\n*/\n'
+const scheduler = (body: string, extra: Record<string, string | null> = {}) => kernel({ interrupts: TIMER, scheduler: `/* @arkzen:os:scheduler\n${body}*/\n`, ...extra })
+
+test('scheduler: scheduler.rs is generated with the declared sizes, declared, and started after memory', () => {
+  const g = generate(scheduler('policy: round_robin\npreemptive: true\ntick_hz: 50\nmax_tasks: 12\nstack_size: 32K\nidle_task: true\n'))
+  const sch = text(g, 'src/scheduler.rs')
+  assert.match(sch, /pub const MAX_TASKS: usize = 12;/)
+  assert.match(sch, /pub const STACK_SIZE: usize = 32768;/)
+  assert.match(sch, /pub const PREEMPTIVE: bool = true;/)
+  assert.match(sch, /pub const SLICE_TICKS: u64 = 2;/, 'hz 100 / tick_hz 50 is 2 timer ticks per slice')
+  assert.match(sch, /const HAS_IDLE: bool = true;/)
+  assert.match(text(g, 'src/main.rs'), /mod scheduler;/)
+  const boot = text(g, 'src/boot.rs')
+  assert.ok(boot.indexOf('crate::memory::init') < boot.indexOf('crate::scheduler::init'))
+})
+
+test('scheduler: the timer interrupt calls the scheduler only when there is one', () => {
+  assert.match(text(generate(scheduler('policy: round_robin\npreemptive: true\ntick_hz: 100\n')), 'src/idt.rs'), /eoi\(line\);\n\s+\/\/ The scheduler runs after the acknowledgement[^\n]*\n\s+if line == 0 \{\n\s+crate::scheduler::tick\(\);/)
+  assert.ok(!/scheduler::tick/.test(text(generate(kernel({ interrupts: TIMER })), 'src/idt.rs')))
+})
+
+test('scheduler: cooperative needs no timer, and has no sleep without one', () => {
+  const g = generate(kernel({ scheduler: '/* @arkzen:os:scheduler\npolicy: cooperative\n*/\n' }))
+  const sch = text(g, 'src/scheduler.rs')
+  assert.match(sch, /pub const PREEMPTIVE: bool = false;/)
+  assert.ok(!/pub fn sleep_ticks/.test(sch))
+  assert.ok(!/pub fn tick/.test(sch) || !/scheduler::tick/.test(g.files.includes('src/idt.rs') ? text(g, 'src/idt.rs') : ''))
+  assert.ok(/pub fn sleep_ticks/.test(text(generate(scheduler('policy: cooperative\n')), 'src/scheduler.rs')), 'sleep exists when there is a timer')
+})
+
+test('scheduler: a cooperative scheduler with a timer wakes sleepers but never preempts', () => {
+  const sch = text(generate(scheduler('policy: cooperative\n')), 'src/scheduler.rs')
+  assert.match(sch, /pub fn tick\(\) \{\n\s+unsafe \{\n\s+wake_sleepers\(\);\n\s+\}/)
+  assert.ok(!/SLICE_LEFT\);\n\s+if left/.test(sch))
+})
+
+test('scheduler: the idle task is optional', () => {
+  assert.match(text(generate(scheduler('policy: cooperative\nidle_task: false\nmax_tasks: 4\n')), 'src/scheduler.rs'), /const HAS_IDLE: bool = false;/)
+  assert.match(text(generate(scheduler('policy: cooperative\nidle_task: false\nmax_tasks: 4\n')), 'src/scheduler.rs'), /With no idle task, the CPU waits inside the scheduler/)
+})
+
+test('scheduler: policy none generates nothing', () => {
+  const g = generate(scheduler('policy: none\n'))
+  assert.ok(!g.files.includes('src/scheduler.rs'))
+  assert.ok(!/mod scheduler;/.test(text(g, 'src/main.rs')))
+  assert.ok(g.notes.some((n: string) => /policy: none generates no scheduler/.test(n)))
+})
+
+test('scheduler: what cannot be generated is refused', () => {
+  const cases: [string, string][] = [
+    [kernel({ interrupts: TIMER, scheduler: '/* @arkzen:os:scheduler\npolicy: priority\n*/\n' }), 'policy: priority is not generated yet'],
+    [kernel({ interrupts: TIMER, scheduler: '/* @arkzen:os:scheduler\npolicy: mlfq\n*/\n' }), 'policy: mlfq is not generated yet'],
+    [scheduler('policy: round_robin\nsmp: true\n'), 'smp: true is not generated yet'],
+    [kernel({ scheduler: '/* @arkzen:os:scheduler\npolicy: round_robin\ntick_hz: 100\npreemptive: true\n*/\n' }), 'a preemptive scheduler needs an os:interrupts timer'],
+    [kernel({ interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n', scheduler: '/* @arkzen:os:scheduler\npolicy: round_robin\ntick_hz: 100\n*/\n' }), 'a preemptive scheduler needs an os:interrupts timer'],
+    [scheduler('policy: round_robin\ntick_hz: 30\n'), 'tick_hz 30 must divide the os:interrupts timer hz 100'],
+    [scheduler('policy: round_robin\ntick_hz: 200\n'), 'must divide'],
+    [scheduler('policy: cooperative\nmax_tasks: 2\n'), 'max_tasks 2 must be a whole number from 3'],
+    [scheduler('policy: cooperative\nidle_task: false\nmax_tasks: 1\n'), 'must be a whole number from 2'],
+    [scheduler('policy: cooperative\nmax_tasks: 5000\n'), 'to 1024'],
+    [scheduler('policy: cooperative\nstack_size: 2K\n'), 'stack_size must be between 4K and 1M'],
+  ]
+  for (const [src, needle] of cases) {
+    const p = plan(src)
+    assert.ok(p.errors.some((e: string) => e.includes(needle)), `expected "${needle}", got ${JSON.stringify(p.errors)}`)
+  }
+})
+
+test('scheduler: a source named scheduler clashes only when it is generated', () => {
+  const named = sourceBlock('rs', 'scheduler', 'part: lib\n', 'pub fn x() {}')
+  assert.ok(plan(scheduler('policy: cooperative\n', { clash: named })).errors.some((e: string) => e.includes('the module "scheduler"')))
+  assert.deepEqual(plan(kernel({ clash: named })).errors, [])
+})
+
+test('scheduler: the context switch saves exactly the registers the C ABI says a function must keep', () => {
+  const sch = text(generate(scheduler('policy: cooperative\n')), 'src/scheduler.rs')
+  const save = /switch_context:\n((?:    .*\n)+)/.exec(sch)![1]
+  const pushes = [...save.matchAll(/push (\w+)/g)].map(m => m[1]), pops = [...save.matchAll(/pop (\w+)/g)].map(m => m[1])
+  assert.deepEqual(pushes, ['rbp', 'rbx', 'r12', 'r13', 'r14', 'r15'])
+  assert.deepEqual(pops, [...pushes].reverse())
+  assert.match(sch, /task_trampoline:\n\s+sti\n\s+mov rdi, r12/)
 })

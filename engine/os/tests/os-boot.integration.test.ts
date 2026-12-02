@@ -386,3 +386,161 @@ pub extern "C" fn kernel_main() -> ! {
   assert.equal(rows(3, (c) => c[0] + c[1] + c[2] > 0), 0)
   assert.ok(rows(2, grey) > 0 && rows(2, grey) < 40, 'the cursor sits on row 2')
 })
+
+// ── scheduler (step 4), end to end ───────────────────────
+test('os-scheduler: three tasks that never yield share the CPU through preemption', { skip, timeout: 600000 }, async () => {
+  const p = only(await exportOs(fixture('os-scheduler'), opts('scheduler')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.match(p.tests[0].output, /all three ran: true\nfair: true\npreempted: true\nslept \d+ ticks/)
+})
+
+const schedKernel = (schedulerBody: string, code: string, expect: string, timer = true) => kernel({
+  interrupts: timer ? '/* @arkzen:os:interrupts\ncontroller: pic\ntimer:\n  hz: 100\n*/\n' : '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n',
+  scheduler: `/* @arkzen:os:scheduler\n${schedulerBody}*/\n`,
+  source: sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', `use crate::platform::{exit_qemu, halt, QemuExit};
+use core::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
+${code}`),
+  test: bootTest(`timeout: 25\nexpect: [${expect}]\nforbid: ["exception:", "panic"]\nexit: isa-debug-exit\n`),
+})
+
+const COOP = `const ZERO: AtomicU8 = AtomicU8::new(0);
+static LOG: [AtomicU8; 32] = [ZERO; 32];
+static LOGGED: AtomicUsize = AtomicUsize::new(0);
+static DONE: AtomicUsize = AtomicUsize::new(0);
+static SUM1: AtomicU64 = AtomicU64::new(0);
+static SUM2: AtomicU64 = AtomicU64::new(0);
+
+fn log(byte: u8) {
+    let index = LOGGED.fetch_add(1, Ordering::Relaxed);
+    LOG[index].store(byte, Ordering::Relaxed);
+}
+
+fn worker(tag: u8) {
+    for i in 0..3u8 {
+        log(tag);
+        log(b'0' + i);
+        scheduler::yield_now();
+    }
+    DONE.fetch_add(1, Ordering::Relaxed);
+}
+fn task_a() { worker(b'A') }
+fn task_b() { worker(b'B') }
+
+// Keeps values in callee saved registers across yields. A context switch that loses one gives a wrong sum.
+fn compute(yielding: bool) -> u64 {
+    let mut total: u64 = 0;
+    let mut x: u64 = 1;
+    for i in 0..300u64 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(i);
+        total = total.wrapping_add(x ^ (i * 3));
+        if yielding && i % 7 == 0 {
+            scheduler::yield_now();
+        }
+    }
+    total
+}
+fn summer_one() { SUM1.store(compute(true), Ordering::Relaxed); DONE.fetch_add(1, Ordering::Relaxed); }
+fn summer_two() { SUM2.store(compute(true), Ordering::Relaxed); DONE.fetch_add(1, Ordering::Relaxed); }
+
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    scheduler::spawn("a", task_a).unwrap();
+    scheduler::spawn("b", task_b).unwrap();
+    while DONE.load(Ordering::Relaxed) < 2 {
+        scheduler::yield_now();
+    }
+    let n = LOGGED.load(Ordering::Relaxed);
+    let mut text = [0u8; 32];
+    for i in 0..n { text[i] = LOG[i].load(Ordering::Relaxed); }
+    kprintln!("order: {}", core::str::from_utf8(&text[..n]).unwrap());
+
+    DONE.store(0, Ordering::Relaxed);
+    scheduler::spawn("s1", summer_one).unwrap();
+    scheduler::spawn("s2", summer_two).unwrap();
+    while DONE.load(Ordering::Relaxed) < 2 {
+        scheduler::yield_now();
+    }
+    let expected = compute(false);
+    kprintln!("registers preserved: {}", SUM1.load(Ordering::Relaxed) == expected && SUM2.load(Ordering::Relaxed) == expected);
+    kprintln!("tasks left: {}", scheduler::task_count());
+    exit_qemu(QemuExit::Success);
+    halt()
+}`
+
+test('a cooperative scheduler switches only on yield, in order, and keeps every register', { skip, timeout: 600000 }, async () => {
+  const src = schedKernel('policy: cooperative\nmax_tasks: 6\n', COOP, '"order: A0B0A1B1A2B2", "registers preserved: true", "tasks left: 1"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('coop')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('task slots are reused, and spawning past the limit fails cleanly', { skip, timeout: 600000 }, async () => {
+  const code = `static DONE: AtomicUsize = AtomicUsize::new(0);
+fn sleeper() { scheduler::sleep_ticks(10); DONE.fetch_add(1, Ordering::Relaxed); }
+fn quick() { DONE.fetch_add(1, Ordering::Relaxed); }
+
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    // 6 slots: main, idle, and four more.
+    for _ in 0..4 { scheduler::spawn("sleeper", sleeper).unwrap(); }
+    match scheduler::spawn("one too many", sleeper) {
+        Err(reason) => kprintln!("spawn limit: {}", reason),
+        Ok(_) => kprintln!("spawn limit: not enforced"),
+    }
+    scheduler::sleep_ticks(30);
+    kprintln!("first batch done: {} left {}", DONE.load(Ordering::Relaxed), scheduler::task_count());
+    // Twelve more tasks through only four free slots: slots must be reused.
+    for _ in 0..12 {
+        loop {
+            if scheduler::spawn("quick", quick).is_ok() { break; }
+            scheduler::sleep_ticks(1);
+        }
+    }
+    scheduler::sleep_ticks(10);
+    kprintln!("slots reused: {} left {}", DONE.load(Ordering::Relaxed), scheduler::task_count());
+    exit_qemu(QemuExit::Success);
+    halt()
+}`
+  const src = schedKernel('policy: round_robin\npreemptive: true\ntick_hz: 100\nmax_tasks: 6\n', code, '"spawn limit: no free task slot", "first batch done: 4 left 1", "slots reused: 16 left 1"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('slots')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('without an idle task the CPU waits inside the scheduler and still wakes the sleeper', { skip, timeout: 600000 }, async () => {
+  const code = `#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    let start = time::ticks();
+    scheduler::sleep_ticks(20);
+    let elapsed = time::ticks() - start;
+    kprintln!("woke: {}", elapsed >= 20 && elapsed < 40);
+    exit_qemu(QemuExit::Success);
+    halt()
+}`
+  const src = schedKernel('policy: cooperative\nidle_task: false\nmax_tasks: 4\n', code, '"woke: true"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('noidle')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('a longer time slice means fewer switches', { skip, timeout: 600000 }, async () => {
+  const code = (hz: number) => `static A: AtomicU64 = AtomicU64::new(0);
+static B: AtomicU64 = AtomicU64::new(0);
+fn spin_a() { loop { A.fetch_add(1, Ordering::Relaxed); } }
+fn spin_b() { loop { B.fetch_add(1, Ordering::Relaxed); } }
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    // Two competing tasks: with only one there is nothing to switch to, however short the slice.
+    scheduler::spawn("a", spin_a).unwrap();
+    scheduler::spawn("b", spin_b).unwrap();
+    scheduler::sleep_ticks(100);
+    kprintln!("slice {} switches {}", scheduler::SLICE_TICKS, scheduler::switches());
+    exit_qemu(QemuExit::Success);
+    halt()
+}`
+  const run = async (tick: number, name: string) => {
+    const src = schedKernel(`policy: round_robin\npreemptive: true\ntick_hz: ${tick}\nmax_tasks: 5\n`, code(tick), '"slice \\\\d+ switches \\\\d+"')
+    const p = only(await exportOs(writeTatemono(src).dir, opts(name)))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+    return Number(/switches (\d+)/.exec(p.tests[0].output)![1])
+  }
+  const fast = await run(100, 'slice1'), slow = await run(20, 'slice5')
+  assert.ok(fast > slow * 2, `a 1 tick slice (${fast} switches) must switch much more than a 5 tick slice (${slow})`)
+})
