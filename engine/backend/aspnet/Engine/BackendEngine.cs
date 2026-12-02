@@ -22,6 +22,7 @@ public sealed class BackendEngine
     private readonly string _generatedDirectory;
     private readonly TatemonoDatabase _database;
     private readonly BackgroundTaskQueue _backgroundTasks;
+    private readonly ConcurrentDictionary<string, byte> _queueTablesReady = new(StringComparer.OrdinalIgnoreCase);
 
     public BackendEngine(BackgroundTaskQueue backgroundTasks)
     {
@@ -83,6 +84,11 @@ public sealed class BackendEngine
                 await _database.EnsureNotificationsTableAsync(connection, slug, cancellationToken);
                 steps.Add("Database notifications table ready");
             }
+            if (payload["jobs"] is JsonArray { Count: > 0 })
+            {
+                await EnsureQueueTablesAsync(connection, slug, cancellationToken);
+                steps.Add("Persistent job queue ready");
+            }
 
             var registeredModule = (JsonObject)payload.DeepClone();
             var generated = ModuleSourceGenerator.Generate(registeredModule);
@@ -131,6 +137,7 @@ public sealed class BackendEngine
 
         Modules.TryRemove(slug!, out _);
         if (GeneratedModules.TryRemove(slug!, out var generated)) generated.LoadContext.Unload();
+        _queueTablesReady.TryRemove(slug!, out _);
         var moduleFile = Path.Combine(_modulesDirectory, $"{slug}.json");
         if (File.Exists(moduleFile)) File.Delete(moduleFile);
         RemoveGeneratedSources(slug!);
@@ -1178,7 +1185,7 @@ public sealed class BackendEngine
                 var message = feature switch
                 {
                     "events" => "ASP.NET queues event listeners in-process; queued work is not durable across restarts.",
-                    "jobs" => "ASP.NET supports queued retries in-process; queue persistence and queue isolation are not implemented.",
+                    "jobs" => "ASP.NET persists jobs and failed jobs; queue isolation is not implemented.",
                     "consoles" => "ASP.NET runs console bodies on a cron `schedule:` in-process (once a minute); runs are not durable across restarts.",
                     _ => $"ASP.NET does not yet execute the {feature} DSL sections."
                 };
@@ -1606,16 +1613,32 @@ public sealed class BackendEngine
                 var timeoutSeconds = int.TryParse(DslSections.ReadValue(section, "timeout"), out var configuredTimeout)
                     ? Math.Max(1, configuredTimeout)
                     : 60;
-                var moduleSnapshot = (JsonObject)module.DeepClone();
-                var bodySnapshot = (JsonObject)body.DeepClone();
-                var routeSnapshot = new Dictionary<string, string>(routeValues);
-                _backgroundTasks.Enqueue(
-                    cancellationToken => RunDslBodyAsync(
-                        source, slug, moduleSnapshot, bodySnapshot, routeSnapshot, null, cancellationToken),
-                    tries,
-                    TimeSpan.FromSeconds(timeoutSeconds),
-                    cancellationToken => RecordJobFailureAsync(
-                        slug, api, module, requestedName, "Job failed after all configured attempts.", cancellationToken));
+                var queue = DslSections.ReadValue(section, "queue") ?? "default";
+                var payload = new JsonObject
+                {
+                    ["job"] = requestedName,
+                    ["body"] = body.DeepClone(),
+                    ["api"] = api.DeepClone(),
+                    ["route_values"] = JsonSerializer.SerializeToNode(routeValues, JsonOptions),
+                    ["tries"] = tries,
+                    ["timeout"] = timeoutSeconds
+                };
+                await using var connection = await _database.OpenAsync(slug, context.RequestAborted);
+                await EnsureQueueTablesAsync(connection, slug, context.RequestAborted);
+                var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                await ScriptDatabase.ExecuteAsync(
+                    connection,
+                    """
+                    INSERT INTO "jobs" ("queue", "payload", "attempts", "reserved_at", "available_at", "created_at")
+                    VALUES (@queue, @payload, 0, NULL, @now, @now)
+                    """,
+                    new Dictionary<string, object?>
+                    {
+                        ["@queue"] = queue,
+                        ["@payload"] = payload.ToJsonString(),
+                        ["@now"] = now
+                    },
+                    context.RequestAborted);
                 await Results.Json(new { message = "Job dispatched", job = requestedName }, statusCode: StatusCodes.Status202Accepted)
                     .ExecuteAsync(context);
                 return true;
@@ -1671,6 +1694,333 @@ public sealed class BackendEngine
                     TimeSpan.FromMinutes(10));
             }
         }
+    }
+
+    public async Task ProcessQueuedJobsAsync(CancellationToken cancellationToken)
+    {
+        if (_backgroundTasks.HasPendingWork) return;
+        foreach (var (slug, module) in Modules.ToArray())
+        {
+            if (_backgroundTasks.HasPendingWork) return;
+            if (module["jobs"] is not JsonArray { Count: > 0 }) continue;
+            try
+            {
+                await ProcessModuleJobsAsync(slug, module, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine($"[ASP.NET queue:{slug}] Could not poll persistent jobs: {exception}");
+            }
+        }
+    }
+
+    private async Task ProcessModuleJobsAsync(string slug, JsonObject module, CancellationToken cancellationToken)
+    {
+        await using var connection = await _database.OpenAsync(slug, cancellationToken);
+        await EnsureQueueTablesAsync(connection, slug, cancellationToken);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var staleBefore = now - (long)TimeSpan.FromMinutes(5).TotalSeconds;
+        var rows = await ScriptDatabase.QueryAsync(
+            connection,
+            """
+            SELECT "id", "queue", "payload", "attempts" FROM "jobs"
+            WHERE ("reserved_at" IS NULL OR "reserved_at" < @stale)
+              AND "available_at" <= @now
+            ORDER BY "id"
+            LIMIT 1
+            """,
+            new Dictionary<string, object?> { ["@stale"] = staleBefore, ["@now"] = now },
+            cancellationToken);
+
+        foreach (var row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!long.TryParse(StringValue(row["id"]), out var id)) continue;
+            var rawPayload = StringValue(row["payload"]) ?? "";
+            var queue = StringValue(row["queue"]) ?? "default";
+            var attempts = int.TryParse(StringValue(row["attempts"]), out var recordedAttempts)
+                ? Math.Max(0, recordedAttempts)
+                : 0;
+            if (await ClaimQueuedJobAsync(connection, id, now, staleBefore, cancellationToken) == 0) continue;
+
+            JsonObject? payload;
+            try
+            {
+                payload = JsonNode.Parse(rawPayload) as JsonObject;
+            }
+            catch (JsonException exception)
+            {
+                await MoveQueuedJobToFailedAsync(connection, id, queue, rawPayload, exception.Message, cancellationToken);
+                continue;
+            }
+            if (payload is null)
+            {
+                await MoveQueuedJobToFailedAsync(connection, id, queue, rawPayload, "Job payload must be a JSON object.", cancellationToken);
+                continue;
+            }
+
+            var name = StringValue(payload["job"]);
+            var section = name is null
+                ? null
+                : DslSections.ReadSections(module["jobs"]).FirstOrDefault(raw =>
+                    MatchesDslName(DslSections.ReadName(raw), name));
+            if (section is null)
+            {
+                await MoveQueuedJobToFailedAsync(connection, id, queue, rawPayload, $"Unknown job {name ?? "(missing name)"}", cancellationToken);
+                continue;
+            }
+
+            var tries = int.TryParse(StringValue(payload["tries"]), out var configuredTries)
+                ? Math.Max(1, configuredTries)
+                : int.TryParse(DslSections.ReadValue(section, "tries"), out configuredTries)
+                    ? Math.Max(1, configuredTries)
+                    : 1;
+            if (attempts >= tries)
+            {
+                await MoveQueuedJobToFailedAsync(
+                    connection,
+                    id,
+                    queue,
+                    rawPayload,
+                    $"Job was interrupted after reaching its configured attempt limit ({tries}).",
+                    cancellationToken);
+                continue;
+            }
+
+            var timeoutSeconds = int.TryParse(StringValue(payload["timeout"]), out var configuredTimeout)
+                ? Math.Max(1, configuredTimeout)
+                : int.TryParse(DslSections.ReadValue(section, "timeout"), out configuredTimeout)
+                    ? Math.Max(1, configuredTimeout)
+                    : 60;
+            var source = DecodeBody(JsonValue.Create(DslSections.ReadValue(section, "body")));
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                await MoveQueuedJobToFailedAsync(connection, id, queue, rawPayload, $"Job body {name} is unavailable.", cancellationToken);
+                continue;
+            }
+
+            var body = payload["body"] is JsonObject queuedBody
+                ? (JsonObject)queuedBody.DeepClone()
+                : new JsonObject { ["job"] = name };
+            body["job"] = name;
+            var api = payload["api"] is JsonObject queuedApi
+                ? (JsonObject)queuedApi.DeepClone()
+                : new JsonObject();
+            var routeValues = (payload["route_values"] as JsonObject ?? new JsonObject())
+                .ToDictionary(pair => pair.Key, pair => StringValue(pair.Value) ?? "", StringComparer.OrdinalIgnoreCase);
+            var moduleSnapshot = (JsonObject)module.DeepClone();
+            var remainingAttempts = tries - attempts;
+            var reservationHeartbeat = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var reservationHeartbeatTask = RefreshQueuedJobReservationAsync(
+                slug, id, reservationHeartbeat.Token);
+
+            async Task StopReservationHeartbeatAsync()
+            {
+                reservationHeartbeat.Cancel();
+                try
+                {
+                    await reservationHeartbeatTask;
+                }
+                catch (OperationCanceledException) when (reservationHeartbeat.IsCancellationRequested)
+                {
+                }
+                finally
+                {
+                    reservationHeartbeat.Dispose();
+                    await ReleaseQueuedJobAsync(slug, id, TimeSpan.Zero, CancellationToken.None);
+                }
+            }
+
+            var enqueued = _backgroundTasks.EnqueuePersistent(
+                (_, token) => RunQueuedJobAttemptAsync(
+                    slug,
+                    id,
+                    source,
+                    moduleSnapshot,
+                    body,
+                    routeValues,
+                    timeoutSeconds,
+                    token),
+                remainingAttempts,
+                (_, _, token) => ScheduleQueuedJobRetryAsync(slug, id, TimeSpan.FromSeconds(5), token),
+                async (exception, token) =>
+                {
+                    await MoveQueuedJobToFailedAsync(slug, id, queue, rawPayload, exception.ToString(), token);
+                    await RecordJobFailureAsync(slug, api, moduleSnapshot, name!, exception.Message, token);
+                },
+                StopReservationHeartbeatAsync);
+            if (!enqueued)
+                await StopReservationHeartbeatAsync();
+        }
+    }
+
+    private async Task RunQueuedJobAttemptAsync(
+        string slug,
+        long id,
+        string source,
+        JsonObject module,
+        JsonObject body,
+        IReadOnlyDictionary<string, string> routeValues,
+        int timeoutSeconds,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+        try
+        {
+            await RunDslBodyAsync(source, slug, module, body, routeValues, null, timeout.Token);
+            await DeleteQueuedJobAsync(slug, id, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+    }
+
+    private async Task RefreshQueuedJobReservationAsync(string slug, long id, CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        while (await timer.WaitForNextTickAsync(cancellationToken))
+        {
+            await using var connection = await _database.OpenAsync(slug, cancellationToken);
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var changed = await ScriptDatabase.ExecuteAsync(
+                connection,
+                "UPDATE \"jobs\" SET \"reserved_at\" = @now WHERE \"id\" = @id",
+                new Dictionary<string, object?> { ["@now"] = now, ["@id"] = id },
+                cancellationToken);
+            if (changed == 0) return;
+        }
+    }
+
+    private async Task<int> ClaimQueuedJobAsync(
+        DbConnection connection,
+        long id,
+        long now,
+        long staleBefore,
+        CancellationToken cancellationToken) =>
+        await ScriptDatabase.ExecuteAsync(
+            connection,
+            """
+            UPDATE "jobs"
+            SET "reserved_at" = @now
+            WHERE "id" = @id AND "available_at" <= @now
+              AND ("reserved_at" IS NULL OR "reserved_at" < @stale)
+            """,
+            new Dictionary<string, object?> { ["@now"] = now, ["@id"] = id, ["@stale"] = staleBefore },
+            cancellationToken);
+
+    private async Task ScheduleQueuedJobRetryAsync(
+        string slug,
+        long id,
+        TimeSpan delay,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await _database.OpenAsync(slug, cancellationToken);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        await ScriptDatabase.ExecuteAsync(
+            connection,
+            """
+            UPDATE "jobs"
+            SET "available_at" = @available, "attempts" = "attempts" + 1
+            WHERE "id" = @id
+            """,
+            new Dictionary<string, object?>
+            {
+                ["@available"] = now + (long)delay.TotalSeconds,
+                ["@id"] = id
+            },
+            cancellationToken);
+    }
+
+    private async Task ReleaseQueuedJobAsync(
+        string slug,
+        long id,
+        TimeSpan delay,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await _database.OpenAsync(slug, cancellationToken);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        await ScriptDatabase.ExecuteAsync(
+            connection,
+            """
+            UPDATE "jobs" SET "reserved_at" = NULL, "available_at" = @available
+            WHERE "id" = @id
+            """,
+            new Dictionary<string, object?>
+            {
+                ["@available"] = now + (long)delay.TotalSeconds,
+                ["@id"] = id
+            },
+            cancellationToken);
+    }
+
+    private async Task DeleteQueuedJobAsync(string slug, long id, CancellationToken cancellationToken)
+    {
+        await using var connection = await _database.OpenAsync(slug, cancellationToken);
+        await ScriptDatabase.ExecuteAsync(
+            connection,
+            "DELETE FROM \"jobs\" WHERE \"id\" = @id",
+            new Dictionary<string, object?> { ["@id"] = id },
+            cancellationToken);
+    }
+
+    private async Task MoveQueuedJobToFailedAsync(
+        string slug,
+        long id,
+        string queue,
+        string payload,
+        string error,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await _database.OpenAsync(slug, cancellationToken);
+        await EnsureQueueTablesAsync(connection, slug, cancellationToken);
+        await MoveQueuedJobToFailedAsync(connection, id, queue, payload, error, cancellationToken);
+    }
+
+    private async Task MoveQueuedJobToFailedAsync(
+        DbConnection connection,
+        long id,
+        string queue,
+        string payload,
+        string error,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var now = DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        await ScriptDatabase.ExecuteAsync(
+            connection,
+            """
+            INSERT INTO "failed_jobs" ("queue", "payload", "exception", "failed_at")
+            VALUES (@queue, @payload, @exception, @failed_at)
+            """,
+            new Dictionary<string, object?>
+            {
+                ["@queue"] = queue,
+                ["@payload"] = payload,
+                ["@exception"] = error,
+                ["@failed_at"] = now
+            },
+            cancellationToken,
+            transaction);
+        await ScriptDatabase.ExecuteAsync(
+            connection,
+            "DELETE FROM \"jobs\" WHERE \"id\" = @id",
+            new Dictionary<string, object?> { ["@id"] = id },
+            cancellationToken,
+            transaction);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task EnsureQueueTablesAsync(DbConnection connection, string slug, CancellationToken cancellationToken)
+    {
+        if (_queueTablesReady.ContainsKey(slug)) return;
+        await _database.EnsureQueueTablesAsync(connection, cancellationToken);
+        _queueTablesReady.TryAdd(slug, 0);
     }
 
     private async Task RunDslBodyAsync(

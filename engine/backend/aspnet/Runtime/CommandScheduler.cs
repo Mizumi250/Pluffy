@@ -20,17 +20,32 @@ public sealed class CommandScheduler : BackgroundService
         {
             do
             {
-                var now = DateTimeOffset.Now;
-                var minute = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, now.Offset);
-                if (minute == lastMinute) continue;
-                lastMinute = minute;
                 try
                 {
-                    _engine.RunScheduledConsoles(minute);
+                    await _engine.ProcessQueuedJobsAsync(stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception exception)
                 {
-                    Console.Error.WriteLine($"[ASP.NET scheduler] {exception}");
+                    Console.Error.WriteLine($"[ASP.NET queue] {exception}");
+                }
+
+                var now = DateTimeOffset.Now;
+                var minute = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, now.Offset);
+                if (minute != lastMinute)
+                {
+                    lastMinute = minute;
+                    try
+                    {
+                        _engine.RunScheduledConsoles(minute);
+                    }
+                    catch (Exception exception)
+                    {
+                        Console.Error.WriteLine($"[ASP.NET scheduler] {exception}");
+                    }
                 }
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));

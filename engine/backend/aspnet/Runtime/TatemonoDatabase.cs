@@ -267,6 +267,50 @@ public sealed class TatemonoDatabase
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task EnsureQueueTablesAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        var id = _driver == "pgsql"
+            ? "\"id\" BIGSERIAL PRIMARY KEY"
+            : "\"id\" INTEGER PRIMARY KEY AUTOINCREMENT";
+        var failedId = id;
+        var integer = _driver == "pgsql" ? "BIGINT" : "INTEGER";
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = $"""
+                CREATE TABLE IF NOT EXISTS "jobs" (
+                    {id},
+                    "queue" TEXT NOT NULL,
+                    "payload" TEXT NOT NULL,
+                    "attempts" INTEGER NOT NULL DEFAULT 0,
+                    "reserved_at" {integer} NULL,
+                    "available_at" {integer} NOT NULL,
+                    "created_at" {integer} NOT NULL
+                )
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = $"""
+                CREATE TABLE IF NOT EXISTS "failed_jobs" (
+                    {failedId},
+                    "queue" TEXT NOT NULL,
+                    "payload" TEXT NOT NULL,
+                    "exception" TEXT NOT NULL,
+                    "failed_at" TEXT NOT NULL
+                )
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                CREATE INDEX IF NOT EXISTS "jobs_queue_index" ON "jobs" ("queue")
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
     public async Task SeedTablesAsync(DbConnection connection, string slug, JsonArray databases, CancellationToken cancellationToken)
     {
         foreach (var definition in OrderDefinitions(slug, databases.OfType<JsonObject>().ToList()))
