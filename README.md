@@ -7,6 +7,8 @@ Pluffy is a private development engine where a single file called a tatemono bec
 
 DOWNLOAD HERE: [Pluffy Studio](https://pluffy-engine.vercel.app/)
 
+<img src="./Shots/PluffyStudio.png" alt="Pluffy Studio" width="700">
+
 ---
 
 ## The idea
