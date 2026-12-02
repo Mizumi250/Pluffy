@@ -128,7 +128,7 @@
     - [APPENDIX - GODOT 4 GAME DSL](#appendix--godot-4-game-dsl)
     - [APPENDIX - UNITY GAME DSL](#appendix--unity-game-dsl)
     - [APPENDIX - UNREAL ENGINE GAME DSL](#appendix--unreal-engine-game-dsl)
-  - **[PART I - PACKAGES - @arkzen:pkg (npm, GitHub Packages, JSR, PyPI)](#part-i---packages---arkzenpkg-npm-github-packages-jsr-pypi)**
+  - **[PART I - PACKAGES - @arkzen:pkg (npm, GitHub Packages, JSR, PyPI, crates.io, Go, Maven Central, NuGet, Packagist)](#part-i---packages---arkzenpkg-npm-github-packages-jsr-pypi-cratesio-go-maven-central-nuget-packagist)**
     - [SECTION 32 - PACKAGE TATEMONOS: OVERVIEW, COMMANDS, VERIFIED STATUS](#section-32---package-tatemonos-overview-commands-verified-status)
     - [SECTION 32B - THE @arkzen:pkg BLOCKS](#section-32b---the-arkzenpkg-blocks)
     - [SECTION 32C - KINDS AND REGISTRIES](#section-32c---kinds-and-registries)
@@ -4249,7 +4249,7 @@
 
   * * *
 
-## PART I - PACKAGES - @arkzen:pkg (npm, GitHub Packages, JSR, PyPI)
+## PART I - PACKAGES - @arkzen:pkg (npm, GitHub Packages, JSR, PyPI, crates.io, Go, Maven Central, NuGet, Packagist)
 
   A tatemono can also describe a reusable package: a TypeScript or Python library, a command line tool, React components, shared config, assets, a project template, a bundler plugin, or a client / types / validators / OpenAPI package generated from your own `database` and `api` blocks. Pluffy builds it, packs it, installs the packed archive into a fresh project and checks that it really works. **Pluffy never publishes and never stores credentials.** You run `npm publish`, `twine upload` or `npx jsr publish` yourself from the output folder.
 
