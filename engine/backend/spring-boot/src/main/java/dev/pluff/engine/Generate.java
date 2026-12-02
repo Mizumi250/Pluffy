@@ -249,7 +249,8 @@ public final class Generate {
   }
 
   private static String endpointBody(String model, String endpointName, Map<String, Object> endpoint,
-                                     String slug, boolean usePolicy, List<Object> rawRealtimes) {
+                                     String slug, boolean usePolicy, boolean useResource,
+                                     List<Object> rawRealtimes) {
     String body = bodyStatements(text(endpoint.get("body"), null));
     if (body != null) return body;
 
@@ -392,21 +393,32 @@ public final class Generate {
             .append(quote(key)).append(", request.input(").append(quote(key)).append("));\n");
       }
       if ("array".equals(map(endpoint.get("response")).get("type"))) {
-        generatedBody.append("return response.json(query.orderBy(\"created_at\", \"desc\").get());");
+        generatedBody.append("return response.json(")
+            .append(useResource ? "ResourceProjection.collection(" : "")
+            .append("query.orderBy(\"created_at\", \"desc\").get()")
+            .append(useResource ? ")" : "")
+            .append(");");
       } else {
-        generatedBody.append("return response.json(query.orderBy(\"created_at\", \"desc\").paginate(")
+        generatedBody.append("return response.json(")
+            .append(useResource ? "ResourceProjection.collection(" : "")
+            .append("query.orderBy(\"created_at\", \"desc\").paginate(")
             .append("request.input(\"per_page\", ").append(perPage(queryConfig)).append("), ")
-            .append("request.input(\"page\", 1), request.url()));");
+            .append("request.input(\"page\", 1), request.url())")
+            .append(useResource ? ")" : "")
+            .append(");");
       }
       return generatedBody.toString();
     }
     if (name.equals("store")) {
       Map<String, Object> rules = map(endpoint.get("validation"));
       return "Map<String, Object> validated = request.validate(" + mapLiteral(rules) + ");\n"
-          + model + " created = " + model + ".create(validated);\nreturn response.json(created, 201);";
+          + model + " created = " + model + ".create(validated);\nreturn response.json("
+          + (useResource ? "ResourceProjection.item(" : "") + "created" + (useResource ? ")" : "")
+          + ", 201);";
     }
     if (name.equals("show"))
-      return model + " " + variable + " = " + model + ".findOrFail(request.route(\"id\"));\nreturn response.json(" + variable + ");";
+      return model + " " + variable + " = " + model + ".findOrFail(request.route(\"id\"));\nreturn response.json("
+          + (useResource ? "ResourceProjection.item(" : "") + variable + (useResource ? ")" : "") + ");";
     if (name.equals("update")) {
       Map<String, Object> rules = map(endpoint.get("validation"));
       String policy = usePolicy
@@ -415,7 +427,8 @@ public final class Generate {
       return model + " " + variable + " = " + model + ".findOrFail(request.route(\"id\"));\n"
           + policy
           + "Map<String, Object> validated = request.validate(" + mapLiteral(rules) + ");\n"
-          + variable + ".update(validated);\nreturn response.json(" + variable + ");";
+          + variable + ".update(validated);\nreturn response.json("
+          + (useResource ? "ResourceProjection.item(" : "") + variable + (useResource ? ")" : "") + ");";
     }
     if (name.equals("destroy")) {
       String policy = usePolicy
@@ -468,7 +481,8 @@ public final class Generate {
         List<String> middleware = new ArrayList<>();
         for (Object rawName : list(api.get("middleware"))) middleware.add(String.valueOf(rawName).trim());
         String code = endpointBody(model, endpointEntry.getKey(), endpoint,
-            text(payload.get("name"), ""), enabled(api.get("policy")), list(payload.get("realtimes")));
+            text(payload.get("name"), ""), enabled(api.get("policy")), enabled(api.get("resource")),
+            list(payload.get("realtimes")));
         routes.add(new RouterRoute(method, path, middleware, code));
       }
     }
@@ -512,7 +526,11 @@ public final class Generate {
       String model = identifier(text(api.get("model"), ""));
       String code = "return SsePoll.poll(request, response, " + model + ".query(), "
           + stringMapLiteral(events) + ", String.valueOf(request.route(\"channelType\")));";
-      return List.of(new RouterRoute("GET", "/api/" + slug + "/sse-poll/{channelType}", new ArrayList<>(), code));
+      String streamCode = "return SsePoll.stream(request, response, () -> " + model + ".query(), "
+          + stringMapLiteral(events) + ", String.valueOf(request.route(\"channelType\")));";
+      return List.of(
+          new RouterRoute("GET", "/api/" + slug + "/sse-poll/{channelType}", new ArrayList<>(), code),
+          new RouterRoute("GET", "/api/" + slug + "/sse/{channelType}", new ArrayList<>(), streamCode));
     }
     return List.of();
   }

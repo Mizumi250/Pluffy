@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.Part;
@@ -326,6 +327,8 @@ public class Server implements CommandLineRunner {
         Response.Result response = (Response.Result) result;
         HttpHeaders headers = new HttpHeaders();
         response.headers.forEach(headers::set);
+        if (response.body instanceof StreamingResponseBody stream)
+          return new ResponseEntity<>(stream, headers, HttpStatus.valueOf(response.status));
         if (response.body instanceof byte[] bytes)
           return new ResponseEntity<>(bytes, headers, HttpStatus.valueOf(response.status));
         Object body = response.body == null ? null : Json.parse(Json.stringify(response.body));

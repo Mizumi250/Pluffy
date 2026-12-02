@@ -17,7 +17,7 @@ from .errors import (AuthenticationException, AuthorizationException, HttpExcept
 from .support import Log, to_iso_micro
 from .validation import validate
 
-__all__ = ["JsonResponse", "RawResponse", "response", "Request", "Router", "handle", "middleware", "render_error", "to_starlette"]
+__all__ = ["JsonResponse", "RawResponse", "response", "Request", "Router", "handle", "middleware", "render_error", "to_starlette", "resource_transform"]
 
 
 class JsonResponse:
@@ -48,6 +48,18 @@ class _ResponseFactory:
 
 response = _ResponseFactory()
 ResponseFactory = _ResponseFactory
+
+
+def resource_transform(value):
+    if hasattr(value, "to_json"):
+        value = value.to_json()
+    if isinstance(value, list):
+        return [resource_transform(item) for item in value]
+    if isinstance(value, dict):
+        if "current_page" in value and isinstance(value.get("data"), list):
+            return {**value, "data": [resource_transform(item) for item in value["data"]]}
+        return {key: item for key, item in value.items() if key != "deleted_at"}
+    return value
 
 
 def _enc(o):
@@ -197,6 +209,8 @@ _NO = object()
 
 
 def _to_starlette(out) -> StarletteResponse:
+    if isinstance(out, StarletteResponse):
+        return out
     if isinstance(out, JsonResponse):
         return StarletteResponse(dumps(out.body), status_code=out.status, media_type="application/json", headers=out.headers)
     if isinstance(out, RawResponse):

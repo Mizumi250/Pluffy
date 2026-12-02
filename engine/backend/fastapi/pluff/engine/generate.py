@@ -187,6 +187,7 @@ def generate(p: Any) -> Any:
         M: str = api["model"]
         v = snake(M)
         use_policy = bool(api.get("policy"))
+        use_resource = bool(api.get("resource"))
         methods: list[str] = []
         for name, ep in (api.get("endpoints") or {}).items():
             def auth(a: str) -> str:
@@ -227,9 +228,12 @@ def generate(p: Any) -> Any:
                     for k in [k for k in query if k not in ("search", "per_page")]:
                         s += f"if request.filled({q(k)}):\n    query.where({q(k)}, request.input({q(k)}))\n"
                     if resp_type == "array":
-                        s += "return response.json(await query.order_by('created_at', 'desc').get())\n"
+                        result = "await query.order_by('created_at', 'desc').get()"
                     else:
-                        s += f"return response.json(await query.order_by('created_at', 'desc').paginate(request.input('per_page', {per_page}), request.input('page', 1), request.url()))\n"
+                        result = f"await query.order_by('created_at', 'desc').paginate(request.input('per_page', {per_page}), request.input('page', 1), request.url())"
+                    if use_resource:
+                        result = f"resource_transform({result})"
+                    s += f"return response.json({result})\n"
                     lines = s
             elif name == "store":
                 if etype == "command_run":
@@ -308,11 +312,13 @@ def generate(p: Any) -> Any:
                              "return response.json({'data': uploaded}, 201)\n")
                 else:
                     lines = (f"{auth('create')}validated = await request.validate({rules(ep.get('validation'))})\n"
-                             f"{v} = await {M}.create(validated)\nreturn response.json({v}, 201)\n")
+                             f"{v} = await {M}.create(validated)\n"
+                             f"return response.json({f'resource_transform({v})' if use_resource else v}, 201)\n")
             elif name == "show":
-                lines = f"{find}return response.json({v})\n"
+                lines = f"{find}return response.json({f'resource_transform({v})' if use_resource else v})\n"
             elif name == "update":
-                lines = f"{find}{auth('update')}validated = await request.validate({rules(ep.get('validation'))})\nawait {v}.update(validated)\nreturn response.json({v})\n"
+                result = f"resource_transform({v})" if use_resource else v
+                lines = f"{find}{auth('update')}validated = await request.validate({rules(ep.get('validation'))})\nawait {v}.update(validated)\nreturn response.json({result})\n"
             elif name == "destroy":
                 if etype == "upload_destroy":
                     lines = (f"{find}Storage.delete({v}.disk_path)\nawait {v}.delete()\n"
@@ -385,6 +391,8 @@ def generate(p: Any) -> Any:
                 poll_events.setdefault(rt_cfg.get("type") or "public", f"{slug}.{rt_name}")
         ctl += ("async def sse_poll(request, response, channel_type):\n"
                 f"    return await poll_broadcast_messages(request, response, {broadcast_api['model']}, {poll_events!r}, channel_type)\n\n\n")
+        ctl += ("async def sse_stream(request, response, channel_type):\n"
+                f"    return await stream_broadcast_messages(request, response, {broadcast_api['model']}, {poll_events!r}, channel_type)\n\n\n")
     files["controllers.py"] = ctl
 
     # ── jobs ──
@@ -523,6 +531,8 @@ def generate(p: Any) -> Any:
             path = "/" + "/".join(part for part in route_parts if part)
             rts += f"    r.add({q(str(ep.get('method') or 'GET').upper())}, {q(path)}, [{', '.join(chain)}], handle(S, C.{api['controller']}.{name}))\n"
     if broadcast_api:
+        rts += (f"    r.add('GET', {q(prefix + '/sse/{channel_type}')}, [optional_auth(S)], "
+                "handle(S, lambda rq, rs: C.sse_stream(rq, rs, *rq.route().values())))\n")
         rts += (f"    r.add('GET', {q(prefix + '/sse-poll/{channel_type}')}, [optional_auth(S)], "
                 "handle(S, lambda rq, rs: C.sse_poll(rq, rs, *rq.route().values())))\n")
     for cr in p.get("customRoutes") or []:

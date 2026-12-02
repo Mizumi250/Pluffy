@@ -31,6 +31,12 @@ public final class Response {
     return new Result(body, status, headers);
   }
 
+  public Result stream(Object body, String contentType) {
+    Map<String, String> headers = new LinkedHashMap<>();
+    headers.put("Content-Type", contentType);
+    return new Result(body, 200, headers);
+  }
+
   public Result download(byte[] body, String contentType, String filename) {
     Map<String, String> headers = new LinkedHashMap<>();
     headers.put("Content-Type", contentType == null || contentType.isBlank()

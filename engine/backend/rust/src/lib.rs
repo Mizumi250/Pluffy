@@ -19,6 +19,8 @@ mod generated_registry {
     include!(concat!(env!("OUT_DIR"), "/generated_registry.rs"));
 }
 
+use bytes::Bytes;
+use futures_util::stream;
 use axum::{
     body::Body,
     http::{header, HeaderMap, Method, StatusCode},
@@ -29,11 +31,11 @@ use axum::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     env,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{Mutex, RwLock};
 use tower_http::cors::{Any, CorsLayer};
@@ -287,6 +289,115 @@ pub fn realtime_app(state: AppState) -> Router {
         .with_state(state)
 }
 
+fn broadcast_sse_stream(
+    database_dir: PathBuf,
+    slug: String,
+    module: Value,
+    channel_type: String,
+    user_id: Option<i64>,
+    cursor: i64,
+    pending: VecDeque<Value>,
+) -> impl futures_util::Stream<Item = Result<Bytes, std::convert::Infallible>> {
+    let state = (
+        database_dir,
+        slug,
+        module,
+        channel_type,
+        user_id,
+        cursor,
+        pending,
+        true,
+        Instant::now(),
+    );
+    stream::unfold(state, |mut state| async move {
+        let (
+            database_dir,
+            slug,
+            module,
+            channel_type,
+            user_id,
+            cursor,
+            pending,
+            connected,
+            started,
+        ) = &mut state;
+        if started.elapsed() >= Duration::from_secs(55) {
+            return None;
+        }
+        if *connected {
+            *connected = false;
+            return Some((Ok(Bytes::from_static(b": connected\n\n")), state));
+        }
+        loop {
+            if let Some(message) = pending.pop_front() {
+                let id = message["data"]["id"]
+                    .as_i64()
+                    .or_else(|| message["data"]["id"].as_str()?.parse().ok());
+                let Some(id) = id else {
+                    continue;
+                };
+                let event = message["event"].as_str().unwrap_or_default();
+                let payload = json!({"event": event, "data": message["data"]});
+                let data = match serde_json::to_string(&payload) {
+                    Ok(data) => data,
+                    Err(_) => continue,
+                };
+                *cursor = (*cursor).max(id);
+                let chunk = format!("id: {id}\nevent: message\ndata: {data}\n\n");
+                return Some((Ok(Bytes::from(chunk)), state));
+            }
+            if started.elapsed() >= Duration::from_secs(55) {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if started.elapsed() >= Duration::from_secs(55) {
+                return None;
+            }
+            let poll_database = database_dir.clone();
+            let poll_slug = slug.clone();
+            let poll_module = module.clone();
+            let poll_channel = channel_type.clone();
+            let poll_cursor = *cursor;
+            let poll_user_id = *user_id;
+            let result = tokio::task::spawn_blocking(move || {
+                api::sse_poll(
+                    &poll_database,
+                    &poll_slug,
+                    &poll_module,
+                    &poll_channel,
+                    poll_cursor,
+                    poll_user_id,
+                )
+            })
+            .await;
+            match result {
+                Ok((StatusCode::OK, payload)) => {
+                    pending.extend(
+                        payload["messages"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default(),
+                    );
+                    if pending.is_empty() {
+                        return Some((Ok(Bytes::from_static(b": heartbeat\n\n")), state));
+                    }
+                }
+                Ok((status, payload)) => {
+                    eprintln!(
+                        "[Arkzen SSE] Broadcast polling failed for {slug} with status {status}: {}",
+                        payload["message"].as_str().unwrap_or("unknown error")
+                    );
+                    return None;
+                }
+                Err(error) => {
+                    eprintln!("[Arkzen SSE] Broadcast poll worker failed for {slug}: {error}");
+                    return None;
+                }
+            }
+        }
+    })
+}
+
 fn discover_repository_root() -> Option<PathBuf> {
     let mut current = env::current_dir().ok()?.canonicalize().ok()?;
     loop {
@@ -519,6 +630,11 @@ async fn dispatch(
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    let last_event_id = request
+        .headers()
+        .get("last-event-id")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let content_type = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -700,6 +816,118 @@ async fn dispatch(
                     internal_error(format!("Auth worker failed: {error}")).into_response()
                 }
             };
+        }
+        if let Some(channel_type) = path
+            .strip_prefix(&format!("/api/{slug}/sse/"))
+            .map(str::to_owned)
+        {
+            if method != Method::GET {
+                return (
+                    StatusCode::METHOD_NOT_ALLOWED,
+                    Json(json!({"message": "Method not allowed"})),
+                )
+                    .into_response();
+            }
+            if !matches!(channel_type.as_str(), "public" | "private" | "presence") {
+                return (StatusCode::NOT_FOUND, Json(json!({"message": "Not Found"}))).into_response();
+            }
+            let mut stream_user_id = None;
+            if channel_type != "public" {
+                if module.get("auth").and_then(Value::as_bool) == Some(true) {
+                    let database_dir = state.config.database_dir.clone();
+                    let auth_module = slug.clone();
+                    let auth_header = authorization.clone();
+                    match tokio::task::spawn_blocking(move || {
+                        auth::authenticated_user(&database_dir, &auth_module, auth_header.as_deref())
+                    })
+                    .await
+                    {
+                        Ok(Ok(Some(user))) => stream_user_id = Some(user.id),
+                        Ok(Ok(None)) => {}
+                        Ok(Err(error)) => {
+                            return internal_error(format!("Unable to resolve broadcast user: {error}"))
+                                .into_response()
+                        }
+                        Err(error) => {
+                            return internal_error(format!("Broadcast user worker failed: {error}"))
+                                .into_response()
+                        }
+                    }
+                }
+                if stream_user_id.is_none() {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        Json(json!({"message": "Unauthenticated."})),
+                    )
+                        .into_response();
+                }
+            }
+            let query: std::collections::HashMap<String, String> =
+                form_urlencoded::parse(query_string.as_bytes()).into_owned().collect();
+            let raw_cursor = last_event_id
+                .as_deref()
+                .filter(|value| !value.is_empty())
+                .or_else(|| query.get("after_id").map(String::as_str))
+                .unwrap_or_default();
+            let cursor = raw_cursor
+                .parse::<i64>()
+                .ok()
+                .filter(|value| *value > 0)
+                .unwrap_or(0);
+            let database_dir = state.config.database_dir.clone();
+            let poll_slug = slug.clone();
+            let poll_module = module.clone();
+            let poll_channel = channel_type.clone();
+            let user_id = stream_user_id;
+            let initial = tokio::task::spawn_blocking(move || {
+                api::sse_poll(
+                    &database_dir,
+                    &poll_slug,
+                    &poll_module,
+                    &poll_channel,
+                    cursor,
+                    user_id,
+                )
+            })
+            .await;
+            let (status, payload) = match initial {
+                Ok(result) => result,
+                Err(error) => {
+                    return internal_error(format!("Broadcast stream worker failed: {error}"))
+                        .into_response()
+                }
+            };
+            if status != StatusCode::OK {
+                return (status, Json(payload)).into_response();
+            }
+            let messages = payload["messages"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into();
+            let stream = broadcast_sse_stream(
+                state.config.database_dir.clone(),
+                slug.clone(),
+                module.clone(),
+                channel_type,
+                user_id,
+                cursor,
+                messages,
+            );
+            let mut response = Body::from_stream(stream).into_response();
+            response
+                .headers_mut()
+                .insert(header::CONTENT_TYPE, "text/event-stream; charset=utf-8".parse().unwrap());
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, "no-cache".parse().unwrap());
+            response
+                .headers_mut()
+                .insert(header::CONNECTION, "keep-alive".parse().unwrap());
+            response
+                .headers_mut()
+                .insert("x-accel-buffering", "no".parse().unwrap());
+            return response;
         }
         if let Some(channel_type) = path
             .strip_prefix(&format!("/api/{slug}/sse-poll/"))
@@ -1216,6 +1444,7 @@ async fn dispatch(
             }
             let database_dir = state.config.database_dir.clone();
             let action = route.name.clone();
+            let resource = route.resource;
             let endpoint = route.endpoint.clone();
             let table = route.table.clone();
             let schema = route.schema.clone();
@@ -1229,6 +1458,7 @@ async fn dispatch(
                     &slug_for_db,
                     &table,
                     &action,
+                    resource,
                     &endpoint,
                     &schema,
                     &model_name,
@@ -1607,6 +1837,7 @@ mod tests {
         body::{to_bytes, Body},
         http::Request,
     };
+    use futures_util::StreamExt;
     use serde_json::json;
     use tower::ServiceExt;
 
@@ -1745,6 +1976,97 @@ mod tests {
             .path()
             .join("databases/bad-schema.sqlite")
             .exists());
+    }
+
+    #[tokio::test]
+    async fn broadcast_sse_streams_public_rows_and_validates_channels() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = test_state(directory.path());
+        let payload = r#"{
+            "name":"sse-stream",
+            "backendVariant":"rs",
+            "databases":[{"table":"messages","columns":{
+                "content":{"type":"string","nullable":false},
+                "channel_type":{"type":"string","nullable":true}
+            }}],
+            "apis":[{"model":"Message","prefix":"/api/sse-stream/messages","endpoints":{
+                "store":{"method":"POST","route":"/","type":"broadcast"}
+            }}],
+            "realtimes":["message-sent-public:\n  channel: sse-stream-public\n  type: public"]
+        }"#;
+        let (status, _) = request(
+            state.clone(),
+            Method::POST,
+            "/arkzen/build",
+            Some("test-secret"),
+            Some(payload),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        for content in ["first", "second"] {
+            let body = format!(r#"{{"channel_type":"public","content":"{content}"}}"#);
+            let (status, _) = request(
+                state.clone(),
+                Method::POST,
+                "/api/sse-stream/messages",
+                None,
+                Some(&body),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED);
+        }
+        let (status, _) = request(
+            state.clone(),
+            Method::GET,
+            "/api/sse-stream/sse/unknown",
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = request(
+            state.clone(),
+            Method::GET,
+            "/api/sse-stream/sse/private",
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let stream_request = Request::builder()
+            .method(Method::GET)
+            .uri("/api/sse-stream/sse/public?after_id=0")
+            .header("last-event-id", "1")
+            .body(Body::empty())
+            .unwrap();
+        let response = app(state).oneshot(stream_request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/event-stream; charset=utf-8"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+        assert_eq!(response.headers()[header::CONNECTION], "keep-alive");
+        assert_eq!(response.headers()["x-accel-buffering"], "no");
+        let mut chunks = response.into_body().into_data_stream();
+        let connected = tokio::time::timeout(Duration::from_secs(2), chunks.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(connected, Bytes::from_static(b": connected\n\n"));
+        let event = tokio::time::timeout(Duration::from_secs(2), chunks.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let event = String::from_utf8(event.to_vec()).unwrap();
+        assert!(event.contains("id: 2\n"));
+        assert!(event.contains("event: message\n"));
+        assert!(event.contains(r#""event":"sse-stream.message-sent-public""#));
+        assert!(event.contains(r#""content":"second""#));
+        assert!(!event.contains(r#""content":"first""#));
     }
 
     #[tokio::test]

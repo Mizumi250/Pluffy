@@ -145,6 +145,7 @@ func apiBlockFromSpec(registration Registration, module modulespec.APIModule, sp
 		Middleware:  module.Middleware,
 		Policy:      len(module.Policies) > 0,
 		SoftDeletes: module.SoftDeletes,
+		Resource:    module.Resource,
 		Endpoints:   map[string]EndpointConfig{},
 	}
 	base := EndpointConfig{
@@ -464,6 +465,15 @@ func (s engineServices) BroadcastPoll(w http.ResponseWriter, r *http.Request, mo
 		return
 	}
 	s.handler.pollBroadcastMessages(w, r, registration, APIBlock{Table: module.Table}, normalizeRequestPath(r.URL.Path))
+}
+
+func (s engineServices) BroadcastSSE(w http.ResponseWriter, r *http.Request, module modulespec.APIModule) {
+	registration, known := s.registration(module.Name)
+	if !known {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Module is not registered"})
+		return
+	}
+	s.handler.streamBroadcastMessages(w, r, registration, module.Table, normalizeRequestPath(r.URL.Path))
 }
 
 func (s engineServices) Fallback(w http.ResponseWriter, r *http.Request) {

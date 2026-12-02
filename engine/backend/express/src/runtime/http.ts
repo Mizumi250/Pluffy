@@ -13,7 +13,11 @@ export class RawResponse {
   constructor(public body: any, public status = 200, public headers: Record<string, string> = {}) {}
 }
 export class SseResponse {
-  constructor(public channel: string, public initial: any = null) {}
+  constructor(
+    public channel: string,
+    public initial: any = null,
+    public start?: (res: ExRes) => Promise<void> | void,
+  ) {}
 }
 
 /** `response.json(...)`, same shape as Laravel's response()->json(...) */
@@ -22,6 +26,7 @@ export const response = {
   noContent: (status = 204) => new RawResponse('', status),
   make:      (body: any, status = 200, headers: Record<string, string> = {}) => new RawResponse(body, status, headers),
   sse:       (channel: string, initial: any = null) => new SseResponse(channel, initial),
+  sseStream: (start: (res: ExRes) => Promise<void> | void) => new SseResponse('', null, start),
 }
 export type ResponseFactory = typeof response
 
@@ -84,11 +89,15 @@ export class Request {
 
 type Handler = (request: Request, response: ResponseFactory) => any
 
-function send(res: ExRes, out: any) {
+async function send(res: ExRes, out: any) {
   if (res.headersSent) return
   if (out instanceof JsonResponse) { for (const [k, v] of Object.entries(out.headers)) res.setHeader(k, v); res.status(out.status).json(out.body); return }
   if (out instanceof RawResponse)  { for (const [k, v] of Object.entries(out.headers)) res.setHeader(k, v); res.status(out.status).send(out.body); return }
-  if (out instanceof SseResponse) { openSse(res, out.channel, out.initial); return }
+  if (out instanceof SseResponse) {
+    if (out.start) await out.start(res)
+    else openSse(res, out.channel, out.initial)
+    return
+  }
   if (out === undefined || out === null) { res.status(204).end(); return }
   if (typeof out === 'string') { res.status(200).send(out); return }
   res.status(200).json(out)
@@ -115,7 +124,7 @@ export function handle(slug: string, fn: Handler): RequestHandler {
   return async (req: ExReq, res: ExRes) => {
     try {
       const request: Request = (req as any).__pluff ?? new Request(req, slug)
-      send(res, await fn(request, response))
+      await send(res, await fn(request, response))
     } catch (e) { renderError(res, e) }
   }
 }
@@ -129,7 +138,7 @@ export function middleware(slug: string, fn: (request: Request, response: Respon
       const out = await fn(request, response, async () => { called = true })
       if (called && out === undefined) return nextFn()
       if (called) return nextFn()
-      send(res, out)
+      await send(res, out)
     } catch (e) { renderError(res, e) }
   }
 }

@@ -17,6 +17,7 @@ pub struct MatchedRoute {
     pub schema: Value,
     pub model: String,
     pub middleware: Vec<Value>,
+    pub resource: bool,
     pub supported: bool,
 }
 
@@ -88,6 +89,7 @@ pub fn match_route(module: &Value, method: &str, path: &str) -> Option<MatchedRo
                         schema: schema.clone(),
                         model: model.to_owned(),
                         middleware: route_middleware,
+                        resource: api.get("resource").and_then(Value::as_bool) == Some(true),
                         supported: supported_endpoint(name, endpoint, model)
                             && (is_emulated_endpoint(name, endpoint, model)
                                 || !endpoint.get("body").and_then(Value::as_str).is_some_and(
@@ -109,6 +111,7 @@ pub fn match_route(module: &Value, method: &str, path: &str) -> Option<MatchedRo
                         schema: schema.clone(),
                         model: model.to_owned(),
                         middleware,
+                        resource: api.get("resource").and_then(Value::as_bool) == Some(true),
                         supported: true,
                     });
                 }
@@ -148,6 +151,7 @@ pub fn match_route(module: &Value, method: &str, path: &str) -> Option<MatchedRo
                 schema: json!({}),
                 model: String::new(),
                 middleware: middleware.clone(),
+                resource: false,
                 supported: false,
             });
         }
@@ -473,6 +477,7 @@ pub fn execute(
     slug: &str,
     table: &str,
     action: &str,
+    resource: bool,
     endpoint: &Value,
     schema: &Value,
     model: &str,
@@ -484,7 +489,7 @@ pub fn execute(
         Ok(connection) => connection,
         Err(error) => return internal_error(error),
     };
-    match action {
+    let mut response = match action {
         "index" => index(&connection, table, endpoint, schema, query_string),
         "show" => with_id(
             &connection,
@@ -521,6 +526,31 @@ pub fn execute(
             axum::http::StatusCode::NOT_IMPLEMENTED,
             json!({"message": format!("Endpoint {action} is not implemented by the Rust engine")}),
         ),
+    };
+    if resource {
+        project_resource_response(action, &mut response.1);
+    }
+    response
+}
+
+fn project_resource_response(action: &str, value: &mut Value) {
+    if action == "index" {
+        let rows = match value {
+            Value::Array(rows) => Some(rows),
+            Value::Object(object) => object.get_mut("data").and_then(Value::as_array_mut),
+            _ => None,
+        };
+        if let Some(rows) = rows {
+            for row in rows {
+                if let Value::Object(object) = row {
+                    object.remove("deleted_at");
+                }
+            }
+            return;
+        }
+    }
+    if let Value::Object(object) = value {
+        object.remove("deleted_at");
     }
 }
 
@@ -1828,6 +1858,14 @@ mod tests {
     }
 
     #[test]
+    fn matched_api_carries_resource_projection_flag() {
+        let mut module = module();
+        module["apis"][0]["resource"] = json!(true);
+        let matched = match_route(&module, "GET", "/api/sample/notes").unwrap();
+        assert!(matched.resource);
+    }
+
+    #[test]
     fn broadcast_store_uses_generic_create_and_is_supported() {
         let mut module = module();
         module["apis"][0]["endpoints"]["store"]["type"] = json!("broadcast");
@@ -1859,6 +1897,7 @@ mod tests {
             "sample",
             &matched.table,
             &matched.name,
+            matched.resource,
             &matched.endpoint,
             &matched.schema,
             &matched.model,
@@ -2214,5 +2253,27 @@ mod tests {
             .iter()
             .any(|warning| warning.contains("middleware")));
         assert!(warnings.iter().any(|warning| warning.contains("Job DSL")));
+    }
+
+    #[test]
+    fn resource_projection_removes_deleted_at_and_preserves_page_metadata() {
+        let mut page = json!({
+            "current_page": 2,
+            "data": [{"id": 7, "name": "Ada", "deleted_at": null}],
+            "total": 3
+        });
+        project_resource_response("index", &mut page);
+        assert_eq!(
+            page,
+            json!({
+                "current_page": 2,
+                "data": [{"id": 7, "name": "Ada"}],
+                "total": 3
+            })
+        );
+
+        let mut row = json!({"id": 7, "name": "Ada", "deleted_at": null});
+        project_resource_response("show", &mut row);
+        assert_eq!(row, json!({"id": 7, "name": "Ada"}));
     }
 }

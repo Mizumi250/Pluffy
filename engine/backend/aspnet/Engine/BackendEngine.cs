@@ -348,6 +348,10 @@ public sealed class BackendEngine
             var prefix = StringValue(api["prefix"]);
             if (method == "GET" &&
                 apiRoutes.Any(route => StringEquals(route.Endpoint?["type"], "broadcast")) &&
+                TryMatch($"/api/{slug}/sse/{{channelType}}", path, out var streamValues))
+                return await StreamBroadcastMessagesAsync(context, module, api, slug, streamValues);
+            if (method == "GET" &&
+                apiRoutes.Any(route => StringEquals(route.Endpoint?["type"], "broadcast")) &&
                 TryMatch($"/api/{slug}/sse-poll/{{channelType}}", path, out var pollValues))
                 return await PollBroadcastMessagesAsync(context, module, api, slug, pollValues);
             if (apiRoutes.Any(route => route.Endpoint is not null))
@@ -425,6 +429,113 @@ public sealed class BackendEngine
             return true;
         }
         return false;
+    }
+
+    private async Task<bool> StreamBroadcastMessagesAsync(
+        HttpContext context,
+        JsonObject module,
+        JsonObject api,
+        string slug,
+        IReadOnlyDictionary<string, string> routeValues)
+    {
+        var channelType = routeValues.TryGetValue("channelType", out var requestedType) ? requestedType : "";
+        if (channelType is not ("public" or "private" or "presence"))
+        {
+            await Results.Json(new { message = "Not Found" }, statusCode: StatusCodes.Status404NotFound)
+                .ExecuteAsync(context);
+            return true;
+        }
+
+        var model = StringValue(api["model"]) ?? "";
+        var tableName = FindTable(slug, model, module);
+        await using var connection = await _database.OpenAsync(slug, context.RequestAborted);
+        JsonObject? user = null;
+        if (channelType is "private" or "presence")
+        {
+            user = (await ResolveUserAsync(context, connection, slug, context.RequestAborted)).User;
+            if (user is null)
+            {
+                await Results.Json(new { message = "Unauthenticated." },
+                    statusCode: StatusCodes.Status401Unauthorized).ExecuteAsync(context);
+                return true;
+            }
+        }
+        if (channelType == "private" &&
+            !await _database.HasColumnAsync(connection, tableName, "user_id", context.RequestAborted))
+        {
+            await Results.Json(new { message = "Private broadcast polling requires a user_id column." },
+                statusCode: StatusCodes.Status501NotImplemented).ExecuteAsync(context);
+            return true;
+        }
+
+        var cursor = BroadcastSse.Cursor(
+            context.Request.Headers["Last-Event-ID"].ToString(),
+            context.Request.Query["after_id"].ToString());
+        var userId = user?["id"]?.ToString();
+        var eventName = BroadcastHub.ResolveEvent(module["realtimes"], slug, channelType, user)?.Event ?? "";
+        var table = TatemonoDatabase.Quote(tableName);
+        var cancellationToken = context.RequestAborted;
+
+        context.Response.StatusCode = StatusCodes.Status200OK;
+        context.Response.ContentType = "text/event-stream";
+        context.Response.Headers["Cache-Control"] = "no-cache";
+        context.Response.Headers["Connection"] = "keep-alive";
+        context.Response.Headers["X-Accel-Buffering"] = "no";
+
+        try
+        {
+            await context.Response.WriteAsync(": connected\n\n", cancellationToken);
+            await context.Response.Body.FlushAsync(cancellationToken);
+            var startedAt = DateTimeOffset.UtcNow;
+            while (!cancellationToken.IsCancellationRequested &&
+                   DateTimeOffset.UtcNow - startedAt < TimeSpan.FromSeconds(55))
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = $"SELECT * FROM {table} WHERE id > @after_id";
+                TatemonoDatabase.AddParameter(command, "@after_id", cursor);
+                if (channelType == "public")
+                {
+                    command.CommandText += " AND (channel_type = @channel_type OR channel_type IS NULL)";
+                    TatemonoDatabase.AddParameter(command, "@channel_type", "public");
+                }
+                else
+                {
+                    command.CommandText += " AND channel_type = @channel_type";
+                    TatemonoDatabase.AddParameter(command, "@channel_type", channelType);
+                    if (channelType == "private")
+                    {
+                        command.CommandText += " AND user_id = @user_id";
+                        TatemonoDatabase.AddParameter(command, "@user_id", DbRouteValue(userId ?? ""));
+                    }
+                }
+                command.CommandText += " ORDER BY id LIMIT 50";
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                var rows = await ReadRowsAsync(reader, cancellationToken);
+                if (rows.Count == 0)
+                {
+                    await context.Response.WriteAsync(": heartbeat\n\n", cancellationToken);
+                }
+                else
+                {
+                    foreach (var row in rows)
+                    {
+                        if (!long.TryParse(StringValue(row["id"]), out var id) || id <= cursor) continue;
+                        await context.Response.WriteAsync(BroadcastSse.Frame(id, eventName, row), cancellationToken);
+                        cursor = id;
+                    }
+                }
+                await context.Response.Body.FlushAsync(cancellationToken);
+                if (DateTimeOffset.UtcNow - startedAt < TimeSpan.FromSeconds(55))
+                    await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (IOException)
+        {
+        }
+        return true;
     }
 
     private static int RouteParameterCount(string pattern) =>
@@ -813,6 +924,7 @@ public sealed class BackendEngine
                 }
                 await using var reader = await command.ExecuteReaderAsync(context.RequestAborted);
                 var rows = await ReadRowsAsync(reader, context.RequestAborted);
+                if (IsTruthy(api["resource"])) ApiResourceProjection.Apply(rows);
                 if (!paginated)
                 {
                     await Results.Json(rows).ExecuteAsync(context);
@@ -846,7 +958,9 @@ public sealed class BackendEngine
                     await Results.Json(new { message = "Not Found" }, statusCode: 404).ExecuteAsync(context);
                     return;
                 }
-                await Results.Json(await ReadRowAsync(reader, context.RequestAborted)).ExecuteAsync(context);
+                var row = await ReadRowAsync(reader, context.RequestAborted);
+                if (IsTruthy(api["resource"])) ApiResourceProjection.Apply(row);
+                await Results.Json(row).ExecuteAsync(context);
                 return;
             }
             case "store":
@@ -870,7 +984,9 @@ public sealed class BackendEngine
                 await using var reader = await command.ExecuteReaderAsync(context.RequestAborted);
                 if (!await reader.ReadAsync(context.RequestAborted))
                     throw new InvalidOperationException($"Insert into {table} returned no row.");
-                await Results.Json(await ReadRowAsync(reader, context.RequestAborted), statusCode: 201).ExecuteAsync(context);
+                var row = await ReadRowAsync(reader, context.RequestAborted);
+                if (IsTruthy(api["resource"])) ApiResourceProjection.Apply(row);
+                await Results.Json(row, statusCode: 201).ExecuteAsync(context);
                 return;
             }
             case "broadcast":
@@ -943,7 +1059,9 @@ public sealed class BackendEngine
                     await Results.Json(new { message = "Not Found" }, statusCode: 404).ExecuteAsync(context);
                     return;
                 }
-                await Results.Json(await ReadRowAsync(reader, context.RequestAborted)).ExecuteAsync(context);
+                var row = await ReadRowAsync(reader, context.RequestAborted);
+                if (IsTruthy(api["resource"])) ApiResourceProjection.Apply(row);
+                await Results.Json(row).ExecuteAsync(context);
                 return;
             }
             case "destroy":

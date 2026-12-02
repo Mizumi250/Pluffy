@@ -1,4 +1,4 @@
-# Pluffy Backend Parity Checklist (updated, Lynx broadcast parity pass)
+# Pluffy Backend Parity Checklist (updated, Lynx streaming parity pass)
 
 Reference: Laravel. "Verified" = executed here (cargo, go, pytest, tsx/node, javac+java, dotnet standalone).
 Spring and ASP.NET full projects were NOT built (Maven/NuGet unreachable). Only the files named below were compiled.
@@ -8,23 +8,24 @@ Spring and ASP.NET full projects were NOT built (Maven/NuGet unreachable). Only 
 - [x] Rust validator rewrite (`validation.rs`), `exists:`; ASP.NET `RuleEngine.cs`; FastAPI + Spring gaps closed; Go `url` fix
 - [x] `role:a,b` middleware: Go (was 501), Rust; Go/Rust/Express answer 403 "Forbidden. Insufficient role."
 - [x] Lynx broadcast polling across all eight engines: public reads `channel_type=public` or NULL; private requires auth and returns rows owned by that user's `user_id`; presence requires auth, refreshes a 30-second connection lease, and returns a Reverb-shaped member snapshot alongside `{messages,last_id}`. Private polling fails with 501 if the model has no `user_id`; presence polling requires a valid `presence_id`.
+- [x] Lynx broadcast streaming across all eight engines: `GET /api/{slug}/sse/{channelType}` streams cursor-aware SSE message frames with public/private/presence access rules, while `/sse-poll` remains available for fallback and presence-roster heartbeats.
 - [x] Private broadcast creation records the authenticated user ID when the model declares `user_id`, matching the per-user private channel used by Web/Expo.
 - [x] Go/Rust declared notifications support Tatemono-authored HTML mail bodies; `{{message}}` is HTML-escaped. Go focused tests pass; Rust tests could not run because no Rust toolchain is configured here.
+- [x] `api.resource: true` projection is implemented in Express, FastAPI, Go, Rust, Spring Boot, ASP.NET, Laravel, and Laravel Inertia. All preserve their response envelopes and pagination metadata while omitting `deleted_at` from CRUD resource rows.
 - [ ] Rebuild and verify generated Tatemono outputs for all eight engines.
-- Validation in this environment: Express TypeScript typecheck and focused private/presence unit test pass. Express end-to-end test is blocked by sandbox loopback `EACCES`; FastAPI tests could not run because Python is unavailable. Laravel PHP syntax checks pass, but PHPUnit cannot start its configured bootstrap. Go focused notification tests pass; Rust notification tests could not run because no default toolchain is configured.
+- Validation in this environment: Express TypeScript typecheck and focused SSE framing test pass; Laravel Inertia PHP syntax checks pass; the focused Go SSE test passes. FastAPI tests could not run because Python is unavailable; Spring and ASP.NET builds are blocked by unavailable/incompatible toolchains; Rust tests could not run because no default toolchain is configured.
 
 ## Needs a rebuild on your side
-Generated modules already in the repo (e.g. `fastapi/pluff/generated/*`, `express/src/generated/*`) do not contain the new route until the tatemono is rebuilt.
+Generated modules already in the repo (e.g. `fastapi/pluff/generated/*`, `express/src/generated/*`) and generated Lynx pages need rebuilding to pick up engine and Tatemono source changes, including `api.resource: true` projection and SSE consumption.
 
 ## Corrections to the first checklist
-- Express was marked OK for SSE; its route existed but was unreachable and had the wrong response shape (now fixed).
+- Express's old SSE route used unfiltered fanout; generated broadcast routes now use cursor-aware, owner-scoped database streams.
 - Go and ASP.NET already had owner-scoped polling; their behavior is now aligned with the shared private-owner and presence-lease contract.
-- Laravel Inertia previously had no Lynx poll route; its generator now emits one.
+- Laravel Inertia now generates both the Lynx SSE route and its polling fallback.
 - `withTrashed` is probably not a real gap (handler-body APIs are per-language).
 
 ## Still open
-- [ ] Streaming `/sse/{type}` (Laravel `text/event-stream`): none of the non-Laravel backends implement the Laravel contract
-- [ ] `api.resource: true` projection (Express only); `factory: true` on Go, Rust (ASP.NET warns at build)
+- [ ] `factory: true` on Go, Rust (ASP.NET warns at build)
 - [ ] Rust general middleware/policy bodies; Go/Rust notifications remain named workflows
 - [ ] `date_format`, `after*`, `before*`, `digits_between` unsupported on every non-Laravel backend; Rust `date` accepts ISO 8601 only
 - [ ] ASP.NET queue isolation: jobs persist per module, but the `queue` field is not used to select workers
@@ -39,11 +40,11 @@ Generated modules already in the repo (e.g. `fastapi/pluff/generated/*`, `expres
 |---|---|---|
 | Notifications on Go/Rust (named workflow only) | 5 | Declarative database/mail/broadcast delivery and custom HTML mail bodies are implemented; Rust verification remains outstanding |
 | Cron on ASP.NET (`schedule:`) | 4 | Implemented with a hosted scheduler; project build/runtime verification remains outstanding |
-| `resource: true` outside Express | 6 | Cosmetic. Express projects responses to id + declared columns + timestamps, which only removes `deleted_at`; other backends return the same fields plus `deleted_at`. Not implemented |
+| `resource: true` across all eight backends | 6 | Implemented; FastAPI, Go, Rust, Spring Boot, and ASP.NET now omit `deleted_at` from CRUD resource rows, matching Express, Laravel, and Laravel Inertia. |
 | `factory: true` on Go/Rust | 2 | Low. Handler-body API, per-language by design |
 | Durable queue + `failed_jobs` on Spring/ASP.NET | not measured | Spring is implemented. ASP.NET now persists dispatched jobs, retries, and failed jobs per module database; not build/runtime verified |
 | `date_format`, `after*`, `before*`, `digits_between` | 0 | No tatemono uses them; stays a documented gap |
-| Streaming `/sse/{type}` | 0 | Lynx uses `sse-poll` (done on all backends); not needed |
+| Streaming `/sse/{type}` | 1 | `broadcast-test` Lynx now consumes SSE with polling fallback; presence roster still uses its heartbeat poll |
 
 Suggested next order: build and runtime-test ASP.NET cron and durable jobs; then Rust middleware/policy bodies.
 
@@ -60,13 +61,12 @@ Suggested next order: build and runtime-test ASP.NET cron and durable jobs; then
 | Gap | Why it is not done |
 |---|---|
 | Rust general middleware/policy bodies | Per-language body execution (Rust compiled); needs a design decision on what the Rust runtime may execute |
-| `resource:` outside Express | Cosmetic (drops `deleted_at` only) |
 | `factory:` on Go/Rust | Handler-body API, per-language by design |
-| Streaming `/sse/{type}`; `date_format`/`after*`/`before*`/`digits_between` | Unused by your tatemonos (0 uses) |
+| `date_format`/`after*`/`before*`/`digits_between` | Unused by your tatemonos (0 uses) |
 | ASP.NET queue isolation | The queue name is persisted but workers do not filter by it |
 
 ## Not verified by running (read before shipping)
 - ASP.NET: cron and durable queue implementation; the whole project build/runtime tests remain outstanding
-- Spring: full project build; durable queue and `sse-poll` at runtime
+- Spring: full project build; durable queue and SSE/poll routes at runtime
 - Go: DB-backed tests
 - Rust notification custom-body changes: tests/build unavailable because no Rust toolchain is configured here

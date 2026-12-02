@@ -26,4 +26,5 @@ func Install(r chi.Router, svc modulespec.Services) {
 
 	broadcastModule := modulespec.APIModule{Name: ModuleName, Table: "messages"}
 	r.Method(http.MethodGet, "/api/"+ModuleName+"/sse-poll/{channelType}", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { svc.BroadcastPoll(w, req, broadcastModule) }))
+	r.Method(http.MethodGet, "/api/"+ModuleName+"/sse/{channelType}", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { svc.BroadcastSSE(w, req, broadcastModule) }))
 }

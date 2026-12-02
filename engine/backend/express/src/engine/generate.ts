@@ -31,7 +31,7 @@ const IMPORTS = `import {
   validate, now, Command, Job, Event, Listener, Mailable, Notification, MailMessage, BroadcastEvent, createToken,
   connection, userModelFor, registerOAuth, authMiddleware, optionalAuth, roleMiddleware, authCookie, clearAuthCookie, handle, middleware as wrapMiddleware,
   registerCommand, ValidationException, HttpException, AuthorizationException, ModelNotFoundException,
-  resourceTransform, factoryFor, runCommand, pollBroadcastMessages, type Request, type ResponseFactory,
+  resourceTransform, factoryFor, runCommand, pollBroadcastMessages, streamBroadcastMessages, type Request, type ResponseFactory,
 } from '@pluff/runtime'
 `
 
@@ -526,7 +526,7 @@ ${mailBody ? `  toMail(notifiable: any) {\n${ind(mailBody, 2)}\n  }\n` : `  toMa
       }
       ssePrefixes.push(`${prefixOf}/sse-poll`, `${prefixOf}/sse`)
       rts += `  r.get(${q(`${prefixOf}/sse-poll/:channelType`)}, optionalAuth(S), handle(S, (rq, rs) => pollBroadcastMessages(rq, rs, ${realtimeModel}, ${JSON.stringify(pollEvents)}, String(rq.route('channelType')))))\n`
-      rts += `  r.get(${q(`${prefixOf}/sse/:channelType`)}, handle(S, async (_request, response) => response.sse(_request.route('channelType'), { data: await ${realtimeModel}.latest().limit(50).get(), channel: _request.route('channelType') })))\n`
+      rts += `  r.get(${q(`${prefixOf}/sse/:channelType`)}, handle(S, (_request, response) => response.sseStream((res) => streamBroadcastMessages(_request, res, ${realtimeModel}, ${JSON.stringify(pollEvents)}, String(_request.route('channelType'))))))\n`
     }
   }
   rts += `  return r\n}\n`

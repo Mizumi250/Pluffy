@@ -264,6 +264,18 @@ func inspectColumns(db *sql.DB, table string) (map[string]struct{}, string, erro
 	return columns, primary, nil
 }
 
+func projectResourceRecord(record map[string]any) map[string]any {
+	delete(record, "deleted_at")
+	return record
+}
+
+func projectResourceRecords(records []map[string]any) []map[string]any {
+	for _, record := range records {
+		projectResourceRecord(record)
+	}
+	return records
+}
+
 func (h *Handler) indexRecords(w http.ResponseWriter, r *http.Request, db *sql.DB, table string, api APIBlock, primary, module string) {
 	paginated := api.Endpoints["index"].Response.Type == "paginated"
 	query := "SELECT * FROM " + table
@@ -319,6 +331,9 @@ func (h *Handler) indexRecords(w http.ResponseWriter, r *http.Request, db *sql.D
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to read records"})
 		return
+	}
+	if api.Resource {
+		records = projectResourceRecords(records)
 	}
 	if paginated {
 		countQuery := "SELECT COUNT(*) FROM " + table
@@ -646,6 +661,9 @@ func (h *Handler) showRecord(w http.ResponseWriter, db *sql.DB, table string, ap
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to read record"})
 		return
 	}
+	if api.Resource {
+		record = projectResourceRecord(record)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": record})
 }
 
@@ -669,6 +687,9 @@ func (h *Handler) storeRecord(w http.ResponseWriter, r *http.Request, db *sql.DB
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Unable to create record: " + err.Error()})
 		return
+	}
+	if api.Resource {
+		record = projectResourceRecord(record)
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"data": record})
 }
@@ -713,6 +734,9 @@ func (h *Handler) updateRecord(w http.ResponseWriter, r *http.Request, db *sql.D
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to read updated record"})
 		return
+	}
+	if api.Resource {
+		record = projectResourceRecord(record)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": record})
 }

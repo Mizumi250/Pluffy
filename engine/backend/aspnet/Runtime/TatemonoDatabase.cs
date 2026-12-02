@@ -42,6 +42,30 @@ public sealed class TatemonoDatabase
         return connection;
     }
 
+    public async Task<bool> HasColumnAsync(
+        DbConnection connection,
+        string table,
+        string column,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = _driver == "pgsql"
+            ? "SELECT 1 FROM information_schema.columns WHERE table_name = @table AND column_name = @column LIMIT 1"
+            : $"PRAGMA table_info({Quote(table)})";
+        if (_driver == "pgsql")
+        {
+            AddParameter(command, "@table", table);
+            AddParameter(command, "@column", column);
+        }
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            if (_driver == "pgsql" || string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     public async Task ApplySchemaAsync(DbConnection connection, string slug, JsonArray databases, CancellationToken cancellationToken)
     {
         foreach (var definition in OrderDefinitions(slug, databases.OfType<JsonObject>().ToList()))

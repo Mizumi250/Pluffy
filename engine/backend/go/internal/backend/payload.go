@@ -87,6 +87,7 @@ type APIBlock struct {
 	Middleware  []string                  `json:"middleware"`
 	Policy      bool                      `json:"policy"`
 	SoftDeletes bool                      `json:"softDeletes,omitempty"`
+	Resource    bool                      `json:"resource,omitempty"`
 	Endpoints   map[string]EndpointConfig `json:"endpoints"`
 }
 

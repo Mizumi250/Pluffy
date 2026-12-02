@@ -1,8 +1,11 @@
 package dev.pluff.runtime;
 
+import dev.pluff.engine.Generate;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.lang.reflect.Proxy;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -33,6 +36,52 @@ public final class BroadcastPollContract {
   public static void main(String[] args) {
     testPresenceLeaseExpiryAndScope();
     testPrivateIsolationAndMissingOwnerSchema();
+    testSseStreamingContract();
+  }
+
+  private static void testSseStreamingContract() {
+    check(SsePoll.initialCursor("42", "8") == 42, "Last-Event-ID takes precedence");
+    check(SsePoll.initialCursor("invalid", "8") == 0, "invalid Last-Event-ID resets cursor");
+    check(SsePoll.initialCursor(null, "-1") == 0, "negative after_id resets cursor");
+    Map<String, Object> frameMessage = new LinkedHashMap<>();
+    frameMessage.put("event", "sample.created");
+    frameMessage.put("data", Map.of("id", 9L));
+    check(SsePoll.frame(9, frameMessage)
+        .equals("id: 9\nevent: message\ndata: {\"event\":\"sample.created\",\"data\":{\"id\":9}}\n\n"),
+        "SSE message frame follows contract");
+
+    Map<String, Object> database = Map.of("table", "messages", "columns", Map.of(
+        "content", Map.of("type", "string", "nullable", true),
+        "channel_type", Map.of("type", "string", "nullable", true),
+        "user_id", Map.of("type", "integer", "nullable", true)), "timestamps", false);
+    Map<String, Object> endpoint = Map.of("method", "POST", "route", "/", "type", "broadcast");
+    Map<String, Object> api = Map.of("model", "Message", "prefix", "/api/" + SLUG + "/messages",
+        "endpoints", Map.of("send", endpoint));
+    Map<String, Object> payload = Map.of("name", SLUG, "databases", List.of(database),
+        "apis", List.of(api), "realtimes", List.of("message:\n  type: public\n  channel: messages"));
+    String generated = Generate.generate(payload).get("dev/pluff/generated/broadcast_poll_contract/GeneratedModule.java");
+    check(generated.contains("/api/" + SLUG + "/sse/{channelType}"), "broadcast modules register SSE route");
+    check(generated.contains("/api/" + SLUG + "/sse-poll/{channelType}"), "existing poll route remains");
+
+    Request request = request("?after_id=0", null);
+    Response.Result unknown = (Response.Result) SsePoll.stream(request, new Response(),
+        () -> QueryBuilder.forModel(MESSAGE_META, Message::new), Map.of(), "unknown");
+    check(unknown.status == 404, "unknown SSE channel returns 404");
+    Response.Result unauthorized = (Response.Result) SsePoll.stream(request, new Response(),
+        () -> QueryBuilder.forModel(MESSAGE_META, Message::new), Map.of(), "presence");
+    check(unauthorized.status == 401, "presence SSE requires authentication");
+    try {
+      Response.Result stream = (Response.Result) SsePoll.stream(request, new Response(),
+          () -> QueryBuilder.forModel(MESSAGE_META, Message::new),
+          Map.of("public", "sample.created"), "public");
+      check("text/event-stream".equals(stream.headers.get("Content-Type")), "SSE response content type");
+      check("no-cache".equals(stream.headers.get("Cache-Control")), "SSE response cache control");
+      check("keep-alive".equals(stream.headers.get("Connection")), "SSE response connection");
+      check("no".equals(stream.headers.get("X-Accel-Buffering")), "SSE response proxy buffering");
+      check(stream.body instanceof StreamingResponseBody, "SSE response streams asynchronously");
+    } finally {
+      Database.dropDatabase(SLUG);
+    }
   }
 
   private static void testPresenceLeaseExpiryAndScope() {
@@ -88,9 +137,18 @@ public final class BroadcastPollContract {
   }
 
   private static Request request(String query, Model user) {
+    return request(query, user, null);
+  }
+
+  private static Request request(String query, Model user, String lastEventId) {
     HttpServletRequest raw = (HttpServletRequest) Proxy.newProxyInstance(
         BroadcastPollContract.class.getClassLoader(), new Class<?>[]{HttpServletRequest.class},
-        (proxy, method, args) -> method.getName().equals("getQueryString") ? query : null);
+        (proxy, method, args) -> {
+          if (method.getName().equals("getQueryString")) return query;
+          if (method.getName().equals("getHeader") && args != null && args[0].equals("Last-Event-ID"))
+            return lastEventId;
+          return null;
+        });
     return new Request(raw, SLUG, Map.of(), Map.of(), Map.of()).setUser(user);
   }
 

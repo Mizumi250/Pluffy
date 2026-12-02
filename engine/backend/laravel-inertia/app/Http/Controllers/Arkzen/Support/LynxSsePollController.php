@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 abstract class LynxSsePollController extends Controller
 {
@@ -61,6 +62,65 @@ abstract class LynxSsePollController extends Controller
         }
 
         return response()->json($body);
+    }
+
+    public function stream(Request $request, string $channelType): StreamedResponse
+    {
+        if (!in_array($channelType, ['public', 'private', 'presence'], true)) {
+            abort(404);
+        }
+
+        $user = $request->user('sanctum');
+        if ($channelType !== 'public' && !$user) {
+            abort(401);
+        }
+        $this->resolveChannelQuery($request, $channelType);
+
+        $lastEventId = $request->header('Last-Event-ID');
+        $cursorId = max((int) ($lastEventId ?? $request->query('after_id', 0)), 0);
+        $response = new StreamedResponse(function () use ($request, $channelType, $cursorId) {
+            $startedAt = microtime(true);
+            $lastHeartbeat = $startedAt;
+            $lastId = $cursorId;
+
+            echo ": connected\n\n";
+            flush();
+
+            while (!connection_aborted() && microtime(true) - $startedAt < 55) {
+                $rows = $this->resolveChannelQuery($request, $channelType)
+                    ->where('id', '>', $lastId)
+                    ->orderBy('id')
+                    ->limit(50)
+                    ->get();
+
+                foreach ($rows as $row) {
+                    $lastId = (int) $row->id;
+                    $payload = json_encode([
+                        'event' => $this->eventNameMap[$channelType] ?? null,
+                        'data' => $row->toArray(),
+                    ], JSON_THROW_ON_ERROR);
+
+                    echo "id: {$lastId}\nevent: message\ndata: {$payload}\n\n";
+                }
+
+                $now = microtime(true);
+                if (!$rows->isEmpty() || $now - $lastHeartbeat >= 15) {
+                    if ($rows->isEmpty()) {
+                        echo ": keep-alive\n\n";
+                    }
+                    flush();
+                    $lastHeartbeat = $now;
+                }
+                usleep(1_000_000);
+            }
+        });
+
+        $response->headers->set('Content-Type', 'text/event-stream');
+        $response->headers->set('Cache-Control', 'no-cache');
+        $response->headers->set('X-Accel-Buffering', 'no');
+        $response->headers->set('Connection', 'keep-alive');
+
+        return $response;
     }
 
     private function touchPresenceLease($user, string $presenceId): array

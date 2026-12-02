@@ -1,4 +1,12 @@
+using System.Text.Json.Nodes;
 using Pluff.AspNet.Runtime;
+
+Assert(BroadcastSse.Cursor("42", "8") == 42, "Last-Event-ID takes precedence");
+Assert(BroadcastSse.Cursor("invalid", "8") == 0, "invalid Last-Event-ID resets cursor");
+Assert(BroadcastSse.Cursor(null, "-1") == 0, "negative after_id resets cursor");
+Assert(BroadcastSse.Frame(9, "sample.created", new JsonObject { ["id"] = 9 })
+    == "id: 9\nevent: message\ndata: {\"event\":\"sample.created\",\"data\":{\"id\":9}}\n\n",
+    "SSE message frame follows contract");
 
 var start = DateTimeOffset.FromUnixTimeSeconds(100);
 var initial = PresencePollRegistry.RenewAt("module-a", "7", "device-a", "Ada", start);
@@ -20,6 +28,16 @@ Assert(PresencePollRegistry.IsValidPresenceId("client-uuid"), "valid presence_id
 Assert(!PresencePollRegistry.IsValidPresenceId(""), "missing presence_id");
 Assert(!PresencePollRegistry.IsValidPresenceId("bad\nid"), "malformed presence_id");
 
+var projectedResource = new JsonObject
+{
+    ["id"] = 7,
+    ["name"] = "Ada",
+    ["deleted_at"] = null
+};
+ApiResourceProjection.Apply(projectedResource);
+Assert(!projectedResource.ContainsKey("deleted_at") && projectedResource["name"]?.GetValue<string>() == "Ada",
+    "resource projection removes deleted_at only");
+
 var previousDbDriver = Environment.GetEnvironmentVariable("ARKZEN_DB_DRIVER");
 var queueDatabaseDirectory = Path.Combine(Path.GetTempPath(), $"pluff-queue-contract-{Guid.NewGuid():N}");
 TatemonoDatabase? queueDatabase = null;
@@ -30,6 +48,10 @@ try
     await using (var connection = await queueDatabase.OpenAsync("queue-contract", CancellationToken.None))
     {
         await queueDatabase.EnsureQueueTablesAsync(connection, CancellationToken.None);
+        Assert(await queueDatabase.HasColumnAsync(connection, "jobs", "payload", CancellationToken.None),
+            "database column presence is detected");
+        Assert(!await queueDatabase.HasColumnAsync(connection, "jobs", "user_id", CancellationToken.None),
+            "missing database column is detected");
         await ScriptDatabase.ExecuteAsync(
             connection,
             """

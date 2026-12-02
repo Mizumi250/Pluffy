@@ -1,11 +1,13 @@
 package backend
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -32,6 +34,106 @@ func TestPresencePollLeaseExpiryAndModuleScope(t *testing.T) {
 	otherModule := registry.renewAt("two", "9", "device-d", "Sam", base.Add(50*time.Second))
 	if otherModule["count"] != 1 {
 		t.Fatalf("module scope leaked members: %#v", otherModule)
+	}
+}
+
+type broadcastSSETestWriter struct {
+	header  http.Header
+	flushes chan []byte
+	mu      sync.Mutex
+	body    []byte
+	status  int
+}
+
+func newBroadcastSSETestWriter() *broadcastSSETestWriter {
+	return &broadcastSSETestWriter{header: make(http.Header), flushes: make(chan []byte, 3)}
+}
+
+func (w *broadcastSSETestWriter) Header() http.Header { return w.header }
+
+func (w *broadcastSSETestWriter) WriteHeader(status int) { w.status = status }
+
+func (w *broadcastSSETestWriter) Write(data []byte) (int, error) {
+	w.mu.Lock()
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	w.body = append(w.body, data...)
+	w.mu.Unlock()
+	return len(data), nil
+}
+
+func (w *broadcastSSETestWriter) Flush() {
+	w.mu.Lock()
+	data := append([]byte(nil), w.body...)
+	w.body = nil
+	w.mu.Unlock()
+	w.flushes <- data
+}
+
+func TestBroadcastSSEStreamsRowsAndRejectsUnknownChannels(t *testing.T) {
+	storage := testStorageDir(t)
+	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: storage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"name":"broadcast-test","backendVariant":"go","databases":[{"table":"messages","columns":{"content":{"type":"string","nullable":false},"channel_type":{"type":"string"}}}],"apis":[{"model":"Message","controller":"MessageController","prefix":"/api/broadcast-test/messages","endpoints":{"store":{"method":"POST","route":"/","type":"broadcast"}}}],"realtimes":["message-sent-public:\n  channel: broadcast-test-public\n  type: public"]}`
+	if response := perform(handler, http.MethodPost, "/arkzen/build", payload, "test-secret"); response.Code != http.StatusOK {
+		t.Fatalf("build status %d: %s", response.Code, response.Body.String())
+	}
+	for _, content := range []string{"first", "second"} {
+		body := `{"channel_type":"public","content":` + fmt.Sprintf("%q", content) + `}`
+		if response := perform(handler, http.MethodPost, "/api/broadcast-test/messages", body, ""); response.Code != http.StatusCreated {
+			t.Fatalf("store status %d: %s", response.Code, response.Body.String())
+		}
+	}
+	if response := perform(handler, http.MethodGet, "/api/broadcast-test/sse/unknown", "", ""); response.Code != http.StatusNotFound {
+		t.Fatalf("unknown channel status = %d, want 404", response.Code)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	request := httptest.NewRequest(http.MethodGet, "/api/broadcast-test/sse/public?after_id=0", nil).WithContext(ctx)
+	request.Header.Set("Last-Event-ID", "1")
+	writer := newBroadcastSSETestWriter()
+	done := make(chan struct{})
+	go func() {
+		handler.ServeHTTP(writer, request)
+		close(done)
+	}()
+	readFlush := func() string {
+		select {
+		case data := <-writer.flushes:
+			return string(data)
+		case <-time.After(5 * time.Second):
+			cancel()
+			t.Fatal("timed out waiting for SSE flush")
+			return ""
+		}
+	}
+	if first := readFlush(); first != ": connected\n\n" {
+		t.Fatalf("initial SSE comment = %q", first)
+	}
+	if writer.status != http.StatusOK ||
+		writer.Header().Get("Content-Type") != "text/event-stream; charset=utf-8" ||
+		writer.Header().Get("Cache-Control") != "no-cache" ||
+		writer.Header().Get("Connection") != "keep-alive" ||
+		writer.Header().Get("X-Accel-Buffering") != "no" {
+		t.Fatalf("unexpected SSE response: status=%d headers=%v", writer.status, writer.Header())
+	}
+	event := readFlush()
+	if !strings.Contains(event, "id: 2\n") ||
+		!strings.Contains(event, "event: message\n") ||
+		!strings.Contains(event, `"event":"broadcast-test.message-sent-public"`) ||
+		!strings.Contains(event, `"content":"second"`) ||
+		strings.Contains(event, `"content":"first"`) {
+		t.Fatalf("streamed event did not honor cursor and event mapping: %s", event)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("SSE handler did not stop after cancellation")
 	}
 }
 

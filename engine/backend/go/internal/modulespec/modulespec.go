@@ -31,6 +31,7 @@ type APIModule struct {
 	Table       string
 	Middleware  []string
 	SoftDeletes bool
+	Resource    bool
 	Policies    map[string]string // action ("update"/"delete") → base64 Go expression
 }
 
@@ -53,6 +54,9 @@ type Services interface {
 	// BroadcastPoll serves GET /api/<module>/sse-poll/{channelType} for
 	// modules that declare broadcast-type endpoints.
 	BroadcastPoll(w http.ResponseWriter, r *http.Request, module APIModule)
+	// BroadcastSSE streams broadcast rows for modules that declare
+	// broadcast-type endpoints.
+	BroadcastSSE(w http.ResponseWriter, r *http.Request, module APIModule)
 
 	// Fallback answers requests that match no compiled module route. It
 	// serves engine-owned dynamic paths (module auth routes) and otherwise

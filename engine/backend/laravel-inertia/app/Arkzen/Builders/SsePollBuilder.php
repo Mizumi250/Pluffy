@@ -51,16 +51,26 @@ class SsePollBuilder
             return;
         }
         $content = File::get($routeFile);
-        if (str_contains($content, "/sse-poll/{channelType}")) return;
-
-        $route = "\n// Lynx JSON polling bridge\n"
-            . "Route::middleware(['api'])\n"
-            . "    ->prefix('/api/{$slug}/sse-poll')\n"
-            . "    ->group(function () {\n"
-            . "        Route::get('/{channelType}', [\\App\\Http\\Controllers\\Arkzen\\{$slugNs}\\SseController::class, 'poll']);\n"
-            . "    });\n";
-        File::put($routeFile, $content . $route);
-        Log::info("[Arkzen SSE poll] Route generated for: {$slug}");
+        $routes = '';
+        if (!str_contains($content, "/sse/{channelType}")) {
+            $routes .= "\n// Lynx streaming SSE bridge\n"
+                . "Route::middleware(['api'])\n"
+                . "    ->prefix('/api/{$slug}/sse')\n"
+                . "    ->group(function () {\n"
+                . "        Route::get('/{channelType}', [\\App\\Http\\Controllers\\Arkzen\\{$slugNs}\\SseController::class, 'stream']);\n"
+                . "    });\n";
+        }
+        if (!str_contains($content, "/sse-poll/{channelType}")) {
+            $routes .= "\n// Lynx JSON polling fallback\n"
+                . "Route::middleware(['api'])\n"
+                . "    ->prefix('/api/{$slug}/sse-poll')\n"
+                . "    ->group(function () {\n"
+                . "        Route::get('/{channelType}', [\\App\\Http\\Controllers\\Arkzen\\{$slugNs}\\SseController::class, 'poll']);\n"
+                . "    });\n";
+        }
+        if ($routes === '') return;
+        File::put($routeFile, $content . $routes);
+        Log::info("[Arkzen SSE] Routes generated for: {$slug}");
     }
 
     private static function findBroadcastApi(array $apis): ?array

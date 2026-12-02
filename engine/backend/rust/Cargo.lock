@@ -1108,6 +1108,7 @@ dependencies = [
  "bytes",
  "dotenvy",
  "form_urlencoded",
+ "futures-util",
  "getrandom 0.2.17",
  "hmac 0.12.1",
  "lettre",

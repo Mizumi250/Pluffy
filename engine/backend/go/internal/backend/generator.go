@@ -142,6 +142,7 @@ func generateInstallSource(packageName string, registration Registration) string
 		fmt.Fprintf(&body, "\n\tbroadcastModule := modulespec.APIModule{Name: ModuleName, Table: %s}\n",
 			strconv.Quote(broadcastTable(registration)))
 		body.WriteString("\tr.Method(http.MethodGet, \"/api/\"+ModuleName+\"/sse-poll/{channelType}\", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { svc.BroadcastPoll(w, req, broadcastModule) }))\n")
+		body.WriteString("\tr.Method(http.MethodGet, \"/api/\"+ModuleName+\"/sse/{channelType}\", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { svc.BroadcastSSE(w, req, broadcastModule) }))\n")
 	}
 
 	var source strings.Builder
@@ -164,12 +165,13 @@ func writeAPISpec(source *strings.Builder, moduleName string, api APIBlock, regi
 	if usedVars[modBase] > 1 {
 		varName = fmt.Sprintf("%s%d", modBase, usedVars[modBase])
 	}
-	fmt.Fprintf(source, "\n\t%s := modulespec.APIModule{Name: %s, Table: %s, Middleware: []string{%s}, SoftDeletes: %v%s}\n",
+	fmt.Fprintf(source, "\n\t%s := modulespec.APIModule{Name: %s, Table: %s, Middleware: []string{%s}, SoftDeletes: %v, Resource: %v%s}\n",
 		varName,
 		strconv.Quote(moduleName),
 		strconv.Quote(api.Table),
 		quotedCSV(api.Middleware),
 		api.SoftDeletes,
+		api.Resource,
 		policiesLiteral(api, registration))
 
 	for _, operation := range sortedEndpointOperations(api) {
