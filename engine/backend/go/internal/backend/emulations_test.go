@@ -811,8 +811,9 @@ func TestBodyMailAndNotificationSimulationEmulations(t *testing.T) {
 		t.Fatal(err)
 	}
 	closeTestModuleRuntime(t, handler, "body-mail-notification")
+	notificationBody := base64.StdEncoding.EncodeToString([]byte("<p>{{message}}</p>"))
 	notificationSections, err := json.Marshal([]string{
-		"summary:\n  channels: [mail, database]\n  message: \"Here is your activity summary.\"\n  toMail_body: 'summary notification body'",
+		fmt.Sprintf("summary:\n  channels: [mail, database]\n  mail_body_format: html\n  message: \"Here is your activity summary.\"\n  subject: \"Activity Summary\"\n  toMail_body: %q", notificationBody),
 	})
 	if err != nil {
 		t.Fatal(err)

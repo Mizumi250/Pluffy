@@ -373,13 +373,11 @@ return NotificationMessage{
 
 /* @arkzen:notifications:go:mail-ping
 channels: [mail]
+mail_body_format: html
 message: "This is a test mail notification"
 subject: "Mail Ping from Arkzen"
 */
-return NotificationMessage{
-    Subject: "Mail Ping from Arkzen",
-    Lines: []string{"This is a test mail notification"},
-}
+<p>{{message}}</p>
 /* @arkzen:notifications:go:mail-ping:end */
 
 /* @arkzen:notifications:go:broadcast-ping
@@ -409,13 +407,11 @@ return NotificationMessage{
 /* @arkzen:notifications:go:all-channels
 channels: [database, mail, broadcast]
 channel_type: private
+mail_body_format: html
 message: "This notification was sent to all three channels simultaneously"
 subject: "All Channels Test"
 */
-return NotificationMessage{
-    Subject: "All Channels Test",
-    Lines: []string{"This notification was sent to all three channels simultaneously"},
-}
+<p>{{message}}</p>
 /* @arkzen:notifications:go:all-channels:end */
 
 /* @arkzen:web:components:shared */
@@ -2006,9 +2002,11 @@ subject: "Database Ping"
 
 /* @arkzen:notifications:rs:mail-ping
 channels: [mail]
+mail_body_format: html
 message: "This is a test mail notification"
 subject: "Mail Ping from Arkzen"
 */
+<p>{{message}}</p>
 /* @arkzen:notifications:rs:mail-ping:end */
 
 /* @arkzen:notifications:rs:broadcast-ping
@@ -2030,7 +2028,9 @@ subject: "Broadcast Ping (Public)"
 /* @arkzen:notifications:rs:all-channels
 channels: [database, mail, broadcast]
 channel_type: private
+mail_body_format: html
 message: "This notification was sent to all three channels simultaneously"
 subject: "All Channels Test"
 */
+<p>{{message}}</p>
 /* @arkzen:notifications:rs:all-channels:end */

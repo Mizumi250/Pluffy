@@ -66,6 +66,7 @@ pub fn fire_event(
             String::new(),
             None,
             database_dir.to_path_buf(),
+            module.clone(),
         );
         let Some(result) =
             crate::generated_registry::dispatch(slug, &handler, request, database, ResponseContext)

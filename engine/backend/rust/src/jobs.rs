@@ -504,6 +504,7 @@ fn run_generated_job(
         String::new(),
         None,
         database_dir.to_path_buf(),
+        Value::Null,
     );
     let handler = format!("job:{name}");
     match crate::generated_registry::dispatch(

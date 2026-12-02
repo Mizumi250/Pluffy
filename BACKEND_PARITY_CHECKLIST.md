@@ -9,8 +9,9 @@ Spring and ASP.NET full projects were NOT built (Maven/NuGet unreachable). Only 
 - [x] `role:a,b` middleware: Go (was 501), Rust; Go/Rust/Express answer 403 "Forbidden. Insufficient role."
 - [x] Lynx broadcast polling across all eight engines: public reads `channel_type=public` or NULL; private requires auth and returns rows owned by that user's `user_id`; presence requires auth, refreshes a 30-second connection lease, and returns a Reverb-shaped member snapshot alongside `{messages,last_id}`. Private polling fails with 501 if the model has no `user_id`; presence polling requires a valid `presence_id`.
 - [x] Private broadcast creation records the authenticated user ID when the model declares `user_id`, matching the per-user private channel used by Web/Expo.
+- [x] Go/Rust declared notifications support Tatemono-authored HTML mail bodies; `{{message}}` is HTML-escaped. Go focused tests pass; Rust tests could not run because no Rust toolchain is configured here.
 - [ ] Rebuild and verify generated Tatemono outputs for all eight engines.
-- Validation in this environment: Express TypeScript typecheck and focused private/presence unit test pass. Express end-to-end test is blocked by sandbox loopback `EACCES`; FastAPI tests could not run because Python is unavailable. Laravel PHP syntax checks pass, but PHPUnit cannot start its configured bootstrap. Spring/ASP.NET/Go/Rust focused tests were added; their toolchains/dependency access were unavailable (see the session report).
+- Validation in this environment: Express TypeScript typecheck and focused private/presence unit test pass. Express end-to-end test is blocked by sandbox loopback `EACCES`; FastAPI tests could not run because Python is unavailable. Laravel PHP syntax checks pass, but PHPUnit cannot start its configured bootstrap. Go focused notification tests pass; Rust notification tests could not run because no default toolchain is configured.
 
 ## Needs a rebuild on your side
 Generated modules already in the repo (e.g. `fastapi/pluff/generated/*`, `express/src/generated/*`) do not contain the new route until the tatemono is rebuilt.
@@ -24,7 +25,7 @@ Generated modules already in the repo (e.g. `fastapi/pluff/generated/*`, `expres
 ## Still open
 - [ ] Streaming `/sse/{type}` (Laravel `text/event-stream`): none of the non-Laravel backends implement the Laravel contract
 - [ ] `api.resource: true` projection (Express only); `factory: true` on Go, Rust (ASP.NET warns at build)
-- [ ] Go/Rust notifications run only as a named workflow; Rust general middleware/policy bodies
+- [ ] Rust general middleware/policy bodies; Go/Rust notifications remain named workflows
 - [ ] ASP.NET cron; Spring + ASP.NET durable queue and `failed_jobs`
 - [ ] `date_format`, `after*`, `before*`, `digits_between` unsupported on every non-Laravel backend; Rust `date` accepts ISO 8601 only
 
@@ -36,7 +37,7 @@ Generated modules already in the repo (e.g. `fastapi/pluff/generated/*`, `expres
 ## Remaining gaps ranked by real usage in `tatemonos/` (counted from your repo)
 | Gap | Tatemonos using it | Verdict |
 |---|---|---|
-| Notifications on Go/Rust (named workflow only) | 5 | Real gap. Needs a declarative fallback (channels from the block, generic database/mail/broadcast delivery); design work, not done |
+| Notifications on Go/Rust (named workflow only) | 5 | Declarative database/mail/broadcast delivery and custom HTML mail bodies are implemented; Rust verification remains outstanding |
 | Cron on ASP.NET (`schedule:` ignored) | 4 | Real gap. Needs a hosted scheduler wired to the Roslyn command runner; cannot be compiled or tested here, not done |
 | `resource: true` outside Express | 6 | Cosmetic. Express projects responses to id + declared columns + timestamps, which only removes `deleted_at`; other backends return the same fields plus `deleted_at`. Not implemented |
 | `factory: true` on Go/Rust | 2 | Low. Handler-body API, per-language by design |
@@ -44,10 +45,10 @@ Generated modules already in the repo (e.g. `fastapi/pluff/generated/*`, `expres
 | `date_format`, `after*`, `before*`, `digits_between` | 0 | No tatemono uses them; stays a documented gap |
 | Streaming `/sse/{type}` | 0 | Lynx uses `sse-poll` (done on all backends); not needed |
 
-Suggested next order: Go/Rust notification fallback, ASP.NET cron, then durable queues.
+Suggested next order: ASP.NET cron, then durable queues.
 
 ## Pass 3 additions
-- [x] **Go + Rust notifications are now generic for declarative blocks.** They hard-coded `notification-test` in the type prefix, broadcast channel, event name and (Go) channel authorization, so any other tatemono got the wrong channel. Now Laravel naming from the module slug: public `{slug}.notifications`, private/presence `{type}-{slug}.{userId}`, event `{slug}.notification`, type `{Slug}\{Class}`; Go's channel_type default is private like Laravel. Verified by unit tests (Go `TestNotificationChannels...`, Rust `notification_naming_tests`). Custom notification *bodies* (arbitrary code) are still not executed on Go/Rust.
+- [x] **Go + Rust notifications are now generic for declarative blocks.** They hard-coded `notification-test` in the type prefix, broadcast channel, event name and (Go) channel authorization, so any other tatemono got the wrong channel. Now Laravel naming from the module slug: public `{slug}.notifications`, private/presence `{type}-{slug}.{userId}`, event `{slug}.notification`, type `{Slug}\{Class}`; Go's channel_type default is private like Laravel. Verified by unit tests (Go `TestNotificationChannels...`, Rust `notification_naming_tests`). Custom arbitrary Go/Rust code is not executed, but explicitly marked Tatemono-authored HTML mail bodies are supported.
 - [x] **ASP.NET cron** (`schedule:` on console blocks): `CronSchedule.cs` (port of Go's matcher; 16 cases verified), `CommandScheduler.cs` (hosted service, compiled; not run, ASP.NET runtime pack unavailable here), `RunScheduledConsoles` in `BackendEngine.cs` and registration in `Program.cs` (NOT compiled: the full project cannot be built here). In-process, once per minute, not durable.
 
 ## Pass 4 additions
@@ -58,7 +59,7 @@ Suggested next order: Go/Rust notification fallback, ASP.NET cron, then durable 
 | Gap | Why it is not done |
 |---|---|
 | ASP.NET durable queue + `failed_jobs` | Jobs are queued as in-memory closures; persisting them means restructuring dispatch in `BackendEngine.cs`, which cannot be compiled or run here. Not shipping blind persistence |
-| Go/Rust custom notification *bodies*; Rust general middleware/policy bodies | Per-language body execution (Go interpreted, Rust compiled); needs a design decision on what the Rust runtime may execute |
+| Rust general middleware/policy bodies | Per-language body execution (Rust compiled); needs a design decision on what the Rust runtime may execute |
 | `resource:` outside Express | Cosmetic (drops `deleted_at` only) |
 | `factory:` on Go/Rust | Handler-body API, per-language by design |
 | Streaming `/sse/{type}`; `date_format`/`after*`/`before*`/`digits_between` | Unused by your tatemonos (0 uses) |
@@ -67,3 +68,4 @@ Suggested next order: Go/Rust notification fallback, ASP.NET cron, then durable 
 - ASP.NET: `BackendEngine.RunScheduledConsoles`, `Program.cs` registration, and the whole project build
 - Spring: full project build; durable queue and `sse-poll` at runtime
 - Go: DB-backed tests
+- Rust notification custom-body changes: tests/build unavailable because no Rust toolchain is configured here

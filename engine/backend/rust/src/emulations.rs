@@ -2,7 +2,7 @@ use crate::{
     api::MatchedRoute,
     auth::{self, User},
     db::{types::ValueRef, Connection},
-    mail, realtime,
+    realtime,
 };
 use axum::http::StatusCode;
 use serde_json::{json, Map, Value};
@@ -483,10 +483,7 @@ fn trigger_notification(
     else {
         return validation_error("notification is required and must be a string");
     };
-    let Some(definition) = notification_definitions(module)
-        .into_iter()
-        .find(|(section, _)| section == name)
-        .map(|(_, values)| values)
+    let Some(definition) = crate::notifications::notification_definition(module, name)
     else {
         return validation_error("notification must name a declared notification");
     };
@@ -513,80 +510,32 @@ fn trigger_notification(
             json!({"message": format!("Notification channel {channel:?} is not supported")}),
         );
     }
-    let message = definition
+    let requested_message = body
         .get("message")
-        .filter(|message| !message.is_empty())
-        .cloned()
-        .unwrap_or_else(|| name.to_owned());
-    let subject = definition
-        .get("subject")
-        .filter(|subject| !subject.is_empty())
-        .cloned()
-        .unwrap_or_else(|| name.to_owned());
-    let class = class_name_for(name, "Notification");
-    let data = json!({
-        "type": format!("{}\\{class}", pascal_case(module["name"].as_str().unwrap_or(slug))),
-        "message": message,
-        "tatemono": module["name"].as_str().unwrap_or(slug)
-    });
-    let now = match connection.now_iso() {
-        Ok(now) => now,
-        Err(error) => {
-            return internal_error(format!("Unable to create notification timestamp: {error}"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if channels.iter().any(|channel| channel == "broadcast") {
+        let channel_type = definition
+            .get("channel_type")
+            .map(String::as_str)
+            .unwrap_or("private");
+        if notification_broadcast_channel(slug, channel_type, user.id).is_none() {
+            return validation_error("notification channel_type is unsupported");
         }
-    };
-    for channel in channels {
-        match channel.as_str() {
-            "database" => {
-                let id = match new_uuid() {
-                    Ok(id) => id,
-                    Err(error) => {
-                        return internal_error(format!("Unable to create notification id: {error}"))
-                    }
-                };
-                if let Err(error) = connection.execute(
-                    r#"INSERT INTO "notifications"
-                        ("id", "type", "notifiable_type", "notifiable_id", "data", "read_at", "created_at", "updated_at")
-                        VALUES (?1, ?2, 'user', ?3, ?4, NULL, ?5, ?5)"#,
-                    crate::db::params![
-                        id,
-                        data["type"].as_str().unwrap_or_default(),
-                        user.id,
-                        data.to_string(),
-                        now
-                    ],
-                ) {
-                    return internal_error(format!("Unable to store database notification: {error}"));
-                }
-            }
-            "mail" => {
-                let html = format!("<p>{}</p>", escape_html(&message));
-                let mailer = std::env::var("MAIL_MAILER").unwrap_or_else(|_| "log".to_owned());
-                if let Err(error) = mail::deliver(&mailer, &user.email, &subject, &html) {
-                    return (
-                        StatusCode::BAD_GATEWAY,
-                        json!({"message": format!("Notification email delivery failed: {error}")}),
-                    );
-                }
-            }
-            "broadcast" => {
-                let module_name = module["name"].as_str().unwrap_or(slug);
-                let channel_type = definition
-                    .get("channel_type")
-                    .map(String::as_str)
-                    .unwrap_or("private");
-                let Some(channel) = notification_broadcast_channel(module_name, channel_type, user.id)
-                else {
-                    return validation_error("notification channel_type is unsupported");
-                };
-                realtime_hub.broadcast_to(
-                    &channel,
-                    &format!("{module_name}.notification"),
-                    &json!({"message": message, "data": {}}),
-                );
-            }
-            _ => unreachable!("channels validated above"),
+    }
+    if let Err(error) = crate::notifications::send_declared_notification(
+        module,
+        slug,
+        connection,
+        name,
+        requested_message,
+        user,
+        Some(realtime_hub),
+    ) {
+        if error.starts_with("Notification email delivery failed:") {
+            return (StatusCode::BAD_GATEWAY, json!({"message": error}));
         }
+        return internal_error(error);
     }
     (
         StatusCode::CREATED,
@@ -595,43 +544,16 @@ fn trigger_notification(
 }
 
 /// Laravel NotificationBuilder naming: public -> {slug}.notifications, private/presence -> {type}-{slug}.{userId}.
-fn notification_broadcast_channel(slug: &str, channel_type: &str, user_id: i64) -> Option<String> {
+pub(crate) fn notification_broadcast_channel(
+    slug: &str,
+    channel_type: &str,
+    user_id: i64,
+) -> Option<String> {
     match channel_type {
         "public" => Some(format!("{slug}.notifications")),
         "private" | "presence" => Some(format!("{channel_type}-{slug}.{user_id}")),
         _ => None,
     }
-}
-
-fn notification_definitions(module: &Value) -> Vec<(String, HashMap<String, String>)> {
-    module["notifications"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter_map(|raw| {
-            let mut name = None;
-            let mut values = HashMap::new();
-            for line in raw.lines() {
-                let trimmed = line.trim();
-                let Some((key, value)) = trimmed.split_once(':') else {
-                    continue;
-                };
-                if line.chars().next().is_some_and(char::is_whitespace) {
-                    values.insert(
-                        key.trim().to_owned(),
-                        value
-                            .trim()
-                            .trim_matches(|character| character == '\'' || character == '"')
-                            .to_owned(),
-                    );
-                } else {
-                    name = Some(key.trim().to_owned());
-                }
-            }
-            name.map(|name| (name, values))
-        })
-        .collect()
 }
 
 fn command_run(
@@ -691,6 +613,7 @@ fn command_run(
         String::new(),
         None,
         database_dir.to_path_buf(),
+        module.clone(),
     );
     match crate::generated_registry::dispatch(
         slug,
@@ -769,7 +692,7 @@ fn class_name_for(name: &str, suffix: &str) -> String {
     }
 }
 
-fn new_uuid() -> Result<String, String> {
+pub(crate) fn new_uuid() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     getrandom::getrandom(&mut bytes).map_err(|error| error.to_string())?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;

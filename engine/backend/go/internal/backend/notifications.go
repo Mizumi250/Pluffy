@@ -3,6 +3,7 @@ package backend
 import (
 	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -47,6 +48,9 @@ func (h *Handler) triggerNotification(w http.ResponseWriter, r *http.Request, db
 		}
 	}
 	message := definition.values["message"]
+	if inputMessage, ok := input["message"].(string); ok && strings.TrimSpace(inputMessage) != "" {
+		message = inputMessage
+	}
 	if message == "" {
 		message = key
 	}
@@ -80,7 +84,11 @@ func (h *Handler) triggerNotification(w http.ResponseWriter, r *http.Request, db
 				return
 			}
 		case "mail":
-			body := `<p>` + htmlEscape(message) + `</p>`
+			body, err := notificationMailBody(definition, message)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Unable to render notification email: " + err.Error()})
+				return
+			}
 			if err := sendRenderedMail(user.Email, subject, body); err != nil {
 				writeJSON(w, http.StatusBadGateway, map[string]string{"message": "Notification email delivery failed: " + err.Error()})
 				return
@@ -101,6 +109,24 @@ func (h *Handler) triggerNotification(w http.ResponseWriter, r *http.Request, db
 		"message": "Notification triggered successfully",
 		"type":    key,
 	})
+}
+
+func notificationMailBody(definition *realtimeSection, message string) (string, error) {
+	if definition == nil || definition.values["mail_body_format"] == "" {
+		return `<p>` + htmlEscape(message) + `</p>`, nil
+	}
+	if definition.values["mail_body_format"] != "html" {
+		return "", fmt.Errorf("unsupported mail body format %q", definition.values["mail_body_format"])
+	}
+	encoded := strings.TrimSpace(definition.values["toMail_body"])
+	if encoded == "" {
+		return "", fmt.Errorf("HTML mail body is missing")
+	}
+	body, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", fmt.Errorf("decode HTML mail body: %w", err)
+	}
+	return strings.ReplaceAll(string(body), "{{message}}", htmlEscape(message)), nil
 }
 
 func notificationChannels(raw string) []string {

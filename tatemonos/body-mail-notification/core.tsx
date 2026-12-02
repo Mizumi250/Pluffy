@@ -1313,39 +1313,29 @@ return response.JSON(map[string]any{"message": "Log cleared"})
 /* @arkzen:notifications:go:action-required
 channels: [mail, database]
 channel_type: private
+mail_body_format: html
 message: "You have a pending action that requires your attention."
-subject: "Action Required"
+subject: "⚠ Action Required — toMail_body injection test"
 */
-return NotificationMessage{
-    Subject: "⚠ Action Required — toMail_body injection test",
-    Greeting: "Hello!",
-    Lines: []string{
-        notification.MessageOr("You have a pending action that requires your attention."),
-        "This toMail() body was injected via the Arkzen DSL — not a stub.",
-    },
-    ActionLabel: "Review Now",
-    ActionURL: "/",
-    Salutation: "NotificationBuilder v3.9 toMail_body injection confirmed ✓",
-}
+<p>Hello!</p>
+<p>{{message}}</p>
+<p>This toMail() body was injected via the Arkzen DSL — not a stub.</p>
+<p><a href="/">Review Now</a></p>
+<p>NotificationBuilder v3.9 toMail_body injection confirmed ✓</p>
 /* @arkzen:notifications:go:action-required:end */
 
 /* @arkzen:notifications:go:summary
 channels: [mail, database]
 channel_type: private
+mail_body_format: html
 message: "Here is your activity summary."
-subject: "Activity Summary"
+subject: "📊 Activity Summary — toMail_body injection test"
 */
-return NotificationMessage{
-    Subject: "📊 Activity Summary — toMail_body injection test",
-    Greeting: "Hi there!",
-    Lines: []string{
-        notification.MessageOr("Here is your latest activity summary."),
-        "Notifications: 2 unread | Mails: 3 sent | Status: All healthy",
-    },
-    ActionLabel: "View Dashboard",
-    ActionURL: "/",
-    Salutation: "Cheers, Arkzen Engine",
-}
+<p>Hi there!</p>
+<p>{{message}}</p>
+<p>Notifications: 2 unread | Mails: 3 sent | Status: All healthy</p>
+<p><a href="/">View Dashboard</a></p>
+<p>Cheers, Arkzen Engine</p>
 /* @arkzen:notifications:go:summary:end */
 
 /* @arkzen:mail:go:welcome
@@ -2792,8 +2782,10 @@ if !matches!(notification, "action-required" | "summary") || message.chars().cou
     return response.validation_error("A supported notification type and a message of at most 255 characters are required");
 }
 let user = request.user().ok_or_else(|| HandlerError("Unauthenticated".to_owned()))?;
+let delivery_error = request.send_notification(&database, notification, message).err();
 let now = utc_now_rfc3339();
-let log = database.insert("send_log", json!({
+let status = if delivery_error.is_some() { "failed" } else { "sent" };
+let mut values = json!({
     "user_id": user.id,
     "to_email": user.email,
     "subject": notification,
@@ -2802,11 +2794,14 @@ let log = database.insert("send_log", json!({
         chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
     }).collect::<String>()),
     "kind": "notification",
-    "status": "failed",
-    "error": "Mail delivery is unavailable in the Rust backend",
+    "status": status,
     "created_at": now,
     "updated_at": now
-}))?;
+});
+if let Some(error) = delivery_error {
+    values["error"] = json!(error.to_string());
+}
+let log = database.insert("send_log", values)?;
 response.json(StatusCode::CREATED, log)
 /* @arkzen:endpoint:rs:notify:end */
 
@@ -2820,17 +2815,29 @@ response.json(StatusCode::OK, json!({"message": "Log cleared"}))
 /* @arkzen:notifications:rs:action-required
 channels: [mail, database]
 channel_type: private
+mail_body_format: html
 message: "You have a pending action that requires your attention."
+subject: "⚠ Action Required — toMail_body injection test"
 */
-// The Rust named emulation provides the toMail template for this notification.
+<p>Hello!</p>
+<p>{{message}}</p>
+<p>This toMail() body was injected via the Arkzen DSL — not a stub.</p>
+<p><a href="/">Review Now</a></p>
+<p>NotificationBuilder v3.9 toMail_body injection confirmed ✓</p>
 /* @arkzen:notifications:rs:action-required:end */
 
 /* @arkzen:notifications:rs:summary
 channels: [mail, database]
 channel_type: private
+mail_body_format: html
 message: "Here is your activity summary."
+subject: "📊 Activity Summary — toMail_body injection test"
 */
-// The Rust named emulation provides the toMail template for this notification.
+<p>Hi there!</p>
+<p>{{message}}</p>
+<p>Notifications: 2 unread | Mails: 3 sent | Status: All healthy</p>
+<p><a href="/">View Dashboard</a></p>
+<p>Cheers, Arkzen Engine</p>
 /* @arkzen:notifications:rs:summary:end */
 
 /* @arkzen:mail:rs:welcome

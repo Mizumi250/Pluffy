@@ -9,6 +9,7 @@ mod generated_runtime;
 mod generator;
 mod jobs;
 mod mail;
+mod notifications;
 #[doc(hidden)]
 pub mod oauth;
 mod realtime;
@@ -1175,6 +1176,7 @@ async fn dispatch(
                             query_string.clone(),
                             user,
                             database_dir.clone(),
+                            module.clone(),
                         ),
                         match generated_runtime::Database::open(&database_dir, &slug) {
                             Ok(database) => database,

@@ -189,7 +189,7 @@ func (s *Service) Build(payload BuildPayload) (Registration, error) {
 		Realtimes:      payload.Realtimes,
 		Events:         runtimeDSLSections(payload.Events, "listeners", "listener_bodies"),
 		Jobs:           runtimeDSLSections(payload.Jobs, "queue", "tries", "timeout", "body"),
-		Notifications:  runtimeDSLSections(payload.Notifications, "channels", "channel_type", "message", "subject", "toMail_body"),
+		Notifications:  runtimeDSLSections(payload.Notifications, "channels", "channel_type", "message", "subject", "mail_body_format", "toMail_body"),
 		Consoles:       runtimeDSLSections(payload.Consoles, "signature", "schedule", "body"),
 		Mails:          runtimeDSLSections(payload.Mails, "subject", "blade_body"),
 		PolicySnippets: payload.PolicySnippets,

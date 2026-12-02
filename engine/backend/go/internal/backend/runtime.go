@@ -1750,19 +1750,20 @@ func (s *Service) runtimeServices(registration Registration, database *sql.DB) r
 			}
 		}
 		if strings.TrimSpace(message) == "" {
-			message = key
+			if definition != nil && definition.values["message"] != "" {
+				message = definition.values["message"]
+			} else {
+				message = key
+			}
 		}
 		subject := key
 		if definition != nil {
-			if value := definition.values["message"]; value != "" {
-				message = value
-			}
 			if value := definition.values["subject"]; value != "" {
 				subject = value
 			}
 		}
 		data := map[string]any{
-			"type":     "NotificationTest\\" + goClassName(key) + "Notification",
+			"type":     goClassName(name) + "\\" + goClassName(key) + "Notification",
 			"message":  message,
 			"tatemono": name,
 		}
@@ -1793,7 +1794,11 @@ func (s *Service) runtimeServices(registration Registration, database *sql.DB) r
 					return fmt.Errorf("store database notification: %w", err)
 				}
 			case "mail":
-				if err := sendRenderedMail(user.Email, subject, "<p>"+htmlEscape(message)+"</p>"); err != nil {
+				htmlBody, err := notificationMailBody(definition, message)
+				if err != nil {
+					return fmt.Errorf("render notification email: %w", err)
+				}
+				if err := sendRenderedMail(user.Email, subject, htmlBody); err != nil {
 					return err
 				}
 			case "broadcast":

@@ -12,6 +12,7 @@ pub struct RequestContext {
     query: String,
     user: Option<crate::auth::User>,
     database_dir: PathBuf,
+    module: Value,
 }
 
 impl RequestContext {
@@ -21,6 +22,7 @@ impl RequestContext {
         query: String,
         user: Option<crate::auth::User>,
         database_dir: PathBuf,
+        module: Value,
     ) -> Self {
         Self {
             body,
@@ -28,6 +30,7 @@ impl RequestContext {
             query,
             user,
             database_dir,
+            module,
         }
     }
 
@@ -56,6 +59,35 @@ impl RequestContext {
 
     pub fn database_dir(&self) -> &Path {
         &self.database_dir
+    }
+
+    pub fn send_notification(
+        &self,
+        database: &Database,
+        name: &str,
+        message: &str,
+    ) -> Result<Value, HandlerError> {
+        let user = self
+            .user
+            .as_ref()
+            .ok_or_else(|| HandlerError("Unauthenticated".to_owned()))?;
+        let slug = self.module["name"].as_str().unwrap_or_default();
+        let delivery = crate::notifications::send_declared_notification(
+            &self.module,
+            slug,
+            &database.connection,
+            name,
+            message,
+            user,
+            None,
+        )
+        .map_err(HandlerError)?;
+        Ok(json!({
+            "type": delivery.notification_type,
+            "message": delivery.message,
+            "subject": delivery.subject,
+            "mail_class": delivery.mail_class
+        }))
     }
 }
 
