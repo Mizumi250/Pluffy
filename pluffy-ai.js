@@ -9,6 +9,7 @@
 //    node pluffy-ai.js "a todo app" --tables "tasks(title:string,done:boolean,due_date:date)" --pages index
 //
 // Options: --slug <name>  --tables "<t>(<col>:<type>,...);<t2>(...)"  --pages index,admin
+//          --ref on|off (default on: every block is written with the matching PLUFF_GUIDELINES sections, and the design rules for UI blocks)
 //          --server http://127.0.0.1:8080  --model pluffy-v11  --key <api-key>  --out tatemonos  --tries 3
 
 import fs from 'node:fs';
@@ -137,7 +138,7 @@ function userPrompt(tag, plan, blocks, errors) {
     if (names.length) ctx.push('- shared components and hooks: ' + [...new Set(names)].join(', '));
   }
   if (ctx.length) msg += '\n\nAlready written:\n' + ctx.join('\n');
-  if (opt.ref === 'on' && !/^(meta|web:config)/.test(tag)) { const r = buildReference(tag, REQUEST); if (r) msg += '\n\nReference (same format, adapt to this app):\n' + r; }
+  if ((opt.ref || 'on') === 'on' && !/^(meta|web:config)/.test(tag)) { const r = buildReference(tag, REQUEST); if (r) msg += '\n\nReference (same format, adapt to this app):\n' + r; }
   if (errors?.length) msg += '\n\nYour previous attempt was rejected. Fix these problems and output the full block again:\n- ' + errors.join('\n- ');
   return msg;
 }

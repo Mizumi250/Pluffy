@@ -50,6 +50,8 @@
     <button class="new" id="btnNew"><i data-icon="plus"></i>New tatemono</button>
     <nav id="nav">
       <button data-view="home" class="active"><i data-icon="house"></i>Home</button>
+      <button data-view="chat"><i data-icon="message-square"></i>Chat</button>
+      <button data-view="phone"><i data-icon="smartphone"></i>Phone</button>
       <button data-view="extensions"><i data-icon="puzzle"></i>Extensions</button>
       <button data-view="engine"><i data-icon="settings"></i>Engine</button>
     </nav>
@@ -66,7 +68,9 @@
     <div class="sheet">
       <div class="views">
         <section id="view-home" class="view"></section>
+        <section id="view-chat" class="view hidden full"></section>
         <section id="view-tatemono" class="view hidden full"></section>
+        <section id="view-phone" class="view hidden"></section>
         <section id="view-extensions" class="view hidden"></section>
         <section id="view-engine" class="view hidden"></section>
       </div>
@@ -98,6 +102,8 @@
 <script src="menu.js"></script>
 <script src="dist/editor.js"></script>
 <script src="workspace.js"></script>
+<script src="chat.js"></script>
+<script src="phone.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

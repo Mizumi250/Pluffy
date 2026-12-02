@@ -1,5 +1,5 @@
 'use strict'
-/* global Terminal, FitAddon, MENU, pluffy, icon, WS_API */
+/* global Terminal, FitAddon, MENU, pluffy, icon, WS_API, StudioChat */
 
 const $ = (s, r = document) => r.querySelector(s)
 function el(tag, props = {}, ...kids) {
@@ -31,8 +31,8 @@ let ctx = null                      // the tatemono open in the workspace (highl
 let current = 'home'
 
 // ======================================================= navigation
-const views = ['home', 'tatemono', 'extensions', 'engine']
-const onShow = { extensions: () => renderExtensions(), engine: () => renderEngine() }
+const views = ['home', 'chat', 'tatemono', 'phone', 'extensions', 'engine']
+const onShow = { extensions: () => renderExtensions(), engine: () => renderEngine(), chat: () => StudioChat.show(), phone: () => StudioPhone.show() }
 
 function show(name) {
   current = name
@@ -192,7 +192,7 @@ window.addEventListener('keydown', (e) => {
 })
 
 // ======================================================= top bar
-async function openChat() { fail(await pluffy.openChat()) }
+function openChat() { show('chat') }
 $('#btnChat').onclick = openChat
 $('#btnCode').onclick = async () => fail(await pluffy.openVSCode())
 $('#btnCmd').onclick = async () => fail(await pluffy.openCmd())
@@ -319,9 +319,10 @@ async function newTerminal(title, opts = {}) {
   for (const t of terms.values()) t.box.classList.add('hidden')
   term.open(box)
   try { fit.fit() } catch { /* not visible yet */ }
-  const id = await pluffy.termCreate({ cols: term.cols, rows: term.rows, log: !!opts.log })
+  const id = opts.id || await pluffy.termCreate({ cols: term.cols, rows: term.rows, log: !!opts.log })
   if (fail(id)) { box.remove(); term.dispose(); return null }
 
+  if (terms.has(id)) { box.remove(); term.dispose(); return id }
   const tab = el('button', { role: 'tab', onclick: () => focusTerm(id) }, title || 'Terminal ' + ++termCount,
     el('span', { class: 'x', title: 'Close', onclick: (e) => { e.stopPropagation(); closeTerm(id) } }, icon('x', 12)))
   $('#termTabs').append(tab)
@@ -508,6 +509,10 @@ async function renderEngine() {
 // ======================================================= events
 pluffy.onEvent((e) => {
   switch (e.type) {
+    case 'chat': StudioChat.onEvent(e.evt); break
+    case 'phone': StudioPhone.onStatus(e.status); break
+    case 'term:adopt': newTerminal(e.title, { id: e.id, log: true }); break      // a terminal or command started on the phone
+    case 'sync:theme': if (window.theme.get() !== e.mode) window.theme.set(e.mode); break
     case 'boot': $('#bootMsg').textContent = e.msg; break
     case 'term:data': {
       const t = terms.get(e.id)

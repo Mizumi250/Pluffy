@@ -21,6 +21,8 @@ function startStudio() {
   const { Terms } = require('./lib/terminals')
   const { Tatemono } = require('./lib/tatemono')
   const repo = require('./lib/repo')
+  const { createChatHub } = require('./lib/chat')
+  const { createPhone } = require('./lib/phone')
 
   if (process.platform === 'win32') app.setAppUserModelId('app.pluffy.studio')   // taskbar and Start menu use the app's own icon, not Electron's
   if (!app.requestSingleInstanceLock()) { app.quit(); return }
@@ -42,8 +44,18 @@ function startStudio() {
   let ROOT = ''
   let readyP = null
   const emit = (evt) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('evt', evt) }
-  const terms = new Terms(emit)
-  const tm = new Tatemono({ cacheDir: path.join(app.getPath('userData'), 'vsix-cache'), getRoot: () => ROOT, emit })
+  // everything Studio shows goes through the phone link first, so the phone sees the same things
+  let phone = null
+  const tee = (evt) => (phone ? phone.tee(evt) : emit(evt))
+  const terms = new Terms(tee)
+  const chatHub = createChatHub({ getRoot: () => ROOT, userDataDir: app.getPath('userData'), safeStorage: require('electron').safeStorage, broadcast: tee })
+  phone = createPhone({
+    getRoot: () => ROOT, emit, terms, chatHub,
+    getTheme: () => (settings.theme === 'dark' ? 'dark' : 'light'),
+    setTheme: (mode) => { settings.theme = mode; saveSettings(settings); emit({ type: 'sync:theme', mode }) },
+    onChange: (st) => emit({ type: 'phone', status: st }),
+  })
+  const tm = new Tatemono({ cacheDir: path.join(app.getPath('userData'), 'vsix-cache'), getRoot: () => ROOT, emit: tee })
   const vsixDir = () => path.join(app.getPath('userData'), 'vsix')
 
   // macOS: the three window buttons belong to the OS, but a hidden title bar can lose them after the
@@ -88,6 +100,7 @@ function startStudio() {
     const r = await engine.ensure(ROOT, engine.bundleDir(app), (msg) => emit({ type: 'boot', msg }))
     if (r.error) return { root: ROOT, error: r.error }
     installBuiltinVsix().catch(() => {})                       // quietly, in the background
+    if (settings.phoneAuto) phone.start(phonePort()).catch(() => {})   // the phone link was on last time
     return { root: ROOT, synced: !!r.synced }
   }
 
@@ -126,7 +139,10 @@ function startStudio() {
     else if (action === 'min') w.minimize()
     else if (action === 'max') { if (w.isMaximized()) w.unmaximize(); else w.maximize() }
   })
-  ipcMain.on('theme:set', (_e, mode) => { settings.theme = mode === 'dark' ? 'dark' : 'light'; saveSettings(settings) })
+  ipcMain.on('theme:set', (_e, mode) => {
+    const next = mode === 'dark' ? 'dark' : 'light'
+    if (settings.theme !== next) { settings.theme = next; saveSettings(settings); phone.themeChanged(next) }
+  })
 
   // the four repo commands (install, push, pull, uninstall), always on Documents/Pluffy like mz.cmd
   const repoDir = () => engine.pluffyHome(app)
@@ -136,6 +152,23 @@ function startStudio() {
     say: (data) => emit({ type: 'term:data', id, data }),
     beforeDelete: () => { terms.killAll(id); tm.stop() },   // folders held open by a shell or a watcher cannot be deleted on Windows
   }))
+
+  // chat lives inside Studio now: the window calls the chat service through these three
+  h('chat:call', (name, ...args) => chatHub.call(String(name), ...args))
+  h('chat:approve', (id, ok) => chatHub.approve(String(id), ok === true))
+  h('chat:pending', () => chatHub.pending())
+
+  // the phone link: start it here, the phone mirrors this window
+  const phonePort = () => Number(settings.phonePort) || 7471
+  h('phone:status', () => ({ ...phone.status(), port: phone.running() ? phone.status().port : phonePort(), auto: !!settings.phoneAuto }))
+  h('phone:start', async (port) => {
+    if (port) settings.phonePort = Number(port) || 7471
+    const st = await phone.start(phonePort())
+    settings.phoneAuto = true; saveSettings(settings)
+    return { ...st, auto: true }
+  })
+  h('phone:stop', () => { settings.phoneAuto = false; saveSettings(settings); return { ...phone.stop(), port: phonePort(), auto: false } })
+  h('phone:revoke', (id) => phone.revoke(String(id)))
 
   h('open:vscode', () => sys.openVSCode(ROOT))
   h('open:cmd', () => sys.openTerminal(ROOT))
@@ -209,5 +242,5 @@ function startStudio() {
     readyP = boot().catch((e) => ({ root: ROOT, error: String(e.message || e) }))
   })
   app.on('window-all-closed', () => app.quit())
-  app.on('before-quit', () => { terms.killAll(); tm.stop() })
+  app.on('before-quit', () => { terms.killAll(); tm.stop(); chatHub.shutdown(); phone.stop() })
 }

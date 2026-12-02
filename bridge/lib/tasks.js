@@ -11,7 +11,7 @@ export const cliStep = (args) => ({ file: process.execPath, args: [MIZUMI, ...ar
 export const gitStep = (args, ok = []) => ({ file: 'git', args, shown: `git ${args.join(' ')}`, ok })   // ok: exit codes that are not a failure
 
 export class Tasks {
-  constructor() { this.map = new Map(); this.n = 0 }
+  constructor() { this.map = new Map(); this.n = 0; this.hooks = {} }   // hooks: start(t), data(t, text), end(t)
 
   list() {
     return [...this.map.values()].reverse().map((t) => this.brief(t))
@@ -31,6 +31,7 @@ export class Tasks {
       startedAt: Date.now(), endedAt: null, lines: [], base: 0, cur: '', child: null, stopped: false, failed: false, ee: new EventEmitter(),
     }
     this.map.set(t.id, t)
+    try { this.hooks.start?.(t) } catch { /* a hook must never break a command */ }
     if (this.map.size > MAX_TASKS) for (const [id, old] of this.map) { if (old.status !== 'running') { this.map.delete(id); break } }
     const queue = steps.slice()
     const next = () => {
@@ -61,9 +62,11 @@ export class Tasks {
     t.code = t.failed ? 1 : 0
     t.endedAt = Date.now()
     t.ee.emit('change')
+    try { this.hooks.end?.(t) } catch { /* ignore */ }
   }
 
   push(t, text) {
+    try { this.hooks.data?.(t, text) } catch { /* ignore */ }
     const parts = clean(text.replace(/\r\n/g, '\n')).split('\n')
     parts.forEach((part, i) => {
       const seg = part.split('\r').pop()            // a lone \r rewrites the line (progress bars)

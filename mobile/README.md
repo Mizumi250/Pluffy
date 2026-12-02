@@ -44,3 +44,11 @@ Monaco extras (completions, hover, quick fixes), Extensions and .vsix, Engine up
 Follows the Pluffy design rules: flat surfaces, 8px spacing, 44px touch targets, status shown as icon plus word, coral never the only carrier of meaning, no emoji icons, petals only on the connect and empty screens and off with reduced motion. `npm run contrast` checks the color tokens against WCAG.
 
 To use the Zen Maru Gothic display font, add it with `expo-font` and call `setDisplay('ZenMaruGothic-Bold')` from the theme context. Without it the app uses the system font.
+
+## Chat, circle menu and the laptop twin
+
+- Home is the chat (same chats, AIs and approvals as Pluffy Studio). Swipe from the left edge or tap the menu button for your chats.
+- The circle on the right edge is the menu: long-press it, keep the finger down and move it around the circle to spin the ring, lift to open the screen on the pointer. A quick tap opens the ring and you tap an item. The last item switches light and dark.
+- Turn on Phone in Pluffy Studio (sidebar, Phone). While it is on, chats, approvals, terminals, saved files and the theme are shared live between Studio and the phone. Without Studio, `node mizumi.js bridge` still gives chat, commands and the editor, just without Studio's terminals.
+- API keys are typed on the laptop only. The phone can pick the AI, edit its name, server and model, and test it.
+- Tests: `node scripts/run-phone-test.mjs` (pure logic) and `node scripts/run-phone-test.mjs --live` (real bridge, fake AI, approval answered from the phone). Both need esbuild.

@@ -1,11 +1,12 @@
-// A small navigator: four tabs, and pages that slide over them. Android back and an edge swipe on iOS both pop.
+// A small navigator: the screens the circle menu switches between, and pages that slide over them. Android back and an edge swipe on iOS both pop.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, BackHandler, PanResponder, Platform, StyleSheet, View } from 'react-native'
 import { useTheme, useReduceMotion } from './theme'
 
-export type Tab = 'tasks' | 'commands' | 'tatemonos' | 'laptop'
+export type Tab = 'chat' | 'terminals' | 'tasks' | 'commands' | 'tatemonos' | 'laptop' | 'settings'
 export type Route =
   | { k: 'task'; id: string }
+  | { k: 'term'; id: string }
   | { k: 'form'; id: string; preset?: Record<string, unknown> }
   | { k: 'tatemono'; name: string }
   | { k: 'editor'; name: string; path: string }
@@ -19,12 +20,17 @@ const Ctx = createContext<Nav>(null as unknown as Nav)
 export const useNav = () => useContext(Ctx)
 
 export function NavProvider({ children }: { children: React.ReactNode }) {
-  const [tab, setTab] = useState<Tab>('tasks')
+  const [tab, setTabRaw] = useState<Tab>('chat')
   const [stack, setStack] = useState<Route[]>([])
   const guard = useRef<(() => boolean) | null>(null)
   const stackRef = useRef(stack); stackRef.current = stack
   const tabRef = useRef(tab); tabRef.current = tab
 
+  // switching screens closes any open page; an editor with unsaved changes gets to say no first
+  const setTab = useCallback((t: Tab) => {
+    if (stackRef.current.length && guard.current && !guard.current()) return
+    guard.current = null; setStack([]); setTabRaw(t)
+  }, [])
   const push = useCallback((r: Route) => setStack((s) => [...s, r]), [])
   const replace = useCallback((r: Route) => setStack((s) => [...s.slice(0, -1), r]), [])
   const popForce = useCallback(() => { guard.current = null; setStack((s) => s.slice(0, -1)) }, [])
@@ -35,7 +41,7 @@ export function NavProvider({ children }: { children: React.ReactNode }) {
     if (Platform.OS !== 'android') return
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (stackRef.current.length) { pop(); return true }
-      if (tabRef.current !== 'tasks') { setTab('tasks'); return true }
+      if (tabRef.current !== 'chat') { setTab('chat'); return true }
       return false
     })
     return () => sub.remove()

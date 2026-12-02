@@ -56,3 +56,23 @@ export function parseAnsi(line: string): Span[] {
 }
 
 export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
+
+// Raw terminal output (from a real shell) to plain lines: keeps colours, handles \r and backspace, drops cursor moves.
+// It is a reader, not a full terminal emulator, so full-screen programs will look rough.
+export function termLines(raw: string): string[] {
+  const s = raw
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-9;?]*[A-Za-ln-zA-Z]/g, '')
+    .replace(/\x1b[()][A-Z0-9]/g, '').replace(/\x1b[=>78]/g, '')
+    .replace(/\r\n/g, '\n')
+  const out: string[] = []
+  let cur = ''
+  for (const ch of s) {
+    if (ch === '\n') { out.push(cur); cur = '' }
+    else if (ch === '\r') cur = ''
+    else if (ch === '\b') cur = cur.endsWith('m') && /\x1b\[[0-9;]*m$/.test(cur) ? cur : cur.slice(0, -1)
+    else if (ch === '\t' || ch === '\x1b' || ch >= ' ') cur += ch
+  }
+  out.push(cur)
+  return out
+}

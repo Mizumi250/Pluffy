@@ -5,7 +5,8 @@ import { AppState, Platform } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as SecureStore from 'expo-secure-store'
 import * as Device from 'expo-device'
-import { api, ApiError, Conn, Info, Menu, TaskBrief, normalizeAddress } from './api'
+import { api, ApiError, BusEvent, Conn, Info, Menu, TaskBrief, normalizeAddress } from './api'
+import { Pref, useTheme } from './theme'
 
 export type Laptop = { id: string; name: string; base: string; display: string }
 export type Link = 'checking' | 'online' | 'offline' | 'auth'
@@ -32,6 +33,12 @@ type Store = {
   refreshLists: () => Promise<void>
   pingNow: () => Promise<{ ok: boolean; ms?: number; message?: string }>
   say: (msg: string) => void
+  // the live line shared with the laptop: chat, approvals, terminals, saved files, theme
+  subscribe: (fn: (e: BusEvent) => void) => () => void
+  epoch: number               // goes up whenever the phone had to catch up again (screens reload what they show)
+  fileTick: number            // goes up whenever a tatemono file changed (here or on the laptop)
+  studio: boolean             // the laptop is running Pluffy Studio, so terminals and chats are mirrored
+  setTheme: (p: Pref) => void // changes the theme here and on the laptop
 }
 
 const Ctx = createContext<Store>(null as unknown as Store)
@@ -54,6 +61,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [connecting, setConnecting] = useState(false)
   const [toast, setToast] = useState('')
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { pref, setPref, setExternal } = useTheme()
+  const [epoch, setEpoch] = useState(0)
+  const [fileTick, setFileTick] = useState(0)
+  const [studio, setStudio] = useState(false)
+  const listeners = useRef(new Set<(e: BusEvent) => void>())
+  const subscribe = useCallback((fn: (e: BusEvent) => void) => { listeners.current.add(fn); return () => { listeners.current.delete(fn) } }, [])
+  const prefRef = useRef(pref); prefRef.current = pref
 
   const active = useMemo(() => laptops.find((l) => l.id === activeId) ?? null, [laptops, activeId])
   const conn = useMemo<Conn | null>(() => (active && token ? { base: active.base, token } : null), [active, token])
@@ -107,10 +121,55 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!conn) { setLink('checking'); setInfo(null); setTasks([]); return }
     setLink('checking'); tick()
-    const iv = setInterval(() => { if (AppState.currentState === 'active') tick() }, 4000)
+    const iv = setInterval(() => { if (AppState.currentState === 'active') tick() }, 6000)
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') tick() })
     return () => { clearInterval(iv); sub.remove() }
   }, [conn, tick])
+
+  // ---- one long-poll for everything that happens on the laptop (and on other phones) ----
+  const online = link === 'online'
+  useEffect(() => {
+    if (!conn || !online) return
+    let stop = false, seq = 0
+    const handle = (e: BusEvent) => {
+      if (e.type === 'task') tick()
+      else if (e.type === 'tm:changed') setFileTick((n) => n + 1)
+      else if (e.type === 'sync:theme' && (e.mode === 'light' || e.mode === 'dark')) {
+        setExternal(e.mode)
+        if (prefRef.current !== 'auto') setPref(e.mode)          // the twin follows without echoing it back
+      }
+      listeners.current.forEach((fn) => { try { fn(e) } catch { /* one screen failing must not stop the others */ } })
+    }
+    ;(async () => {
+      try {
+        const sy = await api.sync(conn)
+        if (stop) return
+        seq = sy.seq; setStudio(sy.studio); setExternal(sy.theme)
+        if (prefRef.current !== 'auto' && sy.studio) setPref(sy.theme)
+      } catch { /* the loop below retries */ }
+      setEpoch((n) => n + 1)
+      while (!stop) {
+        try {
+          const r = await api.events(conn, seq, 20)
+          if (stop) return
+          if (r.reset) { seq = r.seq; setEpoch((n) => n + 1); continue }
+          seq = r.seq
+          for (const e of r.events) handle(e)
+        } catch (e) {
+          if (stop) return
+          if (e instanceof ApiError && e.kind === 'auth') return
+          await new Promise((res) => setTimeout(res, 2000))
+        }
+      }
+    })()
+    return () => { stop = true }
+  }, [conn, online, tick, setExternal, setPref])
+
+  const setTheme = useCallback((p: Pref) => {
+    setPref(p)
+    const c = connRef.current
+    if (c && (p === 'light' || p === 'dark')) api.setTheme(c, p).catch(() => {})
+  }, [setPref])
 
   const refreshLists = useCallback(async () => {
     const c = connRef.current; if (!c) return
@@ -170,6 +229,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     ready, laptops, active, conn, link, info, latency, menu, lists, tasks, connecting: connecting || (ready && !active), toast,
     openConnect: () => setConnecting(true), closeConnect: () => setConnecting(false),
     pair, select, forget, refresh: tick, refreshLists, pingNow, say,
+    subscribe, epoch, fileTick, studio, setTheme,
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

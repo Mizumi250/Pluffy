@@ -42,12 +42,19 @@ function protectedWriteReason(rel) {
   const parts = l.split('/')
   const base = parts[parts.length - 1]
   if (isSecretOrJunk(rel)) return 'secrets, dependencies and git data are off limits'
+  if (!/^tatemonos\/[a-z0-9][a-z0-9_-]*\/.+/i.test(rel)) return 'the AI may only create, edit and delete files inside tatemonos/<name>/'
   if (parts[0] === 'chat') return 'the chat app (including these tools) cannot be edited by the AI'
   if (parts.includes('vendor')) return 'vendor folders are off limits'
   if (/^(validator|parser)\.(ts|js|php)$/.test(base)) return 'the validator and parser are the judge, so the AI cannot edit them'
   if (l === 'scan.js') return 'scan.js builds the training data, so the AI cannot edit it'
   if (l === 'arkzen.json') return 'use the /web, /app, /desktop and /db commands to change arkzen.json'
   return null
+}
+
+// The AI may READ only the tatemonos folder and the root Pluff guideline/catalog documents (PLUFF*.md).
+const readAllowed = (rel) => rel === '.' || /^(tatemonos(\/|$)|PLUFF[^/]*\.md$)/i.test(rel)
+function assertReadable(rel) {
+  if (!readAllowed(rel)) throw new Error('the AI may only read tatemonos/ and the PLUFF guideline documents, not ' + rel)
 }
 
 // ---------------------------------------------------------------- path safety
@@ -293,9 +300,9 @@ const fn = (name, description, properties, required) => ({
 const SCHEMAS = [
   fn('list_dir', 'List the files and folders in a repo folder. Use "." for the repo root.',
     { path: { type: 'string', description: 'Folder path relative to the repo root' } }, ['path']),
-  fn('read_file', 'Read a text file. Big files are cut off, so use start_line and end_line to read in pieces.',
+  fn('read_file', 'Read a text file inside tatemonos/ or a PLUFF*.md guideline document. Big files are cut off, so use start_line and end_line to read in pieces.',
     { path: { type: 'string' }, start_line: { type: 'integer', description: '1-based first line' }, end_line: { type: 'integer', description: '1-based last line' } }, ['path']),
-  fn('search', 'Find a piece of text (case-insensitive, not a regex) in the repo. Returns file:line matches.',
+  fn('search', 'Find a piece of text (case-insensitive, not a regex) in tatemonos/ and the PLUFF guideline documents. Returns file:line matches.',
     { query: { type: 'string' }, path: { type: 'string', description: 'Optional folder to search in' } }, ['query']),
   fn('edit_file', 'Replace one exact piece of text in an existing file. old_str must appear exactly once. Preferred way to change a file. Needs approval.',
     { path: { type: 'string' }, old_str: { type: 'string' }, new_str: { type: 'string' } }, ['path', 'old_str', 'new_str']),
@@ -313,14 +320,25 @@ const SCHEMAS = [
     { name: { type: 'string', description: 'The tatemono folder name' } }, ['name']),
 ]
 
-const READ_ONLY_COMMANDS = new Set(['modules', 'stacks', 'stack'])
+const READ_ONLY_COMMANDS = new Set(['modules', 'stacks', 'stack', 'check'])
 const NEVER_FROM_AI = new Set(['start', 'help'])                  // start never exits, help is local
+// The only commands the AI may run. Each one touches a single tatemono (or only lists things).
+// Anything that changes the whole repo (stack switches, db, setup, scan, export, start) is for Master Mizumi to type.
+const AI_COMMANDS = new Set(['modules', 'stack', 'stacks', 'check', 'new', 'block', 'ai'])
 
 // ---------------------------------------------------------------- the tool runner
 function createTools({ root, confirm, runCommand, getColab }) {
   if (!root) throw new Error('root is required')
 
   const DECLINED = 'The user declined this change. Do not retry it. Say what you wanted to do and ask what they would like instead.'
+
+  // The AI must read the Pluff guideline before it changes or creates anything.
+  const guideFile = (() => { const g = lib.latestGuideline(root); return g ? g + '.md' : null })()
+  let guideRead = !guideFile
+  const needGuideline = () => {
+    if (guideRead) return
+    throw new Error(`Read ${guideFile} first. Use search to find the section you need, then read_file it. For any screen or UI work read Section 2C and 2D (design and anti-AI rules). After that you can change files.`)
+  }
 
   async function ask(title, message, detail) {
     return (await confirm({ title, message, detail })) === true
@@ -329,10 +347,11 @@ function createTools({ root, confirm, runCommand, getColab }) {
   // ---- reading
   function listDir(a) {
     const { abs, rel } = resolveSafe(root, a.path || '.')
+    assertReadable(rel)
     if (isSecretOrJunk(rel) && rel !== '.') throw new Error('that folder is off limits')
     if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) throw new Error('not a folder: ' + rel)
     const names = fs.readdirSync(abs, { withFileTypes: true })
-      .filter((d) => !SKIP_DIRS.has(d.name.toLowerCase()) && !isSecretOrJunk((rel === '.' ? '' : rel + '/') + d.name))
+      .filter((d) => !SKIP_DIRS.has(d.name.toLowerCase()) && !isSecretOrJunk((rel === '.' ? '' : rel + '/') + d.name) && readAllowed((rel === '.' ? '' : rel + '/') + d.name))
       .sort((x, y) => (y.isDirectory() - x.isDirectory()) || x.name.localeCompare(y.name))
       .map((d) => d.name + (d.isDirectory() ? '/' : ''))
     const more = names.length > MAX_LIST ? `\n...(${names.length - MAX_LIST} more)` : ''
@@ -340,6 +359,7 @@ function createTools({ root, confirm, runCommand, getColab }) {
   }
 
   function readText(abs, rel) {
+    assertReadable(rel)
     if (isSecretOrJunk(rel)) throw new Error('that file is off limits')
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error('file not found: ' + rel)
     if (fs.statSync(abs).size > MAX_FILE_BYTES) throw new Error('file is too large to read (over 2 MB)')
@@ -351,6 +371,7 @@ function createTools({ root, confirm, runCommand, getColab }) {
   function readFile(a) {
     const { abs, rel } = resolveSafe(root, a.path)
     const text = lf(readText(abs, rel))
+    if (guideFile && rel === guideFile) guideRead = true
     const lines = text.split('\n')
     const start = Math.max(1, Number(a.start_line) || 1)
     let end = Number(a.end_line) || start + MAX_READ_LINES - 1
@@ -366,6 +387,8 @@ function createTools({ root, confirm, runCommand, getColab }) {
     const q = String(a.query || '').toLowerCase()
     if (q.length < 2) throw new Error('query is too short')
     const base = resolveSafe(root, a.path || '.')
+    assertReadable(base.rel)
+    if (guideFile && base.rel === guideFile) guideRead = true
     const hits = []
     let scanned = 0
     const walk = (dirAbs, dirRel) => {
@@ -376,7 +399,7 @@ function createTools({ root, confirm, runCommand, getColab }) {
         if (hits.length >= MAX_SEARCH_HITS || scanned > MAX_SEARCH_FILES) return
         if (SKIP_DIRS.has(d.name.toLowerCase())) continue
         const r = dirRel === '.' ? d.name : dirRel + '/' + d.name
-        if (isSecretOrJunk(r)) continue
+        if (isSecretOrJunk(r) || !readAllowed(r)) continue
         const p = path.join(dirAbs, d.name)
         if (d.isDirectory()) { walk(p, r); continue }
         if (!d.isFile()) continue
@@ -406,6 +429,7 @@ function createTools({ root, confirm, runCommand, getColab }) {
   async function applyChange({ rel, abs, oldText, newText, action, ctx }) {
     const why = protectedWriteReason(rel)
     if (why) throw new Error(`I may not change ${rel}: ${why}.`)
+    needGuideline()
     if (Buffer.byteLength(newText, 'utf8') > MAX_WRITE_BYTES) throw new Error('that content is too large (over 300 KB)')
     const d = unifiedDiff(rel, oldText, newText)
     if (d.text === '(no changes)') return 'No change: the file already has that content.'
@@ -468,6 +492,8 @@ function createTools({ root, confirm, runCommand, getColab }) {
     if (!parsed.ok) throw new Error(parsed.error)
     const name = parsed.args[0]
     if (NEVER_FROM_AI.has(name)) throw new Error(`/${name} cannot be run by the AI. Ask Master Mizumi to type it.`)
+    if (!AI_COMMANDS.has(name)) throw new Error(`/${name} is not available to the AI because it affects more than one tatemono. Ask Master Mizumi to type it. Allowed: ${[...AI_COMMANDS].map((x) => '/' + x).join(', ')}.`)
+    if (!READ_ONLY_COMMANDS.has(name)) needGuideline()
     if (!READ_ONLY_COMMANDS.has(name)) {
       const ok = await ask('Run command', parsed.confirm || `Run this command?`, parsed.display)
       if (!ok) return DECLINED
@@ -499,6 +525,7 @@ function createTools({ root, confirm, runCommand, getColab }) {
     }
     if (!description) throw new Error('give a description of the app (or a file that already has one)')
 
+    needGuideline()
     const context = contextFor(blocks, tag)
     const userMsg = `Write the @arkzen:${tag} block for this application: ${description}` +
       (context.length ? '\n\nAlready written:\n' + context.join('\n') : '')

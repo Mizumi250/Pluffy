@@ -75,6 +75,35 @@ const COMMANDS = {
       return ok(['export', t[0], t[1]], `node mizumi.js export ${t[0]} ${t[1]}`, `Export ${t[0]} with the ${t[1]} stack into projects/${t[0]}?`)
     },
   },
+  check: {
+    usage: '/check <tatemono>', desc: 'Lint one tatemono (read only)',
+    build: (t, ctx) => {
+      if (!t[0] || !NAME.test(t[0])) return fail('usage: /check <tatemono>')
+      if (!fs.existsSync(path.join(ctx.root, 'tatemonos', t[0]))) return fail(`no tatemono named "${t[0]}". Use /modules to list them.`)
+      return ok(['check', t[0]], `node mizumi.js check ${t[0]}`)
+    },
+  },
+  new: {
+    usage: '/new <name> [template] [--auth]', desc: 'Scaffold a new tatemono folder (tatemonos/<name> only)',
+    build: (t) => {
+      const pos = t.filter((x) => !x.startsWith('--'))
+      const flags = t.filter((x) => x.startsWith('--'))
+      if (!pos.length || pos.length > 3 || !pos.every((x) => NAME.test(x))) return fail('usage: /new <name> [template] [--auth]')
+      if (flags.some((f) => f !== '--auth')) return fail('only the --auth flag is allowed here')
+      return ok(['new', ...pos, ...flags], `node mizumi.js new ${[...pos, ...flags].join(' ')}`, `Scaffold tatemonos/${pos[0]}?`)
+    },
+  },
+  block: {
+    usage: '/block <tatemono> <block> [names...] [--ts] [--dry] [--variant=<v>]', desc: 'Add one DSL block to a tatemono using the scaffolds',
+    build: (t, ctx) => {
+      const pos = t.filter((x) => !x.startsWith('--'))
+      const flags = t.filter((x) => x.startsWith('--'))
+      if (pos.length < 2 || pos.length > 8 || !pos.every((x) => /^[A-Za-z0-9:_.-]+$/.test(x))) return fail('usage: /block <tatemono> <block> [names...]')
+      if (flags.some((f) => !(f === '--ts' || f === '--dry' || /^--variant=[A-Za-z0-9_-]+$/.test(f)))) return fail('allowed flags: --ts, --dry, --variant=<v>')
+      if (!NAME.test(pos[0]) || !fs.existsSync(path.join(ctx.root, 'tatemonos', pos[0]))) return fail(`no tatemono named "${pos[0]}". Use /modules to list them.`)
+      return ok(['block', ...pos, ...flags], `node mizumi.js block ${[...pos, ...flags].join(' ')}`, flags.includes('--dry') ? undefined : `Add block "${pos[1]}" to tatemonos/${pos[0]}?`)
+    },
+  },
   ai: {
     usage: '/ai <idea> [--tables "tasks(title:string)"] [--pages index] [--slug name] [--tries 3] [--ref on] [--guide full]',
     desc: 'Generate a tatemono with your model',

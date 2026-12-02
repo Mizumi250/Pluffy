@@ -31,7 +31,7 @@ export const space = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, xxl: 48 }
 export const radius = { sm: 10, md: 14, lg: 22 }
 export const mono = Platform.select({ ios: 'Menlo', default: 'monospace' }) as string
 
-type Ctx = { c: Colors; mode: Mode; pref: Pref; setPref: (p: Pref) => void; display?: string; setDisplay: (f?: string) => void }
+type Ctx = { c: Colors; mode: Mode; pref: Pref; setPref: (p: Pref) => void; setExternal: (m: Mode | null) => void; display?: string; setDisplay: (f?: string) => void }
 const ThemeCtx = createContext<Ctx>(null as unknown as Ctx)
 export const useTheme = () => useContext(ThemeCtx)
 
@@ -39,12 +39,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const system = useColorScheme()
   const [pref, setPrefState] = useState<Pref>('auto')
   const [display, setDisplay] = useState<string | undefined>(undefined)
+  const [external, setExternal] = useState<Mode | null>(null)      // the laptop's theme: 'auto' means match it
   useEffect(() => {
     AsyncStorage.getItem('pluffy.theme').then((v) => { if (v === 'light' || v === 'dark' || v === 'auto') setPrefState(v) }).catch(() => {})
   }, [])
   const setPref = (p: Pref) => { setPrefState(p); AsyncStorage.setItem('pluffy.theme', p).catch(() => {}) }
-  const mode: Mode = pref === 'auto' ? (system === 'dark' ? 'dark' : 'light') : pref
-  const value = useMemo(() => ({ c: palette[mode], mode, pref, setPref, display, setDisplay }), [mode, pref, display])
+  const mode: Mode = pref === 'auto' ? (external ?? (system === 'dark' ? 'dark' : 'light')) : pref
+  const value = useMemo(() => ({ c: palette[mode], mode, pref, setPref, setExternal, display, setDisplay }), [mode, pref, display])
   return <ThemeCtx.Provider value={value}>{children}</ThemeCtx.Provider>
 }
 

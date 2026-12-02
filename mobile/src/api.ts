@@ -34,6 +34,18 @@ export type Device = { id: string; name: string; platform: string; createdAt: nu
 export type RepoInfo = { git: boolean; branch?: string; changes?: number; ahead?: number; behind?: number; upstream?: string | null }
 export type Problem = { level: 'error' | 'warning'; line: number; message: string }
 
+// ---- chat and the shared event line (the same service Pluffy Studio uses) ----
+export type Session = { id: number; title: string; updated_at: number; preview?: string }
+export type ChatMessage = { id: number; session_id: number; role: 'user' | 'assistant' | 'system'; kind: string; content: string; meta?: any; created_at?: number }
+export type Approval = { id: string; title: string; message: string; detail: string; at: number }
+export type Ai = { id: string; name: string; kind: string; baseUrl: string; model: string; keySet?: boolean; trained?: boolean }
+export type AiState = { list: Ai[]; active: string; kinds: Record<string, { label: string; url: string; model: string; needsKey: boolean; hint?: string }> }
+export type SlashCommand = { name: string; desc: string }
+export type BusEvent = { seq: number; at: number; type: string; [k: string]: any }
+export type StudioTerm = { id: string; title: string; alive: boolean; size: number }
+export type TermRead = { id: string; title: string; alive: boolean; from: number; text: string; next: number }
+export type SyncInfo = { theme: 'light' | 'dark'; studio: boolean; seq: number; terms: StudioTerm[] }
+
 export const DEFAULT_PORT = 7471
 
 // "192.168.1.20", "laptop.local:7471" or "http://100.64.0.5:7471/" all work.
@@ -98,4 +110,17 @@ export const api = {
   repoRun: (c: Conn, op: 'push' | 'pull') => req<{ ok: boolean; task: TaskBrief }>(c, 'POST', `/api/repo/${op}`, {}),
   devices: (c: Conn) => req<{ devices: Device[]; you: string }>(c, 'GET', '/api/devices'),
   revoke: (c: Conn, id: string) => req<{ ok: boolean }>(c, 'DELETE', `/api/devices/${id}`),
+  // chat: one call per Studio chat function (sessions:list, chat:send, ais:get ...)
+  chat: <T = any>(c: Conn, name: string, ...args: unknown[]) => req<{ result: T }>(c, 'POST', '/api/chat/call', { name, args }, 40000).then((r) => r.result),
+  approvals: (c: Conn) => req<{ pending: Approval[] }>(c, 'GET', '/api/chat/pending'),
+  approve: (c: Conn, id: string, ok: boolean) => req<{ ok: boolean }>(c, 'POST', '/api/chat/approve', { id, ok }),
+  // everything that happens on the laptop or any phone, in order; waits up to `wait` seconds for the next thing
+  events: (c: Conn, since: number, wait = 0) => req<{ seq: number; reset?: boolean; events: BusEvent[] }>(c, 'GET', `/api/events?since=${since}&wait=${wait}`, undefined, wait * 1000 + 10000),
+  sync: (c: Conn) => req<SyncInfo>(c, 'GET', '/api/sync'),
+  setTheme: (c: Conn, theme: 'light' | 'dark') => req<{ ok: boolean; theme: string }>(c, 'PUT', '/api/sync', { theme }),
+  terms: (c: Conn) => req<{ terms: StudioTerm[] }>(c, 'GET', '/api/terms'),
+  term: (c: Conn, id: string, since: number) => req<TermRead>(c, 'GET', `/api/terms/${id}?since=${since}`),
+  termWrite: (c: Conn, id: string, data: string) => req<{ ok: boolean }>(c, 'POST', `/api/terms/${id}/write`, { data }),
+  termNew: (c: Conn, command?: string) => req<{ ok: boolean; id: string }>(c, 'POST', '/api/terms/new', command ? { command } : {}),
+  termClose: (c: Conn, id: string) => req<{ ok: boolean }>(c, 'POST', `/api/terms/${id}/close`, {}),
 }

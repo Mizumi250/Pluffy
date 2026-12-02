@@ -10,7 +10,7 @@ import { Banner, Button, Group, Row, Segmented, T, TabScreen } from '../ui'
 import { ago, osName, span } from '../util'
 
 export function Laptop() {
-  const { c, pref, setPref } = useTheme()
+  const { c, pref } = useTheme()
   const st = useStore()
   const [pinging, setPinging] = useState(false)
   const [devices, setDevices] = useState<{ list: Device[]; you: string } | null>(null)
@@ -87,7 +87,7 @@ export function Laptop() {
 
       <Group title="Appearance">
         <View style={{ padding: space.md }}>
-          <Segmented value={pref} onChange={setPref} options={[{ v: 'auto', label: 'Auto' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]} />
+          <Segmented value={pref} onChange={st.setTheme} options={[{ v: 'auto', label: 'Match laptop' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]} />
         </View>
       </Group>
 
