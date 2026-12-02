@@ -33,7 +33,7 @@ function familyOf(tag) {
 function initEditor() {
   if (WS.ready) return WS.ready
   WS.ready = (async () => {
-    if (!window.PluffEditor) throw new Error('The editor bundle is missing. Run "npm run build" in gui/.')
+    if (!window.PluffEditor) throw new Error('The editor bundle is missing. Run "npm run build" in PluffyStudio/gui/.')
     const assets = await pluffy.tmAssets()
     if (assets && assets.error) throw new Error(assets.error)
     WS.assets = assets

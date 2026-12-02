@@ -4,13 +4,13 @@ The GUI's menu in your terminal, with falling cherry blossom petals. Like `gui/`
 every card runs `node mizumi.js ...`, so the CLI stays the engine. No dependencies, works on Termux, SSH and Windows Terminal.
 
 ```
-node mizumi.js tui            # or: node tui/main.js
+node mizumi.js tui            # or: node PluffyStudio/tui/main.js
 node mizumi.js tui --no-petals
-node tui/main.js --snapshot=110x34   # print one frame as text
+node PluffyStudio/tui/main.js --snapshot=110x34   # print one frame as text
 ```
 
 ## Layout
-- **Groups** (left) and **cards** (middle): the same list the GUI shows. It is read straight from `gui/renderer/menu.js`, so a new GUI card shows up here too (a short built-in list is used if `gui/` is missing). Studio-only repo cards are left out.
+- **Groups** (left) and **cards** (middle): the same list the Studio GUI shows. It is read straight from `PluffyStudio/gui/renderer/menu.js`, so a new GUI card shows up here too (a short built-in list is used if that file is missing). Studio-only repo cards are left out.
 - **Output** (bottom): commands run as tabs and stream live. `start` keeps running while you browse.
 - Cards with a form (✎) ask for their fields first. Guided commands (classic menu, guided block, deps menu, review, publish, AI options) get the real terminal, then return here.
 

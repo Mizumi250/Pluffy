@@ -1584,7 +1584,7 @@
 
   | `path` | Written to |
   |---|---|
-  | `index.html` | `custom/<tatemono-name>/index.html` (the default, any depth: `packages/x/src/a.ts`) |
+  | `index.html` | `engine/custom/<tatemono-name>/index.html` (the default, any depth: `packages/x/src/a.ts`) |
   | `{frontend}/public/robots.txt` | the active web stack folder (`activeStack` in `arkzen.json`) |
   | `{app}/...` / `{desktop}/...` | the active app / desktop stack folder |
   | `{backend}/...` | `engine/backend/<active backend>/` |
@@ -1601,17 +1601,17 @@
     `setup.js`, `export.js`, `export-docker.js`). The lists are at the top of
     `engine/shared/arkzen/engine-core/file-writer.ts`.
   - Do not put other `@arkzen:` blocks inside a file body; the parser would read them.
-  - Export copies `custom/<name>/` to the exported project; `{frontend}`/`{backend}` files travel
+  - Export copies `engine/custom/<name>/` to `custom/<name>/` in the exported project; `{frontend}`/`{backend}` files travel
     with their stack folders; root (`/`) files are not exported.
   - Cleanup: each tatemono's written files are recorded in `.arkzen/free-files/<name>.json`
     (gitignored). Delete a block or change its `path` and the old file is removed on the next
     build. Delete the tatemono, or all its file blocks, and everything it wrote is removed.
-    Empty folders under `custom/` are pruned. A file also listed by another tatemono is kept.
+    Empty folders under `engine/custom/` are pruned. A file also listed by another tatemono is kept.
     Files in the inactive stack folder are cleaned the same way after a stack switch.
 
-  **Reference fixture:** [`tatemonos/free-demo/core.tsx`](./tatemonos/free-demo/core.tsx) has three file blocks and nothing else: a plain `index.html` and a `packages/my-lib/src/index.ts` (both land under `custom/free-demo/`), and a `{frontend}/public/robots.txt` that lands in the active web stack. The maintainer reports that `free-demo` has been run and checked, and that it passes.
+  **Reference fixture:** [`tatemonos/free-demo/core.tsx`](./tatemonos/free-demo/core.tsx) has three file blocks and nothing else: a plain `index.html` and a `packages/my-lib/src/index.ts` (both land under `engine/custom/free-demo/`), and a `{frontend}/public/robots.txt` that lands in the active web stack. The maintainer reports that `free-demo` has been run and checked, and that it passes.
 
-  **What running it looks like.** `free-demo` has no pages and no backend, so the dev server shows nothing for it and there is nothing to open at the web URL. It only writes its files when the watcher builds it. To see the result, open `custom/free-demo/index.html` directly in a browser.
+  **What running it looks like.** `free-demo` has no pages and no backend, so the dev server shows nothing for it and there is nothing to open at the web URL. It only writes its files when the watcher builds it. To see the result, open `engine/custom/free-demo/index.html` directly in a browser.
 
   **In Godot, Unity and Unreal tatemonos**
 

@@ -18,7 +18,7 @@ await build({ entryPoints: [path.join(here, 'phone.test.ts')], bundle: true, pla
 if (!process.argv.includes('--live')) { process.exit(spawnSync(process.execPath, [out], { stdio: 'inherit' }).status ?? 1) }
 
 // ---- live: a fake AI, a throw-away tatemono folder, and a bridge that uses them ----
-const repo = path.resolve(here, '..', '..')
+const repo = path.resolve(here, '..', '..', '..')
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pt-root-'))
 fs.mkdirSync(path.join(root, 'tatemonos/clinic'), { recursive: true })
 fs.writeFileSync(path.join(root, 'tatemonos/clinic/core.tsx'), 'name: clinic\n')

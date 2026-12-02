@@ -1,7 +1,7 @@
 'use strict'
 // Finds, unpacks and updates the Pluffy repo ("the engine") that the CLI runs from.
 //
-//  dev (gui/ sits inside the repo)  -> the live parent repo is used as is
+//  dev (PluffyStudio/gui/ sits inside the repo) -> the live parent repo is used as is
 //  packaged app                     -> resources/pluffy is unpacked to Documents/Pluffy (writable),
 //                                      and re-synced when the app ships a newer snapshot.
 //  Your own work is never overwritten: tatemonos you already have, arkzen.json and .mizumi-ai.json stay.
@@ -15,7 +15,7 @@ const { pipeline } = require('node:stream/promises')
 
 const REPO = 'Mizumi250/Pluffy'
 const BRANCH = 'main'
-const SKIP_TOP = new Set(['.git', 'node_modules', 'gui', 'Shots', '.pluffy-review'])
+const SKIP_TOP = new Set(['.git', 'node_modules', 'gui', 'PluffyStudio', 'Shots', '.pluffy-review'])
 const KEEP_FILES = new Set(['arkzen.json', '.mizumi-ai.json', '.pluffy-review.json'])
 const STAMP = '.studio-bundle.json'
 
@@ -35,7 +35,7 @@ function resolveRoot(app, settings = {}) {
   if (process.env.PLUFFY_ROOT) return path.resolve(process.env.PLUFFY_ROOT)
   if (settings.root && has(settings.root, 'mizumi.js')) return settings.root
   if (!app.isPackaged) {
-    const parent = path.resolve(__dirname, '..', '..')
+    const parent = path.resolve(__dirname, '..', '..', '..')
     if (has(parent, 'mizumi.js')) return parent
   }
   return pluffyHome(app)
@@ -69,7 +69,7 @@ async function syncRepo(src, dst) {
 async function ensure(root, bundle, onMsg = () => {}) {
   if (has(root, '.git')) return { synced: false, live: true }          // a real checkout: never touch it
   const missing = !has(root, 'mizumi.js')
-  if (!bundle) return { synced: false, error: missing ? 'No bundled Pluffy copy found. Run "npm run bundle" in gui/, or use Engine > Update from GitHub.' : null }
+  if (!bundle) return { synced: false, error: missing ? 'No bundled Pluffy copy found. Run "npm run bundle" in PluffyStudio/gui/, or use Engine > Update from GitHub.' : null }
   const b = readStamp(bundle), d = readStamp(root)
   const newer = b && (!d || Date.parse(b.date) > Date.parse(d.date))
   if (!missing && !newer) return { synced: false }

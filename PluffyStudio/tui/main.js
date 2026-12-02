@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Pluffy TUI. A skin over mizumi.js, like gui/: every card runs `node mizumi.js ...`.
-// Usage:  node mizumi.js tui      (or: node tui/main.js)
+// Usage:  node mizumi.js tui      (or: node PluffyStudio/tui/main.js)
 //         --no-petals             start without the falling petals (press p to toggle)
 //         --snapshot=120x36       print one frame as text and exit
 

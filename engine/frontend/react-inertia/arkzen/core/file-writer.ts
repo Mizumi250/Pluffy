@@ -14,7 +14,7 @@
 //   /* @arkzen:file:<id>:end */
 //
 // Where `path` lands:
-//   index.html               → custom/<tatemono-name>/index.html   (default)
+//   index.html               → engine/custom/<tatemono-name>/index.html   (default)
 //   {frontend}/public/a.txt  → active web stack folder     (arkzen.json activeStack)
 //   {app}/...                → active app stack folder     (activeAppStack)
 //   {desktop}/...            → active desktop stack folder (activeDesktopStack)
@@ -33,7 +33,7 @@
 //     .arkzen/free-files/<name>.json. When a block is deleted or its path
 //     changes, the old file is removed on the next build; when the tatemono
 //     itself is removed (or loses all its file blocks), everything it wrote
-//     is removed. Empty folders under custom/ are pruned.
+//     is removed. Empty folders under engine/custom/ are pruned.
 //
 // Synced into every stack's arkzen/core/ via ENGINE_FILES (shared-sync.ts).
 // Called from triggerBackendBuild() (backend-bridge.ts), which every
@@ -249,7 +249,7 @@ function planFileBlocks(
       base = root
       rest = raw.replace(/^\/+/, '')
     } else {
-      base = path.join(root, 'custom', name)
+      base = path.join(root, 'engine', 'custom', name)
       rest = raw
     }
 
@@ -348,10 +348,10 @@ function ownedByAnother(root: string, name: string, rel: string): boolean {
   return false
 }
 
-/** Removes empty folders under custom/ (stops at custom/ itself). */
+/** Removes empty folders under engine/custom/ (stops at engine/custom/ itself). */
 function pruneEmptyDirs(root: string, rel: string): void {
-  if (!rel.startsWith('custom/')) return
-  const stop = path.join(root, 'custom')
+  if (!rel.startsWith('engine/custom/')) return
+  const stop = path.join(root, 'engine', 'custom')
   let dir = path.dirname(path.join(root, ...rel.split('/')))
   while (dir !== stop && isInside(stop, dir)) {
     try {

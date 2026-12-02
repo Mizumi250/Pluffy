@@ -1331,10 +1331,10 @@ async function cmdChat(rest = []) {
 
 // The TUI is a skin over this file (like gui/): it only ever runs `node mizumi.js <command>`.
 async function cmdTui(rest = []) {
-  const entry = path.join(ROOT_DIR, 'tui', 'main.js')
-  if (!fs.existsSync(entry)) { error('tui/main.js not found in the repo root'); process.exitCode = 1; return }
+  const entry = path.join(ROOT_DIR, 'PluffyStudio', 'tui', 'main.js')
+  if (!fs.existsSync(entry)) { error('PluffyStudio/tui/main.js not found'); process.exitCode = 1; return }
   if (!process.stdin.isTTY || !process.stdout.isTTY) { error('The TUI needs a real terminal. In scripts, call the commands directly (mizumi help).'); process.exitCode = 1; return }
-  process.exitCode = await runNode('tui/main.js', rest)
+  process.exitCode = await runNode('PluffyStudio/tui/main.js', rest)
 }
 
 // The bridge lets the phone app run mizumi.js commands on this computer. It never leaves your network on its own.

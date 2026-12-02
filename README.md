@@ -1,8 +1,9 @@
 # Pluffy
 
-**One file in. A whole application out.**
+**Where one idea becomes your universe.**
 
-Pluffy is a place where an app starts as a single file and grows into a complete, working system: database, backend, web pages, mobile screens and a desktop shell, all from the same source. Make yourself at home.
+Pluffy is a private development engine where a single file called a tatemono becomes the blueprint for an entire ecosystem of software: databases, backends, websites, mobile apps, desktop applications, games, packages, and beyond.
+
 
 DOWNLOAD HERE: [Pluffy Studio](https://pluffy-engine.vercel.app/)
 
@@ -69,19 +70,6 @@ index from web screenshots already in `Shots/web/`, run
 
 ---
 
-## The AI side
-
-Pluffy has a brain too. A fine-tuned model learns the tatemono language and can write one from a plain description of an app. Around it there is:
-
-- a chat window for talking to it
-- a small web page, so you can do the same from a browser
-- a second-opinion reviewer that can read the whole project
-- a scanner that turns the tatemonos themselves into training data
-
-It's bring-your-own-model: point Pluffy at a model server, such as a local one or a Colab tunnel, and it does the rest.
-
----
-
 ## Made with Pluffy
 
 V0 ARKZEN
@@ -105,11 +93,25 @@ Explore the [tatemono examples](./tatemonos/) or browse the [language reference]
 
 ---
 
+
+
+## The AI side
+
+Pluffy has a brain too. A fine-tuned model learns the tatemono language and can write one from a plain description of an app. Around it there is:
+
+- a chat window for talking to it
+- a small web page, so you can do the same from a browser
+- a second-opinion reviewer that can read the whole project
+- a scanner that turns the tatemonos themselves into training data
+
+It's bring-your-own-model: point Pluffy at a model server, such as a local one or a Colab tunnel, and it does the rest.
+
+---
+
+
 ## About
 
-Pluffy is made by **Mizumi**, an independent developer and digital artist. It's a personal project that keeps growing, so some corners are newer than others. Feedback and curiosity are always welcome.
-
-Thanks for stopping by.
+Pluffy is made by **Mizumi**, an independent developer and digital artist. It's a personal project that keeps growing, so some corners are newer than others.
 
 ---
 

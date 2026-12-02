@@ -1,4 +1,4 @@
-# Pluffy Studio (gui/)
+# Pluffy Studio GUI
 
 A GUI skin over the Pluffy CLI. The CLI is still the engine: every card builds a
 `node mizumi.js ...` command and types it into a real terminal you can see.
@@ -36,9 +36,9 @@ no borders or outlines (depth comes from surface tone and gentle shadows), small
 (Lucide, `node scripts/gen-icons.js` to add icons), Zen Maru Gothic for headings, system UI face for chrome,
 mono for code. Primary buttons carry ink text, not white, because coral on white would not be readable.
 
-## Run it (put this folder in the repo as `gui/`)
+## Run it
 
-    cd gui
+    cd PluffyStudio/gui
     npm install
     npm start
 
@@ -68,4 +68,4 @@ stay as they are. `Push repo` is `git add -A`, commit, push. `Pull repo` is `git
 - Updating the engine keeps your tatemonos, `arkzen.json` and `.mizumi-ai.json`.
 - Chat opens in its own window (same exe, `--pluffy-chat`). Embedding it in the main window means
   exporting a `createChat()` from chat/main.js: small refactor, not done yet.
-- Without node-pty (or if `conpty.node` is missing or built for another Electron) the app falls back to piped output, with the reason printed in the terminal tab. Fix it with `npm run fix-pty` in `gui/`.
+- Without node-pty (or if `conpty.node` is missing or built for another Electron) the app falls back to piped output, with the reason printed in the terminal tab. Fix it with `npm run fix-pty` in `PluffyStudio/gui/`.

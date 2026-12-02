@@ -13,10 +13,10 @@ function loadEsbuild() {
   const guiDir = path.resolve(__dirname, '..')
   try { return require(require.resolve('esbuild', { paths: [guiDir] })) } catch (e) {
     if (e.code !== 'MODULE_NOT_FOUND') throw e
-    if (process.env.PLUFFY_BUILD_RETRY) { console.error('esbuild is still missing after npm install. Run "npm install" inside gui/ by hand and read its output.'); process.exit(1) }
-    console.log('The editor build tools are not installed yet. Running "npm install" in gui/ (one time)...')
+    if (process.env.PLUFFY_BUILD_RETRY) { console.error('esbuild is still missing after npm install. Run "npm install" inside PluffyStudio/gui/ by hand and read its output.'); process.exit(1) }
+    console.log('The editor build tools are not installed yet. Running "npm install" in PluffyStudio/gui/ (one time)...')
     const install = spawnSync('npm', ['install', '--no-audit', '--no-fund'], { cwd: guiDir, stdio: 'inherit', shell: true })
-    if (install.status !== 0) { console.error('\nnpm install failed. Run "npm install" inside gui/ by hand, then try again.'); process.exit(1) }
+    if (install.status !== 0) { console.error('\nnpm install failed. Run "npm install" inside PluffyStudio/gui/ by hand, then try again.'); process.exit(1) }
     const again = spawnSync(process.execPath, [__filename], { cwd: guiDir, stdio: 'inherit', env: { ...process.env, PLUFFY_BUILD_RETRY: '1' } })
     process.exit(again.status === null ? 1 : again.status)
   }

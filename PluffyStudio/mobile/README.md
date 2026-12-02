@@ -15,7 +15,7 @@ It prints the addresses and a 6 digit PIN. The PIN works once and expires after 
 Needs Node 22.13 or newer.
 
 ```
-cd mobile
+cd PluffyStudio/mobile
 npm install
 npx expo install --fix
 npx expo start

@@ -1,4 +1,4 @@
-// The cherry blossom mark (same five petals as gui/build/icon.svg) and the falling petals.
+// The cherry blossom mark (same five petals as ../../gui/build/icon.svg) and the falling petals.
 // Petals are decoration, so they only appear on the connect screen and empty states, never on working screens,
 // and they stop completely when the phone asks for reduced motion.
 import React, { useEffect, useMemo, useRef, useState } from 'react'

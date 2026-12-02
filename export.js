@@ -1164,12 +1164,12 @@ if (fs.existsSync(srcAssetsPath)) {
 
 // ─────────────────────────────────────────────
 // Free files (@arkzen:file)
-// custom/<name>/ holds every file the tatemono wrote with the default
+// engine/custom/<name>/ holds every file the tatemono wrote with the default
 // (no-prefix) path. Files written with {frontend} / {backend} / {app} /
 // {desktop} already live inside those stack folders and travel with them.
 // Files written to the project root with a leading "/" are NOT exported.
 // ─────────────────────────────────────────────
-const srcCustomPath = path.join(ROOT_DIR, 'custom', tatName)
+const srcCustomPath = path.join(ROOT_DIR, 'engine', 'custom', tatName)
 if (fs.existsSync(srcCustomPath)) {
   try {
     const customDest = path.join(PROJECT_DIR, 'custom', tatName)

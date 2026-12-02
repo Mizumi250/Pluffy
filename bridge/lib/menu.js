@@ -1,4 +1,4 @@
-// The phone shows the same cards as Pluffy Studio. They come from gui/renderer/menu.js (loaded with a fake window,
+// The phone shows the same cards as Pluffy Studio. They come from PluffyStudio/gui/renderer/menu.js (loaded with a fake window,
 // like the TUI does), so the GUI, the TUI and the phone can never disagree. Form "build" functions stay here:
 // the phone sends field values and gets the command back, so nothing is rebuilt in the app.
 import fs from 'node:fs'
@@ -20,7 +20,7 @@ const FALLBACK = {
 
 let cache = null
 function load() {
-  const file = path.join(ROOT, 'gui', 'renderer', 'menu.js')
+  const file = path.join(ROOT, 'PluffyStudio', 'gui', 'renderer', 'menu.js')
   let mtime = 0
   try { mtime = fs.statSync(file).mtimeMs } catch { /* no gui/ in this copy */ }
   if (cache && cache.mtime === mtime) return cache

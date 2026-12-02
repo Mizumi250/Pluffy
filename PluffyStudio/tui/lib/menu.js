@@ -1,4 +1,4 @@
-// The command cards are the GUI's own list (gui/renderer/menu.js), so both skins always show the same commands.
+// The command cards are the Studio GUI's list (PluffyStudio/gui/renderer/menu.js), so both skins stay in sync.
 // That file only fills window.MENU, so it is loaded here with a fake window. If gui/ is not in this copy of the
 // repo, a short built-in list is used instead.
 import fs from 'node:fs'
@@ -26,7 +26,7 @@ const FALLBACK = {
 export function loadMenu() {
   let menu = FALLBACK, from = 'built-in'
   try {
-    const file = path.join(ROOT, 'gui', 'renderer', 'menu.js')
+    const file = path.join(ROOT, 'PluffyStudio', 'gui', 'renderer', 'menu.js')
     const box = { window: {} }
     vm.runInNewContext(fs.readFileSync(file, 'utf8'), box, { filename: file, timeout: 2000 })
     if (box.window.MENU?.items?.length) { menu = box.window.MENU; from = 'gui' }
