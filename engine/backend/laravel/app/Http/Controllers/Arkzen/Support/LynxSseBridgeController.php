@@ -26,6 +26,7 @@ namespace App\Http\Controllers\Arkzen\Support;
 use App\Http\Controllers\Controller;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 abstract class LynxSseBridgeController extends Controller
@@ -41,6 +42,7 @@ abstract class LynxSseBridgeController extends Controller
 
     private const POLL_INTERVAL_US   = 1_000_000; // 1s
     private const MAX_STREAM_SECONDS = 55;
+    private const PRESENCE_LEASE_SECONDS = 30;
 
     public function stream(Request $request, string $channelType): StreamedResponse
     {
@@ -48,7 +50,8 @@ abstract class LynxSseBridgeController extends Controller
             abort(404);
         }
 
-        if ($channelType !== 'public' && !$request->user()) {
+        $user = $request->user('sanctum');
+        if ($channelType !== 'public' && !$user) {
             abort(401);
         }
 
@@ -120,7 +123,8 @@ abstract class LynxSseBridgeController extends Controller
             abort(404);
         }
 
-        if ($channelType !== 'public' && !$request->user()) {
+        $user = $request->user('sanctum');
+        if ($channelType !== 'public' && !$user) {
             abort(401);
         }
 
@@ -134,30 +138,88 @@ abstract class LynxSseBridgeController extends Controller
 
         $lastId = $rows->isEmpty() ? $afterId : (int) $rows->last()->id;
 
-        return response()->json([
+        $body = [
             'messages' => $rows->map(fn ($row) => [
                 'event' => $this->eventNameMap[$channelType] ?? null,
                 'data'  => $row->toArray(),
             ])->values(),
             'last_id' => $lastId,
-        ]);
+        ];
+
+        if ($channelType === 'presence') {
+            $body['presence'] = $this->touchPresenceLease($request, $user);
+        }
+
+        return response()->json($body);
     }
 
     /**
-     * Default channel filter: public = column is 'public' or null,
-     * private/presence = exact column match. Override in a generated
-     * subclass if a tatemono's schema differs.
+     * Public includes NULL channel types; private is restricted to the
+     * authenticated user's rows, while presence is shared by members.
      */
     protected function resolveChannelQuery(Request $request, string $channelType): Builder
     {
         $col = $this->channelTypeColumn;
 
-        return $this->model::query()->where(function (Builder $q) use ($col, $channelType) {
+        $query = $this->model::query()->where(function (Builder $q) use ($col, $channelType) {
             if ($channelType === 'public') {
                 $q->where($col, 'public')->orWhereNull($col);
             } else {
                 $q->where($col, $channelType);
             }
         });
+
+        if ($channelType === 'private') {
+            $user = $request->user('sanctum');
+            if (!$user) {
+                abort(401);
+            }
+
+            $model = new $this->model();
+            if (!$model->getConnection()->getSchemaBuilder()->hasColumn($model->getTable(), 'user_id')) {
+                abort(501, 'Private broadcast polling requires a user_id column.');
+            }
+
+            $query->where('user_id', $user->getAuthIdentifier());
+        }
+
+        return $query;
+    }
+
+    private function touchPresenceLease(Request $request, $user): array
+    {
+        $presenceId = $request->query('presence_id');
+        if (!is_string($presenceId) || !preg_match('/^[A-Za-z0-9._:-]{1,128}$/D', $presenceId)) {
+            abort(400, 'A valid presence_id is required.');
+        }
+
+        $now = time();
+        $cacheKey = 'arkzen:lynx:presence:' . hash('sha256', $this->model);
+        $leases = Cache::get($cacheKey, []);
+        $leases = array_filter(
+            is_array($leases) ? $leases : [],
+            fn ($lease) => is_array($lease)
+                && isset($lease['last_seen'])
+                && $lease['last_seen'] > $now - self::PRESENCE_LEASE_SECONDS
+        );
+
+        $userId = (string) $user->getAuthIdentifier();
+        $name = $user->name ?: ($user->email ?: $userId);
+        $leases[$userId . ':' . $presenceId] = [
+            'user_id' => $userId,
+            'user_info' => ['name' => $name],
+            'last_seen' => $now,
+        ];
+        Cache::put($cacheKey, $leases, now()->addSeconds(self::PRESENCE_LEASE_SECONDS));
+
+        $ids = [];
+        $hash = [];
+        foreach ($leases as $lease) {
+            $id = (string) $lease['user_id'];
+            $ids[$id] = $id;
+            $hash[$id] = $lease['user_info'];
+        }
+
+        return ['count' => count($ids), 'ids' => array_values($ids), 'hash' => $hash];
     }
 }

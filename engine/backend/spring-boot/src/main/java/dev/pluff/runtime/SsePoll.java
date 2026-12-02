@@ -8,9 +8,7 @@ import java.util.Map;
 /**
  * Lynx realtime poll: GET /api/&lt;slug&gt;/sse-poll/&lt;public|private|presence&gt;?after_id=N
  *
- * <p>Same contract as Laravel's LynxSseBridgeController::poll(): 404 for an unknown channel type, 401 for
- * private/presence without a user, public = channel_type "public" or NULL, private/presence = exact match,
- * ordered by id, 50 rows max, response {"messages": [{"event", "data"}], "last_id"}.
+ * <p>Public polling keeps the Lynx channel filter; private rows are scoped to their persisted owner.
  */
 public final class SsePoll {
   private SsePoll() {}
@@ -20,8 +18,17 @@ public final class SsePoll {
     if (!List.of("public", "private", "presence").contains(channelType)) {
       return response.json(Map.of("message", "Not Found"), 404);
     }
-    if (!"public".equals(channelType) && request.authUser() == null) {
+    Model user = "public".equals(channelType) ? null : request.authUser();
+    if (!"public".equals(channelType) && user == null) {
       return response.json(Map.of("message", "Unauthenticated."), 401);
+    }
+    if ("presence".equals(channelType) && !validPresenceId(request.query("presence_id"))) {
+      return response.json(Map.of("message", "A valid presence_id is required."), 400);
+    }
+
+    Conn conn = Database.connection(query.meta().connectionName);
+    if ("private".equals(channelType) && !conn.hasColumn(query.meta().table, "user_id")) {
+      return response.json(Map.of("message", "Private broadcast polling requires a user_id column."), 501);
     }
 
     long afterId = afterId(request.query("after_id"));
@@ -29,6 +36,7 @@ public final class SsePoll {
       query.where(group -> group.where("channel_type", "public").orWhere("channel_type", (Object) null));
     } else {
       query.where("channel_type", channelType);
+      if ("private".equals(channelType)) query.where("user_id", user.id());
     }
     List<M> rows = query.where("id", ">", afterId).orderBy("id").limit(50).get();
 
@@ -45,7 +53,19 @@ public final class SsePoll {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("messages", messages);
     body.put("last_id", lastId);
+    if ("presence".equals(channelType)) {
+      String name = user.str("name");
+      if (name == null || name.isBlank()) name = user.str("email");
+      if (name == null || name.isBlank()) name = String.valueOf(user.id());
+      body.put("presence", PresencePollRegistry.renew(request.slug(), String.valueOf(user.id()),
+          String.valueOf(request.query("presence_id")), name));
+    }
     return response.json(body);
+  }
+
+  private static boolean validPresenceId(Object value) {
+    if (!(value instanceof String id) || id.isBlank() || !id.equals(id.trim()) || id.length() > 255) return false;
+    return id.chars().noneMatch(Character::isISOControl);
   }
 
   /** PHP (int) cast semantics: junk or negative becomes 0. */

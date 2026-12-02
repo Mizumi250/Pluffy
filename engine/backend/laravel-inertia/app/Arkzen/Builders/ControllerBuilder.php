@@ -829,8 +829,22 @@ class {$controllerName} extends Controller
 {$validation}
             ]);
 
-            \$message     = {$model}::create(\$validated);
             \$channelType = \$validated['channel_type'] ?? 'public';
+            \$user = \$request->user('sanctum');
+            if (in_array(\$channelType, ['private', 'presence'], true) && !\$user) {
+                return response()->json(['message' => 'Unauthenticated.'], 401);
+            }
+
+            \$messageModel = new {$model}();
+            \$hasUserId = \$messageModel->getConnection()->getSchemaBuilder()
+                ->hasColumn(\$messageModel->getTable(), 'user_id');
+            if (\$channelType === 'private' && !\$hasUserId) {
+                return response()->json(['message' => 'Private broadcasts require a user_id column.'], 501);
+            }
+            if (\$channelType !== 'public' && \$hasUserId) {
+                \$validated['user_id'] = \$user->getAuthIdentifier();
+            }
+            \$message = {$model}::create(\$validated);
 
             \$map = [
                 'public'   => '{$eventNs}\\\\MessageSentPublic',
@@ -839,7 +853,7 @@ class {$controllerName} extends Controller
             ];
 
             if (\$channelType === 'private') {
-                broadcast(new {$eventNs}\\MessageSentPrivate(\$request->user('sanctum')?->id, \$message->toArray()));
+                broadcast(new {$eventNs}\\MessageSentPrivate(\$user->id, \$message->toArray()));
             } elseif (\$channelType === 'presence') {
                 broadcast(new {$eventNs}\\MessageSentPresence(\$message->toArray()));
             } else {

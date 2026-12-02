@@ -280,13 +280,6 @@ func (h *Handler) pollBroadcastMessages(w http.ResponseWriter, r *http.Request, 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "Broadcast table has no channel_type column"})
 		return
 	}
-	if channel == "private" {
-		if _, exists := columns["user_id"]; !exists {
-			writeJSON(w, http.StatusNotImplemented, map[string]string{"message": "Private broadcast polling requires a user_id column."})
-			return
-		}
-	}
-
 	var user authUser
 	var authenticated bool
 	if channel == "private" || channel == "presence" {
@@ -304,6 +297,17 @@ func (h *Handler) pollBroadcastMessages(w http.ResponseWriter, r *http.Request, 
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Unauthenticated."})
 			return
 		}
+	}
+	if channel == "private" {
+		if _, exists := columns["user_id"]; !exists {
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"message": "Private broadcast polling requires a user_id column."})
+			return
+		}
+	}
+	presenceID := r.URL.Query().Get("presence_id")
+	if channel == "presence" && !validPresenceID(presenceID) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "A valid presence_id is required."})
+		return
 	}
 
 	afterID := int64(0)
@@ -353,7 +357,18 @@ func (h *Handler) pollBroadcastMessages(w http.ResponseWriter, r *http.Request, 
 			"data":  record,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": messages, "last_id": lastID})
+	result := map[string]any{"messages": messages, "last_id": lastID}
+	if channel == "presence" {
+		name := user.Name
+		if strings.TrimSpace(name) == "" {
+			name = user.Email
+		}
+		if strings.TrimSpace(name) == "" {
+			name = strconv.FormatInt(user.ID, 10)
+		}
+		result["presence"] = processPresencePolls.renew(registration.Name, strconv.FormatInt(user.ID, 10), presenceID, name)
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func openActionTable(w http.ResponseWriter, h *Handler, module, table string) (*sql.DB, map[string]struct{}, string, bool) {

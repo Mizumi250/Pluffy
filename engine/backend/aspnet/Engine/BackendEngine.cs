@@ -973,13 +973,6 @@ public sealed class BackendEngine
         var model = StringValue(api["model"]) ?? "";
         var definition = FindDatabaseDefinition(model, module);
         var declaredColumns = definition?["columns"] as JsonObject;
-        if (channelType == "private" && declaredColumns?.ContainsKey("user_id") != true)
-        {
-            await Results.Json(new { message = "Private broadcast polling requires a user_id column." },
-                statusCode: StatusCodes.Status501NotImplemented).ExecuteAsync(context);
-            return true;
-        }
-
         await using var connection = await _database.OpenAsync(slug, context.RequestAborted);
         JsonObject? user = null;
         if (channelType is "private" or "presence")
@@ -990,6 +983,18 @@ public sealed class BackendEngine
                 await Results.Json(new { message = "Unauthenticated." }, statusCode: StatusCodes.Status401Unauthorized).ExecuteAsync(context);
                 return true;
             }
+        }
+        if (channelType == "private" && declaredColumns?.ContainsKey("user_id") != true)
+        {
+            await Results.Json(new { message = "Private broadcast polling requires a user_id column." },
+                statusCode: StatusCodes.Status501NotImplemented).ExecuteAsync(context);
+            return true;
+        }
+        var presenceId = context.Request.Query["presence_id"].ToString();
+        if (channelType == "presence" && !PresencePollRegistry.IsValidPresenceId(presenceId))
+        {
+            await Results.BadRequest(new { message = "A valid presence_id is required." }).ExecuteAsync(context);
+            return true;
         }
 
         var afterId = ReadPositiveLong(context.Request.Query["after_id"], 0);
@@ -1017,6 +1022,20 @@ public sealed class BackendEngine
                 ["event"] = eventTarget?.Event,
                 ["data"] = row
             });
+        }
+        if (channelType == "presence")
+        {
+            var userId = user?["id"]?.ToString() ?? "";
+            var name = StringValue(user?["name"]);
+            if (string.IsNullOrWhiteSpace(name)) name = StringValue(user?["email"]);
+            if (string.IsNullOrWhiteSpace(name)) name = userId;
+            await Results.Json(new
+            {
+                messages,
+                last_id = lastId,
+                presence = PresencePollRegistry.Renew(slug, userId, presenceId, name)
+            }).ExecuteAsync(context);
+            return true;
         }
         await Results.Json(new { messages, last_id = lastId }).ExecuteAsync(context);
         return true;

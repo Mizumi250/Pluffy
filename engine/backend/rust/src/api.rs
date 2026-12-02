@@ -1020,6 +1020,7 @@ pub fn sse_poll(
     module: &Value,
     channel_type: &str,
     after_id: i64,
+    user_id: Option<i64>,
 ) -> (axum::http::StatusCode, Value) {
     let Some((table, schema)) = broadcast_table(module) else {
         return (
@@ -1031,24 +1032,53 @@ pub fn sse_poll(
         Ok(connection) => connection,
         Err(error) => return internal_error(error),
     };
-    match column_names(&connection, &table) {
-        Ok(columns) if columns.iter().any(|column| column == "channel_type") => {}
-        Ok(_) => return internal_error("Broadcast table has no channel_type column".to_owned()),
+    let columns = match column_names(&connection, &table) {
+        Ok(columns) => columns,
         Err(error) => return internal_error(format!("Unable to inspect broadcast table: {error}")),
+    };
+    if !columns.iter().any(|column| column == "channel_type") {
+        return internal_error("Broadcast table has no channel_type column".to_owned());
     }
-    let filter = if channel_type == "public" {
-        "(\"channel_type\" = ?1 OR \"channel_type\" IS NULL)"
+    if channel_type == "private" && !columns.iter().any(|column| column == "user_id") {
+        return (
+            axum::http::StatusCode::NOT_IMPLEMENTED,
+            json!({"message": "Private broadcast polling requires a user_id column."}),
+        );
+    }
+    if channel_type == "private" && user_id.is_none() {
+        return (
+            axum::http::StatusCode::UNAUTHORIZED,
+            json!({"message": "Unauthenticated."}),
+        );
+    }
+    let (filter, values) = if channel_type == "public" {
+        (
+            "(\"channel_type\" = ?1 OR \"channel_type\" IS NULL) AND \"id\" > ?2".to_owned(),
+            vec![sql_value(&json!(channel_type)), sql_value(&json!(after_id))],
+        )
+    } else if channel_type == "private" {
+        (
+            "\"channel_type\" = ?1 AND \"id\" > ?2 AND \"user_id\" = ?3".to_owned(),
+            vec![
+                sql_value(&json!(channel_type)),
+                sql_value(&json!(after_id)),
+                sql_value(&json!(user_id.expect("private polling requires an authenticated user"))),
+            ],
+        )
     } else {
-        "\"channel_type\" = ?1"
+        (
+            "\"channel_type\" = ?1 AND \"id\" > ?2".to_owned(),
+            vec![sql_value(&json!(channel_type)), sql_value(&json!(after_id))],
+        )
     };
     let sql = format!(
-        "SELECT * FROM {} WHERE {filter} AND \"id\" > ?2 ORDER BY \"id\" LIMIT 50",
+        "SELECT * FROM {} WHERE {filter} ORDER BY \"id\" LIMIT 50",
         quote(&table)
     );
     let rows = match read_rows(
         &connection,
         &sql,
-        vec![sql_value(&json!(channel_type)), sql_value(&json!(after_id))],
+        values,
         &schema,
     ) {
         Ok(rows) => rows,
@@ -1982,13 +2012,15 @@ mod tests {
                 "table": "messages",
                 "columns": {
                     "body": {"type": "string", "nullable": false},
-                    "channel_type": {"type": "string", "nullable": true}
+                    "channel_type": {"type": "string", "nullable": true},
+                    "user_id": {"type": "integer", "nullable": true}
                 },
                 "seeder": {"data": [
                     {"body": "a", "channel_type": "public"},
                     {"body": "b", "channel_type": null},
-                    {"body": "c", "channel_type": "private"},
-                    {"body": "d", "channel_type": "public"}
+                    {"body": "c", "channel_type": "private", "user_id": 1},
+                    {"body": "d", "channel_type": "public"},
+                    {"body": "other", "channel_type": "private", "user_id": 2}
                 ]}
             }],
             "apis": [{"model": "Message", "endpoints": {"store": {"type": "broadcast"}}}],
@@ -1996,7 +2028,7 @@ mod tests {
         });
         super::super::database::apply_schema(directory.path(), "sample", &payload).unwrap();
 
-        let (status, body) = sse_poll(directory.path(), "sample", &payload, "public", 0);
+        let (status, body) = sse_poll(directory.path(), "sample", &payload, "public", 0, None);
         assert_eq!(status, axum::http::StatusCode::OK);
         let messages = body["messages"].as_array().unwrap();
         // public = "public" or NULL channel_type, ordered by id
@@ -2007,19 +2039,40 @@ mod tests {
         assert_eq!(body["last_id"], 4);
 
         // after_id skips what the client already has
-        let (_, body) = sse_poll(directory.path(), "sample", &payload, "public", 3);
+        let (_, body) = sse_poll(directory.path(), "sample", &payload, "public", 3, None);
         assert_eq!(body["messages"].as_array().unwrap().len(), 1);
         assert_eq!(body["last_id"], 4);
 
         // private = exact match; unknown event name becomes null
-        let (_, body) = sse_poll(directory.path(), "sample", &payload, "private", 0);
+        let (_, body) = sse_poll(directory.path(), "sample", &payload, "private", 0, Some(1));
         assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(body["messages"][0]["data"]["body"], "c");
         assert!(body["messages"][0]["event"].is_null());
 
         // empty result keeps after_id as last_id
-        let (_, body) = sse_poll(directory.path(), "sample", &payload, "presence", 7);
+        let (_, body) = sse_poll(directory.path(), "sample", &payload, "presence", 7, Some(1));
         assert_eq!(body["messages"].as_array().unwrap().len(), 0);
         assert_eq!(body["last_id"], 7);
+    }
+
+    #[test]
+    fn private_poll_returns_501_when_owner_column_is_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let payload = json!({
+            "name": "sample",
+            "databases": [{
+                "table": "messages",
+                "columns": {
+                    "body": {"type": "string", "nullable": false},
+                    "channel_type": {"type": "string", "nullable": true}
+                }
+            }],
+            "apis": [{"model": "Message", "endpoints": {"store": {"type": "broadcast"}}}]
+        });
+        super::super::database::apply_schema(directory.path(), "sample", &payload).unwrap();
+        let (status, body) = sse_poll(directory.path(), "sample", &payload, "private", 0, Some(1));
+        assert_eq!(status, axum::http::StatusCode::NOT_IMPLEMENTED);
+        assert!(body["message"].as_str().unwrap().contains("user_id"));
     }
 
     #[test]

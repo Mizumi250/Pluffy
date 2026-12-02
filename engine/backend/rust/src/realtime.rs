@@ -26,6 +26,13 @@ pub(crate) struct RealtimeHub {
     app_key: String,
     app_secret: String,
     inner: Arc<Mutex<HubInner>>,
+    poll_presence: Arc<Mutex<HashMap<(String, String, String), PollPresenceLease>>>,
+}
+
+#[derive(Clone)]
+struct PollPresenceLease {
+    name: String,
+    updated_at: u64,
 }
 
 #[derive(Default)]
@@ -58,7 +65,60 @@ impl RealtimeHub {
             app_key,
             app_secret,
             inner: Arc::new(Mutex::new(HubInner::default())),
+            poll_presence: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    pub(crate) fn renew_poll_presence(
+        &self,
+        module: &str,
+        user_id: &str,
+        presence_id: &str,
+        name: &str,
+    ) -> Value {
+        self.renew_poll_presence_at(
+            module,
+            user_id,
+            presence_id,
+            name,
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        )
+    }
+
+    fn renew_poll_presence_at(
+        &self,
+        module: &str,
+        user_id: &str,
+        presence_id: &str,
+        name: &str,
+        now: u64,
+    ) -> Value {
+        let Ok(mut leases) = self.poll_presence.lock() else {
+            return json!({"count": 0, "ids": [], "hash": {}});
+        };
+        leases.retain(|_, lease| now.saturating_sub(lease.updated_at) < 30);
+        leases.insert(
+            (module.to_owned(), user_id.to_owned(), presence_id.to_owned()),
+            PollPresenceLease {
+                name: name.to_owned(),
+                updated_at: now,
+            },
+        );
+        let mut members = std::collections::BTreeMap::new();
+        for ((lease_module, lease_user, _), lease) in leases.iter() {
+            if lease_module == module {
+                members.entry(lease_user.clone()).or_insert_with(|| lease.name.clone());
+            }
+        }
+        let ids: Vec<_> = members.keys().cloned().collect();
+        let hash: Map<String, Value> = members
+            .into_iter()
+            .map(|(id, name)| (id, json!({"name": name})))
+            .collect();
+        json!({"count": ids.len(), "ids": ids, "hash": hash})
     }
 
     fn app_key(&self) -> &str {
@@ -516,6 +576,13 @@ pub(crate) fn broadcast_api_type(endpoint: &Value) -> bool {
     endpoint.get("type").and_then(Value::as_str) == Some("broadcast")
 }
 
+pub(crate) fn valid_poll_presence_id(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.len() <= 255
+        && !value.chars().any(char::is_control)
+        && value == value.trim()
+}
+
 fn channel_type(channel: &str) -> Option<&'static str> {
     if channel.starts_with("private-") {
         Some("private")
@@ -741,5 +808,36 @@ mod tests {
             )),
             "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
         );
+    }
+
+    #[test]
+    fn polling_presence_tracks_module_members_and_expires_leases() {
+        let hub = RealtimeHub::new("key".to_owned(), "secret".to_owned());
+        let first = hub.renew_poll_presence_at("a", "7", "device-a", "Ada", 1_000);
+        assert_eq!(first["count"], 1);
+        assert_eq!(first["ids"][0], "7");
+        assert_eq!(first["hash"]["7"]["name"], "Ada");
+
+        let another_device = hub.renew_poll_presence_at("a", "7", "device-b", "Ada", 1_020);
+        assert_eq!(another_device["count"], 1);
+        let second_member = hub.renew_poll_presence_at("a", "8", "device-c", "Lin", 1_029);
+        assert_eq!(second_member["count"], 2);
+
+        let after_expiry = hub.renew_poll_presence_at("a", "9", "device-d", "Sam", 1_050);
+        assert_eq!(after_expiry["count"], 2);
+        assert_eq!(after_expiry["ids"][0], "8");
+        assert_eq!(after_expiry["ids"][1], "9");
+
+        let other_module = hub.renew_poll_presence_at("b", "9", "device-d", "Sam", 1_050);
+        assert_eq!(other_module["count"], 1);
+    }
+
+    #[test]
+    fn polling_presence_rejects_malformed_ids() {
+        assert!(valid_poll_presence_id("client-uuid"));
+        assert!(!valid_poll_presence_id(""));
+        assert!(!valid_poll_presence_id("  "));
+        assert!(!valid_poll_presence_id("bad\nid"));
+        assert!(!valid_poll_presence_id(&"x".repeat(256)));
     }
 }

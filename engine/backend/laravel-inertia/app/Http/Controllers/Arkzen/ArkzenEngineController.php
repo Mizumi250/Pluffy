@@ -52,6 +52,7 @@ use App\Arkzen\Builders\EventBuilder;
 use App\Arkzen\Builders\ListenerBuilder;
 use App\Arkzen\Builders\BroadcastBuilder;
 use App\Arkzen\Builders\ChannelBuilder;
+use App\Arkzen\Builders\SsePollBuilder;
 use App\Arkzen\Builders\JobBuilder;
 use App\Arkzen\Builders\NotificationBuilder;
 use App\Arkzen\Builders\MailBuilder;
@@ -213,6 +214,7 @@ class ArkzenEngineController extends Controller
             Log::info("[Arkzen] Phase 9: Broadcast + Channels");
             $this->run("Broadcast Events", $steps, $errors, fn() => BroadcastBuilder::build($module));
             $this->run("Channels",         $steps, $errors, fn() => ChannelBuilder::build($module));
+            $this->run("Lynx SSE Poll",    $steps, $errors, fn() => SsePollBuilder::build($module));
         }
 
         // ── PHASE 10: Jobs ────────────────────────

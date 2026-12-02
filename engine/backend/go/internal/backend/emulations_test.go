@@ -262,7 +262,11 @@ func TestAsyncAndRealtimeModuleEmulations(t *testing.T) {
 	}
 
 	for _, channel := range []string{"public", "private", "presence"} {
-		poll := httptest.NewRequest(http.MethodGet, "/api/broadcast-test/sse-poll/"+channel+"?after_id=0", nil)
+		pollURL := "/api/broadcast-test/sse-poll/" + channel + "?after_id=0"
+		if channel == "presence" {
+			pollURL += "&presence_id=websocket-test"
+		}
+		poll := httptest.NewRequest(http.MethodGet, pollURL, nil)
 		if channel != "public" {
 			poll.Header.Set("Authorization", "Bearer "+loginBody.Token)
 		}

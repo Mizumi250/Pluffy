@@ -6,6 +6,7 @@
     <RootNamespace>Pluff.AspNet</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="contract-tests/**/*.cs" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="4.12.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.*" />
     <PackageReference Include="Npgsql" Version="10.*" />

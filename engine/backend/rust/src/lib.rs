@@ -714,8 +714,8 @@ async fn dispatch(
             if !matches!(channel_type.as_str(), "public" | "private" | "presence") {
                 return (StatusCode::NOT_FOUND, Json(json!({"message": "Not Found"}))).into_response();
             }
+            let mut poll_user = None;
             if channel_type != "public" {
-                let mut authenticated = false;
                 if module.get("auth").and_then(Value::as_bool) == Some(true) {
                     let database_dir = state.config.database_dir.clone();
                     let auth_module = slug.clone();
@@ -724,9 +724,20 @@ async fn dispatch(
                         auth::authenticated_user(&database_dir, &auth_module, auth_header.as_deref())
                     })
                     .await;
-                    authenticated = matches!(result, Ok(Ok(Some(_))));
+                    match result {
+                        Ok(Ok(Some(user))) => poll_user = Some(user),
+                        Ok(Ok(None)) => {}
+                        Ok(Err(error)) => {
+                            return internal_error(format!("Unable to resolve broadcast user: {error}"))
+                                .into_response()
+                        }
+                        Err(error) => {
+                            return internal_error(format!("Broadcast user worker failed: {error}"))
+                                .into_response()
+                        }
+                    }
                 }
-                if !authenticated {
+                if poll_user.is_none() {
                     return (
                         StatusCode::UNAUTHORIZED,
                         Json(json!({"message": "Unauthenticated."})),
@@ -734,20 +745,59 @@ async fn dispatch(
                         .into_response();
                 }
             }
-            let after_id = query_string
-                .split('&')
-                .find_map(|pair| pair.strip_prefix("after_id="))
+            let query: std::collections::HashMap<String, String> =
+                form_urlencoded::parse(query_string.as_bytes()).into_owned().collect();
+            let presence_id = query.get("presence_id").cloned().unwrap_or_default();
+            if channel_type == "presence" && !realtime::valid_poll_presence_id(&presence_id) {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"message": "A valid presence_id is required."})),
+                )
+                    .into_response();
+            }
+            let after_id = query
+                .get("after_id")
                 .and_then(|value| value.parse::<i64>().ok())
                 .unwrap_or(0);
             let database_dir = state.config.database_dir.clone();
             let poll_module = module.clone();
             let poll_slug = slug.clone();
+            let poll_channel_type = channel_type.clone();
+            let poll_user_id = poll_user.as_ref().map(|user| user.id);
             let result = tokio::task::spawn_blocking(move || {
-                api::sse_poll(&database_dir, &poll_slug, &poll_module, &channel_type, after_id)
+                api::sse_poll(
+                    &database_dir,
+                    &poll_slug,
+                    &poll_module,
+                    &poll_channel_type,
+                    after_id,
+                    poll_user_id,
+                )
             })
             .await;
             return match result {
-                Ok((status, payload)) => (status, Json(payload)).into_response(),
+                Ok((status, mut payload)) => {
+                    if status == StatusCode::OK && channel_type == "presence" {
+                        if let Some(user) = poll_user.as_ref() {
+                            let name = if user.name.trim().is_empty() {
+                                if user.email.trim().is_empty() {
+                                    user.id.to_string()
+                                } else {
+                                    user.email.clone()
+                                }
+                            } else {
+                                user.name.clone()
+                            };
+                            payload["presence"] = state.realtime.renew_poll_presence(
+                                &slug,
+                                &user.id.to_string(),
+                                &presence_id,
+                                &name,
+                            );
+                        }
+                    }
+                    (status, Json(payload)).into_response()
+                }
                 Err(error) => {
                     internal_error(format!("SSE poll worker failed: {error}")).into_response()
                 }

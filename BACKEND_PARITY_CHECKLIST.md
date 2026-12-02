@@ -1,25 +1,24 @@
-# Pluffy Backend Parity Checklist (updated, pass 4, final for this session)
+# Pluffy Backend Parity Checklist (updated, Lynx broadcast parity pass)
 
 Reference: Laravel. "Verified" = executed here (cargo, go, pytest, tsx/node, javac+java, dotnet standalone).
 Spring and ASP.NET full projects were NOT built (Maven/NuGet unreachable). Only the files named below were compiled.
 
-## Done and verified
+## Implemented and validation status
 - [x] Validation rules: 177 shared vectors (`engine/backend/conformance/`) pass on Express, FastAPI, Go, Rust (run), Spring (validator compiled + run), ASP.NET (validator files compiled + run)
 - [x] Rust validator rewrite (`validation.rs`), `exists:`; ASP.NET `RuleEngine.cs`; FastAPI + Spring gaps closed; Go `url` fix
 - [x] `role:a,b` middleware: Go (was 501), Rust; Go/Rust/Express answer 403 "Forbidden. Insufficient role."
-- [x] Lynx realtime poll `GET /api/<slug>/sse-poll/<public|private|presence>?after_id=N` (Laravel contract: 404 bad type, 401 non-public w/o user, public = 'public' or NULL, `{messages:[{event,data}], last_id}`):
-  - Rust: unit test passes (route wiring in `lib.rs` compiles; not exercised over HTTP)
-  - FastAPI: end-to-end test passes (`tests/test_sse_poll.py`)
-  - Express: end-to-end test passes (`tests/ssePoll.test.ts`). Also fixes a latent bug: `/sse-poll` and `/sse` were never in `routePrefixes`, so they were unreachable. Old response shape `{data, channel}` replaced.
-  - Spring: `SsePoll.java` + generated route type-check with `javac` (stubs for missing libs); NOT run
+- [x] Lynx broadcast polling across all eight engines: public reads `channel_type=public` or NULL; private requires auth and returns rows owned by that user's `user_id`; presence requires auth, refreshes a 30-second connection lease, and returns a Reverb-shaped member snapshot alongside `{messages,last_id}`. Private polling fails with 501 if the model has no `user_id`; presence polling requires a valid `presence_id`.
+- [x] Private broadcast creation records the authenticated user ID when the model declares `user_id`, matching the per-user private channel used by Web/Expo.
+- [ ] Rebuild and verify generated Tatemono outputs for all eight engines.
+- Validation in this environment: Express TypeScript typecheck and focused private/presence unit test pass. Express end-to-end test is blocked by sandbox loopback `EACCES`; FastAPI tests could not run because Python is unavailable. Laravel PHP syntax checks pass, but PHPUnit cannot start its configured bootstrap. Spring/ASP.NET/Go/Rust focused tests were added; their toolchains/dependency access were unavailable (see the session report).
 
 ## Needs a rebuild on your side
 Generated modules already in the repo (e.g. `fastapi/pluff/generated/*`, `express/src/generated/*`) do not contain the new route until the tatemono is rebuilt.
 
 ## Corrections to the first checklist
 - Express was marked OK for SSE; its route existed but was unreachable and had the wrong response shape (now fixed).
-- Go `sse-poll` deviates from Laravel: 400 (not 404) for a bad type, public excludes NULL `channel_type`, private filters by `user_id`. Left unchanged; decide whether Go should match Laravel exactly.
-- ASP.NET already has `sse-poll`; its details were not compared to Laravel.
+- Go and ASP.NET already had owner-scoped polling; their behavior is now aligned with the shared private-owner and presence-lease contract.
+- Laravel Inertia previously had no Lynx poll route; its generator now emits one.
 - `withTrashed` is probably not a real gap (handler-body APIs are per-language).
 
 ## Still open
@@ -29,7 +28,7 @@ Generated modules already in the repo (e.g. `fastapi/pluff/generated/*`, `expres
 - [ ] ASP.NET cron; Spring + ASP.NET durable queue and `failed_jobs`
 - [ ] `date_format`, `after*`, `before*`, `digits_between` unsupported on every non-Laravel backend; Rust `date` accepts ISO 8601 only
 
-## Test state
+## Existing broader test state
 - Rust: 65 pass, 2 fail (`repeated_fires_write_timestamped_listener_rows`, `role_notification_and_scheduler_test_emulations_match_go_behavior`); both fail identically on the untouched code
 - FastAPI: 13 pass. Go validation tests pass (DB-backed Go tests not run: sqlite driver unreachable here)
 - Spring/ASP.NET: full builds not run
@@ -53,7 +52,7 @@ Suggested next order: Go/Rust notification fallback, ASP.NET cron, then durable 
 
 ## Pass 4 additions
 - [x] **Spring durable queue.** `JobDispatcher` now persists jobs in a Laravel-style `jobs` table (main DB), deletes them on success, moves exhausted jobs to `failed_jobs`, and re-runs leftovers once per tatemono ~3s after the module registers (after a restart). Falls back to the old in-memory behavior if the DB is unavailable. `QUEUE_CONNECTION=sync` still runs inline. Compile-checked with `javac` (0 errors in the file); NOT run, there is no JDBC driver here.
-- [x] **Go `sse-poll` aligned to Laravel:** unknown channel type is 404 (was 400), public includes NULL `channel_type`, junk/negative `after_id` becomes 0 (was 400). Kept on purpose: private polling filters by `user_id` (stricter than Laravel, which returns every private row to any authenticated user). Go builds and its non-DB tests pass; its DB-backed poll tests could not run here (sqlite driver unreachable).
+- [x] **Go `sse-poll` aligned to Laravel:** unknown channel type is 404, public includes NULL `channel_type`, junk/negative `after_id` becomes 0. Private polling is user-scoped; the same owner contract now applies across the eight engines.
 
 ## Still open (final)
 | Gap | Why it is not done |

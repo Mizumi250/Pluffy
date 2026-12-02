@@ -1397,11 +1397,6 @@ const RegisterScreen = () => {
 // same request/response arkzenFetch already proven to work
 // elsewhere on this page (login, send).
 //
-// Known gap: the live "who's online" presence roster relied on
-// real Pusher presence-channel semantics (member_added/removed)
-// with no equivalent when polling a messages table. The presence
-// message stream itself still works; the member list does not,
-// and is intentionally left empty here rather than faked.
 type ChannelType = 'public' | 'private' | 'presence'
 
 const DashboardScreen = () => {
@@ -1422,6 +1417,7 @@ const DashboardScreen = () => {
 
   const pollTimerRef = useRef<any>(null)
   const cursorRef     = useRef<{ public: number; private: number; presence: number }>({ public: 0, private: 0, presence: 0 })
+  const presenceIdRef = useRef(`lynx-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   const mountedRef    = useRef(true)
 
   const addMsg = (setter: any, msg: LynxMessage) =>
@@ -1452,14 +1448,27 @@ const DashboardScreen = () => {
   const pollChannel = useCallback(async (channelType: ChannelType, setStatus: (s: WsStatus) => void) => {
     try {
       const after = cursorRef.current[channelType]
-      const res   = await arkzenFetch(`${BACKEND_URL}/api/broadcast-test/sse-poll/${channelType}?after_id=${after}`)
+      const presenceQuery = channelType === 'presence'
+        ? `&presence_id=${encodeURIComponent(presenceIdRef.current)}`
+        : ''
+      const res = await arkzenFetch(`${BACKEND_URL}/api/broadcast-test/sse-poll/${channelType}?after_id=${after}${presenceQuery}`)
       if (!res.ok) { setStatus('error'); return }
 
-      const body = await res.json() as { messages: { event: string | null; data: any }[]; last_id: number }
+      const body = await res.json() as {
+        messages: { event: string | null; data: any }[]
+        last_id: number
+        presence?: { ids: string[]; hash: Record<string, { name?: string }> }
+      }
       cursorRef.current[channelType] = body.last_id
 
       for (const item of body.messages) {
         applyIncoming(channelType, item.event, item.data)
+      }
+      if (channelType === 'presence' && body.presence) {
+        setMembers(body.presence.ids.map(id => ({
+          id: Number(id),
+          name: body.presence?.hash[id]?.name ?? 'Unknown',
+        })))
       }
       setStatus('connected')
     } catch (e) {
@@ -1531,7 +1540,7 @@ const DashboardScreen = () => {
 
         <ChannelCard
           title="Presence channel" badge="presence" badgeColor="bg-green-500"
-          description="presence-broadcast-test-presence · Auth required (no live roster on Lynx)."
+          description="presence-broadcast-test-presence · Auth + live roster via polling heartbeat."
           status={presenceStatus} count={presenceCount} msgs={presenceMsgs} onSend={sendPresence}
           footer={
             <view className="flex-row flex-wrap items-center gap-1.5">
@@ -1552,7 +1561,7 @@ const DashboardScreen = () => {
         <view className="bg-neutral-100 rounded-2xl px-4 py-3 mt-2">
           <text className="text-xs text-neutral-500 font-semibold mb-1.5">How each type works</text>
           <text className="text-xs text-neutral-500 leading-5">
-            {'Public — open, no auth.\nPrivate — scoped to your user ID via Bearer token.\nPresence — same as private; live member roster not available over the Lynx polling bridge.'}
+            {'Public — open, no auth.\nPrivate — scoped to your user ID via Bearer token.\nPresence — authenticated; roster expires after 30 seconds without a heartbeat.'}
           </text>
         </view>
 

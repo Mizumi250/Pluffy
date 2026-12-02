@@ -276,8 +276,12 @@ def generate(p: Any) -> Any:
                              "await event(event_class(validated.get('payload') or {}))\n"
                              "return response.json({'message': 'Event fired'}, 202)\n")
                 elif etype == "broadcast":
-                    lines = (f"validated = await request.validate({rules(ep.get('validation'))})\nmessage = await {M}.create(validated)\n"
+                    lines = (f"validated = await request.validate({rules(ep.get('validation'))})\n"
                              "channel_type = validated.get('channel_type') or 'public'\n_u = await request.auth_user()\n"
+                             "if channel_type in ('private', 'presence') and not _u:\n    return response.json({'message': 'Unauthenticated.'}, 401)\n"
+                             f"if channel_type == 'private' and 'user_id' not in {M}.fillable:\n    return response.json({{'message': 'Private broadcasts require a user_id column.'}}, 501)\n"
+                             f"if channel_type != 'public' and _u and 'user_id' in {M}.fillable:\n    validated['user_id'] = _u.id\n"
+                             f"message = await {M}.create(validated)\n"
                              "ev = MessageSentEvents[channel_type](message.to_json())\nev.user_id = _u.id if _u else None\nbroadcast(ev)\n"
                              "return response.json(message, 201)\n")
                 elif etype == "mail_send":
