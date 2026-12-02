@@ -20,6 +20,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { importSymbols } from '../common/verify-import.js'
 import { globSync } from 'tinyglobby'
 
 const isMap = v => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -82,7 +83,7 @@ function components({ tatemono, pkg }) {
   const target = pkg.targets.npm ?? pkg.targets.github ?? {}
   const peers = isMap(target.peer_dependencies) ? target.peer_dependencies : {}
   const usesReact = 'react' in peers
-  const imports = Array.isArray(pkg.verify?.import) ? pkg.verify.import : []
+  const imports = importSymbols(pkg.verify?.import, 'npm', 'ts')
   const consumerInstall = usesReact ? [`react@${peers.react}`, `react-dom@${peers['react-dom'] ?? peers.react}`, '@types/react'] : []
   const consumerChecks = []
   if (usesReact && imports.length) {
@@ -137,7 +138,7 @@ function config({ pkg }) {
     if (typeof ref !== 'string' || !fileOf.has(ref)) f(`entries "${subpath}" must name an @arkzen:pkg:source block (found ${JSON.stringify(ref)})`)
     staticExports[subpath] = `./${fileOf.get(ref)}`
   }
-  const imports = Array.isArray(pkg.verify?.import) ? pkg.verify.import : []
+  const imports = importSymbols(pkg.verify?.import, 'npm', 'ts')
   const checks = Object.entries(staticExports).map(([subpath, file]) => ({ subpath, file }))
   return {
     kind: 'config', mode: 'static', sources: [], entries: [], staticFiles, staticExports,

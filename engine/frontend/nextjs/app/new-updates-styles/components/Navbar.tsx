@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Navbar
 // Source: @arkzen:components (new-updates-styles)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:53.587Z
+// Generated: 2026-12-02T06:30:08.662Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

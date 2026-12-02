@@ -35,6 +35,13 @@ const GENERATORS = {
   jsr: async () => (await import('./npm/jsr.js')).buildJsrPackage,
   // PyPI: hatchling through python -m build, verified in a fresh virtual environment
   pypi: async () => (await import('./pypi/generator.js')).buildPyPackage,
+  // crates.io, Go, Maven, NuGet and Packagist: library packages. Static checks everywhere, the language's own toolchain
+  // when it is installed (otherwise UNVERIFIED). See registries/common.js.
+  crates: async () => (await import('./registries/crates.js')).buildCratesPackage,
+  go: async () => (await import('./registries/go.js')).buildGoPackage,
+  maven: async () => (await import('./registries/maven.js')).buildMavenPackage,
+  nuget: async () => (await import('./registries/nuget.js')).buildNuGetPackage,
+  packagist: async () => (await import('./registries/packagist.js')).buildPackagistPackage,
 }
 
 function printReport(report) {
@@ -77,12 +84,12 @@ async function build() {
     if (registries.length === 0) { console.error(`[pkg] Package "${pkg.id}" has no target${wantedTarget ? ` "${wantedTarget}"` : ''}`); exit = 2; continue }
     for (const registry of registries) {
       const generator = GENERATORS[registry]
-      if (!generator) { console.log(`\n  ${pkg.id} (${registry}): ${paint(33, 'not implemented yet')} (npm, github, jsr and pypi are the registries implemented so far)`); continue }
+      if (!generator) { console.log(`\n  ${pkg.id} (${registry}): ${paint(33, 'no generator for this registry')}`); continue }
       const outDir = path.join(ROOT_DIR, 'projects', 'package', name, pkg.id, registry)
       try {
         // sdk, types, validators and openapi are generated from the api and database blocks: TypeScript for npm, github and jsr, Python for PyPI
         let derived
-        if (DERIVED_KINDS.includes(pkg.project.kind)) {
+        if (DERIVED_KINDS.includes(pkg.project.kind) && ['npm', 'github', 'jsr', 'pypi'].includes(registry)) {
           const { derivePackage } = await import('./derive/index.js')
           derived = derivePackage({ kind: pkg.project.kind, rootDir: ROOT_DIR, tatName: name, pkg, version: tatemono.meta.version, stack: flag('stack'), backend: flag('backend'), apiUrl: flag('api-url'), language: registry === 'pypi' ? 'py' : 'ts' })
         }
@@ -103,7 +110,7 @@ async function build() {
 function status() {
   console.log('\n  Package tools (engine/package)')
   for (const t of [...npmToolchain(), ...pyToolchain()]) console.log(`    ${t.ok ? paint(32, 'ok     ') : paint(31, 'missing')} ${t.name}${t.version ? ` ${t.version}` : ''}`)
-  console.log('\n  Other registries (crates.io, Go, Maven, NuGet, Packagist) are not implemented yet.')
+  console.log('\n  crates.io, Go, Maven, NuGet and Packagist are built as libraries. Their steps run only where the language\'s own tool is installed; the rest are reported UNVERIFIED.')
   return 0
 }
 

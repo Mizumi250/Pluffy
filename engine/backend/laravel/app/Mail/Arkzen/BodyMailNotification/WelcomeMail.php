@@ -5,7 +5,7 @@
 // Tatemono: body-mail-notification
 // Subject: Welcome to Arkzen — blade_body injection test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:24.235823Z
+// Generated: 2026-12-02T06:29:45.822033Z
 // ============================================================
 
 namespace App\Mail\Arkzen\BodyMailNotification;

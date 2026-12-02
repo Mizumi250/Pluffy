@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ChapterOutro
 // Source: @arkzen:components (shan-shan)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:42:05.727Z
+// Generated: 2026-12-02T06:30:19.802Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

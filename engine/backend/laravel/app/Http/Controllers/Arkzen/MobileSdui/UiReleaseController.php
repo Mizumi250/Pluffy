@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — UiReleaseController
 // Tatemono: mobile-sdui
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:52.986178Z
+// Generated: 2026-12-02T06:30:08.127933Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\MobileSdui;

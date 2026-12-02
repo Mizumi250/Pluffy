@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — LainNav
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:49.822Z
+// Generated: 2026-12-02T06:30:05.357Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

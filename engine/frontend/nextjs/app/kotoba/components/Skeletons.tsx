@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Skeletons
 // Source: @arkzen:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:46.035Z
+// Generated: 2026-12-02T06:30:01.844Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

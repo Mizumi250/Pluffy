@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — TimeRecordResource
 // Tatemono: dtr-geofencing
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:27.771855Z
+// Generated: 2026-12-02T06:29:48.579652Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\DtrGeofencing;

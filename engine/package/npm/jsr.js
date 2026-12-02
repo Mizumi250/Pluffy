@@ -14,7 +14,9 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { planFor as planFreeFiles, shipTops, writeFor as writeFreeFiles } from '../common/free-files.js'
 import { licenseText } from '../common/license.js'
+import { importSymbols } from '../common/verify-import.js'
 import { npm, run, toolBin, toolVersion } from '../common/run.js'
 import { planNpmPackage } from './generator.js'
 
@@ -30,6 +32,7 @@ const write = (root, rel, content) => {
 export function buildJsrPackage({ tatemono, pkg, outDir, verify = true, jsrDryRun = false, log = () => {} }) {
   if (pkg.project.kind !== 'library') throw new Error(`[pkg:jsr] kind: ${pkg.project.kind} on jsr is not implemented yet (supported now: library)`)
   const plan = planNpmPackage({ tatemono, pkg, registry: 'jsr' })
+  plan.free = planFreeFiles(tatemono, pkg, 'jsr')
   if (!JSR_NAME.test(plan.name)) throw new Error(`[pkg:jsr] The JSR name must be @scope/name in lowercase (got ${JSON.stringify(plan.name)})`)
   if (plan.project.license === undefined) throw new Error('[pkg:jsr] JSR needs a license: in @arkzen:pkg:project')
 
@@ -40,13 +43,15 @@ export function buildJsrPackage({ tatemono, pkg, outDir, verify = true, jsrDryRu
   fs.mkdirSync(staging, { recursive: true })
   try {
     for (const s of plan.sources) write(staging, s.file, s.raw)
+    const freeWritten = plan.free.length
     const exportsMap = Object.fromEntries(plan.entries.map(e => [e.subpath, `./${e.file}`]))
-    const jsr = { name: plan.name, version: plan.version, license: plan.project.license, exports: exportsMap, publish: { include: ['src/**/*', 'README.md', 'LICENSE', 'jsr.json'] } }
+    const jsr = { name: plan.name, version: plan.version, license: plan.project.license, exports: exportsMap, publish: { include: ['src/**/*', 'README.md', 'LICENSE', 'jsr.json', ...shipTops(plan.free).filter(t => t !== 'src')] } }
     write(staging, 'jsr.json', JSON.stringify(jsr, null, 2))
     write(staging, 'README.md', plan.readme ?? `# ${plan.name}\n\n${plan.description}\n\n## Install\n\n\`\`\`sh\nnpx jsr add ${plan.name}\n\`\`\`\n`)
     const lic = licenseText(plan.project.license, { holder: plan.project.author ?? 'The authors' })
     write(staging, 'LICENSE', lic.text)
     if (!lic.complete) warnings.push(`LICENSE for ${plan.project.license} is a placeholder (the full text is not bundled). Replace it before publishing.`)
+    writeFreeFiles(staging, plan.free, warnings)
     write(staging, 'tsconfig.json', JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', strict: true, noEmit: true, allowImportingTsExtensions: true, skipLibCheck: true, types: [] }, include: ['src'] }, null, 2))
     step(steps, 'write', 'passed', `${plan.sources.length} source file(s), jsr.json, README, LICENSE`)
 
@@ -62,7 +67,7 @@ export function buildJsrPackage({ tatemono, pkg, outDir, verify = true, jsrDryRu
 
     if (verify) {
       const tsx = toolBin('tsx')
-      const symbols = Array.isArray(plan.verifySpec.import) ? plan.verifySpec.import : []
+      const symbols = importSymbols(plan.verifySpec.import, 'jsr', 'ts')
       if (!tsx) step(steps, 'load and import', 'unverified', 'tsx is not installed (node mizumi.js deps install package)')
       else {
         const script = [

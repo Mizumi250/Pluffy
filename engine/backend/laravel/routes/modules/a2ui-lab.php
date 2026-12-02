@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:06.917376Z
+// Generated: 2026-12-02T06:29:39.812663Z
 // Resources: Service, RepairTicket, Booking, UnmetRequest
 // Custom controllers: 
 // ============================================================

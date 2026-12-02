@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — EventLogStoreRequest
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:33.957721Z
+// Generated: 2026-12-02T06:29:52.061259Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\ExpressTest2;

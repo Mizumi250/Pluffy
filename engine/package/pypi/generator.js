@@ -19,7 +19,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { planFor as planFreeFiles, writeFor as writeFreeFiles } from '../common/free-files.js'
 import { licenseText } from '../common/license.js'
+import { importSymbols } from '../common/verify-import.js'
 import { findPython, makeVenv, toolPython, venvPython } from '../common/pytools.js'
 import { run } from '../common/run.js'
 
@@ -185,7 +187,7 @@ function pyproject(plan) {
   if (urls.length) lines.push('', '[project.urls]', ...urls)
   if (Object.keys(plan.scripts).length) lines.push('', '[project.scripts]', ...Object.entries(plan.scripts).map(([cmd, ref]) => `${/^[A-Za-z0-9_.-]+$/.test(cmd) ? cmd : toml(cmd)} = ${toml(ref)}`))
   lines.push('', '[tool.hatch.build.targets.wheel]', `packages = ["src/${plan.importName}"]`)
-  lines.push('', '[tool.hatch.build.targets.sdist]', 'include = ["/src", "/tests", "/README.md", "/LICENSE", "/pyproject.toml"]')
+  lines.push('', '[tool.hatch.build.targets.sdist]', `include = [${['/src', '/tests', '/README.md', '/LICENSE', '/pyproject.toml', ...(plan.free ?? []).filter(f => f.ship && !f.rel.startsWith('src/') && !f.rel.startsWith('tests/')).map(f => `/${f.rel.split('/')[0]}`)].filter((v, i, a) => a.indexOf(v) === i).map(v => JSON.stringify(v)).join(', ')}]`)
   return lines.join('\n')
 }
 
@@ -205,6 +207,7 @@ function listArchive(py, file, kind) {
 
 export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () => {}, registry = 'pypi', derived }) {
   const plan = planPyPackage({ tatemono, pkg, registry, derived })
+  plan.free = planFreeFiles(tatemono, pkg, registry)   // @arkzen:file blocks of the tatemono: validated before anything is written
   const steps = []
   const warnings = [...plan.versionWarnings, ...(plan.derived?.warnings ?? [])]
   const staging = `${outDir}.building-${process.pid}`
@@ -232,7 +235,8 @@ export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () 
       writeText(staging, 'LICENSE', lic.text)
       if (!lic.complete) warnings.push(`LICENSE for ${plan.project.license} is a placeholder (the full text is not bundled). Replace it before publishing.`)
     } else warnings.push('No license: set in @arkzen:pkg:project, so no LICENSE file was written.')
-    step(steps, 'write', 'passed', `${plan.files.length} module(s), pyproject.toml, README${plan.project.license ? ', LICENSE' : ''}`)
+    writeFreeFiles(staging, plan.free, warnings)
+    step(steps, 'write', 'passed', `${plan.files.length} module(s), pyproject.toml, README${plan.project.license ? ', LICENSE' : ''}${plan.free.length ? `, ${plan.free.length} free file(s)` : ''}`)
 
     // 2. build
     const py = toolPython()
@@ -260,7 +264,14 @@ export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () 
     const needSdist = ['pyproject.toml', 'README.md', ...(plan.project.license ? ['LICENSE'] : [])]
     const missingSdist = needSdist.filter(n => !sdistFiles.some(f => f.endsWith(`/${n}`)))
     const hasLicense = !plan.project.license || wheelFiles.some(f => /\.dist-info\/(licenses\/)?LICENSE$/.test(f))
-    const bad = [...missingWheel.map(n => `wheel lacks ${n}`), ...missingSdist.map(n => `sdist lacks ${n}`), ...(hasLicense ? [] : ['wheel lacks the LICENSE'])]
+    // free files: inside src/<import>/ they belong to the wheel, other shipped ones to the sdist
+    const freeLost = []
+    for (const f of plan.free.filter(x => x.ship)) {
+      const prefix = `src/${plan.importName}/`
+      if (f.rel.startsWith(prefix)) { if (!wheelFiles.includes(`${plan.importName}/${f.rel.slice(prefix.length)}`)) freeLost.push(`wheel lacks ${f.rel}`) }
+      else if (!sdistFiles.some(n => n.endsWith(`/${f.rel}`))) freeLost.push(`sdist lacks ${f.rel}`)
+    }
+    const bad = [...missingWheel.map(n => `wheel lacks ${n}`), ...missingSdist.map(n => `sdist lacks ${n}`), ...(hasLicense ? [] : ['wheel lacks the LICENSE']), ...freeLost]
     step(steps, 'pack contents', bad.length ? 'failed' : 'passed', bad.length ? bad.join('; ') : `${wheelFiles.length} files in the wheel, ${sdistFiles.length} in the sdist`)
 
     // 4. fresh virtual environment
@@ -276,7 +287,7 @@ export function buildPyPackage({ tatemono, pkg, outDir, verify = true, log = () 
       if (step(steps, 'install wheel', install.ok ? 'passed' : 'failed', install.ok ? 'installed into a fresh virtual environment' : tail(install.stderr || install.stdout)) !== 'passed') return finish(true)
 
       // import from outside the project folder, so the installed wheel is what loads
-      const symbols = [...new Set([...(Array.isArray(plan.verifySpec.import) ? plan.verifySpec.import : []), ...(plan.derived?.symbols ?? [])])]
+      const symbols = [...new Set([...importSymbols(plan.verifySpec.import, 'pypi', 'py'), ...(plan.derived?.symbols ?? [])])]
       const script = [
         'import importlib, json',
         `m = importlib.import_module(${JSON.stringify(plan.importName)})`,

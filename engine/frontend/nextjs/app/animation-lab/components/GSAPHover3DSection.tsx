@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — GSAPHover3DSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:10.510Z
+// Generated: 2026-12-02T06:29:41.121Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

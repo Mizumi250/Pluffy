@@ -23,7 +23,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { planFor as planFreeFiles, shipTops, writeFor as writeFreeFiles } from '../common/free-files.js'
 import { licenseText } from '../common/license.js'
+import { importSymbols } from '../common/verify-import.js'
 import { npm, run, toolBin, toolDir, toolVersion, TOOL_ROOT } from '../common/run.js'
 import { authoredExtras, deriveLocal, LOCAL_KINDS } from './kinds.js'
 
@@ -283,7 +285,7 @@ function manifest(plan, outputs) {
   const bin = staticMode ? extras.staticBin : outputs?.bins
   if (bin && Object.keys(bin).length) pm.bin = bin
 
-  pm.files = [...(staticMode ? [] : ['dist']), 'README.md', 'LICENSE', ...(extras.shipFiles ?? []), ...(Array.isArray(plan.build.include) ? plan.build.include : [])]
+  pm.files = [...new Set([...(staticMode ? [] : ['dist']), 'README.md', 'LICENSE', ...(extras.shipFiles ?? []), ...shipTops(plan.free ?? []), ...(Array.isArray(plan.build.include) ? plan.build.include : [])])]
   if (!staticMode) pm.sideEffects = extras.pmExtra?.sideEffects ?? target.side_effects ?? plan.build.side_effects ?? false
   const engines = target.engines ?? (isMap(project.runtime) && project.runtime.node ? { node: `>=${project.runtime.node}` } : undefined)
   if (engines) pm.engines = engines
@@ -339,6 +341,11 @@ function verifyArchive({ plan, pm, archive, packedFiles, steps, log }) {
     const size = fs.statSync(archive).size
     step(steps, 'max_size', limit !== null && size <= limit ? 'passed' : 'failed', `${size} bytes (limit ${spec.max_size})`)
   }
+  const freeShipped = (plan.free ?? []).filter(f => f.ship)
+  if (freeShipped.length) {
+    const lost = freeShipped.filter(f => !names.includes(f.rel))
+    step(steps, 'free files shipped', lost.length ? 'failed' : 'passed', lost.length ? `not in the archive: ${lost.map(f => f.rel).join(', ')}` : `${freeShipped.length} @arkzen:file block(s) are inside the archive`)
+  }
   if (spec.license_check !== false) {
     const ok = pm.license && names.includes('LICENSE')
     step(steps, 'license', ok ? 'passed' : 'failed', ok ? `${pm.license}, LICENSE file shipped` : 'missing license field or LICENSE file')
@@ -355,7 +362,7 @@ function verifyArchive({ plan, pm, archive, packedFiles, steps, log }) {
     const install = npm(['install', ...installs, '--no-audit', '--no-fund', '--ignore-scripts', '--prefer-offline', '--loglevel=error'], { cwd: consumer })
     if (step(steps, 'install archive', install.ok ? 'passed' : 'failed', install.ok ? 'installed into a fresh project' : tail(install.stderr || install.stdout)) !== 'passed') return
 
-    const symbols = [...new Set([...(Array.isArray(spec.import) ? spec.import : []), ...(plan.derived?.symbols ?? [])])]
+    const symbols = [...new Set([...importSymbols(spec.import, plan.registry, 'ts'), ...(plan.derived?.symbols ?? [])])]
     const subpaths = plan.entries.map(e => (e.subpath === '.' ? plan.name : plan.name + e.subpath.slice(1)))
     const checkBody = style => {
       const lines = []
@@ -437,6 +444,7 @@ function parseSize(text) {
 // ── main entry ───────────────────────────────────────────────────────────────────
 export function buildNpmPackage({ tatemono, pkg, outDir, verify = true, log = () => {}, derived, registry = 'npm' }) {
   const plan = planNpmPackage({ tatemono, pkg, derived, registry })
+  plan.free = planFreeFiles(tatemono, pkg, registry)   // @arkzen:file blocks of the tatemono: validated before anything is written
   const steps = []
   const staging = `${outDir}.building-${process.pid}`
   fs.rmSync(staging, { recursive: true, force: true })
@@ -464,6 +472,8 @@ export function buildNpmPackage({ tatemono, pkg, outDir, verify = true, log = ()
       write(staging, 'LICENSE', lic.text)
       if (!lic.complete) warnings.push(`LICENSE for ${plan.project.license} is a placeholder (the full text is not bundled). Replace it before publishing.`)
     } else warnings.push('No license: set in @arkzen:pkg:project, so no LICENSE file was written.')
+    // free files go in after everything the generator wrote and before the build, so helpers are built and overrides apply
+    const freeWritten = writeFreeFiles(staging, plan.free, warnings)
     if (plan.registry === 'github' && !plan.project.repository) warnings.push('GitHub Packages links a package to its repository: set repository: in @arkzen:pkg:project.')
     if (staticMode) {
       // nothing to build: the manifest is final now, and the package ships the files exactly as written

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — kotoba/login
 // Layout: +guest | Auth guard: false | Guest-only: true
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:46.247Z
+// Generated: 2026-12-02T06:30:02.043Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

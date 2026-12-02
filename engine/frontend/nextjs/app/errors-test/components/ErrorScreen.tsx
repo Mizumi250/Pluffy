@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ErrorScreen
 // Source: @arkzen:components (errors-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:28.338Z
+// Generated: 2026-12-02T06:29:49.208Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

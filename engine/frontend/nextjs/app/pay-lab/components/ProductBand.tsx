@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ProductBand
 // Source: @arkzen:components (pay-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:59.442Z
+// Generated: 2026-12-02T06:30:14.212Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -49,127 +49,86 @@ function backendLabel(backend?: string): string | null {
   return backend ? labels[backend] ?? null : null
 }
 
-const stackGroups = [
-  { label: 'Frontend', key: 'activeStack' as const, tone: '#007aff', options: [['nextjs', 'Next.js'], ['react-vite', 'React + Vite'], ['react-inertia', 'React + Inertia'], ['astro', 'Astro'], ['tanstack-start', 'TanStack Start'], ['expo', 'Expo'], ['react-native', 'React Native'], ['lynx', 'Lynx'], ['tauri', 'Tauri'], ['electron', 'Electron']] },
-  { label: 'Backend', key: 'activeBackend' as const, tone: '#30c75a', options: [['laravel', 'Laravel'], ['laravel-inertia', 'Laravel + Inertia'], ['express', 'Express'], ['fastapi', 'FastAPI'], ['django', 'Django'], ['spring-boot', 'Spring Boot'], ['aspnet', 'ASP.NET'], ['go', 'Go'], ['rust', 'Rust']] },
-  { label: 'Database', key: 'activeDatabase' as const, tone: '#af52de', options: [['sqlite', 'SQLite'], ['pgsql', 'PostgreSQL']] },
-]
-
-function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-  } catch {
-    return '—'
-  }
+const frontendLabels: Record<string, string> = {
+  nextjs: 'Next.js',
+  'react-vite': 'React + Vite',
+  'react-inertia': 'React + Inertia',
+  astro: 'Astro',
+  'tanstack-start': 'TanStack Start',
+  expo: 'Expo',
+  'react-native': 'React Native',
+  lynx: 'Lynx',
+  tauri: 'Tauri',
+  electron: 'Electron',
 }
+const databaseLabels: Record<string, string> = { sqlite: 'SQLite', pgsql: 'PostgreSQL' }
 
-function TatemonoCard({ mod, onNavigate }: { mod: RegistryModule; onNavigate: (mod: string, page: string) => void }) {
-  const isActive  = mod.status === 'active'
-  const firstPage = mod.pages[0] ?? 'index'
+function TatemonoCard({ mod, index, onNavigate }: { mod: RegistryModule; index: number; onNavigate: (mod: string, page: string) => void }) {
+  const isActive = mod.status === 'active'
+  const pages = mod.pages ?? []
+  const firstPage = pages[0] ?? 'index'
   const routeText = firstPage !== 'index' ? '/' + mod.name + '/' + firstPage : '/' + mod.name
 
   return (
     <view
       bindtap={() => onNavigate(mod.name, firstPage)}
-      className="bg-white rounded-2xl border border-neutral-100 overflow-hidden"
+      className="mb-2 w-[320px] flex-shrink-0 rounded-[18px] border border-[#ebe0dd] bg-[#fbfbfd] p-3.5 dark:border-[#382b31] dark:bg-[#2a2025]"
     >
-      <view className="px-4 pt-4 pb-3 flex-row items-start justify-between">
-        <view className="flex-1 mr-3">
-          <text className="text-sm font-semibold text-neutral-900 mb-0.5">{mod.name}</text>
-          <text className="text-xs text-neutral-400">v{mod.version}</text>
-        </view>
-        <view className={'flex-row items-center gap-1 px-2 py-0.5 rounded-full ' + (isActive ? 'bg-emerald-50' : 'bg-neutral-100')}>
-          <text className={'text-xs font-medium ' + (isActive ? 'text-emerald-700' : 'text-neutral-500')}>{mod.status}</text>
-        </view>
-      </view>
-      <view className="px-4 pb-3 flex-row gap-4">
-        <view>
-          <text className="text-xs text-neutral-400">Registered</text>
-          <text className="text-xs text-neutral-600 font-medium mt-0.5">{formatDate(mod.registered)}</text>
-        </view>
-        {mod.auth && (
-          <view className="ml-auto px-2 py-0.5 rounded-md bg-indigo-50">
-            <text className="text-xs text-indigo-600 font-medium">Auth</text>
+      <view className="h-[158px] justify-between rounded-[14px] bg-[#f3ebe9] p-4 dark:bg-[#382b31]">
+        <view className="flex-row items-center justify-between">
+          <text className="text-[40px] font-bold leading-[44px] text-[#212121] dark:text-[#f3e4e8]">{String(index + 1).padStart(2, '0')}</text>
+          <view className="flex-row items-center gap-2">
+            <view className={'h-2 w-2 rounded-full ' + (isActive ? 'bg-[#25694b] dark:bg-[#7fd4a8]' : 'bg-[#a69a96] dark:bg-[#85727a]')} />
+            <text className={'text-xs font-medium ' + (isActive ? 'text-[#25694b] dark:text-[#7fd4a8]' : 'text-[#6c625f] dark:text-[#bfaab1]')}>{mod.status}</text>
           </view>
-        )}
+        </view>
+        <view>
+          <text className="mb-1 text-xs text-[#6c625f] dark:text-[#bfaab1]">{pages.length ? 'FIRST PAGE' : 'PAGES'}</text>
+          <text className="text-xl font-bold text-[#212121] dark:text-[#f3e4e8]">{pages[0] ?? 'No pages registered'}</text>
+        </view>
+        <view className="flex-row items-center justify-between border-t border-[#ebe0dd] pt-2 dark:border-[#45323a]">
+          <text className="flex-1 text-xs text-[#6c625f] dark:text-[#bfaab1]">{pages.slice(0, 3).join(' · ') || 'No page routes registered'}</text>
+          <text className="ml-2 text-xs text-[#6c625f] dark:text-[#bfaab1]">{pages.length} {pages.length === 1 ? 'page' : 'pages'}</text>
+        </view>
       </view>
-      <view className="px-4 pb-3 flex-col gap-2">
-        <CompatibilityRow label="Frontend" items={mod.frontend ?? []} />
-        <CompatibilityRow label="Backend" items={mod.backend ?? []} />
-        <CompatibilityRow label="Start.js" items={['app']} />
+
+      <view className="flex-row items-baseline justify-between gap-2 pt-3">
+        <text className="flex-1 text-lg font-bold text-[#212121] dark:text-[#f3e4e8]">{mod.name}</text>
+        <text className="text-xs text-[#6c625f] dark:text-[#bfaab1]">v{mod.version}</text>
       </view>
-      <view className="border-t border-neutral-50 py-3 px-4">
-        <text className="text-xs text-neutral-400">{routeText}</text>
+      <view className="mt-3 flex-col gap-2">
+        <CompatibilityRow label="Frontend" value={mod.frontend?.join(' · ') || 'Framework-neutral'} />
+        <CompatibilityRow label="Backend" value={mod.backend?.join(' · ') || 'Backend-neutral'} />
+        <CompatibilityRow label="start.js" value="app" />
+        {mod.auth && <CompatibilityRow label="Auth" value="Enabled" />}
+      </view>
+      <view className="mt-3 min-h-[44px] flex-row items-center justify-between border-t border-[#ebe0dd] pt-2 dark:border-[#382b31]">
+        <text className="flex-1 text-xs text-[#6c625f] dark:text-[#bfaab1]">{routeText}</text>
+        <view className="min-h-[40px] min-w-[72px] items-center justify-center rounded-xl bg-[#f99e9e] px-4">
+          <text className="text-sm font-semibold text-[#212121]">Open</text>
+        </view>
       </view>
     </view>
   )
 }
 
-function CompatibilityRow({ label, items }: { label: string; items: string[] }) {
+function CompatibilityRow({ label, value }: { label: string; value: string }) {
   return (
     <view className="flex-row items-start gap-2">
-      <text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">{label}</text>
-      <view className="flex-1 flex-row flex-wrap gap-1.5">
-        {items.length > 0 ? items.map(item => (
-          <view key={item} className="rounded-full border border-neutral-200 bg-white px-2.5 py-1">
-            <text className="text-[10px] text-neutral-600">{item}</text>
-          </view>
-        )) : (
-          <view className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1">
-            <text className="text-[10px] text-neutral-400">None</text>
-          </view>
-        )}
-      </view>
-    </view>
-  )
-}
-
-function ActiveStack({ registry }: { registry: RegistryData | null }) {
-  return (
-    <view className="mb-5 rounded-2xl border border-neutral-200 bg-white p-3.5 flex-col gap-2.5">
-      {stackGroups.map(group => (
-        <view key={group.label} className="flex-row items-start gap-2">
-          <text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">{group.label}</text>
-          <view className="flex-1 flex-row flex-wrap gap-1.5">
-            {group.options.map(([key, label]) => {
-              const isActive = registry?.[group.key] === key
-              return (
-                <view
-                  key={key}
-                  style={{
-                    backgroundColor: isActive ? group.tone : '#f3f4f6',
-                    borderColor: isActive ? group.tone : '#e5e7eb',
-                  }}
-                  className="rounded-full border px-2.5 py-1"
-                >
-                  <text style={{ color: isActive ? '#fff' : '#9ca3af' }} className="text-[10px] font-medium">{label}</text>
-                </view>
-              )
-            })}
-          </view>
-        </view>
-      ))}
-    </view>
-  )
-}
-
-function StatCard({ label, value, color }: { label: string; value: number; color: string }) {
-  return (
-    <view className="flex-1 bg-white rounded-xl border border-neutral-100 px-4 py-3">
-      <text className={'text-xl font-bold ' + color}>{value}</text>
-      <text className="text-xs text-neutral-400 mt-0.5">{label}</text>
+      <text className="w-[76px] text-[13px] text-[#6c625f] dark:text-[#bfaab1]">{label}</text>
+      <text className="flex-1 text-sm text-[#212121] dark:text-[#f3e4e8]">{value}</text>
     </view>
   )
 }
 
 function EmptyState() {
   return (
-    <view className="items-center justify-center py-16 px-8">
-      <view className="w-16 h-16 rounded-2xl bg-neutral-100 items-center justify-center mb-4">
-        <text className="text-2xl">📦</text>
+    <view className="items-center justify-center rounded-[18px] bg-[#f3ebe9] px-8 py-12 dark:bg-[#382b31]">
+      <view className="mb-4 h-14 w-14 items-center justify-center rounded-2xl bg-[#f99e9e]">
+        <text className="text-xl font-bold text-[#212121]">01</text>
       </view>
-      <text className="text-sm font-semibold text-neutral-900 mb-1">No tatemonos yet</text>
-      <text className="text-xs text-neutral-400 text-center leading-5">Drop a tatemono and run the watcher to see it here.</text>
+      <text className="mb-1 text-center text-base font-semibold text-[#212121] dark:text-[#f3e4e8]">No native Tatemono yet</text>
+      <text className="text-center text-sm leading-5 text-[#6c625f] dark:text-[#bfaab1]">Add a native page Tatemono and run the watcher to see it here.</text>
     </view>
   )
 }
@@ -178,6 +137,7 @@ export function App() {
   const [registry, setRegistry]       = useState<RegistryData | null>(null)
   const [loading, setLoading]         = useState(true)
   const [engineAlive, setEngineAlive] = useState(false)
+  const [registryError, setRegistryError] = useState('')
   const [metadataUnavailable, setMetadataUnavailable] = useState(false)
   const [query, setQuery] = useState('')
   const [frameworkFilter, setFrameworkFilter] = useState('All')
@@ -190,6 +150,7 @@ export function App() {
       .then(res => {
         if (!res.ok) throw new Error(`Lynx registry request failed (${res.status})`)
         setEngineAlive(true)
+        setRegistryError('')
         return res.json()
       })
       .then(async (data: RegistryData) => {
@@ -214,7 +175,10 @@ export function App() {
           }),
         })
       })
-      .catch(() => setEngineAlive(false))
+      .catch(reason => {
+        setEngineAlive(false)
+        setRegistryError(reason instanceof Error ? reason.message : 'Could not load the Lynx registry.')
+      })
       .finally(() => setLoading(false))
   }, [])
 
@@ -225,16 +189,18 @@ export function App() {
   }, [fetchRegistry])
 
   const modules = registry?.modules ?? []
-  const active  = modules.filter(m => m.status === 'active').length
-  const total   = modules.length
-  const removed = modules.filter(m => m.status === 'removed').length
   const frameworks = [...new Set(modules.flatMap(module => module.frontend ?? []))].sort()
   const backends = [...new Set(modules.flatMap(module => module.backend ?? []))].sort()
   const activeBackend = backendLabel(registry?.activeBackend)
+  const activeStack = [
+    frontendLabels[registry?.activeStack ?? ''] ?? registry?.activeStack ?? 'Lynx',
+    activeBackend,
+    databaseLabels[registry?.activeDatabase ?? ''],
+  ].filter(Boolean).join(' · ')
   const normalizedQuery = query.trim().toLowerCase()
   const filteredModules = modules.filter(module => {
     const compatible = [...(module.frontend ?? []), ...(module.backend ?? [])]
-    const matchesQuery = !normalizedQuery || [module.name, ...compatible].some(value => value.toLowerCase().includes(normalizedQuery))
+    const matchesQuery = !normalizedQuery || [module.name, ...compatible, ...module.pages].some(value => value.toLowerCase().includes(normalizedQuery))
     const matchesFramework = frameworkFilter === 'All' || (module.frontend ?? []).includes(frameworkFilter)
     const supportedBackends = module.backend ?? []
     const matchesBackend = backendFilter === 'all' ||
@@ -280,61 +246,69 @@ export function App() {
 
   return (
     <page>
-      <scroll-view style={{ height: '100%' }} className="bg-neutral-50" scroll-orientation="vertical" show-scrollbar={false}>
-        <view className="bg-white border-b border-neutral-100 px-5 py-4">
-          <view className="flex-row items-center justify-between">
+      <scroll-view style={{ height: '100%' }} className="bg-[#f3ebe9] dark:bg-[#1e171b]" scroll-orientation="vertical" show-scrollbar={false}>
+        <view className="flex-row items-center justify-between border-b border-[#ebe0dd] bg-[#f3ebe9] px-5 py-3.5 dark:border-[#382b31] dark:bg-[#1e171b]">
+          <view className="flex-row items-center gap-3">
+            <view className="h-9 w-9 items-center justify-center rounded-xl bg-[#f99e9e]">
+              <text className="text-base font-bold text-[#212121]">P</text>
+            </view>
             <view>
-              <text className="text-sm font-semibold text-neutral-900">Arkzen Engine</text>
-              <text className="text-xs text-neutral-400">v{registry?.engine ?? '1.0.0'} · Lynx</text>
+              <text className="text-sm font-semibold text-[#212121] dark:text-[#f3e4e8]">Pluffy Studio</text>
+              <text className="text-[13px] text-[#6c625f] dark:text-[#bfaab1]">Arkzen Engine · Lynx · v{registry?.engine ?? '1.0.0'}</text>
             </view>
-            <view className="flex-row items-center gap-1.5">
-              <view className={'w-1.5 h-1.5 rounded-full ' + (engineAlive ? 'bg-emerald-500' : 'bg-neutral-300')} />
-              <text className="text-xs text-neutral-400">{engineAlive ? 'Engine running' : 'Engine offline'}</text>
-            </view>
+          </view>
+          <view className="flex-row items-center gap-2">
+            <view className={'h-2 w-2 rounded-full ' + (engineAlive ? 'bg-[#25694b] dark:bg-[#7fd4a8]' : 'bg-[#a69a96] dark:bg-[#85727a]')} />
+            <text className="text-[13px] text-[#6c625f] dark:text-[#bfaab1]">{engineAlive ? 'Online' : 'Offline'}</text>
           </view>
         </view>
 
         <view className="px-4 py-5 pb-12">
-          <view className="flex-row gap-2.5 mb-5">
-            <StatCard label="Active" value={active} color="text-blue-600" />
-            <StatCard label="Total" value={total} color="text-neutral-900" />
-            <StatCard label="Removed" value={removed} color="text-red-500" />
+          <view className="mb-4">
+            <text className="text-[28px] font-bold leading-9 text-[#212121] dark:text-[#f3e4e8]">Tatemono shelf</text>
+            <text className="mt-1 text-sm text-[#6c625f] dark:text-[#bfaab1]">Choose a native project to open.</text>
           </view>
 
-          <ActiveStack registry={registry} />
+          <view className="mb-4 rounded-[14px] bg-[#ebe0dd] px-4 py-3 dark:bg-[#382b31]">
+            <text className="text-[13px] text-[#6c625f] dark:text-[#bfaab1]">Active stack</text>
+            <text className="mt-0.5 text-sm font-medium text-[#212121] dark:text-[#f3e4e8]">{activeStack}</text>
+          </view>
 
-          {metadataUnavailable && (
-            <text className="mb-4 text-xs text-amber-700">Framework compatibility and active stack details are unavailable.</text>
-          )}
+          {registryError ? (
+            <view className="mb-4 rounded-xl bg-[#fde6e6] px-4 py-3 dark:bg-[#44292f]">
+              <text className="text-sm text-[#212121] dark:text-[#f3e4e8]">{registryError}</text>
+            </view>
+          ) : metadataUnavailable ? (
+            <text className="mb-4 text-sm text-[#6c625f] dark:text-[#bfaab1]">Framework and backend compatibility details are unavailable.</text>
+          ) : null}
 
           <input
             default-value={query}
             bindinput={event => setQuery(event.detail.value)}
-            placeholder="Search Tatemono or framework"
-            className="mb-3 h-12 rounded-2xl border border-neutral-200 bg-white px-4 text-sm text-neutral-900"
+            placeholder="Search name, framework or page"
+            className="mb-4 h-12 rounded-[14px] border border-[#ebe0dd] bg-[#fbfbfd] px-4 text-sm text-[#212121] dark:border-[#382b31] dark:bg-[#2a2025] dark:text-[#f3e4e8]"
+            accessibility-label="Search Tatemono, framework or page"
           />
 
-          <text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Frontend framework</text>
-          {frameworks.length > 0 && (
-            <scroll-view className="mb-5" scroll-orientation="horizontal" show-scrollbar={false}>
-              <view className="flex-row gap-2">
-                {['All', ...frameworks].map(framework => {
-                  const selected = frameworkFilter === framework
-                  return (
-                    <view
-                      key={framework}
-                      bindtap={() => setFrameworkFilter(framework)}
-                      className={'rounded-full border px-3.5 py-2 ' + (selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white')}
-                    >
-                      <text className={'text-xs font-medium ' + (selected ? 'text-white' : 'text-neutral-500')}>{framework === 'All' ? 'Any framework' : framework}</text>
-                    </view>
-                  )
-                })}
-              </view>
-            </scroll-view>
-          )}
+          <text className="mb-2 text-[13px] font-medium text-[#6c625f] dark:text-[#bfaab1]">Framework</text>
+          <scroll-view className="mb-4" scroll-orientation="horizontal" show-scrollbar={false}>
+            <view className="flex-row gap-2">
+              {['All', ...frameworks].map(framework => {
+                const selected = frameworkFilter === framework
+                return (
+                  <view
+                    key={framework}
+                    bindtap={() => setFrameworkFilter(framework)}
+                    className={'min-h-[44px] justify-center rounded-xl border px-3.5 ' + (selected ? 'border-[#f99e9e] bg-[#f99e9e]' : 'border-[#ebe0dd] bg-[#fbfbfd] dark:border-[#382b31] dark:bg-[#2a2025]')}
+                  >
+                    <text className={'text-sm font-medium ' + (selected ? 'text-[#212121]' : 'text-[#6c625f] dark:text-[#bfaab1]')}>{framework === 'All' ? 'Any framework' : framework}</text>
+                  </view>
+                )
+              })}
+            </view>
+          </scroll-view>
 
-          <text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Backend</text>
+          <text className="mb-2 text-[13px] font-medium text-[#6c625f] dark:text-[#bfaab1]">Backend</text>
           <scroll-view className="mb-5" scroll-orientation="horizontal" show-scrollbar={false}>
             <view className="flex-row gap-2">
               {([
@@ -347,40 +321,46 @@ export function App() {
                   <view
                     key={value}
                     bindtap={() => setBackendFilter(value)}
-                    className={'rounded-full border px-3.5 py-2 ' + (selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white')}
+                    className={'min-h-[44px] justify-center rounded-xl border px-3.5 ' + (selected ? 'border-[#f99e9e] bg-[#f99e9e]' : 'border-[#ebe0dd] bg-[#fbfbfd] dark:border-[#382b31] dark:bg-[#2a2025]')}
                   >
-                    <text className={'text-xs font-medium ' + (selected ? 'text-white' : 'text-neutral-500')}>{label}</text>
+                    <text className={'text-sm font-medium ' + (selected ? 'text-[#212121]' : 'text-[#6c625f] dark:text-[#bfaab1]')}>{label}</text>
                   </view>
                 )
               })}
             </view>
           </scroll-view>
 
-          <view className="flex-row items-center justify-between mb-3">
-            <text className="text-xs font-semibold text-neutral-900 uppercase tracking-wider">Tatemonos · {filteredModules.length}</text>
-            <text className="text-xs text-neutral-400">{registry?.project ?? 'project'}</text>
+          <view className="mb-3 flex-row items-baseline justify-between">
+            <text className="text-xl font-bold text-[#212121] dark:text-[#f3e4e8]">Entries</text>
+            <text className="text-sm text-[#6c625f] dark:text-[#bfaab1]">{filteredModules.length} shown</text>
           </view>
 
           {active404 && (
-            <view className="mb-3 px-3 py-2 rounded-lg bg-red-50">
-              <text className="text-xs text-red-600">No registered page for {active404.mod}/{active404.page}</text>
+            <view className="mb-3 rounded-xl bg-[#fde6e6] px-4 py-3 dark:bg-[#44292f]">
+              <text className="text-sm text-[#212121] dark:text-[#f3e4e8]">No registered page for {active404.mod}/{active404.page}</text>
             </view>
           )}
 
           {loading ? (
-            <view className="py-16 items-center">
-              <text className="text-xs text-neutral-400">Loading registry…</text>
+            <view className="items-center rounded-[18px] bg-[#ebe0dd] py-12 dark:bg-[#382b31]">
+              <text className="text-sm text-[#6c625f] dark:text-[#bfaab1]">Checking the registry</text>
+            </view>
+          ) : registryError && modules.length === 0 ? (
+            <view className="items-center rounded-[18px] bg-[#ebe0dd] px-5 py-12 dark:bg-[#382b31]">
+              <text className="text-base font-semibold text-[#212121] dark:text-[#f3e4e8]">Registry unavailable</text>
             </view>
           ) : modules.length === 0 ? (
             <EmptyState />
           ) : filteredModules.length === 0 ? (
-            <view className="py-12 items-center">
-              <text className="text-xs text-neutral-400">No matching Tatemono. Try another name or framework.</text>
+            <view className="items-center rounded-[18px] bg-[#ebe0dd] px-5 py-10 dark:bg-[#382b31]">
+              <text className="text-sm text-[#6c625f] dark:text-[#bfaab1]">No Tatemono match those filters.</text>
             </view>
           ) : (
-            <view className="flex-col gap-3">
-              {filteredModules.map(mod => <TatemonoCard key={mod.name} mod={mod} onNavigate={handleNavigate} />)}
-            </view>
+            <scroll-view className="mb-2" scroll-orientation="horizontal" show-scrollbar={true}>
+              <view className="flex-row gap-3 pr-4">
+                {filteredModules.map((mod, index) => <TatemonoCard key={mod.name} mod={mod} index={index} onNavigate={handleNavigate} />)}
+              </view>
+            </scroll-view>
           )}
         </view>
       </scroll-view>

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — portfolio-test
 // Source: @arkzen:components (portfolio-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:42:01.140Z
+// Generated: 2026-12-02T06:30:15.742Z
 // ============================================================
 
 import React, { useEffect, useRef } from 'react'

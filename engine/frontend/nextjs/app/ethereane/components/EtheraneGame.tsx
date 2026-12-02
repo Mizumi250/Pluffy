@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — EtheraneGame
 // Source: @arkzen:components (ethereane)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:29.350Z
+// Generated: 2026-12-02T06:29:50.071Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -17,6 +17,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import yaml from 'js-yaml'
+import { extractFileBlocks, hasFileBlocks } from './free-files.js'
 
 const YAML_BLOCKS = ['project', 'target', 'exports', 'build', 'verify', 'sdk', 'types', 'validators', 'openapi', 'backend', 'assets', 'template', 'plugin']
 const CODE_BLOCKS = ['source', 'test', 'readme']
@@ -168,5 +169,5 @@ export function readTatemono(filePath) {
   const meta = readMeta(source)
   const blocks = readPkgBlocks(source)
   if (blocks.length === 0) fail(`${path.basename(path.dirname(filePath))} has no @arkzen:pkg blocks`)
-  return { file: filePath, dir: path.dirname(filePath), meta, packages: groupPackages(blocks), web: readWebBlocks(source) }
+  return { file: filePath, dir: path.dirname(filePath), meta, packages: groupPackages(blocks), web: readWebBlocks(source), files: hasFileBlocks(source) ? extractFileBlocks(source) : [] }
 }

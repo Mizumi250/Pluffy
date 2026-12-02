@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — visual-lab
 // Source: @arkzen:components (visual-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:42:12.338Z
+// Generated: 2026-12-02T06:30:26.310Z
 // ============================================================
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'

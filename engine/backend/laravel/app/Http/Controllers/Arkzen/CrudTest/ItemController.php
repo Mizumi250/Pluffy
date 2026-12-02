@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — ItemController
 // Tatemono: crud-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:26.534666Z
+// Generated: 2026-12-02T06:29:47.379369Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\CrudTest;

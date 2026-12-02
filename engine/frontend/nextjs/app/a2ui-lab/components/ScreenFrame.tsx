@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ScreenFrame
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:03.909Z
+// Generated: 2026-12-02T06:29:39.365Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

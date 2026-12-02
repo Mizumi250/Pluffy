@@ -25,6 +25,8 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
+  useColorScheme,
+  useWindowDimensions,
 } from 'react-native'
 import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
@@ -66,15 +68,118 @@ function backendLabel(backend?: string): string | null {
   return backend ? labels[backend] ?? null : null
 }
 
-const stackGroups = [
-  { label: 'Frontend', key: 'activeStack' as const, tone: '#007aff', options: [['nextjs', 'Next.js'], ['react-vite', 'React + Vite'], ['react-inertia', 'React + Inertia'], ['astro', 'Astro'], ['tanstack-start', 'TanStack Start'], ['expo', 'Expo'], ['react-native', 'React Native'], ['lynx', 'Lynx'], ['tauri', 'Tauri'], ['electron', 'Electron']] },
-  { label: 'Backend', key: 'activeBackend' as const, tone: '#30c75a', options: [['laravel', 'Laravel'], ['laravel-inertia', 'Laravel + Inertia'], ['express', 'Express'], ['fastapi', 'FastAPI'], ['django', 'Django'], ['spring-boot', 'Spring Boot'], ['aspnet', 'ASP.NET'], ['go', 'Go'], ['rust', 'Rust']] },
-  { label: 'Database', key: 'activeDatabase' as const, tone: '#af52de', options: [['sqlite', 'SQLite'], ['pgsql', 'PostgreSQL']] },
-]
+const frontendLabels: Record<string, string> = {
+  nextjs: 'Next.js',
+  'react-vite': 'React + Vite',
+  'react-inertia': 'React + Inertia',
+  astro: 'Astro',
+  'tanstack-start': 'TanStack Start',
+  expo: 'Expo',
+  'react-native': 'React Native',
+  lynx: 'Lynx',
+  tauri: 'Tauri',
+  electron: 'Electron',
+}
+const databaseLabels: Record<string, string> = { sqlite: 'SQLite', pgsql: 'PostgreSQL' }
+
+type NativeHubModule = {
+  name: string
+  routes: Array<(typeof ARKZEN_NATIVE_ROUTES)[number]>
+  frontend: string[]
+  backend: string[]
+}
+
+function FilterChip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.8}
+      className={`min-h-[44px] justify-center rounded-xl border px-3.5 ${selected ? 'border-[#f99e9e] bg-[#f99e9e]' : 'border-[#ebe0dd] bg-[#fbfbfd] dark:border-[#382b31] dark:bg-[#2a2025]'}`}
+    >
+      <Text className={`text-sm font-medium ${selected ? 'text-[#212121]' : 'text-[#6c625f] dark:text-[#bfaab1]'}`}>{label}</Text>
+    </TouchableOpacity>
+  )
+}
+
+function CompatibilityRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View className="flex-row items-start gap-2">
+      <Text className="w-[76px] text-[13px] text-[#6c625f] dark:text-[#bfaab1]">{label}</Text>
+      <Text className="flex-1 text-sm text-[#212121] dark:text-[#f3e4e8]">{value}</Text>
+    </View>
+  )
+}
+
+function NativeHubCard({ module, index, cardWidth, onOpen }: {
+  module: NativeHubModule
+  index: number
+  cardWidth: number
+  onOpen: () => void
+}) {
+  const firstRoute = module.routes[0]
+  const routeNames = module.routes.map(route => route.name)
+  const authEnabled = module.routes.some(route => route.auth)
+  return (
+    <TouchableOpacity
+      key={module.name}
+      style={{ width: cardWidth }}
+      onPress={onOpen}
+      activeOpacity={0.85}
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${module.name}`}
+      className="mb-2 rounded-[18px] border border-[#ebe0dd] bg-[#fbfbfd] p-3.5 dark:border-[#382b31] dark:bg-[#2a2025]"
+    >
+      <View className="h-[158px] justify-between rounded-[14px] bg-[#f3ebe9] p-4 dark:bg-[#382b31]">
+        <View className="flex-row items-center justify-between">
+          <Text className="text-[40px] font-bold leading-[44px] text-[#212121] dark:text-[#f3e4e8]">{String(index + 1).padStart(2, '0')}</Text>
+          <Text className="text-xs font-medium text-[#6c625f] dark:text-[#bfaab1]">MOBILE APP</Text>
+        </View>
+        <View>
+          <Text className="mb-1 text-xs text-[#6c625f] dark:text-[#bfaab1]">{firstRoute ? 'FIRST SCREEN' : 'SCREENS'}</Text>
+          <Text className="text-xl font-bold text-[#212121] dark:text-[#f3e4e8]" numberOfLines={1}>{firstRoute?.screenName ?? 'No screens registered'}</Text>
+        </View>
+        <View className="flex-row items-center justify-between border-t border-[#ebe0dd] pt-2 dark:border-[#45323a]">
+          <Text className="flex-1 text-xs text-[#6c625f] dark:text-[#bfaab1]" numberOfLines={1}>{routeNames.slice(0, 3).join(' · ') || 'No page routes registered'}</Text>
+          <Text className="ml-2 text-xs text-[#6c625f] dark:text-[#bfaab1]">{module.routes.length} {module.routes.length === 1 ? 'screen' : 'screens'}</Text>
+        </View>
+      </View>
+      <View className="flex-row items-baseline justify-between gap-2 pt-3">
+        <Text className="flex-1 text-lg font-bold text-[#212121] dark:text-[#f3e4e8]" numberOfLines={1}>{module.name}</Text>
+        <Text className="text-xs text-[#6c625f] dark:text-[#bfaab1]">{authEnabled ? 'Auth enabled' : ''}</Text>
+      </View>
+      <View className="mt-3 gap-2">
+        <CompatibilityRow label="Frontend" value={module.frontend.join(' · ') || 'Framework-neutral'} />
+        <CompatibilityRow label="Backend" value={module.backend.join(' · ') || 'Backend-neutral'} />
+        <CompatibilityRow label="start.js" value="app" />
+      </View>
+      <View className="mt-3 min-h-[44px] flex-row items-center justify-between border-t border-[#ebe0dd] pt-2 dark:border-[#382b31]">
+        <Text className="flex-1 pr-2 font-mono text-xs text-[#6c625f] dark:text-[#bfaab1]" numberOfLines={1}>{firstRoute?.name ?? 'Route unavailable'}</Text>
+        <View className="min-h-[40px] min-w-[72px] items-center justify-center rounded-xl bg-[#f99e9e] px-4">
+          <Text className="text-sm font-semibold text-[#212121]">Open</Text>
+        </View>
+      </View>
+    </TouchableOpacity>
+  )
+}
+
+function EmptyState() {
+  return (
+    <View className="items-center justify-center rounded-[18px] bg-[#f3ebe9] px-8 py-12 dark:bg-[#382b31]">
+      <View className="mb-4 h-14 w-14 items-center justify-center rounded-2xl bg-[#f99e9e]">
+        <Text className="text-xl font-bold text-[#212121]">01</Text>
+      </View>
+      <Text className="mb-1 text-center text-base font-semibold text-[#212121] dark:text-[#f3e4e8]">No native Tatemono yet</Text>
+      <Text className="text-center text-sm leading-5 text-[#6c625f] dark:text-[#bfaab1]">Add a native page Tatemono and run the watcher to see it here.</Text>
+    </View>
+  )
+}
 
 function HubScreen({ navigation }: HubScreenProps) {
+  const { width } = useWindowDimensions()
+  const cardWidth = Math.min(360, Math.max(260, width - 76))
   const [registry, setRegistry] = useState<HubRegistry | null>(null)
   const [metadataUnavailable, setMetadataUnavailable] = useState(false)
+  const [registryError, setRegistryError] = useState('')
   const [query, setQuery] = useState('')
   const [frameworkFilter, setFrameworkFilter] = useState('All')
   const [backendFilter, setBackendFilter] = useState('active')
@@ -108,9 +213,13 @@ function HubScreen({ navigation }: HubScreenProps) {
         if (active) {
           setRegistry(data)
           setMetadataUnavailable(false)
+          setRegistryError('')
         }
-      } catch {
-        if (active) setMetadataUnavailable(true)
+      } catch (reason) {
+        if (active) {
+          setMetadataUnavailable(true)
+          setRegistryError(reason instanceof Error ? reason.message : 'Could not load the hub registry.')
+        }
       }
     }
     void load()
@@ -124,165 +233,136 @@ function HubScreen({ navigation }: HubScreenProps) {
   const frontendFrameworks = [...new Set(modules.flatMap(module => module.frontend))].sort()
   const backends = [...new Set(modules.flatMap(module => module.backend))].sort()
   const activeBackend = backendLabel(registry?.activeBackend)
+  const activeStack = [
+    frontendLabels[registry?.activeStack ?? ''] ?? registry?.activeStack,
+    activeBackend,
+    databaseLabels[registry?.activeDatabase ?? ''],
+  ].filter(Boolean).join(' · ')
   const normalizedQuery = query.trim().toLowerCase()
   const filteredModules = modules.filter(module => {
     const compatible = [...module.frontend, ...module.backend]
-    const matchesQuery = !normalizedQuery || [module.name, ...compatible].some(value => value.toLowerCase().includes(normalizedQuery))
+    const matchesQuery = !normalizedQuery || [module.name, ...compatible, ...module.routes.map(route => route.name)].some(value => value.toLowerCase().includes(normalizedQuery))
     const matchesFramework = frameworkFilter === 'All' || module.frontend.includes(frameworkFilter)
     const matchesBackend = backendFilter === 'all' ||
       (backendFilter === 'active' ? module.backend.length === 0 || Boolean(activeBackend && module.backend.includes(activeBackend)) : module.backend.length === 0 || module.backend.includes(backendFilter))
     return matchesQuery && matchesFramework && matchesBackend
   })
 
+  const activeStackLabel = [
+    frontendLabels[registry?.activeStack ?? ''] ?? registry?.activeStack ?? 'React Native',
+    activeBackend,
+    databaseLabels[registry?.activeDatabase ?? ''],
+  ].filter(Boolean).join(' · ')
+
   return (
-    <ScrollView className="flex-1 bg-neutral-50" contentContainerClassName="px-4 py-6 pb-12">
-      <View className="mb-6">
-        <Text className="text-lg font-semibold tracking-tight text-neutral-900">Arkzen Hub</Text>
-        <Text className="mt-1 text-xs text-neutral-400">Tatemono registry · React Native</Text>
-      </View>
-
-      <View className="mb-5 flex-row gap-2.5">
-        {[['TATEMONOS', modules.length], ['FRONTENDS', new Set(modules.flatMap(module => module.frontend)).size], ['BACKENDS', new Set(modules.flatMap(module => module.backend)).size]].map(([label, value]) => (
-          <View key={String(label)} className="flex-1 rounded-xl border border-neutral-200 bg-white px-3 py-3">
-            <Text className="text-xl font-bold text-neutral-900">{value}</Text>
-            <Text className="mt-1 text-[9px] font-semibold tracking-widest text-neutral-400">{label}</Text>
+    <ScrollView className="flex-1 bg-[#f3ebe9] dark:bg-[#1e171b]" contentContainerClassName="px-4 py-5 pb-12">
+      <View className="mb-5 flex-row items-center justify-between">
+        <View className="flex-row items-center gap-3">
+          <View className="h-9 w-9 items-center justify-center rounded-xl bg-[#f99e9e]">
+            <Text className="text-base font-bold text-[#212121]">P</Text>
           </View>
-        ))}
-      </View>
-
-      <View className="mb-5 rounded-2xl border border-neutral-200 bg-white p-3.5">
-        {stackGroups.map(group => (
-          <View key={group.label} className="mb-2.5 flex-row items-start gap-2">
-            <Text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">{group.label}</Text>
-            <View className="flex-1 flex-row flex-wrap gap-1.5">
-              {group.options.map(([key, label]) => {
-                const isActive = registry?.[group.key] === key
-                return (
-                  <View
-                    key={key}
-                    style={{
-                      backgroundColor: isActive ? group.tone : '#f3f4f6',
-                      borderColor: isActive ? group.tone : '#e5e7eb',
-                    }}
-                    className="rounded-full border px-2.5 py-1"
-                  >
-                    <Text style={{ color: isActive ? '#fff' : '#9ca3af' }} className="text-[10px] font-medium">{label}</Text>
-                  </View>
-                )
-              })}
-            </View>
+          <View>
+            <Text className="text-sm font-semibold text-[#212121] dark:text-[#f3e4e8]">Pluffy Studio</Text>
+            <Text className="text-[13px] text-[#6c625f] dark:text-[#bfaab1]">Arkzen Engine · React Native</Text>
           </View>
-        ))}
+        </View>
+        <View className="flex-row items-center gap-2">
+          <View className={`h-2 w-2 rounded-full ${registry ? 'bg-[#25694b] dark:bg-[#7fd4a8]' : 'bg-[#a69a96] dark:bg-[#85727a]'}`} />
+          <Text className="text-[13px] text-[#6c625f] dark:text-[#bfaab1]">{registry ? 'Online' : registryError ? 'Offline' : 'Connecting'}</Text>
+        </View>
       </View>
 
-      {metadataUnavailable && (
-        <Text className="mb-4 text-xs text-amber-700">Framework compatibility and active stack details are unavailable.</Text>
-      )}
+      <View className="mb-4">
+        <Text className="text-[28px] font-bold leading-9 text-[#212121] dark:text-[#f3e4e8]">Tatemono shelf</Text>
+        <Text className="mt-1 text-sm text-[#6c625f] dark:text-[#bfaab1]">Choose a native project to open.</Text>
+      </View>
 
-      <View className="mb-3 rounded-2xl border border-neutral-200 bg-white px-4">
+      <View className="mb-4 rounded-[14px] bg-[#ebe0dd] px-4 py-3 dark:bg-[#382b31]">
+        <Text className="text-[13px] text-[#6c625f] dark:text-[#bfaab1]">Active stack</Text>
+        <Text className="mt-0.5 text-sm font-medium text-[#212121] dark:text-[#f3e4e8]">{activeStackLabel}</Text>
+      </View>
+
+      {registryError ? (
+        <Text accessibilityRole="alert" className="mb-4 rounded-xl bg-[#fde6e6] px-4 py-3 text-sm text-[#212121] dark:bg-[#44292f] dark:text-[#f3e4e8]">{registryError}</Text>
+      ) : metadataUnavailable ? (
+        <Text className="mb-4 text-sm text-[#6c625f] dark:text-[#bfaab1]">Framework and backend compatibility details are unavailable.</Text>
+      ) : null}
+
+      <View className="mb-4 rounded-[14px] border border-[#ebe0dd] bg-[#fbfbfd] px-4 dark:border-[#382b31] dark:bg-[#2a2025]">
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Search Tatemono or framework"
-          placeholderTextColor="#a3a3a3"
+          placeholder="Search name, framework or screen"
+          placeholderTextColor="#6c625f"
           autoCapitalize="none"
-          className="h-12 text-sm text-neutral-900"
-          accessibilityLabel="Search Tatemono or framework"
+          className="h-12 text-sm text-[#212121] dark:text-[#f3e4e8]"
+          accessibilityLabel="Search Tatemono, framework or screen"
         />
       </View>
 
-      <Text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Frontend framework</Text>
-      {frontendFrameworks.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-5">
-          <View className="flex-row gap-2 pr-4">
-            {['All', ...frontendFrameworks].map(framework => {
-              const selected = frameworkFilter === framework
-              return (
-                <TouchableOpacity
-                  key={framework}
-                  onPress={() => setFrameworkFilter(framework)}
-                  className={`rounded-full border px-3.5 py-2 ${selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white'}`}
-                >
-                  <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{framework === 'All' ? 'Any framework' : framework}</Text>
-                </TouchableOpacity>
-              )
-            })}
-          </View>
-        </ScrollView>
-      )}
+      <Text className="mb-2 text-[13px] font-medium text-[#6c625f] dark:text-[#bfaab1]">Framework</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-4">
+        <View className="flex-row gap-2 pr-4">
+          {['All', ...frontendFrameworks].map(framework => (
+            <FilterChip
+              key={framework}
+              label={framework === 'All' ? 'Any framework' : framework}
+              selected={frameworkFilter === framework}
+              onPress={() => setFrameworkFilter(framework)}
+            />
+          ))}
+        </View>
+      </ScrollView>
 
-      <Text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Backend</Text>
+      <Text className="mb-2 text-[13px] font-medium text-[#6c625f] dark:text-[#bfaab1]">Backend</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-5">
         <View className="flex-row gap-2 pr-4">
           {([
             ['active', `Active backend (${activeBackend ?? 'unknown'})`],
             ['all', 'Any backend'],
             ...backends.map(backend => [backend, backend]),
-          ] as string[][]).map(([value, label]) => {
-            const selected = backendFilter === value
-            return (
-              <TouchableOpacity
-                key={value}
-                onPress={() => setBackendFilter(value)}
-                className={`rounded-full border px-3.5 py-2 ${selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white'}`}
-              >
-                <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{label}</Text>
-              </TouchableOpacity>
-            )
-          })}
+          ] as string[][]).map(([value, label]) => (
+            <FilterChip key={value} label={label} selected={backendFilter === value} onPress={() => setBackendFilter(value)} />
+          ))}
         </View>
       </ScrollView>
 
-      <View className="mb-3 flex-row items-center justify-between">
-        <Text className="text-xs font-semibold uppercase tracking-wider text-neutral-900">Tatemonos · {filteredModules.length}</Text>
-        <Text className="text-xs text-neutral-400">React Native</Text>
+      <View className="mb-3 flex-row items-baseline justify-between">
+        <Text className="text-xl font-bold text-[#212121] dark:text-[#f3e4e8]">Entries</Text>
+        <Text className="text-sm text-[#6c625f] dark:text-[#bfaab1]">{filteredModules.length} shown</Text>
       </View>
 
-      {filteredModules.length === 0 ? (
-        <View className="rounded-2xl border border-dashed border-neutral-300 bg-white px-5 py-12">
-          <Text className="text-center text-xs text-neutral-400">{modules.length ? 'No matching Tatemono. Try another name or framework.' : 'No native Tatemono routes are registered.'}</Text>
+      {modules.length === 0 ? (
+        <EmptyState />
+      ) : filteredModules.length === 0 ? (
+        <View className="rounded-[18px] bg-[#ebe0dd] px-5 py-10 dark:bg-[#382b31]">
+          <Text className="text-center text-sm text-[#6c625f] dark:text-[#bfaab1]">No Tatemono match those filters.</Text>
         </View>
-      ) : filteredModules.map(module => {
-        const firstRoute = module.routes[0]
-        return (
-          <TouchableOpacity
-            key={module.name}
-            onPress={() => firstRoute && navigation.navigate(firstRoute.name as keyof AppStackParamList)}
-            activeOpacity={0.75}
-            className="mb-3 rounded-2xl border border-neutral-200 bg-white p-4"
-          >
-            <View className="mb-3 flex-row items-start justify-between">
-              <View>
-                <Text className="text-sm font-semibold text-neutral-900">{module.name}</Text>
-                <Text className="mt-1 text-xs text-neutral-400">{module.routes.length} {module.routes.length === 1 ? 'screen' : 'screens'}</Text>
-              </View>
-              {module.routes.some(route => route.auth) && (
-                <View className="rounded-full bg-neutral-100 px-2.5 py-1">
-                  <Text className="text-[10px] font-medium text-neutral-500">Auth</Text>
-                </View>
-              )}
-            </View>
-            <View className="mb-2 flex-row items-start gap-2">
-              <Text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Frontend</Text>
-              <View className="flex-1 flex-row flex-wrap gap-1.5">
-                {module.frontend.map(item => <View key={item} className="rounded-full border border-neutral-200 bg-white px-2.5 py-1"><Text className="text-[10px] text-neutral-600">{item}</Text></View>)}
-              </View>
-            </View>
-            <View className="flex-row items-start gap-2">
-              <Text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Backend</Text>
-              <View className="flex-1 flex-row flex-wrap gap-1.5">
-                {module.backend.length ? module.backend.map(item => <View key={item} className="rounded-full border border-neutral-200 bg-white px-2.5 py-1"><Text className="text-[10px] text-neutral-600">{item}</Text></View>) : <Text className="pt-1 text-[10px] text-neutral-400">None</Text>}
-              </View>
-            </View>
-            <View className="mt-2 flex-row items-start gap-2">
-              <Text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Start.js</Text>
-              <View className="rounded-full border border-neutral-200 bg-white px-2.5 py-1">
-                <Text className="text-[10px] text-neutral-600">app</Text>
-              </View>
-            </View>
-          </TouchableOpacity>
-        )
-      })}
+      ) : (
+        <ScrollView
+          horizontal
+          nestedScrollEnabled
+          snapToInterval={cardWidth + 12}
+          snapToAlignment="start"
+          decelerationRate="fast"
+          showsHorizontalScrollIndicator
+          contentContainerClassName="gap-3 pr-4"
+          accessibilityLabel="Tatemono entries"
+        >
+          {filteredModules.map((module, index) => {
+            const firstRoute = module.routes[0]
+            return (
+              <NativeHubCard
+                key={module.name}
+                module={module}
+                index={index}
+                cardWidth={cardWidth}
+                onOpen={() => firstRoute && navigation.navigate(firstRoute.name as keyof AppStackParamList)}
+              />
+            )
+          })}
+        </ScrollView>
+      )}
     </ScrollView>
   )
 }
@@ -321,6 +401,7 @@ function useAuthGuard(
 
 export default function App() {
   const navRef = useRef<NavigationContainerRef<AppStackParamList>>(null)
+  const colorScheme = useColorScheme()
   const { handleNavigate } = useAuthGuard(navRef)
   const [ready, setReady] = useState(false)
 
@@ -343,7 +424,7 @@ export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <StatusBar barStyle="dark-content" />
+        <StatusBar barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'} />
         <NavigationContainer
           ref={navRef}
           onStateChange={() => {
@@ -356,7 +437,7 @@ export default function App() {
             screenOptions={{
               headerShown:  false,
               animation:    'slide_from_right',
-              contentStyle: { backgroundColor: '#f5f5f0' },
+              contentStyle: { backgroundColor: colorScheme === 'dark' ? '#1e171b' : '#f3ebe9' },
             }}
           >
             <Stack.Screen name="ArkzenHub" component={HubScreen} />

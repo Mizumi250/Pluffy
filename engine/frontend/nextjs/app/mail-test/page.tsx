@@ -2,7 +2,7 @@
 // ARKZEN GENERATED ROOT REDIRECT — mail-test
 // Visiting /mail-test redirects to /mail-test/login
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:50.602Z
+// Generated: 2026-12-02T06:30:06.074Z
 // ============================================================
 
 import { redirect } from 'next/navigation'

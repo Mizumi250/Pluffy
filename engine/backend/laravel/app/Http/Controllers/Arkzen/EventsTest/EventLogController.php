@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — EventLogController
 // Tatemono: events-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:30.077135Z
+// Generated: 2026-12-02T06:29:50.607664Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\EventsTest;

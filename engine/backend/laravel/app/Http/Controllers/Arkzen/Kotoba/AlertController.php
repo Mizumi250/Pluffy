@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — AlertController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:47.931537Z
+// Generated: 2026-12-02T06:30:03.335304Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

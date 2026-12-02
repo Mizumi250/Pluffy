@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/express-test/auth')->gr
 // ============================================================
 // ARKZEN GENERATED ROUTES — express-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:31.040068Z
+// Generated: 2026-12-02T06:29:51.159942Z
 // Resources: Ticket, JobResult
 // Custom controllers: ProbeController
 // ============================================================

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — GSAPScrollSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:10.488Z
+// Generated: 2026-12-02T06:29:41.106Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -5,7 +5,7 @@
 // Tatemono: events-test
 // Listens to: App\Events\Arkzen\EventsTest\UserSignedUp
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:30.160251Z
+// Generated: 2026-12-02T06:29:50.642698Z
 // ============================================================
 
 namespace App\Listeners\Arkzen\EventsTest;

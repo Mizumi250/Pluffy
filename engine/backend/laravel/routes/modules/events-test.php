@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — events-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T05:41:30.093480Z
+// Generated: 2026-12-02T06:29:50.612381Z
 // Resources: EventLog
 // Custom controllers: 
 // ============================================================

@@ -9,7 +9,7 @@
 //   - Searches and filters by framework compatibility
 // ============================================================
 
-import React, { useEffect, useState, useCallback } from 'react'
+import React, { useEffect, useState, useCallback, useWindowDimensions } from 'react'
 import {
   View,
   Text,
@@ -71,11 +71,19 @@ function backendLabel(backend?: string): string | null {
   return backend ? labels[backend] ?? null : null
 }
 
-const stackGroups = [
-  { label: 'Frontend', key: 'activeStack' as const, tone: '#007aff', options: [['nextjs', 'Next.js'], ['react-vite', 'React + Vite'], ['react-inertia', 'React + Inertia'], ['astro', 'Astro'], ['tanstack-start', 'TanStack Start'], ['expo', 'Expo'], ['react-native', 'React Native'], ['lynx', 'Lynx'], ['tauri', 'Tauri'], ['electron', 'Electron']] },
-  { label: 'Backend', key: 'activeBackend' as const, tone: '#30c75a', options: [['laravel', 'Laravel'], ['laravel-inertia', 'Laravel + Inertia'], ['express', 'Express'], ['fastapi', 'FastAPI'], ['django', 'Django'], ['spring-boot', 'Spring Boot'], ['aspnet', 'ASP.NET'], ['go', 'Go'], ['rust', 'Rust']] },
-  { label: 'Database', key: 'activeDatabase' as const, tone: '#af52de', options: [['sqlite', 'SQLite'], ['pgsql', 'PostgreSQL']] },
-]
+const frontendLabels: Record<string, string> = {
+  nextjs: 'Next.js',
+  'react-vite': 'React + Vite',
+  'react-inertia': 'React + Inertia',
+  astro: 'Astro',
+  'tanstack-start': 'TanStack Start',
+  expo: 'Expo',
+  'react-native': 'React Native',
+  lynx: 'Lynx',
+  tauri: 'Tauri',
+  electron: 'Electron',
+}
+const databaseLabels: Record<string, string> = { sqlite: 'SQLite', pgsql: 'PostgreSQL' }
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -83,22 +91,6 @@ const BACKEND_URL =
   process.env.EXPO_PUBLIC_ARKZEN_BACKEND_URL ?? 'http://localhost:8000'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric',
-    })
-  } catch { return '—' }
-}
-
-function formatTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString('en-US', {
-      hour: '2-digit', minute: '2-digit',
-    })
-  } catch { return '—' }
-}
 
 // ─── Route helper — mirrors Next.js routePath convention ─────────────────────
 // index screen → /tatName (Expo Router file-system convention)
@@ -110,27 +102,28 @@ function getTatemonoRoute(tatemono: TatemonoEntry): string {
   return first === 'index' ? `/${tatemono.name}` : `/${tatemono.name}/${first}`
 }
 
-// ─── Status badge ─────────────────────────────────────────────────────────────
+// ─── Tatemono shelf card ──────────────────────────────────────────────────────
 
 function StatusBadge({ status }: { status: TatemonoEntry['status'] }) {
   const isActive = status === 'active'
   return (
-    <View className={`flex-row items-center gap-1 px-2 py-0.5 rounded-full ${isActive ? 'bg-emerald-50' : 'bg-neutral-100'}`}>
-      <View className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-neutral-400'}`} />
-      <Text className={`text-xs font-medium ${isActive ? 'text-emerald-700' : 'text-neutral-500'}`}>
+    <View className="flex-row items-center gap-2">
+      <View className={`w-2 h-2 rounded-full ${isActive ? 'bg-[#25694b] dark:bg-[#7fd4a8]' : 'bg-[#a69a96] dark:bg-[#85727a]'}`} />
+      <Text className={`text-xs font-medium ${isActive ? 'text-[#25694b] dark:text-[#7fd4a8]' : 'text-[#6c625f] dark:text-[#bfaab1]'}`}>
         {status}
       </Text>
     </View>
   )
 }
 
-// ─── Tatemono card — entire card tappable, mirrors Next.js TatemonoCard ───────
-
-function TatemonoCard({ tatemono, onNavigate }: {
-  tatemono:   TatemonoEntry
+function TatemonoCard({ tatemono, index, cardWidth, onNavigate }: {
+  tatemono: TatemonoEntry
+  index: number
+  cardWidth: number
   onNavigate: (route: string) => void
 }) {
   const route = getTatemonoRoute(tatemono)
+  const screens = tatemono.screens ?? []
 
   function handleCopy() {
     Clipboard.setString(tatemono.name)
@@ -139,141 +132,77 @@ function TatemonoCard({ tatemono, onNavigate }: {
 
   return (
     <TouchableOpacity
+      style={{ width: cardWidth }}
       onPress={() => onNavigate(route)}
-      activeOpacity={0.7}
-      className="bg-white rounded-2xl border border-neutral-100 mb-3 overflow-hidden"
+      activeOpacity={0.85}
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${tatemono.name}`}
+      className="mb-2 rounded-[18px] border border-[#ebe0dd] bg-[#fbfbfd] p-3.5 dark:border-[#382b31] dark:bg-[#2a2025]"
     >
-      {/* Header */}
-      <View className="px-4 pt-4 pb-3 flex-row items-start justify-between">
-        <View className="flex-1 mr-3">
-          <Text className="text-sm font-semibold text-neutral-900 mb-0.5" numberOfLines={1}>
-            {tatemono.name}
-          </Text>
-          <Text className="text-xs text-neutral-400 font-mono">v{tatemono.version}</Text>
-        </View>
-        <StatusBadge status={tatemono.status} />
-      </View>
-
-      {/* Meta */}
-      <View className="px-4 pb-3 flex-row gap-4">
-        <View>
-          <Text className="text-xs text-neutral-400">Registered</Text>
-          <Text className="text-xs text-neutral-600 font-medium mt-0.5">{formatDate(tatemono.registered)}</Text>
+      <View className="h-[158px] justify-between rounded-[14px] bg-[#f3ebe9] p-4 dark:bg-[#382b31]">
+        <View className="flex-row items-center justify-between">
+          <Text className="text-[40px] font-bold leading-[44px] text-[#212121] dark:text-[#f3e4e8]">{String(index + 1).padStart(2, '0')}</Text>
+          <StatusBadge status={tatemono.status} />
         </View>
         <View>
-          <Text className="text-xs text-neutral-400">Updated</Text>
-          <Text className="text-xs text-neutral-600 font-medium mt-0.5">{formatTime(tatemono.lastUpdated)}</Text>
+          <Text className="mb-1 text-xs text-[#6c625f] dark:text-[#bfaab1]">{screens.length ? 'FIRST SCREEN' : 'MOBILE SCREENS'}</Text>
+          <Text className="text-xl font-bold text-[#212121] dark:text-[#f3e4e8]" numberOfLines={1}>{screens[0] ?? 'No screens registered'}</Text>
         </View>
-        {tatemono.auth && (
-          <View className="ml-auto">
-            <View className="px-2 py-0.5 rounded-md bg-indigo-50">
-              <Text className="text-xs text-indigo-600 font-medium">Auth</Text>
-            </View>
-          </View>
-        )}
+        <View className="flex-row items-center justify-between border-t border-[#ebe0dd] pt-2 dark:border-[#45323a]">
+          <Text className="flex-1 text-xs text-[#6c625f] dark:text-[#bfaab1]" numberOfLines={1}>{screens.slice(0, 3).join(' · ') || 'No page routes registered'}</Text>
+          <Text className="ml-2 text-xs text-[#6c625f] dark:text-[#bfaab1]">{screens.length} {screens.length === 1 ? 'screen' : 'screens'}</Text>
+        </View>
       </View>
 
-      <View className="px-4 pb-3 gap-2">
-        <CompatibilityRow label="Frontend" items={tatemono.frontend ?? []} />
-        <CompatibilityRow label="Backend" items={tatemono.backend ?? []} />
-        <CompatibilityRow label="Start.js" items={['app']} />
+      <View className="flex-row items-baseline justify-between gap-2 pt-3">
+        <Text className="flex-1 text-lg font-bold text-[#212121] dark:text-[#f3e4e8]" numberOfLines={1}>{tatemono.name}</Text>
+        <Text className="text-xs text-[#6c625f] dark:text-[#bfaab1]">v{tatemono.version}</Text>
+      </View>
+      <View className="mt-3 gap-2">
+        <CompatibilityRow label="Frontend" value={tatemono.frontend?.join(' · ') || 'Framework-neutral'} />
+        <CompatibilityRow label="Backend" value={tatemono.backend?.join(' · ') || 'Backend-neutral'} />
+        <CompatibilityRow label="start.js" value="app" />
+        {tatemono.auth && <CompatibilityRow label="Auth" value="Enabled" />}
       </View>
 
-      {/* Footer — route + copy, mirrors Next.js card actions */}
-      <View className="flex-row border-t border-neutral-50">
-        <View className="flex-1 py-3 px-4 justify-center">
-          <Text className="text-xs text-neutral-400 font-mono">{route}</Text>
-        </View>
+      <View className="mt-3 min-h-[44px] flex-row items-center border-t border-[#ebe0dd] pt-2 dark:border-[#382b31]">
+        <Text className="flex-1 pr-2 font-mono text-xs text-[#6c625f] dark:text-[#bfaab1]" numberOfLines={1}>{route}</Text>
         <TouchableOpacity
-          onPress={(e) => { e.stopPropagation?.(); handleCopy() }}
-          className="px-5 py-3 items-center justify-center active:bg-neutral-50"
-          activeOpacity={0.7}
+          onPress={event => { event.stopPropagation?.(); handleCopy() }}
+          className="min-h-[44px] min-w-[64px] items-center justify-center rounded-xl bg-[#f3ebe9] px-3 dark:bg-[#382b31]"
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel={`Copy ${tatemono.name}`}
         >
-          <Text className="text-xs text-neutral-500">Copy</Text>
+          <Text className="text-sm font-medium text-[#212121] dark:text-[#f3e4e8]">Copy</Text>
         </TouchableOpacity>
       </View>
     </TouchableOpacity>
   )
 }
 
-function CompatibilityRow({ label, items }: { label: string; items: string[] }) {
+function CompatibilityRow({ label, value }: { label: string; value: string }) {
   return (
     <View className="flex-row items-start gap-2">
-      <Text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">{label}</Text>
-      <View className="flex-1 flex-row flex-wrap gap-1.5">
-        {items.length > 0 ? items.map(item => (
-          <View key={item} className="rounded-full border border-neutral-200 bg-white px-2.5 py-1">
-            <Text className="text-[10px] text-neutral-600">{item}</Text>
-          </View>
-        )) : (
-          <View className="rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1">
-            <Text className="text-[10px] text-neutral-400">None</Text>
-          </View>
-        )}
-      </View>
+      <Text className="w-[76px] text-[13px] text-[#6c625f] dark:text-[#bfaab1]">{label}</Text>
+      <Text className="flex-1 text-sm text-[#212121] dark:text-[#f3e4e8]">{value}</Text>
     </View>
   )
 }
-
-function ActiveStack({ registry }: { registry: RegistryData | null }) {
-  return (
-    <View className="mb-5 rounded-2xl border border-neutral-200 bg-white p-3.5 gap-2.5">
-      {stackGroups.map(group => (
-        <View key={group.label} className="flex-row items-start gap-2">
-          <Text className="w-16 pt-1 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">{group.label}</Text>
-          <View className="flex-1 flex-row flex-wrap gap-1.5">
-            {group.options.map(([key, label]) => {
-              const isActive = registry?.[group.key] === key
-              return (
-                <View
-                  key={key}
-                  style={{
-                    backgroundColor: isActive ? group.tone : '#f3f4f6',
-                    borderColor: isActive ? group.tone : '#e5e7eb',
-                  }}
-                  className="rounded-full border px-2.5 py-1"
-                >
-                  <Text style={{ color: isActive ? '#fff' : '#9ca3af' }} className="text-[10px] font-medium">{label}</Text>
-                </View>
-              )
-            })}
-          </View>
-        </View>
-      ))}
-    </View>
-  )
-}
-
-// ─── Stat card ────────────────────────────────────────────────────────────────
-
-function StatCard({ label, value, accent }: { label: string; value: number; accent: string }) {
-  return (
-    <View className="flex-1 bg-white rounded-xl border border-neutral-100 px-4 py-3">
-      <Text className={`text-xl font-bold ${accent}`}>{value}</Text>
-      <Text className="text-xs text-neutral-400 mt-0.5 leading-4">{label}</Text>
-    </View>
-  )
-}
-
-// ─── Empty state ──────────────────────────────────────────────────────────────
 
 function EmptyState() {
   return (
-    <View className="items-center justify-center py-16 px-8">
-      <View className="w-16 h-16 rounded-2xl bg-neutral-100 items-center justify-center mb-4">
-        <Text className="text-2xl">📦</Text>
+    <View className="items-center justify-center rounded-[18px] bg-[#f3ebe9] px-8 py-12 dark:bg-[#382b31]">
+      <View className="mb-4 h-14 w-14 items-center justify-center rounded-2xl bg-[#f99e9e]">
+        <Text className="text-xl font-bold text-[#212121]">01</Text>
       </View>
-      <Text className="text-sm font-semibold text-neutral-900 mb-1 text-center">
-        No tatemonos yet
+      <Text className="mb-1 text-center text-base font-semibold text-[#212121] dark:text-[#f3e4e8]">No native Tatemono yet</Text>
+      <Text className="text-center text-sm leading-5 text-[#6c625f] dark:text-[#bfaab1]">
+        Add a native page Tatemono and run the watcher to see it here.
       </Text>
-      <Text className="text-xs text-neutral-400 text-center leading-5">
-        Drop a tatemono with{'\n'}
-        <Text className="font-mono text-indigo-500">@arkzen:native:page</Text>
-        {'\n'}blocks and run the watcher.
+      <Text className="mt-4 rounded-xl bg-[#ebe0dd] px-4 py-2.5 font-mono text-xs text-[#6c625f] dark:bg-[#45323a] dark:text-[#bfaab1]">
+        tsx watch arkzen.ts
       </Text>
-      <View className="mt-5 px-4 py-2.5 bg-neutral-100 rounded-xl">
-        <Text className="text-xs text-neutral-500 font-mono">tsx watch arkzen.ts</Text>
-      </View>
     </View>
   )
 }
@@ -282,10 +211,13 @@ function EmptyState() {
 
 function ArkzenHub() {
   const router                              = useRouter()
+  const { width }                          = useWindowDimensions()
+  const cardWidth = Math.min(360, Math.max(260, width - 76))
   const [registry,    setRegistry]          = useState<RegistryData | null>(null)
   const [loading,     setLoading]           = useState(true)
   const [refreshing,  setRefreshing]        = useState(false)
   const [engineAlive, setEngineAlive]       = useState(false)
+  const [registryError, setRegistryError]   = useState('')
   const [metadataUnavailable, setMetadataUnavailable] = useState(false)
   const [query, setQuery] = useState('')
   const [frameworkFilter, setFrameworkFilter] = useState('All')
@@ -326,8 +258,10 @@ function ArkzenHub() {
         }),
       })
       setEngineAlive(true)
-    } catch {
+      setRegistryError('')
+    } catch (reason) {
       setEngineAlive(false)
+      setRegistryError(reason instanceof Error ? reason.message : 'Could not load the Expo registry.')
     } finally {
       if (!silent) setLoading(false)
       setRefreshing(false)
@@ -349,17 +283,19 @@ function ArkzenHub() {
     router.push(route as any)
   }
 
-  const active  = registry?.modules.filter(m => m.status === 'active').length ?? 0
-  const total   = registry?.modules.length ?? 0
-  const errors  = registry?.modules.filter(m => m.status === 'removed').length ?? 0
   const modules = registry?.modules ?? []
   const frameworks = [...new Set(modules.flatMap(module => module.frontend ?? []))].sort()
   const backends = [...new Set(modules.flatMap(module => module.backend ?? []))].sort()
   const activeBackend = backendLabel(registry?.activeBackend)
+  const activeStack = [
+    frontendLabels[registry?.activeStack ?? ''] ?? registry?.activeStack,
+    activeBackend,
+    databaseLabels[registry?.activeDatabase ?? ''],
+  ].filter(Boolean).join(' · ')
   const normalizedQuery = query.trim().toLowerCase()
   const filteredModules = modules.filter(module => {
     const compatible = [...(module.frontend ?? []), ...(module.backend ?? [])]
-    const matchesQuery = !normalizedQuery || [module.name, ...compatible].some(value => value.toLowerCase().includes(normalizedQuery))
+    const matchesQuery = !normalizedQuery || [module.name, ...compatible, ...module.screens].some(value => value.toLowerCase().includes(normalizedQuery))
     const matchesFramework = frameworkFilter === 'All' || (module.frontend ?? []).includes(frameworkFilter)
     const supportedBackends = module.backend ?? []
     const matchesBackend = backendFilter === 'all' ||
@@ -368,125 +304,142 @@ function ArkzenHub() {
   })
 
   return (
-    <SafeAreaView className="flex-1 bg-neutral-50" edges={['top']}>
-      <StatusBar style="dark" />
-
-      {/* Header */}
-      <View className="bg-white border-b border-neutral-100 px-5 py-4">
+    <SafeAreaView className="flex-1 bg-[#f3ebe9] dark:bg-[#1e171b]" edges={['top']}>
+      <StatusBar style="auto" />
+      <View className="border-b border-[#ebe0dd] bg-[#f3ebe9] px-5 py-3.5 dark:border-[#382b31] dark:bg-[#1e171b]">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center gap-3">
+            <View className="h-9 w-9 items-center justify-center rounded-xl bg-[#f99e9e]">
+              <Text className="text-base font-bold text-[#212121]">P</Text>
+            </View>
             <View>
-              <Text className="text-sm font-semibold text-neutral-900">Arkzen Engine</Text>
-              <Text className="text-xs text-neutral-400">v{registry?.engine ?? '1.0.0'} · Expo</Text>
+              <Text className="text-sm font-semibold text-[#212121] dark:text-[#f3e4e8]">Pluffy Studio</Text>
+              <Text className="text-[13px] text-[#6c625f] dark:text-[#bfaab1]">Arkzen Engine · Expo · v{registry?.engine ?? '1.0.0'}</Text>
             </View>
           </View>
-          <View className="flex-row items-center gap-1.5">
-            <View className={`w-1.5 h-1.5 rounded-full ${engineAlive ? 'bg-emerald-500' : 'bg-neutral-300'}`} />
-            <Text className="text-xs text-neutral-400">
-              {engineAlive ? 'Engine running' : 'Engine offline'}
-            </Text>
+          <View className="flex-row items-center gap-2">
+            <View className={`h-2 w-2 rounded-full ${engineAlive ? 'bg-[#25694b] dark:bg-[#7fd4a8]' : 'bg-[#a69a96] dark:bg-[#85727a]'}`} />
+            <Text className="text-[13px] text-[#6c625f] dark:text-[#bfaab1]">{engineAlive ? 'Online' : 'Offline'}</Text>
           </View>
         </View>
       </View>
 
-      {/* Body */}
       <ScrollView
         className="flex-1"
         contentContainerClassName="px-4 py-5 pb-12"
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#a3a3a3" />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#f99e9e" colors={['#f99e9e']} />
         }
       >
-        {/* Stats */}
-        <View className="flex-row gap-2.5 mb-5">
-          <StatCard label="Active"  value={active}  accent="text-blue-600" />
-          <StatCard label="Total"   value={total}   accent="text-neutral-900" />
-          <StatCard label="Removed" value={errors}  accent="text-red-500" />
+        <View className="mb-4">
+          <Text className="text-[28px] font-bold leading-9 text-[#212121] dark:text-[#f3e4e8]">Tatemono shelf</Text>
+          <Text className="mt-1 text-sm text-[#6c625f] dark:text-[#bfaab1]">Choose a native project to open.</Text>
         </View>
 
-        <ActiveStack registry={registry} />
+        <View className="mb-4 rounded-[14px] bg-[#ebe0dd] px-4 py-3 dark:bg-[#382b31]">
+          <Text className="text-[13px] text-[#6c625f] dark:text-[#bfaab1]">Active stack</Text>
+          <Text className="mt-0.5 text-sm font-medium text-[#212121] dark:text-[#f3e4e8]">{activeStack || 'Waiting for registry'}</Text>
+        </View>
 
+        {registryError ? (
+          <Text accessibilityRole="alert" className="mb-4 rounded-xl bg-[#fde6e6] px-4 py-3 text-sm text-[#212121] dark:bg-[#44292f] dark:text-[#f3e4e8]">
+            {registryError}
+          </Text>
+        ) : null}
         {metadataUnavailable && (
-          <Text className="mb-4 text-xs text-amber-700">Framework compatibility and active stack details are unavailable.</Text>
+          <Text className="mb-4 text-sm text-[#6c625f] dark:text-[#bfaab1]">Framework and backend compatibility details are unavailable.</Text>
         )}
 
-        <View className="mb-3 rounded-2xl border border-neutral-200 bg-white px-4">
+        <View className="mb-4 rounded-[14px] border border-[#ebe0dd] bg-[#fbfbfd] px-4 dark:border-[#382b31] dark:bg-[#2a2025]">
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search Tatemono or framework"
-            placeholderTextColor="#a3a3a3"
+            placeholder="Search name, framework or screen"
+            placeholderTextColor="#6c625f"
             autoCapitalize="none"
-            className="h-12 text-sm text-neutral-900"
-            accessibilityLabel="Search Tatemono or framework"
+            className="h-12 text-sm text-[#212121] dark:text-[#f3e4e8]"
+            accessibilityLabel="Search Tatemono, framework or screen"
           />
         </View>
 
-          <Text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Frontend framework</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-4">
-            <View className="flex-row gap-2 pr-4">
-              {['All', ...frameworks].map(framework => {
-                const selected = frameworkFilter === framework
-                return (
-                  <TouchableOpacity
-                    key={framework}
-                    onPress={() => setFrameworkFilter(framework)}
-                    activeOpacity={0.75}
-                    className={`rounded-full border px-3.5 py-2 ${selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white'}`}
-                  >
-                    <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{framework === 'All' ? 'Any framework' : framework}</Text>
-                  </TouchableOpacity>
-                )
-              })}
-            </View>
-          </ScrollView>
+        <Text className="mb-2 text-[13px] font-medium text-[#6c625f] dark:text-[#bfaab1]">Framework</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-4">
+          <View className="flex-row gap-2 pr-4">
+            {['All', ...frameworks].map(framework => {
+              const selected = frameworkFilter === framework
+              return (
+                <TouchableOpacity
+                  key={framework}
+                  onPress={() => setFrameworkFilter(framework)}
+                  activeOpacity={0.8}
+                  className={`min-h-[44px] justify-center rounded-xl border px-3.5 ${selected ? 'border-[#f99e9e] bg-[#f99e9e]' : 'border-[#ebe0dd] bg-[#fbfbfd] dark:border-[#382b31] dark:bg-[#2a2025]'}`}
+                >
+                  <Text className={`text-sm font-medium ${selected ? 'text-[#212121]' : 'text-[#6c625f] dark:text-[#bfaab1]'}`}>{framework === 'All' ? 'Any framework' : framework}</Text>
+                </TouchableOpacity>
+              )
+            })}
+          </View>
+        </ScrollView>
 
-          <Text className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-neutral-400">Backend</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-5">
-            <View className="flex-row gap-2 pr-4">
-              {([
-                ['active', `Active backend (${activeBackend ?? 'unknown'})`],
-                ['all', 'Any backend'],
-                ...backends.map(backend => [backend, backend]),
-              ] as string[][]).map(([value, label]) => {
-                const selected = backendFilter === value
-                return (
-                  <TouchableOpacity
-                      key={value}
-                      onPress={() => setBackendFilter(value)}
-                    activeOpacity={0.75}
-                    className={`rounded-full border px-3.5 py-2 ${selected ? 'border-neutral-900 bg-neutral-900' : 'border-neutral-200 bg-white'}`}
-                  >
-                      <Text className={`text-xs font-medium ${selected ? 'text-white' : 'text-neutral-500'}`}>{label}</Text>
-                  </TouchableOpacity>
-                )
-              })}
-            </View>
-          </ScrollView>
+        <Text className="mb-2 text-[13px] font-medium text-[#6c625f] dark:text-[#bfaab1]">Backend</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-5">
+          <View className="flex-row gap-2 pr-4">
+            {([
+              ['active', `Active backend (${activeBackend ?? 'unknown'})`],
+              ['all', 'Any backend'],
+              ...backends.map(backend => [backend, backend]),
+            ] as string[][]).map(([value, label]) => {
+              const selected = backendFilter === value
+              return (
+                <TouchableOpacity
+                  key={value}
+                  onPress={() => setBackendFilter(value)}
+                  activeOpacity={0.8}
+                  className={`min-h-[44px] justify-center rounded-xl border px-3.5 ${selected ? 'border-[#f99e9e] bg-[#f99e9e]' : 'border-[#ebe0dd] bg-[#fbfbfd] dark:border-[#382b31] dark:bg-[#2a2025]'}`}
+                >
+                  <Text className={`text-sm font-medium ${selected ? 'text-[#212121]' : 'text-[#6c625f] dark:text-[#bfaab1]'}`}>{label}</Text>
+                </TouchableOpacity>
+              )
+            })}
+          </View>
+        </ScrollView>
 
-        {/* Section label */}
-        <View className="flex-row items-center justify-between mb-3">
-          <Text className="text-xs font-semibold text-neutral-900 uppercase tracking-wider">
-            Tatemonos · {filteredModules.length}
-          </Text>
-          <Text className="text-xs text-neutral-400">{registry?.project ?? 'project'}</Text>
+        <View className="mb-3 flex-row items-baseline justify-between">
+          <Text className="text-xl font-bold text-[#212121] dark:text-[#f3e4e8]">Entries</Text>
+          <Text className="text-sm text-[#6c625f] dark:text-[#bfaab1]">{filteredModules.length} shown</Text>
         </View>
 
-        {/* Cards */}
         {loading ? (
-          <View className="py-16 items-center gap-3">
-            <ActivityIndicator size="small" color="#a3a3a3" />
-            <Text className="text-xs text-neutral-400">Loading registry…</Text>
+          <View className="items-center gap-3 py-12">
+            <ActivityIndicator size="small" color="#f99e9e" />
+            <Text className="text-sm text-[#6c625f] dark:text-[#bfaab1]">Checking the registry</Text>
           </View>
-        ) : !registry || registry.modules.length === 0 ? (
+        ) : !registry ? (
+          <View className="rounded-[18px] bg-[#ebe0dd] px-5 py-10 dark:bg-[#382b31]">
+            <Text className="text-center text-base font-semibold text-[#212121] dark:text-[#f3e4e8]">Registry unavailable</Text>
+          </View>
+        ) : registry.modules.length === 0 ? (
           <EmptyState />
+        ) : filteredModules.length === 0 ? (
+          <View className="rounded-[18px] bg-[#ebe0dd] px-5 py-10 dark:bg-[#382b31]">
+            <Text className="text-center text-sm text-[#6c625f] dark:text-[#bfaab1]">No Tatemono match those filters.</Text>
+          </View>
         ) : (
-          filteredModules.length === 0 ? (
-            <Text className="py-12 text-center text-xs text-neutral-400">No matching Tatemono. Try another name or framework.</Text>
-          ) : filteredModules.map(tat => (
-            <TatemonoCard key={tat.name} tatemono={tat} onNavigate={handleNavigate} />
-          ))
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            snapToInterval={cardWidth + 12}
+            snapToAlignment="start"
+            decelerationRate="fast"
+            showsHorizontalScrollIndicator
+            contentContainerClassName="gap-3 pr-4"
+            accessibilityLabel="Tatemono entries"
+          >
+            {filteredModules.map((tat, index) => (
+              <TatemonoCard key={tat.name} tatemono={tat} index={index} cardWidth={cardWidth} onNavigate={handleNavigate} />
+            ))}
+          </ScrollView>
         )}
       </ScrollView>
     </SafeAreaView>
