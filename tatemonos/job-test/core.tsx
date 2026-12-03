@@ -483,7 +483,7 @@ const DashboardPage = () => {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold flex items-center gap-2"><Cpu size={20} /> Job Test</h1>
-            <p className="text-sm text-neutral-500 mt-1">Queue: <code>php artisan queue:work</code></p>
+            <p className="text-sm text-neutral-500 mt-1">Queue processing requires the selected backend's worker.</p>
           </div>
         </div>
 
@@ -533,7 +533,7 @@ const DashboardPage = () => {
         </div>
 
         <div className="text-xs text-neutral-400 bg-neutral-50 rounded-xl p-4">
-          <strong>How to test:</strong> Run <code>php artisan queue:work</code> in a terminal, then dispatch jobs here. Results update after ~2s. The "Always Fails" job will appear in the failed_jobs table.
+          <strong>How to test:</strong> Make sure the selected backend's queue worker is running, then dispatch jobs here. Results update after ~2s. The "Always Fails" job will appear in the failed_jobs table.
         </div>
       </div>
     </div>
@@ -655,7 +655,7 @@ const DashboardScreen = () => {
           <Text className="text-lg font-bold text-neutral-900">Job Test</Text>
         </View>
         <Text className="text-xs text-neutral-500 mt-0.5 font-mono">
-          php artisan queue:work
+          Queue processing requires the selected backend's worker.
         </Text>
       </View>
 
@@ -845,7 +845,7 @@ const DashboardScreen = () => {
           <text className="text-lg font-bold text-neutral-900">Job Test</text>
         </view>
         <text className="text-xs text-neutral-500 font-mono mt-0.5">
-          php artisan queue:work
+          Queue processing requires the selected backend's worker.
         </text>
       </view>
 

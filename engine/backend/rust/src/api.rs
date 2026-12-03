@@ -2182,11 +2182,11 @@ mod tests {
         let errors = crate::validation::validate_field(
             "name",
             Some(&json!("x")),
-            "required|date_format:Y-m-d",
+            "required|not_a_real_rule",
             &body,
         );
         assert!(errors.iter().any(|error| error.contains("not supported")));
-        assert!(!crate::validation::rule_set_supported("required|date_format:Y-m-d"));
+        assert!(!crate::validation::rule_set_supported("required|not_a_real_rule"));
     }
 
     #[test]

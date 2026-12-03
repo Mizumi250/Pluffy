@@ -86,6 +86,7 @@ type APIBlock struct {
 	Table       string                    `json:"table"`
 	Prefix      string                    `json:"prefix"`
 	Middleware  []string                  `json:"middleware"`
+	Factory     bool                      `json:"factory,omitempty"`
 	Policy      bool                      `json:"policy"`
 	SoftDeletes bool                      `json:"softDeletes,omitempty"`
 	Resource    bool                      `json:"resource,omitempty"`

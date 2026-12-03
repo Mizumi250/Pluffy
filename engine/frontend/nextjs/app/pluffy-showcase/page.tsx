@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — pluffy-showcase/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:15.172Z
+// Generated: 2026-12-03T00:40:05.287Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -179,9 +179,9 @@ const IndexPage = () => {
                 <div className="pf-sec-head">
                   <span className="pf-badge ready">Ready today</span>
                   <h2 className="pf-h2">One tatemono, every place it runs.</h2>
-                  <p className="pf-muted">Pick a stack and the same file runs on it. Some backends are further along than others, and the repo keeps a checklist of the gaps.</p>
+                  <p className="pf-muted">Pick a backend and the same Tatemono features are available through its native runtime.</p>
                 </div>
-                <a className="pf-vlink" href={PLAN('BACKEND_PARITY_CHECKLIST.md')} target="_blank" rel="noreferrer">Backend parity checklist<i><ArrowUpRight /></i></a>
+                <a className="pf-vlink" href={PLAN('Documentation/Backend-Feature-Parity.md')} target="_blank" rel="noreferrer">Backend feature reference<i><ArrowUpRight /></i></a>
               </div>
               <div className="pf-card pf-plat">
                 {platforms.map((p) => (

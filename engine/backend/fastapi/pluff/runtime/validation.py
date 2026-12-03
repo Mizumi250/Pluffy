@@ -78,6 +78,11 @@ MSG = {
     "url": "The :attribute field must be a valid URL.",
     "array": "The :attribute field must be an array.",
     "date": "The :attribute field must be a valid date.",
+    "date_format": "The :attribute field must match the format :format.",
+    "after": "The :attribute field must be a date after :date.",
+    "after_or_equal": "The :attribute field must be a date after or equal to :date.",
+    "before": "The :attribute field must be a date before :date.",
+    "before_or_equal": "The :attribute field must be a date before or equal to :date.",
     "json": "The :attribute field must be a valid JSON string.",
     "uuid": "The :attribute field must be a valid UUID.",
     "alpha": "The :attribute field must only contain letters.",
@@ -108,6 +113,7 @@ MSG = {
     "not_regex": "The :attribute field format is invalid.",
     "decimal": "The :attribute field must have the specified number of decimal places.",
     "digits": "The :attribute field must be :digits digits.",
+    "digits_between": "The :attribute field must be between :min and :max digits.",
     "ip": "The :attribute field must be a valid IP address.",
     "file": "The :attribute field must be a file.",
     "image": "The :attribute field must be an image.",
@@ -190,6 +196,60 @@ def _parse_date(s: str) -> bool:
     return False
 
 
+def _parse_php_date_format(text: str, fmt: str):
+    tokens = {
+        "Y": (r"\d{4}", "%Y"), "y": (r"\d{2}", "%y"),
+        "m": (r"\d{2}", "%m"), "n": (r"[1-9]\d?", "%m"),
+        "d": (r"\d{2}", "%d"), "j": (r"[1-9]\d?", "%d"),
+        "H": (r"\d{2}", "%H"), "G": (r"(?:[0-9]|1\d|2[0-3])", "%H"),
+        "i": (r"\d{2}", "%M"), "s": (r"\d{2}", "%S"),
+    }
+    pattern = []
+    python_format = []
+    index = 0
+    while index < len(fmt):
+        char = fmt[index]
+        if char == "\\":
+            index += 1
+            if index >= len(fmt):
+                return None
+            char = fmt[index]
+            pattern.append(re.escape(char))
+            python_format.append("%%" if char == "%" else char)
+        elif char in tokens:
+            pattern.append(tokens[char][0])
+            python_format.append(tokens[char][1])
+        else:
+            pattern.append(re.escape(char))
+            python_format.append("%%" if char == "%" else char)
+        index += 1
+    if not re.fullmatch("".join(pattern), text):
+        return None
+    try:
+        return _dt.datetime.strptime(text, "".join(python_format))
+    except ValueError:
+        return None
+
+
+def _parse_comparable_date(value):
+    text = _js_str(value).strip()
+    try:
+        parsed = _dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        parsed = None
+        for fmt in ("%Y/%m/%d", "%m/%d/%Y", "%d-%m-%Y", "%Y-%m-%d %H:%M:%S", "%b %d, %Y", "%B %d, %Y"):
+            try:
+                parsed = _dt.datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                continue
+        if parsed is None:
+            return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_dt.timezone.utc)
+    return parsed.astimezone(_dt.timezone.utc)
+
+
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 _EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 _IP = re.compile(r"^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+$", re.I)
@@ -229,6 +289,8 @@ async def _check(rule: str, p: list[str], v, key: str, ctx: dict, numeric: bool)
         return None if isinstance(v, (list, dict)) else fail()
     if rule == "date":
         return None if _parse_date(sv) else fail()
+    if rule == "date_format":
+        return None if len(p) == 1 and _parse_php_date_format(sv, p[0]) is not None else fail().replace(":format", p[0] if p else "")
     if rule == "json":
         try:
             json.loads(sv)
@@ -290,6 +352,10 @@ async def _check(rule: str, p: list[str], v, key: str, ctx: dict, numeric: bool)
         return fail() if len(same) > 1 else None
     if rule == "digits":
         return None if re.fullmatch(r"\d{%s}" % p[0], sv) else fail().replace(":digits", p[0])
+    if rule == "digits_between":
+        if len(p) == 2 and sv.isascii() and sv.isdigit() and int(p[0]) <= len(sv) <= int(p[1]):
+            return None
+        return fail().replace(":min", p[0] if p else "").replace(":max", p[1] if len(p) > 1 else "")
     if rule == "min":
         return None if _size_of(v, numeric) >= _to_number(p[0]) else _size_msg("min", v, numeric, key, p)
     if rule == "max":
@@ -305,6 +371,17 @@ async def _check(rule: str, p: list[str], v, key: str, ctx: dict, numeric: bool)
         ok = n > other if rule == "gt" else n >= other if rule == "gte" else n < other if rule == "lt" else n <= other
         word = {"gt": "greater than", "gte": "greater than or equal to", "lt": "less than", "lte": "less than or equal to"}[rule]
         return None if ok else f"The {_attr(key)} field must be {word} {p[0]}."
+    if rule in ("after", "after_or_equal", "before", "before_or_equal"):
+        current = _parse_comparable_date(v)
+        reference_value = _get_path(ctx["data"], p[0]) if p else _MISSING
+        reference = _parse_comparable_date(p[0] if reference_value is _MISSING else reference_value) if p else None
+        ok = current is not None and reference is not None and (
+            current > reference if rule == "after" else
+            current >= reference if rule == "after_or_equal" else
+            current < reference if rule == "before" else
+            current <= reference
+        )
+        return None if ok else fail().replace(":date", p[0] if p else "")
     if rule == "in":
         return None if sv in p else fail()
     if rule == "not_in":

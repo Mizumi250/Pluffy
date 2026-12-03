@@ -4,7 +4,6 @@
 Each vector: {"rule": "<laravel rule string>", "value": <optional field value>, "data": <optional other fields>, "pass": bool}
 The field under test is always named "field". Omit "value" to test a missing field.
 Expected results follow Laravel semantics and the Express runtime (reference non-Laravel engine).
-Rules deliberately NOT covered (unsupported everywhere): date_format, after*, before*, digits_between.
 Rules NOT covered because they need I/O: unique, exists, file, image, mimes, mimetypes.
 """
 import json, pathlib
@@ -42,6 +41,15 @@ v("url", False, value="example.com"); v("url", False, value="http://")
 v("array", True, value=[1]); v("array", True, value={"a": 1}); v("array", False, value="x")
 v("date", True, value="2024-01-15"); v("date", True, value="2024-01-15T10:30:00Z")
 v("date", True, value="2024-02-29"); v("date", False, value="not a date"); v("date", False, value="2024-13-40")
+v("date_format:Y-m-d", True, value="2024-02-29"); v("date_format:Y-m-d", False, value="2023-02-29")
+v("date_format:Y-n-j", True, value="2024-2-9"); v("date_format:Y-n-j", False, value="2024-02-09")
+v("after:2024-01-01", True, value="2024-01-02"); v("after:2024-01-01", False, value="2024-01-01")
+v("after_or_equal:2024-01-01", True, value="2024-01-01")
+v("before:2024-01-02", True, value="2024-01-01"); v("before:2024-01-02", False, value="2024-01-02")
+v("before_or_equal:2024-01-02", True, value="2024-01-02")
+v("after:other", True, value="2024-01-03", data={"other": "2024-01-02"})
+v("before_or_equal:other", True, value="2024-01-02", data={"other": "2024-01-02"})
+v("after:other", False, value="2024-01-01", data={"other": "2024-01-02"})
 v("json", True, value='{"a":1}'); v("json", False, value="{bad")
 v("uuid", True, value="123e4567-e89b-12d3-a456-426614174000"); v("uuid", False, value="123")
 v("alpha", True, value="abC"); v("alpha", False, value="ab1")
@@ -58,6 +66,9 @@ v("doesnt_start_with:ab", True, value="xab"); v("doesnt_start_with:ab", False, v
 v("doesnt_end_with:ab", True, value="abx"); v("doesnt_end_with:ab", False, value="xab")
 v("decimal:2", True, value="1.50"); v("decimal:2", False, value="1.5"); v("decimal:1,2", False, value="1.234"); v("decimal:1,2", True, value="1.23")
 v("digits:3", True, value="123"); v("digits:3", True, value=123); v("digits:3", False, value="12"); v("digits:3", False, value="12a")
+v("digits_between:2,4", True, value="12"); v("digits_between:2,4", True, value="1234")
+v("digits_between:2,4", False, value="1"); v("digits_between:2,4", False, value="12345")
+v("digits_between:2,4", False, value="12a"); v("digits_between:2,4", True, value=123)
 # --- size family
 v("min:3", True, value="abc"); v("min:3", False, value="ab")
 v("max:3", True, value="abc"); v("max:3", False, value="abcd")

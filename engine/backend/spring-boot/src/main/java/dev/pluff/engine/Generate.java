@@ -157,6 +157,68 @@ public final class Generate {
         + "}\n";
   }
 
+  private static String factoryValue(String column, Map<String, Object> config) {
+    String name = column.toLowerCase();
+    String type = text(config.get("type"), "string").toLowerCase();
+    if (name.contains("email")) return "String.format(\"user%d@example.test\", index + 1)";
+    if (name.contains("phone")) return "String.format(\"+1000000%04d\", index + 1)";
+    if (name.contains("address")) return "String.format(\"%d Example Street\", index + 1)";
+    if (name.contains("slug")) return "String.format(\"example-%d\", index + 1)";
+    if (name.contains("url") || name.contains("image")) return "String.format(\"https://example.test/%d\", index + 1)";
+    if (name.contains("name") || name.contains("title") || name.contains("description") || name.contains("content"))
+      return "String.format(\"Example %d\", index + 1)";
+    if (name.contains("status")) return quote("active");
+    if (name.contains("role")) return quote("user");
+    return switch (type) {
+      case "integer", "biginteger", "foreignid" -> "index + 1";
+      case "float", "decimal" -> "index + 1.25d";
+      case "boolean" -> "index % 2 == 0";
+      case "json" -> "new ArrayList<>()";
+      case "date" -> "String.format(\"2020-01-%02d\", (index % 28) + 1)";
+      case "datetime", "timestamp" -> "String.format(\"2020-01-%02dT12:00:00\", (index % 28) + 1)";
+      default -> "String.format(" + quote(column + " %d") + ", index + 1)";
+    };
+  }
+
+  private static String factorySource(String slug, String model, Map<String, Object> database) {
+    String cls = identifier(model);
+    String factory = identifier(model + "Factory");
+    Map<String, Object> columns = map(database.get("columns"));
+    StringBuilder defaults = new StringBuilder("  private static Map<String, Object> defaults(int index) {\n"
+        + "    Map<String, Object> values = new LinkedHashMap<>();\n");
+    for (Map.Entry<String, Object> entry : columns.entrySet()) {
+      String name = entry.getKey();
+      Map<String, Object> config = map(entry.getValue());
+      if (enabled(config.get("primary")) || Set.of("created_at", "updated_at", "deleted_at").contains(name)) continue;
+      defaults.append("    values.put(").append(quote(name)).append(", ").append(factoryValue(name, config)).append(");\n");
+    }
+    defaults.append("    return values;\n  }\n");
+    return "package dev.pluff.generated." + slug.replace('-', '_') + ";\n"
+        + "import java.util.*;\n"
+        + "public final class " + factory + " {\n"
+        + "  private final Map<String, Object> state;\n"
+        + "  private int index;\n"
+        + "  public " + factory + "() { this(Map.of()); }\n"
+        + "  private " + factory + "(Map<String, Object> state) { this.state = new LinkedHashMap<>(state); }\n"
+        + "  public " + factory + " state(Map<String, Object> values) {\n"
+        + "    Map<String, Object> merged = new LinkedHashMap<>(state); merged.putAll(values); return new " + factory + "(merged);\n"
+        + "  }\n"
+        + "  public " + cls + " make() { return make(Map.of()); }\n"
+        + "  public " + cls + " make(Map<String, Object> overrides) {\n"
+        + "    Map<String, Object> values = defaults(index++); values.putAll(state); if (overrides != null) values.putAll(overrides);\n"
+        + "    return (" + cls + ") new " + cls + "().fill(values);\n"
+        + "  }\n"
+        + "  public " + cls + " create() { return (" + cls + ") make().save(); }\n"
+        + "  public " + cls + " create(Map<String, Object> overrides) { return (" + cls + ") make(overrides).save(); }\n"
+        + "  public List<" + cls + "> createMany(int amount) { return createMany(amount, Map.of()); }\n"
+        + "  public List<" + cls + "> createMany(int amount, Map<String, Object> overrides) {\n"
+        + "    List<" + cls + "> rows = new ArrayList<>(); for (int i = 0; i < amount; i++) rows.add(create(overrides)); return rows;\n"
+        + "  }\n"
+        + "  public List<" + cls + "> count(int amount) { return createMany(amount); }\n"
+        + defaults
+        + "}\n";
+  }
+
   private static String normalizedPath(String path) {
     String result = path.replaceAll("/{2,}", "/");
     if (!result.startsWith("/")) result = "/" + result;
@@ -886,6 +948,25 @@ public final class Generate {
         throw new IllegalArgumentException("Multiple database tables map to Java model " + model);
       }
       files.put(sourceRoot + model + ".java", modelSource(slug, model, db));
+    }
+    Map<String, Map<String, Object>> factoryModels = new LinkedHashMap<>();
+    for (Object rawApi : list(payload.get("apis"))) {
+      Map<String, Object> api = map(rawApi);
+      if (!enabled(api.get("factory"))) continue;
+      String model = identifier(text(api.get("model"), ""));
+      if ("Notification".equals(model)) continue;
+      String table = findTable(databases, model);
+      for (Object rawDb : databases) {
+        Map<String, Object> db = map(rawDb);
+        if (table != null && table.equals(text(db.get("table"), ""))) {
+          factoryModels.putIfAbsent(model, db);
+          break;
+        }
+      }
+    }
+    for (Map.Entry<String, Map<String, Object>> entry : factoryModels.entrySet()) {
+      String model = entry.getKey();
+      files.put(sourceRoot + model + "Factory.java", factorySource(slug, model, entry.getValue()));
     }
     List<RouterRoute> routes = routes(payload);
     files.put(sourceRoot + "GeneratedModule.java", moduleSource(payload, routes));

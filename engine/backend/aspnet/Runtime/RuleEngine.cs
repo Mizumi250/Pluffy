@@ -13,7 +13,6 @@ namespace Pluff.AspNet.Runtime;
 /// is exercised by the shared vectors in engine/backend/conformance/validation-vectors.json.
 /// Database rules (unique, exists) and upload rules (file, image, mimes, mimetypes) are accepted
 /// here and evaluated by their owners.
-/// Not supported anywhere: date_format, after*, before*, digits_between.
 /// </summary>
 public static class RuleEngine
 {
@@ -132,8 +131,9 @@ public static class RuleEngine
     {
         "required", "nullable", "sometimes", "bail", "filled", "present", "prohibited", "string", "integer", "numeric",
         "boolean", "array", "email", "url", "json", "uuid", "alpha", "alpha_num", "alpha_dash", "ip", "ipv4", "ipv6",
-        "accepted", "declined", "date", "lowercase", "uppercase", "file", "image", "confirmed", "distinct", "unique",
-        "exists", "min", "max", "size", "between", "digits", "decimal", "in", "not_in", "same", "different",
+        "accepted", "declined", "date", "date_format", "after", "after_or_equal", "before", "before_or_equal",
+        "lowercase", "uppercase", "file", "image", "confirmed", "distinct", "unique",
+        "exists", "min", "max", "size", "between", "digits", "digits_between", "decimal", "in", "not_in", "same", "different",
         "starts_with", "ends_with", "doesnt_start_with", "doesnt_end_with", "regex", "not_regex", "gt", "gte", "lt",
         "lte", "required_if", "required_unless", "required_with", "required_with_all", "required_without",
         "required_without_all", "prohibited_if", "prohibited_unless", "accepted_if", "mimes", "mimetypes",
@@ -283,6 +283,83 @@ public static class RuleEngine
         return (hour < 0 || hour < 24) && (minute < 0 || minute < 60) && (second < 0 || second < 60);
     }
 
+    private static string? DotNetDateFormat(string format)
+    {
+        var tokens = new Dictionary<char, string>
+        {
+            ['Y'] = "yyyy", ['y'] = "yy", ['m'] = "MM", ['n'] = "M",
+            ['d'] = "dd", ['j'] = "d", ['H'] = "HH", ['G'] = "H", ['i'] = "mm", ['s'] = "ss",
+        };
+        var pattern = new System.Text.StringBuilder();
+        var hasYear = false;
+        for (var index = 0; index < format.Length; index++)
+        {
+            var current = format[index];
+            if (current == '\\')
+            {
+                if (++index >= format.Length) return null;
+                pattern.Append('\'').Append(format[index] == '\'' ? "''" : format[index]).Append('\'');
+            }
+            else if (tokens.TryGetValue(current, out var token))
+            {
+                pattern.Append(token);
+                hasYear |= current is 'Y' or 'y';
+            }
+            else if (char.IsLetter(current))
+            {
+                pattern.Append('\'').Append(current == '\'' ? "''" : current).Append('\'');
+            }
+            else
+            {
+                pattern.Append(current);
+            }
+        }
+        return hasYear ? pattern.ToString() : null;
+    }
+
+    private static bool MatchesDateFormat(string value, string format)
+    {
+        var pattern = DotNetDateFormat(format);
+        if (pattern is null) return false;
+        var regex = new System.Text.StringBuilder("^");
+        for (var index = 0; index < format.Length; index++)
+        {
+            var current = format[index];
+            if (current == '\\')
+            {
+                if (++index >= format.Length) return false;
+                regex.Append(Regex.Escape(format[index].ToString()));
+                continue;
+            }
+            var token = current == 'Y' ? @"\d{4}"
+                : current is 'y' or 'm' or 'd' or 'H' or 'i' or 's' ? @"\d{2}"
+                : current is 'n' or 'j' ? @"[1-9]\d?"
+                : current == 'G' ? @"(?:[0-9]|1\d|2[0-3])"
+                : null;
+            regex.Append(token ?? Regex.Escape(current.ToString()));
+        }
+        if (!Regex.IsMatch(value, regex.Append('$').ToString(), RegexOptions.CultureInvariant)) return false;
+        try
+        {
+            return DateTime.TryParseExact(
+                value, pattern, CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static DateTimeOffset? ComparableDate(string text)
+    {
+        if (DateTimeOffset.TryParse(text.Trim(), CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed))
+            return parsed;
+        var formats = new[] { "yyyy/MM/dd", "MM/dd/yyyy", "dd-MM-yyyy", "MMM d, yyyy", "MMMM d, yyyy" };
+        return DateTimeOffset.TryParseExact(text.Trim(), formats, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out parsed) ? parsed : null;
+    }
+
     private static Regex? CompilePattern(string raw)
     {
         var match = PatternRe.Match(raw.Trim());
@@ -364,6 +441,32 @@ public static class RuleEngine
                 break;
             case "array": ok = kind is JsonValueKind.Array or JsonValueKind.Object; break;
             case "date": ok = IsValidDate(text); break;
+            case "date_format":
+                if (args.Length == 1 && MatchesDateFormat(text, args[0])) return null;
+                return $"The {name} field must match the format {(args.Length > 0 ? args[0] : "")}.";
+            case "after" or "after_or_equal" or "before" or "before_or_equal":
+            {
+                var parameter = args.Length > 0 ? args[0] : "";
+                JsonNode? referenceNode = null;
+                var hasReference = args.Length > 0 && TryGetPath(input, parameter, out referenceNode);
+                var current = ComparableDate(text);
+                var reference = ComparableDate(hasReference ? TextOf(referenceNode) : parameter);
+                var pass = current is DateTimeOffset c && reference is DateTimeOffset r && rule.Name switch
+                {
+                    "after" => c > r,
+                    "after_or_equal" => c >= r,
+                    "before" => c < r,
+                    _ => c <= r,
+                };
+                if (pass) return null;
+                return rule.Name switch
+                {
+                    "after" => $"The {name} field must be a date after {parameter}.",
+                    "after_or_equal" => $"The {name} field must be a date after or equal to {parameter}.",
+                    "before" => $"The {name} field must be a date before {parameter}.",
+                    _ => $"The {name} field must be a date before or equal to {parameter}.",
+                };
+            }
             case "json":
                 try { JsonDocument.Parse(text).Dispose(); ok = true; }
                 catch (JsonException) { ok = false; }
@@ -395,6 +498,15 @@ public static class RuleEngine
                 ok = args.Length > 0 && int.TryParse(args[0], out var count)
                     && text.Length == count && text.All(char.IsAsciiDigit);
                 break;
+            case "digits_between":
+            {
+                var minimum = args.Length > 0 && int.TryParse(args[0], NumberStyles.None, CultureInfo.InvariantCulture, out var low) ? low : -1;
+                var maximum = args.Length > 1 && int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var high) ? high : -1;
+                ok = minimum >= 0 && maximum >= minimum && text.Length >= minimum && text.Length <= maximum
+                    && text.Length > 0 && text.All(char.IsAsciiDigit);
+                if (ok) return null;
+                return $"The {name} field must be between {(args.Length > 0 ? args[0] : "")} and {(args.Length > 1 ? args[1] : "")} digits.";
+            }
             case "min" or "max" or "size" or "between":
             {
                 var size = SizeOf(value, numeric);

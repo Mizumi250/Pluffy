@@ -903,8 +903,7 @@ const DashboardPage = () => {
 
         {wsStatus === 'error' && (
           <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-sm text-amber-800">
-            <strong>WebSocket not connected.</strong> Make sure Laravel Reverb is running:{' '}
-            <code className="bg-amber-100 px-1 rounded">php artisan reverb:start</code>
+            <strong>WebSocket not connected.</strong> Make sure the selected backend's realtime service is running.
           </div>
         )}
 
@@ -914,7 +913,7 @@ const DashboardPage = () => {
           <strong>mail</strong> — sent to {user?.email} (check Mailtrap)<br/>
           <strong>broadcast (private)</strong> — fires on <code>private-notification-test.{'{'}userId{'}'}</code> — only you receive it<br/>
           <strong>broadcast (public)</strong> — fires on <code>notification-test.notifications</code> — anyone subscribed receives it<br/>
-          Run <code>php artisan reverb:start</code> for broadcast + <code>php artisan queue:work</code> for mail.
+          Broadcasts require the backend's realtime service; queued mail requires its queue worker.
         </div>
       </div>
     </div>
@@ -1563,8 +1562,8 @@ const DashboardScreen = () => {
             {'📡 broadcast private — private-notification-test.{userId}\n'}
             {'🌐 broadcast public — notification-test.notifications\n'}
           </Text>
-          <Text className="text-xs text-neutral-400 font-mono mt-2">
-            {'php artisan reverb:start\nphp artisan queue:work'}
+          <Text className="text-xs text-neutral-400 mt-2">
+            Broadcasts require the backend's realtime service; queued mail requires its queue worker.
           </Text>
         </View>
 
@@ -1970,8 +1969,7 @@ const DashboardLynxPage = () => {
         {wsStatus === 'error' && (
           <view className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
             <text className="text-sm text-amber-800">
-              <text className="font-bold">WebSocket not connected.</text> Make sure Laravel Reverb is running:{' '}
-              <text className="bg-amber-100 px-1 rounded" style={{ fontFamily: 'monospace' }}>php artisan reverb:start</text>
+              <text className="font-bold">WebSocket not connected.</text> Make sure the selected backend's realtime service is running.
             </text>
           </view>
         )}
@@ -1983,7 +1981,7 @@ const DashboardLynxPage = () => {
             <text className="font-bold">mail</text> — sent to {user?.email} (check Mailtrap){'\n'}
             <text className="font-bold">broadcast (private)</text> — fires on private-notification-test.userId — only you receive it{'\n'}
             <text className="font-bold">broadcast (public)</text> — fires on notification-test.notifications — anyone subscribed receives it{'\n'}
-            Run <text style={{ fontFamily: 'monospace' }}>php artisan reverb:start</text> for broadcast + <text style={{ fontFamily: 'monospace' }}>php artisan queue:work</text> for mail.
+            Broadcasts require the backend's realtime service; queued mail requires its queue worker.
           </text>
         </view>
       </view>

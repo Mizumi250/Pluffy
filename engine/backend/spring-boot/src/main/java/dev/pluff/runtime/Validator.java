@@ -1,10 +1,13 @@
 package dev.pluff.runtime;
 
 import java.net.URI;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -33,6 +36,11 @@ public final class Validator {
     MSG.put("url", "The :attribute field must be a valid URL.");
     MSG.put("array", "The :attribute field must be an array.");
     MSG.put("date", "The :attribute field must be a valid date.");
+    MSG.put("date_format", "The :attribute field must match the format :format.");
+    MSG.put("after", "The :attribute field must be a date after :date.");
+    MSG.put("after_or_equal", "The :attribute field must be a date after or equal to :date.");
+    MSG.put("before", "The :attribute field must be a date before :date.");
+    MSG.put("before_or_equal", "The :attribute field must be a date before or equal to :date.");
     MSG.put("json", "The :attribute field must be a valid JSON string.");
     MSG.put("uuid", "The :attribute field must be a valid UUID.");
     MSG.put("alpha", "The :attribute field must only contain letters.");
@@ -63,6 +71,7 @@ public final class Validator {
     MSG.put("not_regex", "The :attribute field format is invalid.");
     MSG.put("decimal", "The :attribute field must have the specified number of decimal places.");
     MSG.put("digits", "The :attribute field must be :digits digits.");
+    MSG.put("digits_between", "The :attribute field must be between :min and :max digits.");
     MSG.put("ip", "The :attribute field must be a valid IP address.");
     MSG.put("file", "The :attribute field must be a file.");
     MSG.put("image", "The :attribute field must be an image.");
@@ -196,6 +205,78 @@ public final class Validator {
     return false;
   }
 
+  private static DateTimeFormatter phpDateFormatter(String format) {
+    Map<Character, String> tokens = Map.of(
+        'Y', "uuuu", 'y', "uu", 'm', "MM", 'n', "M",
+        'd', "dd", 'j', "d", 'H', "HH", 'G', "H", 'i', "mm", 's', "ss");
+    StringBuilder pattern = new StringBuilder();
+    for (int index = 0; index < format.length(); index++) {
+      char current = format.charAt(index);
+      if (current == '\\') {
+        if (++index >= format.length()) return null;
+        pattern.append('\'').append(format.charAt(index)).append('\'');
+      } else if (tokens.containsKey(current)) {
+        pattern.append(tokens.get(current));
+      } else if (Character.isLetter(current)) {
+        pattern.append('\'').append(current).append('\'');
+      } else {
+        pattern.append(current);
+      }
+    }
+    try {
+      return DateTimeFormatter.ofPattern(pattern.toString(), Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
+    } catch (IllegalArgumentException error) {
+      return null;
+    }
+  }
+
+  private static boolean matchesDateFormat(String value, String format) {
+    StringBuilder regex = new StringBuilder("^");
+    for (int index = 0; index < format.length(); index++) {
+      char current = format.charAt(index);
+      if (current == '\\') {
+        if (++index >= format.length()) return false;
+        regex.append(Pattern.quote(String.valueOf(format.charAt(index))));
+      } else {
+        String token = current == 'Y' ? "\\d{4}"
+            : current == 'y' || current == 'm' || current == 'd' || current == 'H' || current == 'i' || current == 's'
+                ? "\\d{2}"
+                : current == 'n' || current == 'j' ? "[1-9]\\d?"
+                : current == 'G' ? "(?:[0-9]|1\\d|2[0-3])"
+                : null;
+        regex.append(token == null ? Pattern.quote(String.valueOf(current)) : token);
+      }
+    }
+    if (!Pattern.compile(regex.append('$').toString()).matcher(value).matches()) return false;
+    DateTimeFormatter formatter = phpDateFormatter(format);
+    if (formatter == null) return false;
+    try {
+      LocalDateTime.parse(value, formatter);
+      return true;
+    } catch (RuntimeException ignored) {
+      try {
+        LocalDate.parse(value, formatter);
+        return true;
+      } catch (RuntimeException ignoredDate) {
+        return false;
+      }
+    }
+  }
+
+  private static Instant comparableDate(Object value) {
+    String text = Support.jsStr(value).trim();
+    try { return OffsetDateTime.parse(text.replace(' ', 'T')).toInstant(); } catch (RuntimeException ignored) { /* try next */ }
+    try { return LocalDateTime.parse(text.replace(' ', 'T')).toInstant(ZoneOffset.UTC); } catch (RuntimeException ignored) { /* try next */ }
+    try { return LocalDate.parse(text).atStartOfDay().toInstant(ZoneOffset.UTC); } catch (RuntimeException ignored) { /* try next */ }
+    for (String format : new String[] {"yyyy/MM/dd", "MM/dd/yyyy", "dd-MM-yyyy", "MMM d, yyyy", "MMMM d, yyyy"}) {
+      try {
+        return LocalDate.parse(text, DateTimeFormatter.ofPattern(format, Locale.ENGLISH))
+            .atStartOfDay().toInstant(ZoneOffset.UTC);
+      } catch (RuntimeException ignored) { /* try next */ }
+    }
+    return null;
+  }
+
   private static String fail(String rule, String key) {
     return MSG.getOrDefault(rule, "The :attribute field is invalid.").replace(":attribute", attr(key));
   }
@@ -233,6 +314,22 @@ public final class Validator {
       }
       case "array": return v instanceof List || v instanceof Map ? null : fail(rule, key);
       case "date": return parsesAsDate(sv) ? null : fail(rule, key);
+      case "date_format":
+        return p.length == 1 && matchesDateFormat(sv, p[0])
+            ? null
+            : fail(rule, key).replace(":format", p.length == 0 ? "" : p[0]);
+      case "after": case "after_or_equal": case "before": case "before_or_equal": {
+        String parameter = p.length == 0 ? "" : p[0];
+        Object referenceValue = p.length > 0 ? getPath(ctx.data, parameter) : MISSING;
+        Instant current = comparableDate(v);
+        Instant reference = comparableDate(referenceValue == MISSING ? parameter : referenceValue);
+        boolean ok = current != null && reference != null
+            && (rule.equals("after") ? current.isAfter(reference)
+                : rule.equals("after_or_equal") ? !current.isBefore(reference)
+                : rule.equals("before") ? current.isBefore(reference)
+                : !current.isAfter(reference));
+        return ok ? null : fail(rule, key).replace(":date", parameter);
+      }
       case "json": {
         try { Json.parse(sv); return null; } catch (Json.ParseException e) { return fail(rule, key); }
       }
@@ -290,6 +387,15 @@ public final class Validator {
         return same > 1 ? fail(rule, key) : null;
       }
       case "digits": return sv.matches("\\d{" + Support.toInt(p[0], 0) + "}") ? null : fail(rule, key).replace(":digits", p[0]);
+      case "digits_between": {
+        int minimum = p.length > 0 ? Support.toInt(p[0], -1) : -1;
+        int maximum = p.length > 1 ? Support.toInt(p[1], -1) : -1;
+        boolean validBounds = minimum >= 0 && maximum >= minimum;
+        boolean ok = validBounds && sv.matches("[0-9]+") && sv.length() >= minimum && sv.length() <= maximum;
+        return ok ? null : fail(rule, key)
+            .replace(":min", p.length > 0 ? p[0] : "")
+            .replace(":max", p.length > 1 ? p[1] : "");
+      }
       case "min": return sizeOf(v, numeric) >= toNum(p[0]) ? null : sizeMsg("min", v, numeric, key, p);
       case "max": return sizeOf(v, numeric) <= toNum(p[0]) ? null : sizeMsg("max", v, numeric, key, p);
       case "size": return sizeOf(v, numeric) == toNum(p[0]) ? null : sizeMsg("size", v, numeric, key, p);

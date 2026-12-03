@@ -5,9 +5,13 @@ import { workOnce, startScheduler, Log } from './runtime'
 await loadAllGenerated()
 startScheduler()
 Log.info('Queue worker + scheduler running')
-const queues = (process.env.QUEUE_NAMES ?? 'default,heavy').split(',')
+const queues = [...new Set((process.env.QUEUE_NAMES || 'default,heavy')
+  .split(',')
+  .map(q => q.trim())
+  .filter(Boolean))]
+if (queues.length === 0) queues.push('default', 'heavy')
 for (;;) {
   let worked = false
-  for (const q of queues) worked = (await workOnce(q.trim())) || worked
+  for (const q of queues) worked = (await workOnce(q)) || worked
   if (!worked) await new Promise(r => setTimeout(r, 1000))
 }

@@ -408,20 +408,42 @@ ${mailBody ? `  toMail(notifiable: any) {\n${ind(mailBody, 2)}\n  }\n` : `  toMa
   // ── factories ──────────────────────────────────────────
   let fc = `// ARKZEN GENERATED FACTORIES: ${slug}\n${IMPORTS}${modelImports}\n`
   const factoryNames: string[] = []
-  for (const api of apis.filter(a => a.factory)) {
+  const factoryValue = (column: string, type: string): string => {
+    const name = column.toLowerCase()
+    const indexed = (prefix: string, suffix = '') =>
+      `(index: number) => ${q(prefix)} + (index + 1) + ${q(suffix)}`
+    if (name.includes('email')) return indexed('user', '@example.test')
+    if (name.includes('phone')) return `(index: number) => '+1000000' + String(index + 1).padStart(4, '0')`
+    if (name.includes('address')) return indexed('', ' Example Street')
+    if (name.includes('slug')) return indexed('example-')
+    if (name.includes('url') || name.includes('image')) return indexed('https://example.test/')
+    if (name.includes('name') || name.includes('title') || name.includes('description') || name.includes('content'))
+      return indexed('Example ')
+    if (name.includes('status')) return q('active')
+    if (name.includes('role')) return q('user')
+    if (type === 'boolean') return '(index: number) => index % 2 === 0'
+    if (['integer', 'bigInteger', 'foreignId'].includes(type)) return '(index: number) => index + 1'
+    if (type === 'float' || type === 'decimal') return '(index: number) => index + 1.25'
+    if (type === 'json') return '() => []'
+    if (type === 'date') return '(index: number) => `2020-01-${String((index % 28) + 1).padStart(2, "0")}`'
+    if (type === 'datetime' || type === 'timestamp')
+      return '(index: number) => `2020-01-${String((index % 28) + 1).padStart(2, "0")}T12:00:00`'
+    return indexed(`${column} `)
+  }
+  for (const api of apis.filter(a => a.factory === true)) {
     const db = api.__database ?? findDatabaseForModel(dbs, api.model)
     const values = Object.entries(db?.columns ?? {})
       .filter(([name, c]: [string, any]) => !c.primary && !['created_at', 'updated_at', 'deleted_at'].includes(name))
-      .map(([name, c]: [string, any]) => {
-        const expr = c.type === 'boolean' ? 'false' : c.type === 'integer' || c.type === 'bigInteger' ? '1' : c.type === 'json' ? '[]' : q(name === 'email' ? 'user@example.com' : name === 'name' ? 'Example' : '')
-        return `${q(name)}: ${expr}`
-      }).join(', ')
+      .map(([name, c]: [string, any]) => `${q(name)}: ${factoryValue(name, c.type ?? 'string')}`)
+      .join(', ')
     const fn = `${api.model}Factory`
     fc += `export const ${fn} = factoryFor(${api.model}, { ${values} })\n`
     factoryNames.push(fn)
   }
-  fc += `export const factories = { ${factoryNames.join(', ')} }\n`
-  files['factories.ts'] = fc
+  if (factoryNames.length) {
+    fc += `export const factories = { ${factoryNames.join(', ')} }\n`
+    files['factories.ts'] = fc
+  }
 
   // ── realtime (broadcast events) ────────────────────────
   let rt = `// ARKZEN GENERATED REALTIME: ${slug}\n${IMPORTS}\n`

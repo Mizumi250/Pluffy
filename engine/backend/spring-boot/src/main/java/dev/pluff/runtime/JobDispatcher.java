@@ -33,8 +33,8 @@ public final class JobDispatcher {
     return thread;
   });
 
-  /** Tatemonos whose leftover queue rows were already recovered in this JVM. */
-  private static final Set<String> RECOVERED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+  /** Tatemonos with a running database queue poller in this JVM. */
+  private static final Set<String> POLLING = java.util.concurrent.ConcurrentHashMap.newKeySet();
   /** Row ids currently being worked on by this JVM (never re-run by recovery). */
   private static final Set<String> IN_FLIGHT = java.util.concurrent.ConcurrentHashMap.newKeySet();
   private static final ScheduledExecutorService RECOVERY = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -45,15 +45,13 @@ public final class JobDispatcher {
 
   public static void register(String tatemono, String name, Factory factory) {
     FACTORIES.put(key(tatemono, name), factory);
-    // Give the module a moment to register all of its jobs, then re-run what a crash or restart left behind.
-    if (durable() && RECOVERED.add(tatemono)) {
-      RECOVERY.schedule(() -> recover(tatemono), 3, TimeUnit.SECONDS);
+    if (durable() && POLLING.add(tatemono)) {
+      RECOVERY.scheduleWithFixedDelay(() -> recover(tatemono), 3, 1, TimeUnit.SECONDS);
     }
   }
 
   public static void unregister(String tatemono) {
     FACTORIES.keySet().removeIf(key -> key.startsWith(tatemono + ":"));
-    RECOVERED.remove(tatemono);
   }
 
   /** database (default) persists jobs in the `jobs` table; sync runs inline. */
@@ -83,7 +81,7 @@ public final class JobDispatcher {
       row.put("queue", queue);
       row.put("payload", Json.stringify(payload));
       row.put("attempts", 0);
-      row.put("reserved_at", Support.sqlNow());
+      row.put("reserved_at", null);
       row.put("available_at", Support.sqlNow());
       row.put("created_at", Support.sqlNow());
       return connection.insert("jobs", row, "id");
@@ -113,36 +111,65 @@ public final class JobDispatcher {
     }
   }
 
-  /** Re-runs rows left in `jobs` by a previous process. Runs once per tatemono per JVM. */
+  /** Claims and runs available jobs from queues assigned to this worker. */
   private static void recover(String tatemono) {
     try {
-      List<Map<String, Object>> rows = queueConnection().select("SELECT * FROM \"jobs\" ORDER BY \"id\"");
+      List<String> queues = configuredQueues();
+      String placeholders = String.join(",", java.util.Collections.nCopies(queues.size(), "?"));
+      String now = Support.sqlNow();
+      String staleBefore = Support.sqlTime(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(5));
+      List<Object> params = new ArrayList<>(queues);
+      params.add(now);
+      params.add(staleBefore);
+      Conn connection = queueConnection();
+      List<Map<String, Object>> rows = connection.select(
+          "SELECT * FROM \"jobs\" WHERE \"queue\" IN (" + placeholders + ") "
+              + "AND \"available_at\" <= ? AND (\"reserved_at\" IS NULL OR \"reserved_at\" < ?) "
+              + "ORDER BY \"id\"",
+          params);
       for (Map<String, Object> row : rows) {
         Object rowId = row.get("id");
-        if (rowId == null || !IN_FLIGHT.add(String.valueOf(rowId))) continue;
+        if (rowId == null || IN_FLIGHT.contains(String.valueOf(rowId))) continue;
         Map<String, Object> payload = Json.parseObject(String.valueOf(row.get("payload")));
         if (!tatemono.equals(String.valueOf(payload.get("tatemono")))) {
-          IN_FLIGHT.remove(String.valueOf(rowId));
           continue;
         }
         String name = String.valueOf(payload.get("job"));
         Factory factory = FACTORIES.get(key(tatemono, name));
         if (factory == null) {
-          Log.warn("Skipping queued job " + name + ": no handler registered for " + tatemono);
-          IN_FLIGHT.remove(String.valueOf(rowId));
           continue;
         }
         @SuppressWarnings("unchecked")
         Map<String, Object> data = payload.get("data") instanceof Map<?, ?> map ? (Map<String, Object>) map : new java.util.LinkedHashMap<>();
-        Log.info("Recovering queued job " + name + " for " + tatemono);
-        Job job = factory.create(data);
         String queue = String.valueOf(row.get("queue"));
         String raw = String.valueOf(row.get("payload"));
+        int claimed = connection.execute(
+            "UPDATE \"jobs\" SET \"reserved_at\" = ?, \"attempts\" = \"attempts\" + 1 "
+                + "WHERE \"id\" = ? AND \"queue\" = ? AND \"available_at\" <= ? "
+                + "AND (\"reserved_at\" IS NULL OR \"reserved_at\" < ?)",
+            java.util.Arrays.asList(now, rowId, queue, now, staleBefore));
+        if (claimed == 0 || !IN_FLIGHT.add(String.valueOf(rowId))) continue;
+        Log.info("Running queued job " + name + " for " + tatemono + " on queue " + queue);
+        Job job = factory.create(data);
         WORKERS.submit(() -> runWithRetries(tatemono, name, data, factory, job, rowId, queue, raw));
       }
     } catch (RuntimeException error) {
       Log.warn("Queue recovery for " + tatemono + " failed: " + error.getMessage());
     }
+  }
+
+  private static List<String> configuredQueues() {
+    String configured = Support.env("QUEUE_NAMES", "default,heavy");
+    if (configured == null || configured.isBlank()) configured = "default,heavy";
+    java.util.LinkedHashSet<String> queues = new java.util.LinkedHashSet<>();
+    for (String queue : configured.split(",")) {
+      if (!queue.isBlank()) queues.add(queue.trim());
+    }
+    if (queues.isEmpty()) {
+      queues.add("default");
+      queues.add("heavy");
+    }
+    return new ArrayList<>(queues);
   }
 
   public static void dispatch(String tatemono, String name, Map<String, Object> data) throws Exception {
@@ -152,11 +179,13 @@ public final class JobDispatcher {
     if (!durable()) {
       run(tatemono, job);
     } else {
-      String queue = "default";
+      String queue = job.queue;
       Object rowId = persist(tatemono, name, data, queue);
-      if (rowId != null) IN_FLIGHT.add(String.valueOf(rowId));
+      if (rowId == null && !configuredQueues().contains(queue)) {
+        throw new IllegalStateException("Cannot dispatch job to unconfigured queue " + queue + " without queue persistence");
+      }
       String raw = rowId == null ? "" : "{\"tatemono\":" + Json.stringify(tatemono) + ",\"job\":" + Json.stringify(name) + ",\"data\":" + Json.stringify(data) + "}";
-      WORKERS.submit(() -> runWithRetries(tatemono, name, data, factory, job, rowId, queue, raw));
+      if (rowId == null) WORKERS.submit(() -> runWithRetries(tatemono, name, data, factory, job, null, queue, raw));
     }
   }
 

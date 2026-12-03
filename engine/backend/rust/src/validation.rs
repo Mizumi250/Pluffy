@@ -4,10 +4,6 @@
 // which is the most complete non-Laravel implementation. Rules that need the database
 // (`unique`, `exists`) are evaluated in `api.rs`; here they are accepted and skipped.
 //
-// Explicitly NOT supported (shared gap across every non-Laravel backend, documented in
-// BACKEND_PARITY_CHECKLIST.md): date_format, after, before, after_or_equal, before_or_equal,
-// digits_between. An endpoint that uses one of them is reported as unsupported at build time
-// instead of validating silently.
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -26,7 +22,8 @@ const OPTIONAL_ARGUMENT: &[&str] = &["confirmed", "distinct", "unique", "exists"
 
 /// Rules that need a non-empty argument list.
 const WITH_ARGUMENT: &[&str] = &[
-    "min", "max", "size", "between", "digits", "decimal", "in", "not_in", "same", "different",
+    "min", "max", "size", "between", "digits", "digits_between", "date_format", "after",
+    "after_or_equal", "before", "before_or_equal", "decimal", "in", "not_in", "same", "different",
     "starts_with", "ends_with", "doesnt_start_with", "doesnt_end_with", "regex", "not_regex", "gt",
     "gte", "lt", "lte", "required_if", "required_unless", "required_with", "required_with_all",
     "required_without", "required_without_all", "prohibited_if", "prohibited_unless", "accepted_if",
@@ -151,6 +148,14 @@ fn rule_supported(rule: &Rule<'_>) -> bool {
         "min" | "max" | "size" => rule.args.len() == 1 && is_number(rule.args[0]),
         "between" => rule.args.len() == 2 && rule.args.iter().all(|arg| is_number(arg)),
         "digits" => rule.args.len() == 1 && rule.args[0].trim().parse::<usize>().is_ok(),
+        "digits_between" => {
+            rule.args.len() == 2
+                && rule.args.iter().all(|arg| arg.trim().parse::<usize>().is_ok())
+                && rule.args[0].trim().parse::<usize>().ok()
+                    <= rule.args[1].trim().parse::<usize>().ok()
+        }
+        "date_format" => rule.args.len() == 1 && !rule.args[0].is_empty(),
+        "after" | "after_or_equal" | "before" | "before_or_equal" => rule.args.len() == 1,
         "decimal" => {
             !rule.args.is_empty()
                 && rule.args.len() <= 2
@@ -225,36 +230,156 @@ fn attribute(field: &str) -> String {
     field.replace(".*", "").replace(['_', '.'], " ")
 }
 
-fn is_valid_date(text: &str) -> bool {
-    static CELL: OnceLock<Regex> = OnceLock::new();
-    let date = re(
-        &CELL,
-        r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$",
-    );
-    let Some(captures) = date.captures(text.trim()) else {
-        return false;
-    };
-    let number = |index: usize| {
-        captures
-            .get(index)
-            .and_then(|part| part.as_str().parse::<u32>().ok())
-    };
-    let (Some(year), Some(month), Some(day)) = (number(1), number(2), number(3)) else {
-        return false;
-    };
-    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-    let days = match month {
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let shifted_month = if month > 2 { i64::from(month) - 3 } else { i64::from(month) + 9 };
+    let day_of_year = (153 * shifted_month + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146097 + day_of_era - 719468
+}
+
+fn date_timestamp(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32, offset: i64) -> Option<i64> {
+    if !(1..=12).contains(&month) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
         2 if leap => 29,
         2 => 28,
-        _ => return false,
+        _ => return None,
     };
-    day >= 1
-        && day <= days
-        && number(4).map_or(true, |hour| hour < 24)
-        && number(5).map_or(true, |minute| minute < 60)
-        && number(6).map_or(true, |second| second < 60)
+    if day == 0 || day > days_in_month {
+        return None;
+    }
+    Some(days_from_civil(i64::from(year), month, day) * 86400
+        + i64::from(hour * 3600 + minute * 60 + second) - offset)
+}
+
+fn offset_seconds(zone: Option<&str>) -> Option<i64> {
+    match zone {
+        None | Some("Z") => Some(0),
+        Some(text) => {
+            let sign = if text.starts_with('-') { -1 } else { 1 };
+            let digits: String = text.chars().filter(|ch| ch.is_ascii_digit()).collect();
+            if digits.len() != 4 {
+                return None;
+            }
+            let hours = digits[..2].parse::<i64>().ok()?;
+            let minutes = digits[2..].parse::<i64>().ok()?;
+            if hours > 23 || minutes > 59 {
+                return None;
+            }
+            Some(sign * (hours * 3600 + minutes * 60))
+        }
+    }
+}
+
+fn parse_date_timestamp(text: &str) -> Option<i64> {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    let date = re(
+        &CELL,
+        r"^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?)?$",
+    );
+    let captures = date.captures(text.trim())?;
+    let number = |index: usize| {
+        captures
+            .get(index)
+            .map(|part| part.as_str().parse::<u32>().ok())
+    };
+    let (Some(Some(year)), Some(Some(month)), Some(Some(day))) = (number(1), number(2), number(3)) else {
+        return None;
+    };
+    let hour = number(4).flatten().unwrap_or(0);
+    let minute = number(5).flatten().unwrap_or(0);
+    let second = number(6).flatten().unwrap_or(0);
+    let offset = offset_seconds(captures.get(8).map(|zone| zone.as_str()))?;
+    let fraction = captures
+        .get(7)
+        .map(|part| {
+            let mut millis = part.as_str().chars().take(3).collect::<String>();
+            while millis.len() < 3 {
+                millis.push('0');
+            }
+            millis.parse::<i64>().ok()
+        })
+        .flatten()
+        .unwrap_or(0);
+    date_timestamp(year as i32, month, day, hour, minute, second, offset)
+        .map(|seconds| seconds * 1000 + fraction)
+}
+
+fn is_valid_date(text: &str) -> bool {
+    parse_date_timestamp(text).is_some()
+}
+
+fn parse_php_date_format(text: &str, format: &str) -> Option<i64> {
+    let mut input = text.chars();
+    let mut year = None;
+    let mut month = 1;
+    let mut day = 1;
+    let mut hour = 0;
+    let mut minute = 0;
+    let mut second = 0;
+    let mut saw_year = false;
+    let mut format_chars = format.chars();
+
+    while let Some(token) = format_chars.next() {
+        if token == '\\' {
+            if input.next()? != format_chars.next()? {
+                return None;
+            }
+            continue;
+        }
+        let digits = match token {
+            'Y' => Some((4, 4)),
+            'y' | 'm' | 'd' | 'H' | 'i' | 's' => Some((2, 2)),
+            'n' | 'j' | 'G' => Some((1, 2)),
+            _ => None,
+        };
+        if let Some((minimum, maximum)) = digits {
+            let mut raw = String::new();
+            while raw.len() < maximum {
+                match input.clone().next() {
+                    Some(ch) if ch.is_ascii_digit() && raw.len() < maximum => {
+                        raw.push(ch);
+                        input.next();
+                    }
+                    _ => break,
+                }
+            }
+            if raw.len() < minimum {
+                return None;
+            }
+            if matches!(token, 'n' | 'j' | 'G') && raw.starts_with('0') {
+                return None;
+            }
+            let mut value = raw.parse::<u32>().ok()?;
+            match token {
+                'Y' => { year = Some(value as i32); saw_year = true; }
+                'y' => {
+                    value += if value <= 69 { 2000 } else { 1900 };
+                    year = Some(value as i32);
+                    saw_year = true;
+                }
+                'm' | 'n' => month = value,
+                'd' | 'j' => day = value,
+                'H' | 'G' => hour = value,
+                'i' => minute = value,
+                's' => second = value,
+                _ => {}
+            }
+        } else if input.next()? != token {
+            return None;
+        }
+    }
+    if input.next().is_some() || !saw_year {
+        return None;
+    }
+    date_timestamp(year?, month, day, hour, minute, second, 0).map(|seconds| seconds * 1000)
 }
 
 fn dependency_is(rule: &Rule<'_>, body: &Map<String, Value>) -> bool {
@@ -305,6 +430,10 @@ fn fail_message(rule: &str, field: &str) -> String {
         "url" => format!("The {name} field must be a valid URL."),
         "array" => format!("The {name} field must be an array."),
         "date" => format!("The {name} field must be a valid date."),
+        "after" => format!("The {name} field must be a date after :date."),
+        "after_or_equal" => format!("The {name} field must be a date after or equal to :date."),
+        "before" => format!("The {name} field must be a date before :date."),
+        "before_or_equal" => format!("The {name} field must be a date before or equal to :date."),
         "json" => format!("The {name} field must be a valid JSON string."),
         "uuid" => format!("The {name} field must be a valid UUID."),
         "alpha" => format!("The {name} field must only contain letters."),
@@ -474,6 +603,53 @@ fn check(
 ) -> Option<String> {
     let args = &rule.args;
     let text = text_of(value);
+    if name == "date_format" {
+        let matched = args.len() == 1 && parse_php_date_format(&text, args[0]).is_some();
+        return if matched {
+            None
+        } else {
+            Some(fail_message(name, field).replace(":format", args.first().copied().unwrap_or("")))
+        };
+    }
+    if matches!(name, "after" | "after_or_equal" | "before" | "before_or_equal") {
+        let parameter = args.first().copied().unwrap_or("");
+        let current = parse_date_timestamp(&text);
+        let reference = match get_path(body, parameter) {
+            Some(other) => parse_date_timestamp(&text_of(other)),
+            None => parse_date_timestamp(parameter),
+        };
+        let passes = match (current, reference, name) {
+            (Some(current), Some(reference), "after") => current > reference,
+            (Some(current), Some(reference), "after_or_equal") => current >= reference,
+            (Some(current), Some(reference), "before") => current < reference,
+            (Some(current), Some(reference), "before_or_equal") => current <= reference,
+            _ => false,
+        };
+        return if passes {
+            None
+        } else {
+            Some(fail_message(name, field).replace(":date", parameter))
+        };
+    }
+    if name == "digits_between" {
+        let lower = args.first().and_then(|arg| arg.trim().parse::<usize>().ok());
+        let upper = args.get(1).and_then(|arg| arg.trim().parse::<usize>().ok());
+        let passes = lower.zip(upper).is_some_and(|(lower, upper)| {
+            lower <= upper
+                && !text.is_empty()
+                && text.bytes().all(|byte| byte.is_ascii_digit())
+                && (lower..=upper).contains(&text.len())
+        });
+        return if passes {
+            None
+        } else {
+            Some(
+                fail_message(name, field)
+                    .replace(":min", args.first().copied().unwrap_or(""))
+                    .replace(":max", args.get(1).copied().unwrap_or("")),
+            )
+        };
+    }
     let ok = match name {
         "string" => value.is_string(),
         "integer" => match value {
@@ -693,7 +869,8 @@ mod tests {
 
     #[test]
     fn unsupported_rules_are_rejected_up_front() {
-        for rule in ["date_format:Y-m-d", "after:2020-01-01", "digits_between:1,3", "bogus"] {
+        assert!(rule_set_supported("date_format:Y-m-d|after:2020-01-01|digits_between:1,3"));
+        for rule in ["date_format", "after", "digits_between:1", "digits_between:4,2", "bogus"] {
             assert!(!rule_set_supported(rule), "{rule} should be unsupported");
         }
         assert!(rule_set_supported("required|string|max:255|regex:/^a+$/i"));

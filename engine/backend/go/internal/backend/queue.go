@@ -234,29 +234,20 @@ func (h *Handler) dispatchQueuedJob(w http.ResponseWriter, registration Registra
 	return true
 }
 
-func queueNames(registration Registration) []string {
+func queueNames() []string {
 	names := strings.Split(envOr("QUEUE_NAMES", "default,heavy"), ",")
 	seen := make(map[string]struct{}, len(names))
 	result := make([]string, 0, len(names))
-	appendQueue := func(name string) {
+	for _, name := range names {
 		if name = strings.TrimSpace(name); name != "" {
-			if _, exists := seen[name]; exists {
-				return
+			if _, exists := seen[name]; !exists {
+				seen[name] = struct{}{}
+				result = append(result, name)
 			}
-			seen[name] = struct{}{}
-			result = append(result, name)
 		}
 	}
-	for _, name := range names {
-		appendQueue(name)
-	}
-	declaredQueues := make([]string, 0)
-	for _, definition := range jobDefinitions(registration) {
-		declaredQueues = append(declaredQueues, definition.queue)
-	}
-	sort.Strings(declaredQueues)
-	for _, name := range declaredQueues {
-		appendQueue(name)
+	if len(result) == 0 {
+		return []string{"default", "heavy"}
 	}
 	return result
 }
@@ -292,7 +283,7 @@ func (h *Handler) queueWorker(ctx context.Context) {
 			if len(jobDefinitions(registration)) == 0 && len(eventDefinitions(registration)) == 0 {
 				continue
 			}
-			for _, queue := range queueNames(registration) {
+			for _, queue := range queueNames() {
 				worked = h.workQueueOnce(ctx, registration, queue) || worked
 			}
 		}

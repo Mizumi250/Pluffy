@@ -14,7 +14,10 @@ async def main() -> None:
     start_scheduler()
     Log.info("Queue worker + scheduler running")
     asyncio.create_task(scheduler_loop())
-    queues = [q.strip() for q in (env("QUEUE_NAMES", "default,heavy") or "default").split(",")]
+    configured_queues = env("QUEUE_NAMES", "default,heavy")
+    queues = list(dict.fromkeys(q.strip() for q in configured_queues.split(",") if q.strip()))
+    if not queues:
+        queues = ["default", "heavy"]
     while True:
         worked = False
         for q in queues:

@@ -79,7 +79,7 @@ The Pluffy-specific kinds are `backend`, `sdk`, `types`, `validators` and `opena
 | 5 | `start.js` spawns long-running processes (backend in its own language, frontends, queue worker) with `--only=` and `--skip=` flags. It does not run libraries. | Read `start.js` |
 | 6 | `export.js` has per-target early branches (Unreal precedent). `mizumi.js export <tat> <stack>` is the entry point. `mizumi publish` only pushes an exported `projects/` folder to GitHub. | Read both |
 | 7 | `export-openapi.js` (518 lines) turns a tatemono's `database`, `api`, `routes` and `meta.auth` blocks into an OpenAPI 3.1 spec plus a Swagger UI page, from the same parsed output the backends use. Never throws, returns `{ok, reason}`. | Read header |
-| 8 | Validation rules already exist in seven languages with 177 shared test vectors (`engine/backend/conformance/validation-vectors.json`). Handler-body APIs are per language by design. | Read `BACKEND_PARITY_CHECKLIST.md` |
+| 8 | Validation rules use a shared cross-backend conformance suite (`engine/backend/conformance/validation-vectors.json`). Handler-body APIs are per language by design. | Read `Documentation/Backend-Feature-Parity.md` |
 | 9 | `engine/game/common/` helpers borrow `js-yaml` from `engine/frontend/nextjs/package.json` through `createRequire`. This breaks when `mizumi deps prune` removes Next's `node_modules`, and would also break a published package. | Read `common/index.js`, `mizumi.js` |
 | 10 | `shared-sync.ts` copies `engine-core` files, `hooks`, `lib`, `stores` into every stack's `arkzen/core/` and never copies the router adapters. Stack folders hold generated files that the watcher rewrites. | Read `shared-sync.ts` |
 | 11 | Toolchains present in the sandbox: node, python3. Not present: php, composer, cargo, go, java, dotnet. Reachable registries from the sandbox: npm, PyPI, crates.io (others are not on its allowlist). | `which`, network config |
@@ -569,7 +569,8 @@ The generator for `pkg:backend` is the least certain part of this plan (section 
 ## 13. What the planning session did and did not read
 
 Read fully: `FUTURE_PLANS.md`, `PLUFF_DSL_CATALOG.md` (149 lines), and, in the earlier extension session, `README.md` and `PLUFF_GUIDELINES_v14.md` Sections 1, 1B, 1C, 1D, 1G, 3, 3D, 4, 19C, 26B, 28B, 30.
-Read in code: `parser.ts` tag validation and `parseTatemono`, `start.js` (header and spawn sections), the `mizumi.js` command list and `cmdPublish`, `export-openapi.js` header, `BACKEND_PARITY_CHECKLIST.md`, `engine/game/common/index.js`, `shared-sync.ts`.
+Read in code: `parser.ts` tag validation and `parseTatemono`, `start.js` (header and spawn sections), the `mizumi.js` command list and `cmdPublish`, `export-openapi.js` header, `engine/game/common/index.js`, `shared-sync.ts`.
+Parity reference: `Documentation/Backend-Feature-Parity.md`.
 Tested: npm packaging with tsdown, installing and importing a packed archive, the installed `react` and `next` packages.
 NOT read: the backend generators, `export.js` beyond the earlier game and desktop sections, guideline Sections 2C to 2F, 1E, 1F and the game appendices, the Tauri Rust code.
 

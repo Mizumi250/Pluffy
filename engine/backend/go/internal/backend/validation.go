@@ -96,6 +96,11 @@ var validationMessages = map[string]string{
 	"url":               "The :attribute field must be a valid URL.",
 	"array":             "The :attribute field must be an array.",
 	"date":              "The :attribute field must be a valid date.",
+	"date_format":       "The :attribute field must match the format :format.",
+	"after":             "The :attribute field must be a date after :date.",
+	"after_or_equal":    "The :attribute field must be a date after or equal to :date.",
+	"before":            "The :attribute field must be a date before :date.",
+	"before_or_equal":   "The :attribute field must be a date before or equal to :date.",
 	"json":              "The :attribute field must be a valid JSON string.",
 	"uuid":              "The :attribute field must be a valid UUID.",
 	"alpha":             "The :attribute field must only contain letters.",
@@ -114,6 +119,7 @@ var validationMessages = map[string]string{
 	"declined":          "The :attribute field must be declined.",
 	"filled":            "The :attribute field must have a value.",
 	"digits":            "The :attribute field must be :digits digits.",
+	"digits_between":    "The :attribute field must be between :min and :max digits.",
 	"ip":                "The :attribute field must be a valid IP address.",
 	"ipv4":              "The :attribute field must be a valid IPv4 address.",
 	"ipv6":              "The :attribute field must be a valid IPv6 address.",
@@ -136,14 +142,15 @@ var rulesWithoutChecks = map[string]bool{
 }
 
 var (
-	emailPattern = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
-	uuidPattern  = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	alphaPattern = regexp.MustCompile(`^[A-Za-z]+$`)
-	alnumPattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
-	dashPattern  = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	intPattern   = regexp.MustCompile(`^-?\d+$`)
-	regexLiteral = regexp.MustCompile(`(?s)^/(.*)/([a-z]*)$`)
-	dateLayouts  = []string{time.RFC3339, time.RFC3339Nano, "2006-01-02", "2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02 15:04", "01/02/2006", "January 2, 2006"}
+	emailPattern  = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+	uuidPattern   = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	alphaPattern  = regexp.MustCompile(`^[A-Za-z]+$`)
+	alnumPattern  = regexp.MustCompile(`^[A-Za-z0-9]+$`)
+	dashPattern   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	intPattern    = regexp.MustCompile(`^-?\d+$`)
+	digitsPattern = regexp.MustCompile(`^[0-9]+$`)
+	regexLiteral  = regexp.MustCompile(`(?s)^/(.*)/([a-z]*)$`)
+	dateLayouts   = []string{time.RFC3339, time.RFC3339Nano, "2006-01-02", "2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02 15:04", "01/02/2006", "January 2, 2006"}
 )
 
 type parsedRule struct {
@@ -402,13 +409,56 @@ func parseRegexLiteral(params []string) (*regexp.Regexp, bool) {
 }
 
 func parseDate(text string) bool {
+	_, ok := parseDateTime(text)
+	return ok
+}
+
+func parseDateTime(text string) (time.Time, bool) {
 	text = strings.TrimSpace(text)
 	for _, layout := range dateLayouts {
-		if _, err := time.Parse(layout, text); err == nil {
-			return true
+		if parsed, err := time.Parse(layout, text); err == nil {
+			return parsed.UTC(), true
 		}
 	}
-	return false
+	return time.Time{}, false
+}
+
+func phpDateLayout(format string) (string, bool) {
+	tokens := map[rune]string{
+		'Y': "2006", 'y': "06", 'm': "01", 'n': "1", 'd': "02", 'j': "2",
+		'H': "15", 'G': "15", 'i': "04", 's': "05",
+	}
+	var layout strings.Builder
+	runes := []rune(format)
+	for index := 0; index < len(runes); index++ {
+		char := runes[index]
+		if char == '\\' {
+			index++
+			if index == len(runes) {
+				return "", false
+			}
+			layout.WriteRune(runes[index])
+			continue
+		}
+		if token, ok := tokens[char]; ok {
+			layout.WriteString(token)
+			continue
+		}
+		if char >= 'A' && char <= 'Z' || char >= 'a' && char <= 'z' {
+			return "", false
+		}
+		layout.WriteRune(char)
+	}
+	return layout.String(), true
+}
+
+func parseDateFormat(value, format string) bool {
+	layout, ok := phpDateLayout(format)
+	if !ok {
+		return false
+	}
+	parsed, err := time.Parse(layout, value)
+	return err == nil && parsed.Format(layout) == value
 }
 
 // checkRule returns a failure message, or "" when the value passes.
@@ -518,6 +568,12 @@ func checkRule(rule parsedRule, value any, key string, data map[string]any, nume
 			return ""
 		}
 		return fail()
+	case "date_format":
+		if len(params) == 1 && parseDateFormat(text, params[0]) {
+			return ""
+		}
+		format := param(0)
+		return strings.Replace(fail(), ":format", format, 1)
 	case "json":
 		if json.Valid([]byte(text)) {
 			return ""
@@ -609,6 +665,15 @@ func checkRule(rule parsedRule, value any, key string, data map[string]any, nume
 			return ""
 		}
 		return strings.Replace(fail(), ":digits", param(0), 1)
+	case "digits_between":
+		minimum, minErr := strconv.Atoi(param(0))
+		maximum, maxErr := strconv.Atoi(param(1))
+		if len(params) == 2 && minErr == nil && maxErr == nil && minimum >= 0 && minimum <= maximum &&
+			digitsPattern.MatchString(text) && len(text) >= minimum && len(text) <= maximum {
+			return ""
+		}
+		message := strings.Replace(fail(), ":min", param(0), 1)
+		return strings.Replace(message, ":max", param(1), 1)
 	case "min", "max", "size", "between":
 		limit, err := strconv.ParseFloat(param(0), 64)
 		if err != nil {
@@ -655,6 +720,31 @@ func checkRule(rule parsedRule, value any, key string, data map[string]any, nume
 		}
 		words := map[string]string{"gt": "greater than", "gte": "greater than or equal to", "lt": "less than", "lte": "less than or equal to"}
 		return fmt.Sprintf("The %s field must be %s %s.", attributeName(key), words[rule.name], param(0))
+	case "after", "after_or_equal", "before", "before_or_equal":
+		parameter := param(0)
+		referenceText := parameter
+		if referenced, found := lookupPath(data, parameter); found {
+			referenceText = fmt.Sprint(referenced)
+		}
+		current, currentOK := parseDateTime(text)
+		reference, referenceOK := parseDateTime(referenceText)
+		ok := false
+		if currentOK && referenceOK {
+			switch rule.name {
+			case "after":
+				ok = current.After(reference)
+			case "after_or_equal":
+				ok = !current.Before(reference)
+			case "before":
+				ok = current.Before(reference)
+			case "before_or_equal":
+				ok = !current.After(reference)
+			}
+		}
+		if ok {
+			return ""
+		}
+		return strings.Replace(fail(), ":date", parameter, 1)
 	case "in", "not_in":
 		listed := false
 		for _, option := range params {

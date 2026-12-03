@@ -1303,18 +1303,12 @@ public sealed class BackendEngine
                 var message = feature switch
                 {
                     "events" => "ASP.NET queues event listeners in-process; queued work is not durable across restarts.",
-                    "jobs" => "ASP.NET persists jobs and failed jobs; queue isolation is not implemented.",
+                    "jobs" => "ASP.NET persists jobs and failed jobs; workers poll only queues listed in QUEUE_NAMES (default,heavy).",
                     "consoles" => "ASP.NET runs console bodies on a cron `schedule:` in-process (once a minute); runs are not durable across restarts.",
                     _ => $"ASP.NET does not yet execute the {feature} DSL sections."
                 };
                 warnings.Add(message);
             }
-        }
-        foreach (var api in (payload["apis"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
-        {
-            var model = StringValue(api["model"]) ?? "API";
-            if (api["factory"]?.GetValue<bool>() == true)
-                warnings.Add($"ASP.NET factory generation is not implemented for {model}.");
         }
         foreach (var group in (payload["customRoutes"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
         {
@@ -1842,16 +1836,29 @@ public sealed class BackendEngine
         await EnsureQueueTablesAsync(connection, slug, cancellationToken);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var staleBefore = now - (long)TimeSpan.FromMinutes(5).TotalSeconds;
+        var queues = ConfiguredQueueNames();
+        var queueParameters = new Dictionary<string, object?>
+        {
+            ["@stale"] = staleBefore,
+            ["@now"] = now
+        };
+        var queuePlaceholders = queues.Select((queue, index) =>
+        {
+            var parameter = $"@queue{index}";
+            queueParameters[parameter] = queue;
+            return parameter;
+        });
         var rows = await ScriptDatabase.QueryAsync(
             connection,
-            """
+            $"""
             SELECT "id", "queue", "payload", "attempts" FROM "jobs"
-            WHERE ("reserved_at" IS NULL OR "reserved_at" < @stale)
+            WHERE "queue" IN ({string.Join(", ", queuePlaceholders)})
+              AND ("reserved_at" IS NULL OR "reserved_at" < @stale)
               AND "available_at" <= @now
             ORDER BY "id"
             LIMIT 1
             """,
-            new Dictionary<string, object?> { ["@stale"] = staleBefore, ["@now"] = now },
+            queueParameters,
             cancellationToken);
 
         foreach (var row in rows)
@@ -1863,7 +1870,7 @@ public sealed class BackendEngine
             var attempts = int.TryParse(StringValue(row["attempts"]), out var recordedAttempts)
                 ? Math.Max(0, recordedAttempts)
                 : 0;
-            if (await ClaimQueuedJobAsync(connection, id, now, staleBefore, cancellationToken) == 0) continue;
+            if (await ClaimQueuedJobAsync(connection, id, queue, now, staleBefore, cancellationToken) == 0) continue;
 
             JsonObject? payload;
             try
@@ -2018,6 +2025,7 @@ public sealed class BackendEngine
     private async Task<int> ClaimQueuedJobAsync(
         DbConnection connection,
         long id,
+        string queue,
         long now,
         long staleBefore,
         CancellationToken cancellationToken) =>
@@ -2026,11 +2034,21 @@ public sealed class BackendEngine
             """
             UPDATE "jobs"
             SET "reserved_at" = @now
-            WHERE "id" = @id AND "available_at" <= @now
+            WHERE "id" = @id AND "queue" = @queue AND "available_at" <= @now
               AND ("reserved_at" IS NULL OR "reserved_at" < @stale)
             """,
-            new Dictionary<string, object?> { ["@now"] = now, ["@id"] = id, ["@stale"] = staleBefore },
+            new Dictionary<string, object?> { ["@now"] = now, ["@id"] = id, ["@queue"] = queue, ["@stale"] = staleBefore },
             cancellationToken);
+
+    private static string[] ConfiguredQueueNames()
+    {
+        var configured = Environment.GetEnvironmentVariable("QUEUE_NAMES");
+        if (string.IsNullOrWhiteSpace(configured)) configured = "default,heavy";
+        var queues = configured.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return queues.Length == 0 ? ["default", "heavy"] : queues;
+    }
 
     private async Task ScheduleQueuedJobRetryAsync(
         string slug,

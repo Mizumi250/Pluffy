@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Pluff.AspNet.Engine;
 using Pluff.AspNet.Runtime;
 
 Assert(BroadcastSse.Cursor("42", "8") == 42, "Last-Event-ID takes precedence");
@@ -94,6 +95,50 @@ finally
     {
         Environment.SetEnvironmentVariable("ARKZEN_DB_DRIVER", previousDbDriver);
     }
+}
+
+var previousDirectory = Environment.CurrentDirectory;
+var factoryRoot = Path.Combine(Path.GetTempPath(), $"pluff-factory-contract-{Guid.NewGuid():N}");
+Directory.CreateDirectory(factoryRoot);
+try
+{
+    Environment.CurrentDirectory = factoryRoot;
+    var engine = new BackendEngine(new BackgroundTaskQueue());
+    var factoryPayload = JsonNode.Parse(
+        """
+        {
+          "name": "factory-contract",
+          "databases": [{
+            "table": "users",
+            "columns": {
+              "id": { "type": "integer", "primary": true },
+              "name": { "type": "string", "nullable": false },
+              "email": { "type": "string" },
+              "active": { "type": "boolean" },
+              "created_at": { "type": "timestamp" }
+            }
+          }],
+          "apis": [{
+            "model": "User",
+            "controller": "UserController",
+            "factory": true
+          }]
+        }
+        """)!.AsObject();
+    var build = await engine.BuildAsync(factoryPayload, CancellationToken.None);
+    Assert(build.Status == 200, $"factory-enabled module compiles: {build.Body["message"]}");
+    var factoryFile = Directory.GetFiles(Path.Combine(factoryRoot, "generated"), "UserFactory.cs", SearchOption.AllDirectories)
+        .Single();
+    var factorySource = await File.ReadAllTextAsync(factoryFile);
+    Assert(factorySource.Contains("CreateManyAsync"), "factory source supports batches");
+    Assert(factorySource.Contains("email"), "factory source includes schema columns");
+    Assert(!factorySource.Contains("ASP.NET factory generation is not implemented"), "factory warning is removed");
+    await engine.RemoveAsync(new JsonObject { ["name"] = "factory-contract" }, CancellationToken.None);
+}
+finally
+{
+    Environment.CurrentDirectory = previousDirectory;
+    if (Directory.Exists(factoryRoot)) Directory.Delete(factoryRoot, recursive: true);
 }
 
 static void Assert(bool condition, string label)

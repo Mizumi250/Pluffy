@@ -71,6 +71,40 @@ def find_database_for_model(dbs: list[Any], model: str) -> Any | None:
     return dbs[0] if dbs else None
 
 
+def factory_value(column: str, config: Any) -> str:
+    kind = str((config or {}).get("type") or "string").lower()
+    name = column.lower()
+    if "email" in name:
+        return 'f"user{index + 1}@example.test"'
+    if "phone" in name:
+        return 'f"+1000000{index + 1:04d}"'
+    if "address" in name:
+        return 'f"{index + 1} Example Street"'
+    if "slug" in name:
+        return 'f"example-{index + 1}"'
+    if "url" in name or "image" in name:
+        return 'f"https://example.test/{index + 1}"'
+    if "name" in name or "title" in name or "description" in name or "content" in name:
+        return 'f"Example {index + 1}"'
+    if "status" in name:
+        return '"active"'
+    if "role" in name:
+        return '"user"'
+    if kind in ("integer", "biginteger", "foreignid"):
+        return "index + 1"
+    if kind in ("float", "decimal"):
+        return "float(index + 1) + 0.25"
+    if kind == "boolean":
+        return "index % 2 == 0"
+    if kind == "json":
+        return "[]"
+    if kind == "date":
+        return 'f"2020-01-{(index % 28) + 1:02d}"'
+    if kind in ("datetime", "timestamp"):
+        return 'f"2020-01-{(index % 28) + 1:02d}T12:00:00"'
+    return f'f"{column} {{index + 1}}"'
+
+
 def method_body(body: str, name: str, params: str = "self") -> str:
     """A DSL job/console body may be the whole `handle()` method or just its statements."""
     b = body.strip()
@@ -135,6 +169,57 @@ def generate(p: Any) -> Any:
     all_models = ([("User")] if has_auth else []) + list(model_names.values())
     model_imports = f"from .models import {', '.join(all_models)}\n" if all_models else ""
     common = IMPORTS + model_imports
+
+    factory_models: dict[str, Any] = {}
+    for api in apis:
+        if api.get("factory") is True:
+            db = find_database_for_model(dbs, api["model"])
+            if db:
+                factory_models.setdefault(api["model"], db)
+    if factory_models:
+        factory_imports = ", ".join(factory_models)
+        factory_source = (
+            f"# ARKZEN GENERATED FACTORIES: {slug}. Do not edit.\n"
+            f"from .models import {factory_imports}\n\n"
+            "class _Factory:\n"
+            "    def __init__(self, model_type, definition, state=None):\n"
+            "        self.model_type = model_type\n"
+            "        self.definition = definition\n"
+            "        self._state = dict(state or {})\n\n"
+            "    def state(self, values):\n"
+            "        return self.__class__({**self._state, **values})\n\n"
+            "    def make(self, overrides=None, index=0):\n"
+            "        values = self.definition(index)\n"
+            "        values.update(self._state)\n"
+            "        values.update(overrides or {})\n"
+            "        return self.model_type(values)\n\n"
+            "    async def create(self, overrides=None, index=0):\n"
+            "        return await self.make(overrides, index).save()\n\n"
+            "    async def create_many(self, amount, overrides=None):\n"
+            "        return [await self.create(overrides, index) for index in range(amount)]\n\n"
+            "    async def count(self, amount, overrides=None):\n"
+            "        return await self.create_many(amount, overrides)\n\n"
+        )
+        for model, db in factory_models.items():
+            factory_name = class_name_for(model, "Factory")
+            columns = db.get("columns") or {}
+            eligible = {
+                name: config for name, config in columns.items()
+                if not config.get("primary") and name not in ("created_at", "updated_at", "deleted_at")
+            }
+            factory_source += f"\ndef _{snake(model)}_definition(index):\n    return {{\n"
+            for name, config in eligible.items():
+                factory_source += f"        {q(name)}: {factory_value(name, config)},\n"
+            factory_source += "    }\n\n"
+            factory_source += (
+                f"class {factory_name}(_Factory):\n"
+                f"    def __init__(self, state=None):\n"
+                f"        super().__init__({model}, _{snake(model)}_definition, state)\n"
+            )
+        factory_source += "\nfactories = {" + ", ".join(
+            f"{q(model)}: {class_name_for(model, 'Factory')}()" for model in factory_models
+        ) + "}\n"
+        files["factories.py"] = factory_source
 
     # ── middleware ──
     mw_snippets: Any = p.get("middlewareSnippets") or {}
@@ -551,10 +636,12 @@ def generate(p: Any) -> Any:
     files["__init__.py"] = (
         f"# ARKZEN GENERATED MODULE ENTRY: {slug}\nfrom .routes import build_router\n"
         + imp(job_classes, "jobs") + imp(event_classes + listener_classes, "events") + imp(cmd_classes, "commands")
+        + imp(["factories"] if factory_models else [], "factories")
         + f"\nname = {q(slug)}\nrouter = build_router()\n"
         f"jobs = {{{', '.join(f'{q(c)}: {c}' for c in job_classes)}}}\n"
         f"listeners = {{{', '.join(f'{q(c)}: {c}' for c in listener_classes)}}}\n"
         f"events = {{{', '.join(f'{q(c)}: {c}' for c in event_classes)}}}\n"
+        f"factories = {'factories' if factory_models else '{}'}\n"
         f"listener_map = {listener_map!r}\ncommands = [{', '.join(cmd_classes)}]\n")
 
     return {"files": files,

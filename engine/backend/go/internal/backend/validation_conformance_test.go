@@ -9,7 +9,7 @@ import (
 // TestValidationConformanceVectors runs the shared Laravel/Express-derived vectors
 // (engine/backend/conformance/validation-vectors.json) against the Go validator.
 func TestValidationConformanceVectors(t *testing.T) {
-	raw, err := os.ReadFile("testdata/validation-vectors.json")
+	raw, err := os.ReadFile("../../../conformance/validation-vectors.json")
 	if err != nil {
 		t.Fatal(err)
 	}

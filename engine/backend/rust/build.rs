@@ -51,7 +51,8 @@ fn main() {
                 .expect("read generated Rust module while building registry");
             let has_middleware = source.contains("pub async fn middleware(");
             let has_policy = source.contains("pub fn policy(");
-            modules.push((name, identifier, has_middleware, has_policy));
+            let has_factory = source.contains("pub fn make_factory(");
+            modules.push((name, identifier, has_middleware, has_policy, has_factory));
             println!("cargo:rerun-if-changed={}", path.display());
         }
     }
@@ -59,7 +60,7 @@ fn main() {
         "\npub fn dispatch(slug: &str, handler: &str, request: crate::generated_runtime::RequestContext, database: crate::generated_runtime::Database, response: crate::generated_runtime::ResponseContext) -> Option<Result<crate::generated_runtime::HandlerResponse, crate::generated_runtime::HandlerError>> {\n\
              match slug {\n",
     );
-    for (name, identifier, _, _) in &modules {
+    for (name, identifier, _, _, _) in &modules {
         registry.push_str(&format!(
             "        {name:?} => Some({identifier}::dispatch(handler, request, database, response)),\n"
         ));
@@ -69,7 +70,7 @@ fn main() {
         "\npub async fn middleware(slug: &str, name: &str, request: &crate::generated_runtime::RequestContext, response: &crate::generated_runtime::ResponseContext) -> Option<Result<crate::generated_runtime::HandlerResponse, crate::generated_runtime::HandlerError>> {\n\
              match slug {\n",
     );
-    for (module, identifier, has_middleware, _) in &modules {
+    for (module, identifier, has_middleware, _, _) in &modules {
         let call = if *has_middleware {
             format!("{identifier}::middleware(name, request, response).await")
         } else {
@@ -84,7 +85,7 @@ fn main() {
         "\npub fn policy(slug: &str, name: &str, user: Option<&crate::generated_runtime::User>, item: &serde_json::Value) -> Option<bool> {\n\
              match slug {\n",
     );
-    for (module, identifier, _, has_policy) in &modules {
+    for (module, identifier, _, has_policy, _) in &modules {
         let call = if *has_policy {
             format!("{identifier}::policy(name, user, item)")
         } else {
@@ -93,6 +94,54 @@ fn main() {
         registry.push_str(&format!(
             "        {module:?} => {call},\n"
         ));
+    }
+    registry.push_str("        _ => None,\n    }\n}\n");
+    registry.push_str(
+        "\npub fn make_factory(slug: &str, model: &str, index: usize, state: &serde_json::Value, overrides: &serde_json::Value) -> Option<serde_json::Value> {\n\
+             match slug {\n",
+    );
+    for (module, identifier, _, _, has_factory) in &modules {
+        if *has_factory {
+            registry.push_str(&format!(
+                "        {module:?} => {identifier}::make_factory(model, index, state, overrides),\n"
+            ));
+        }
+    }
+    registry.push_str("        _ => None,\n    }\n}\n");
+    registry.push_str(
+        "\npub fn make_many_factory(slug: &str, model: &str, count: usize, state: &serde_json::Value, overrides: &serde_json::Value) -> Option<Vec<serde_json::Value>> {\n\
+             match slug {\n",
+    );
+    for (module, identifier, _, _, has_factory) in &modules {
+        if *has_factory {
+            registry.push_str(&format!(
+                "        {module:?} => {identifier}::make_many_factory(model, count, state, overrides),\n"
+            ));
+        }
+    }
+    registry.push_str("        _ => None,\n    }\n}\n");
+    registry.push_str(
+        "\npub fn create_factory(slug: &str, database: &crate::generated_runtime::Database, model: &str, index: usize, state: &serde_json::Value, overrides: &serde_json::Value) -> Option<Result<Option<serde_json::Value>, crate::generated_runtime::HandlerError>> {\n\
+             match slug {\n",
+    );
+    for (module, identifier, _, _, has_factory) in &modules {
+        if *has_factory {
+            registry.push_str(&format!(
+                "        {module:?} => Some({identifier}::create_factory(database, model, index, state, overrides)),\n"
+            ));
+        }
+    }
+    registry.push_str("        _ => None,\n    }\n}\n");
+    registry.push_str(
+        "\npub fn create_many_factory(slug: &str, database: &crate::generated_runtime::Database, model: &str, count: usize, state: &serde_json::Value, overrides: &serde_json::Value) -> Option<Result<Option<Vec<serde_json::Value>>, crate::generated_runtime::HandlerError>> {\n\
+             match slug {\n",
+    );
+    for (module, identifier, _, _, has_factory) in &modules {
+        if *has_factory {
+            registry.push_str(&format!(
+                "        {module:?} => Some({identifier}::create_many_factory(database, model, count, state, overrides)),\n"
+            ));
+        }
     }
     registry.push_str("        _ => None,\n    }\n}\n");
     fs::write(output, registry).expect("write generated Rust module registry");

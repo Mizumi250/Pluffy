@@ -1,7 +1,7 @@
 /* @arkzen:meta
 name: broadcast-test
 version: 2.0.0
-description: Tests all three Laravel Reverb channel types end-to-end. Public channel (no auth), private channel (user-scoped), and presence channel (member roster). Each panel is independently testable.
+description: Tests all three realtime channel types end-to-end. Public channel (no auth), private channel (user-scoped), and presence channel (member roster). Each panel is independently testable.
 auth: true
 */
 
@@ -572,9 +572,9 @@ const DashboardPage = () => {
         <div className="text-xs text-neutral-400 bg-neutral-50 rounded-xl p-4 space-y-1">
           <p><strong>How each type works:</strong></p>
           <p><strong>Public</strong> — open channel, any WebSocket client subscribes freely, no auth handshake.</p>
-          <p><strong>Private</strong> — channel name is scoped to your user ID. Reverb verifies ownership via HMAC before subscribing.</p>
-          <p><strong>Presence</strong> — like private but Reverb also tracks a live member roster, firing member_added / member_removed events.</p>
-          <p className="pt-1 text-neutral-300">Run <code>php artisan reverb:start</code> + <code>php artisan queue:work</code> for full functionality.</p>
+          <p><strong>Private</strong> — channel name is scoped to your user ID. The backend verifies ownership before subscribing.</p>
+          <p><strong>Presence</strong> — like private but also tracks a live member roster, firing member_added / member_removed events.</p>
+          <p className="pt-1 text-neutral-300">Make sure the selected backend's realtime service is running. Queued work also requires its queue worker.</p>
         </div>
 
       </div>
@@ -1113,8 +1113,8 @@ const DashboardScreen = () => {
             <Text className="font-semibold">Private</Text> — scoped to your user ID, HMAC-verified.{'\n'}
             <Text className="font-semibold">Presence</Text> — like private + live member roster.
           </Text>
-          <Text className="text-xs text-neutral-400 font-mono mt-2">
-            php artisan reverb:start{'\n'}php artisan queue:work
+          <Text className="text-xs text-neutral-400 mt-2">
+            Start the selected backend's realtime service. Queued work also requires its queue worker.
           </Text>
         </View>
 

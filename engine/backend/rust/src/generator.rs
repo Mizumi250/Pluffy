@@ -2,6 +2,12 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use std::{collections::BTreeMap, fs, path::Path};
 
+struct FactoryDefinition {
+    model: String,
+    table: String,
+    columns: Vec<(String, String)>,
+}
+
 pub fn write_module(module_dir: &Path, payload: &Value) -> Result<bool, String> {
     let name = payload["name"]
         .as_str()
@@ -40,12 +46,13 @@ pub fn write_module(module_dir: &Path, payload: &Value) -> Result<bool, String> 
     handlers.extend(event_listener_handlers(payload)?);
     let middleware = custom_body_snippets(payload, "middlewareSnippets", "middleware")?;
     let policies = custom_body_snippets(payload, "policySnippets", "policy")?;
+    let factories = factory_definitions(payload);
 
     let prelude = payload["rustPrelude"]
         .as_str()
         .filter(|source| !only_comments_or_whitespace(source));
     let path = generated_dir.join(format!("{name}.rs"));
-    if handlers.is_empty() && middleware.is_empty() && policies.is_empty() && prelude.is_none() {
+    if handlers.is_empty() && middleware.is_empty() && policies.is_empty() && factories.is_empty() && prelude.is_none() {
         match fs::remove_file(&path) {
             Ok(()) => return Ok(true),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
@@ -106,12 +113,144 @@ pub fn write_module(module_dir: &Path, payload: &Value) -> Result<bool, String> 
             "\nfn policy_{name}(user: Option<&User>, item: &Value) -> bool {{\n{body}\n}}\n"
         ));
     }
+    if !factories.is_empty() {
+        source.push_str(&factory_source(&factories));
+    }
     if fs::read_to_string(&path).is_ok_and(|existing| existing == source) {
         return Ok(false);
     }
     fs::write(&path, source)
         .map_err(|error| format!("Could not write generated Rust handlers for {name}: {error}"))?;
     Ok(true)
+}
+
+fn factory_definitions(payload: &Value) -> Vec<FactoryDefinition> {
+    let mut definitions = Vec::new();
+    for api in payload["apis"].as_array().into_iter().flatten() {
+        if api["factory"].as_bool() != Some(true) {
+            continue;
+        }
+        let Some(model) = api["model"].as_str() else {
+            continue;
+        };
+        if definitions.iter().any(|definition: &FactoryDefinition| definition.model == model) {
+            continue;
+        }
+        let Some(table) = crate::database::table_for_model(payload, api) else {
+            continue;
+        };
+        let Some(database) = payload["databases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|database| database["table"].as_str() == Some(table))
+        else {
+            continue;
+        };
+        let columns = database["columns"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, config)| {
+                if config["primary"].as_bool() == Some(true)
+                    || matches!(name.as_str(), "created_at" | "updated_at" | "deleted_at")
+                {
+                    return None;
+                }
+                Some((
+                    name.clone(),
+                    config["type"].as_str().unwrap_or("string").to_owned(),
+                ))
+            })
+            .collect();
+        definitions.push(FactoryDefinition {
+            model: model.to_owned(),
+            table: table.to_owned(),
+            columns,
+        });
+    }
+    definitions
+}
+
+fn factory_source(factories: &[FactoryDefinition]) -> String {
+    let mut source = String::from(
+        "\npub fn make_factory(model: &str, index: usize, state: &Value, overrides: &Value) -> Option<Value> {\n\
+             let mut values = match model {\n",
+    );
+    for factory in factories {
+        source.push_str(&format!("        {:?} => {{\n            let mut values = Map::new();\n", factory.model));
+        for (column, kind) in &factory.columns {
+            source.push_str(&format!(
+                "            values.insert({column:?}.to_owned(), {});\n",
+                rust_factory_value(column, kind)
+            ));
+        }
+        source.push_str("            values\n        },\n");
+    }
+    source.push_str("        _ => return None,\n    };\n");
+    source.push_str(
+        "    if let Some(state) = state.as_object() { values.extend(state.clone()); }\n\
+         if let Some(overrides) = overrides.as_object() { values.extend(overrides.clone()); }\n\
+         Some(Value::Object(values))\n}\n",
+    );
+    source.push_str(
+        "\npub fn make_many_factory(model: &str, count: usize, state: &Value, overrides: &Value) -> Option<Vec<Value>> {\n\
+             (0..count).map(|index| make_factory(model, index, state, overrides)).collect()\n}\n",
+    );
+    source.push_str(
+        "\npub fn create_factory(database: &Database, model: &str, index: usize, state: &Value, overrides: &Value) -> Result<Option<Value>, HandlerError> {\n\
+             let Some(values) = make_factory(model, index, state, overrides) else { return Ok(None); };\n\
+             let table = match model {\n",
+    );
+    for factory in factories {
+        source.push_str(&format!("        {:?} => {:?},\n", factory.model, factory.table));
+    }
+    source.push_str("        _ => return Ok(None),\n    };\n    database.insert(table, values).map(Some)\n}\n");
+    source.push_str(
+        "\npub fn create_many_factory(database: &Database, model: &str, count: usize, state: &Value, overrides: &Value) -> Result<Option<Vec<Value>>, HandlerError> {\n\
+             if make_factory(model, 0, state, overrides).is_none() { return Ok(None); }\n\
+             let mut rows = Vec::with_capacity(count);\n\
+             for index in 0..count { if let Some(row) = create_factory(database, model, index, state, overrides)? { rows.push(row); } }\n\
+             Ok(Some(rows))\n}\n",
+    );
+    source
+}
+
+fn rust_factory_value(column: &str, kind: &str) -> String {
+    let name = column.to_ascii_lowercase();
+    if name.contains("email") {
+        return "json!(format!(\"user{}@example.test\", index + 1))".to_owned();
+    }
+    if name.contains("phone") {
+        return "json!(format!(\"+1000000{:04}\", index + 1))".to_owned();
+    }
+    if name.contains("address") {
+        return "json!(format!(\"{} Example Street\", index + 1))".to_owned();
+    }
+    if name.contains("slug") {
+        return "json!(format!(\"example-{}\", index + 1))".to_owned();
+    }
+    if name.contains("url") || name.contains("image") {
+        return "json!(format!(\"https://example.test/{}\", index + 1))".to_owned();
+    }
+    if name.contains("name") || name.contains("title") || name.contains("description") || name.contains("content") {
+        return "json!(format!(\"Example {}\", index + 1))".to_owned();
+    }
+    if name.contains("status") {
+        return "json!(\"active\")".to_owned();
+    }
+    if name.contains("role") {
+        return "json!(\"user\")".to_owned();
+    }
+    match kind.to_ascii_lowercase().as_str() {
+        "integer" | "biginteger" | "foreignid" => "json!(index as i64 + 1)".to_owned(),
+        "float" | "decimal" => "json!(index as f64 + 1.25)".to_owned(),
+        "boolean" => "json!(index % 2 == 0)".to_owned(),
+        "json" => "json!([])".to_owned(),
+        "date" => "json!(format!(\"2020-01-{:02}\", (index % 28) + 1))".to_owned(),
+        "datetime" | "timestamp" => "json!(format!(\"2020-01-{:02}T12:00:00\", (index % 28) + 1))".to_owned(),
+        _ => format!("json!(format!({:?}, index + 1))", format!("{column} {{}}")),
+    }
 }
 
 pub fn validate_payload_sources(payload: &Value) -> Result<(), String> {
@@ -349,6 +488,37 @@ mod tests {
     use super::*;
     use base64::Engine as _;
     use serde_json::json;
+
+    #[test]
+    fn generates_schema_backed_factories_when_enabled() {
+        let directory = tempfile::tempdir().unwrap();
+        let payload = json!({
+            "name": "sample",
+            "databases": [{
+                "table": "users",
+                "columns": {
+                    "id": {"type": "integer", "primary": true},
+                    "name": {"type": "string"},
+                    "email": {"type": "string"},
+                    "active": {"type": "boolean"},
+                    "created_at": {"type": "timestamp"}
+                }
+            }],
+            "apis": [{
+                "model": "User",
+                "table": "users",
+                "factory": true
+            }]
+        });
+
+        assert!(write_module(directory.path(), &payload).unwrap());
+        let source = fs::read_to_string(directory.path().join("generated/sample.rs")).unwrap();
+        assert!(source.contains("pub fn make_factory"));
+        assert!(source.contains("pub fn create_many_factory"));
+        assert!(source.contains("values.insert(\"email\".to_owned(), json!(format!(\"user{}@example.test\", index + 1)))"));
+        assert!(!source.contains("values.insert(\"id\""));
+        assert!(!source.contains("values.insert(\"created_at\""));
+    }
 
     #[test]
     fn generates_endpoint_and_custom_route_source_from_rs_bodies() {

@@ -91,29 +91,6 @@ pub fn dispatch(
             json!({"message": format!("Unable to enqueue job: {error}")}),
         );
     }
-    let job_id = database.last_insert_rowid();
-
-    let database_dir = database_dir.to_path_buf();
-    let slug = slug.to_owned();
-    let name = definition.name;
-    let queue = definition.queue;
-    let tries = definition.tries;
-    let executable = definition.executable;
-    let data = payload["data"].clone();
-    tokio::spawn(async move {
-        run_job(
-            database_dir,
-            slug,
-            job_id,
-            name,
-            queue,
-            encoded_payload,
-            tries,
-            executable,
-            data,
-        )
-        .await;
-    });
     (StatusCode::ACCEPTED, json!({"message": "Job dispatched"}))
 }
 
@@ -121,55 +98,80 @@ pub async fn recover_pending_jobs(module: &Value, slug: &str, database_dir: &Pat
     let module = module.clone();
     let slug = slug.to_owned();
     let database_dir = database_dir.to_path_buf();
-    let load_dir = database_dir.clone();
-    let load_slug = slug.clone();
-    let rows = match tokio::task::spawn_blocking(move || {
-        load_pending_jobs(&module, &load_slug, &load_dir)
-    })
-    .await
-    {
-        Ok(Ok(rows)) => rows,
-        Ok(Err(error)) => {
-            tracing::error!("Could not recover queued jobs for {slug}: {error}");
-            return;
+    tokio::spawn(async move {
+        loop {
+            let load_module = module.clone();
+            let load_slug = slug.clone();
+            let load_dir = database_dir.clone();
+            let queues = configured_queue_names();
+            match tokio::task::spawn_blocking(move || {
+                load_pending_jobs(&load_module, &load_slug, &load_dir, &queues)
+            })
+            .await
+            {
+                Ok(Ok(rows)) => {
+                    for job in rows {
+                        tracing::info!(
+                            "Running Rust job {}:{} on queue {}",
+                            slug,
+                            job.name,
+                            job.queue
+                        );
+                        tokio::spawn(run_job(
+                            database_dir.clone(),
+                            slug.clone(),
+                            job.id,
+                            job.name,
+                            job.queue,
+                            job.payload,
+                            job.tries,
+                            job.executable,
+                            job.data,
+                        ));
+                    }
+                }
+                Ok(Err(error)) => {
+                    tracing::error!("Could not poll queued jobs for {slug}: {error}");
+                }
+                Err(error) => {
+                    tracing::error!("Queued-job worker failed for {slug}: {error}");
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
         }
-        Err(error) => {
-            tracing::error!("Queued-job recovery worker failed for {slug}: {error}");
-            return;
-        }
-    };
-
-    for job in rows {
-        tracing::warn!("Recovering pending Rust job {}:{} after restart", slug, job.name);
-        tokio::spawn(run_job(
-            database_dir.clone(),
-            slug.clone(),
-            job.id,
-            job.name,
-            job.queue,
-            job.payload,
-            job.tries,
-            job.executable,
-            job.data,
-        ));
-    }
+    });
 }
 
 fn load_pending_jobs(
     module: &Value,
     slug: &str,
     database_dir: &Path,
+    queues: &[String],
 ) -> Result<Vec<StoredJob>, String> {
-    if !module["jobs"].as_array().is_some_and(|jobs| !jobs.is_empty()) {
+    if queues.is_empty() || !module["jobs"].as_array().is_some_and(|jobs| !jobs.is_empty()) {
         return Ok(Vec::new());
     }
     let database = Database::open(database_dir, slug).map_err(|error| error.to_string())?;
     ensure_queue_tables(&database)?;
+    let now = unix_timestamp();
+    let stale_before = now - 5 * 60;
+    let queue_placeholders = queues
+        .iter()
+        .enumerate()
+        .map(|(index, _)| format!("?{}", index + 3))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut query_params = vec![json!(now), json!(stale_before)];
+    query_params.extend(queues.iter().map(|queue| json!(queue)));
     let rows = database
         .query_params(
-            r#"SELECT "id", "queue", "payload" FROM "jobs"
-               WHERE "available_at" <= ?1 ORDER BY "id""#,
-            vec![json!(unix_timestamp())],
+            &format!(
+                r#"SELECT "id", "queue", "payload" FROM "jobs"
+                   WHERE "queue" IN ({queue_placeholders}) AND "available_at" <= ?1
+                     AND ("reserved_at" IS NULL OR "reserved_at" < ?2)
+                   ORDER BY "id""#
+            ),
+            query_params,
         )
         .map_err(|error| error.to_string())?;
     let mut jobs = Vec::new();
@@ -182,6 +184,9 @@ fn load_pending_jobs(
             tracing::error!("Skipping queued Rust job {id} with an invalid queue in module {slug}");
             continue;
         };
+        if !queues.iter().any(|configured| configured.as_str() == queue) {
+            continue;
+        }
         let Some(payload) = row["payload"].as_str() else {
             tracing::error!("Skipping queued Rust job {id} with invalid payload in module {slug}");
             continue;
@@ -209,6 +214,17 @@ fn load_pending_jobs(
                 continue;
             }
         };
+        let claimed = database
+            .execute(
+                r#"UPDATE "jobs" SET "reserved_at" = ?1
+                   WHERE "id" = ?2 AND "queue" = ?3 AND "available_at" <= ?1
+                     AND ("reserved_at" IS NULL OR "reserved_at" < ?4)"#,
+                vec![json!(now), json!(id), json!(queue), json!(stale_before)],
+            )
+            .map_err(|error| error.to_string())?;
+        if claimed == 0 {
+            continue;
+        }
         jobs.push(StoredJob {
             id,
             name: name.to_owned(),
@@ -337,6 +353,11 @@ async fn run_job(
     executable: bool,
     data: Value,
 ) {
+    let reservation_heartbeat = tokio::spawn(refresh_job_reservation(
+        database_dir.clone(),
+        slug.clone(),
+        job_id,
+    ));
     let outcome = if executable {
         let mut outcome = Err("Job did not run".to_owned());
         for attempt in 1..=tries {
@@ -489,6 +510,47 @@ async fn run_job(
         Ok(Err(error)) => tracing::error!("Job {logged_name} could not be finalized: {error}"),
         Err(error) => tracing::error!("Job {logged_name} worker failed: {error}"),
     }
+    reservation_heartbeat.abort();
+}
+
+async fn refresh_job_reservation(database_dir: std::path::PathBuf, slug: String, job_id: i64) {
+    loop {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let current_database_dir = database_dir.clone();
+        let current_slug = slug.clone();
+        match tokio::task::spawn_blocking(move || {
+            let database = Database::open(&current_database_dir, &current_slug)
+                .map_err(|error| error.to_string())?;
+            database
+                .execute(
+                    r#"UPDATE "jobs" SET "reserved_at" = ?1 WHERE "id" = ?2"#,
+                    vec![json!(unix_timestamp()), json!(job_id)],
+                )
+                .map_err(|error| error.to_string())
+        })
+        .await
+        {
+            Ok(Ok(0)) => return,
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => tracing::error!("Could not refresh Rust job reservation {job_id}: {error}"),
+            Err(error) => tracing::error!("Rust job reservation worker failed for {job_id}: {error}"),
+        }
+    }
+}
+
+fn configured_queue_names() -> Vec<String> {
+    let configured = std::env::var("QUEUE_NAMES").unwrap_or_else(|_| "default,heavy".to_owned());
+    let mut queues: Vec<String> = Vec::new();
+    for queue in configured.split(',').map(str::trim).filter(|queue| !queue.is_empty()) {
+        if !queues.iter().any(|existing| existing.as_str() == queue) {
+            queues.push(queue.to_owned());
+        }
+    }
+    if queues.is_empty() {
+        vec!["default".to_owned(), "heavy".to_owned()]
+    } else {
+        queues
+    }
 }
 
 fn run_generated_job(
@@ -589,6 +651,7 @@ mod tests {
         );
         assert_eq!(status, StatusCode::ACCEPTED);
         assert_eq!(response["message"], "Job dispatched");
+        recover_pending_jobs(&module, "job-test", directory.path()).await;
 
         tokio::time::sleep(Duration::from_millis(2200)).await;
         let database = Database::open(directory.path(), "job-test").unwrap();
@@ -632,6 +695,7 @@ mod tests {
             &json!({"job": "always-fails"}),
         );
         assert_eq!(status, StatusCode::ACCEPTED);
+        recover_pending_jobs(&module, "job-test", directory.path()).await;
 
         tokio::time::sleep(Duration::from_millis(100)).await;
         let database = Database::open(directory.path(), "job-test").unwrap();
@@ -645,5 +709,44 @@ mod tests {
             .unwrap();
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0]["exception"], "This job always fails");
+    }
+
+    #[test]
+    fn pending_jobs_are_claimed_only_by_configured_queues() {
+        let directory = tempdir().unwrap();
+        let module = json!({
+            "jobs": ["process-data:\n  queue: default\n  tries: 1"]
+        });
+        let (status, _) = dispatch(
+            &module,
+            "job-test",
+            directory.path(),
+            &json!({"job": "process-data"}),
+        );
+        assert_eq!(status, StatusCode::ACCEPTED);
+
+        assert!(load_pending_jobs(
+            &module,
+            "job-test",
+            directory.path(),
+            &["heavy".to_owned()]
+        )
+        .unwrap()
+        .is_empty());
+        let database = Database::open(directory.path(), "job-test").unwrap();
+        assert_eq!(
+            database.query(r#"SELECT "reserved_at" FROM "jobs""#).unwrap()[0]["reserved_at"],
+            Value::Null
+        );
+
+        let claimed = load_pending_jobs(
+            &module,
+            "job-test",
+            directory.path(),
+            &["default".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].queue, "default");
     }
 }

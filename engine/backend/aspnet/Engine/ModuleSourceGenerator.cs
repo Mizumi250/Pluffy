@@ -31,6 +31,7 @@ internal static class ModuleSourceGenerator
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var routes = new List<GeneratedApiRoute>();
         var modelNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var factoryModels = new HashSet<string>(StringComparer.Ordinal);
         var controllerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var apis = (module["apis"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToArray();
 
@@ -41,6 +42,8 @@ internal static class ModuleSourceGenerator
             var controller = api["controller"]?.GetValue<string>() ?? $"{model}Controller";
             var modelType = UniqueIdentifier(model, modelNames.Values);
             modelNames[model] = modelType;
+            if (api["factory"]?.GetValue<bool>() == true)
+                factoryModels.Add(modelType);
             var controllerType = UniqueIdentifier(controller, controllerNames);
             controllerNames.Add(controllerType);
             var prefix = api["prefix"]?.GetValue<string>();
@@ -91,6 +94,8 @@ internal static class ModuleSourceGenerator
                 string.Equals(SnakeCase(entry.Key) + "s", table, StringComparison.OrdinalIgnoreCase)).Value;
             model ??= Identifier(Studly(Singularize(table)));
             files[$"Models/{model}.cs"] = GenerateModel(slug, model, database);
+            if (factoryModels.Contains(model))
+                files[$"Factories/{model}Factory.cs"] = GenerateFactory(slug, model, database);
         }
 
         files["Routes.cs"] = GenerateRoutes(slug, routes);
@@ -128,6 +133,115 @@ internal static class ModuleSourceGenerator
         }
         builder.AppendLine("}");
         return builder.ToString();
+    }
+
+    private static string GenerateFactory(string slug, string model, JsonObject database)
+    {
+        var builder = new StringBuilder();
+        var columns = (database["columns"] as JsonObject ?? new JsonObject()).ToArray();
+        var properties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        builder.AppendLine("using System;");
+        builder.AppendLine("using System.Collections.Generic;");
+        builder.AppendLine("using System.Threading.Tasks;");
+        builder.AppendLine($"using Pluff.AspNet.Generated.{Identifier(Studly(slug))}.Models;");
+        builder.AppendLine();
+        builder.AppendLine($"namespace Pluff.AspNet.Generated.{Identifier(Studly(slug))}.Factories;");
+        builder.AppendLine();
+        builder.AppendLine($"public sealed class {model}Factory");
+        builder.AppendLine("{");
+        builder.AppendLine("    private readonly Dictionary<string, object?> _state;");
+        builder.AppendLine("    private int _index;");
+        builder.AppendLine($"    public {model}Factory() : this(new Dictionary<string, object?>()) {{ }}");
+        builder.AppendLine($"    private {model}Factory(Dictionary<string, object?> state) => _state = new(state);");
+        builder.AppendLine($"    public {model}Factory State(IReadOnlyDictionary<string, object?> values)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        var merged = new Dictionary<string, object?>(_state);");
+        builder.AppendLine("        foreach (var (key, value) in values) merged[key] = value;");
+        builder.AppendLine($"        return new {model}Factory(merged);");
+        builder.AppendLine("    }");
+        builder.AppendLine($"    public {model} Make(IReadOnlyDictionary<string, object?>? overrides = null)");
+        builder.AppendLine("    {");
+        builder.AppendLine("        var values = Definition(_index++);");
+        builder.AppendLine("        foreach (var (key, value) in _state) values[key] = value;");
+        builder.AppendLine("        if (overrides is not null) foreach (var (key, value) in overrides) values[key] = value;");
+        builder.AppendLine($"        return new {model}");
+        builder.AppendLine("        {");
+        foreach (var (name, value) in columns)
+        {
+            var column = value as JsonObject;
+            var property = UniqueIdentifier(Studly(name), properties);
+            properties.Add(property);
+            if (column?["primary"]?.GetValue<bool>() == true || name is "created_at" or "updated_at" or "deleted_at") continue;
+            var type = CSharpType(column?["type"]?.GetValue<string>());
+            builder.AppendLine($"            {property} = {FactoryConversion(type, name)},");
+        }
+        builder.AppendLine("        };");
+        builder.AppendLine("    }");
+        builder.AppendLine($"    public async Task<{model}> CreateAsync(Func<{model}, Task<{model}>> persist, IReadOnlyDictionary<string, object?>? overrides = null)");
+        builder.AppendLine("        => await persist(Make(overrides));");
+        builder.AppendLine($"    public async Task<IReadOnlyList<{model}>> CreateManyAsync(int amount, Func<{model}, Task<{model}>> persist, IReadOnlyDictionary<string, object?>? overrides = null)");
+        builder.AppendLine("    {");
+        builder.AppendLine($"        var rows = new List<{model}>();");
+        builder.AppendLine("        for (var i = 0; i < amount; i++) rows.Add(await CreateAsync(persist, overrides));");
+        builder.AppendLine("        return rows;");
+        builder.AppendLine("    }");
+        builder.AppendLine($"    public Task<IReadOnlyList<{model}>> CountAsync(int amount, Func<{model}, Task<{model}>> persist, IReadOnlyDictionary<string, object?>? overrides = null)");
+        builder.AppendLine("        => CreateManyAsync(amount, persist, overrides);");
+        builder.AppendLine($"    private static Dictionary<string, object?> Definition(int index) => new()");
+        builder.AppendLine("    {");
+        foreach (var (name, value) in columns)
+        {
+            var column = value as JsonObject;
+            if (column?["primary"]?.GetValue<bool>() == true || name is "created_at" or "updated_at" or "deleted_at") continue;
+            builder.AppendLine($"        [{Literal(name)}] = {FactoryDefault(name, column)},");
+        }
+        builder.AppendLine("    };");
+        builder.AppendLine("}");
+        return builder.ToString();
+    }
+
+    private static string FactoryDefault(string column, JsonObject? config)
+    {
+        var name = column.ToLowerInvariant();
+        var type = config?["type"]?.GetValue<string>()?.ToLowerInvariant();
+        if (name.Contains("email")) return "string.Concat(\"user\", index + 1, \"@example.test\")";
+        if (name.Contains("phone")) return "string.Concat(\"+1000000\", (index + 1).ToString(\"D4\"))";
+        if (name.Contains("address")) return "string.Concat(index + 1, \" Example Street\")";
+        if (name.Contains("slug")) return "string.Concat(\"example-\", index + 1)";
+        if (name.Contains("url") || name.Contains("image")) return "string.Concat(\"https://example.test/\", index + 1)";
+        if (name.Contains("name") || name.Contains("title") || name.Contains("description") || name.Contains("content"))
+            return "string.Concat(\"Example \", index + 1)";
+        if (name.Contains("status")) return Literal("active");
+        if (name.Contains("role")) return Literal("user");
+        return type switch
+        {
+            "integer" or "biginteger" or "foreignid" => "(long)(index + 1)",
+            "float" => "(double)(index + 1) + 0.25d",
+            "decimal" => "(decimal)(index + 1) + 0.25m",
+            "boolean" => "index % 2 == 0",
+            "date" => "new global::System.DateOnly(2020, 1, (index % 28) + 1)",
+            "datetime" or "timestamp" => "new global::System.DateTime(2020, 1, (index % 28) + 1, 12, 0, 0)",
+            "json" => "System.Text.Json.Nodes.JsonNode.Parse(\"[]\")!",
+            _ => $"string.Concat({Literal(column + " ")}, index + 1)"
+        };
+    }
+
+    private static string FactoryConversion(string type, string column)
+    {
+        var value = $"values[{Literal(column)}]";
+        return type switch
+        {
+            "string" => $"Convert.ToString({value})",
+            "long" => $"Convert.ToInt64({value})",
+            "int" => $"Convert.ToInt32({value})",
+            "bool" => $"Convert.ToBoolean({value})",
+            "double" => $"Convert.ToDouble({value})",
+            "decimal" => $"Convert.ToDecimal({value})",
+            "global::System.DateOnly" => $"(global::System.DateOnly){value}!",
+            "global::System.DateTime" => $"(global::System.DateTime){value}!",
+            "System.Text.Json.Nodes.JsonNode" => $"System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize({value}))!",
+            _ => value
+        };
     }
 
     private static string GenerateController(

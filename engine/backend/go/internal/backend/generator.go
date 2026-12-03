@@ -46,6 +46,9 @@ func generateGoModule(registration Registration) (generatedModule, error) {
 		"models.go": generateModelsSource(packageName, registration.Name, models),
 		"module.go": generateInstallSource(packageName, registration),
 	}
+	if factories := generateFactorySource(packageName, registration, models); factories != "" {
+		files["factories.go"] = factories
+	}
 
 	generatedFiles := make(map[string][]byte, len(files))
 	fileSet := token.NewFileSet()
@@ -119,6 +122,136 @@ func generateModels(registration Registration) []generatedModel {
 		models = append(models, generatedModel{Name: name, Definition: database})
 	}
 	return models
+}
+
+func generateFactorySource(packageName string, registration Registration, models []generatedModel) string {
+	factoryTables := make(map[string]bool)
+	for _, api := range registration.APIs {
+		if api.Factory {
+			factoryTables[api.Table] = true
+		}
+	}
+	var selected []generatedModel
+	for _, model := range models {
+		if factoryTables[model.Definition.Table] {
+			selected = append(selected, model)
+		}
+	}
+	if len(selected) == 0 {
+		return ""
+	}
+
+	var source strings.Builder
+	fmt.Fprintf(&source, "package %s\n\n", packageName)
+	if goFactoriesNeedFmt(selected) {
+		source.WriteString("import \"fmt\"\n\n")
+	}
+	source.WriteString("func factoryGet[T any](values map[string]any, key string, fallback T) T {\n")
+	source.WriteString("\tif value, ok := values[key].(T); ok { return value }\n\treturn fallback\n}\n\n")
+	source.WriteString("func factoryPointer[T any](value T) *T { return &value }\n\n")
+	for _, model := range selected {
+		factoryName := model.Name + "Factory"
+		fmt.Fprintf(&source, "type %s struct { state map[string]any; index int }\n", factoryName)
+		fmt.Fprintf(&source, "func New%s() *%s { return &%s{state: make(map[string]any)} }\n", factoryName, factoryName, factoryName)
+		fmt.Fprintf(&source, "func (factory *%s) State(values map[string]any) *%s {\n", factoryName, factoryName)
+		fmt.Fprintf(&source, "\tmerged := make(map[string]any, len(factory.state) + len(values)); for key, value := range factory.state { merged[key] = value }; for key, value := range values { merged[key] = value }\n")
+		fmt.Fprintf(&source, "\treturn &%s{state: merged, index: factory.index}\n}\n", factoryName)
+		fmt.Fprintf(&source, "func (factory *%s) Make(overrides ...map[string]any) %s {\n", factoryName, model.Name)
+		source.WriteString("\tindex := factory.index; factory.index++\n\tvalues := make(map[string]any)\n")
+		fmt.Fprintf(&source, "\tfor key, value := range factory.state { values[key] = value }\n")
+		source.WriteString("\tif len(overrides) > 0 { for key, value := range overrides[0] { values[key] = value } }\n")
+		fmt.Fprintf(&source, "\treturn %s{\n", model.Name)
+		columns := make([]string, 0, len(model.Definition.Columns))
+		for column := range model.Definition.Columns {
+			columns = append(columns, column)
+		}
+		sort.Strings(columns)
+		fieldNames := make(map[string]int)
+		for _, column := range columns {
+			definition := model.Definition.Columns[column]
+			field := uniqueGoIdentifier(exportedGoIdentifier(column), fieldNames)
+			if definition.Primary || column == "created_at" || column == "updated_at" || column == "deleted_at" {
+				continue
+			}
+			fieldType := goColumnType(definition.Type)
+			fallback := goFactoryDefault(column, definition.Type, "index")
+			if definition.Nullable != nil && *definition.Nullable {
+				fieldType = "*" + fieldType
+				fallback = "factoryPointer(" + fallback + ")"
+			}
+			fmt.Fprintf(&source, "\t\t%s: factoryGet[%s](values, %s, %s),\n",
+				field, fieldType, strconv.Quote(column), fallback)
+		}
+		source.WriteString("\t}\n}\n")
+		fmt.Fprintf(&source, "func (factory *%s) MakeMany(count int, overrides ...map[string]any) []%s {\n", factoryName, model.Name)
+		fmt.Fprintf(&source, "\tif count < 0 { count = 0 }; rows := make([]%s, 0, count); for i := 0; i < count; i++ { rows = append(rows, factory.Make(overrides...)) }; return rows\n}\n", model.Name)
+		fmt.Fprintf(&source, "func (factory *%s) Create(save func(%s) (%s, error), overrides ...map[string]any) (%s, error) {\n", factoryName, model.Name, model.Name, model.Name)
+		source.WriteString("\treturn save(factory.Make(overrides...))\n}\n")
+		fmt.Fprintf(&source, "func (factory *%s) CreateMany(count int, save func(%s) (%s, error), overrides ...map[string]any) ([]%s, error) {\n", factoryName, model.Name, model.Name, model.Name)
+		fmt.Fprintf(&source, "\tif count < 0 { count = 0 }; rows := make([]%s, 0, count); for i := 0; i < count; i++ { row, err := factory.Create(save, overrides...); if err != nil { return nil, err }; rows = append(rows, row) }; return rows, nil\n}\n\n", model.Name)
+	}
+	return source.String()
+}
+
+func goFactoriesNeedFmt(models []generatedModel) bool {
+	for _, model := range models {
+		for column, definition := range model.Definition.Columns {
+			name := strings.ToLower(column)
+			if strings.Contains(name, "email") || strings.Contains(name, "phone") ||
+				strings.Contains(name, "address") || strings.Contains(name, "slug") ||
+				strings.Contains(name, "url") || strings.Contains(name, "image") ||
+				strings.Contains(name, "name") || strings.Contains(name, "title") ||
+				strings.Contains(name, "description") || strings.Contains(name, "content") {
+				return true
+			}
+			switch strings.ToLower(definition.Type) {
+			case "integer", "biginteger", "foreignid", "float", "decimal", "boolean", "json":
+			default:
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func goFactoryDefault(column, kind, index string) string {
+	name := strings.ToLower(column)
+	if strings.Contains(name, "email") {
+		return fmt.Sprintf("fmt.Sprintf(\"user%%d@example.test\", %s + 1)", index)
+	}
+	if strings.Contains(name, "phone") {
+		return fmt.Sprintf("fmt.Sprintf(\"+1000000%%04d\", %s + 1)", index)
+	}
+	if strings.Contains(name, "address") {
+		return fmt.Sprintf("fmt.Sprintf(\"%%d Example Street\", %s + 1)", index)
+	}
+	if strings.Contains(name, "slug") {
+		return fmt.Sprintf("fmt.Sprintf(\"example-%%d\", %s + 1)", index)
+	}
+	if strings.Contains(name, "url") || strings.Contains(name, "image") {
+		return fmt.Sprintf("fmt.Sprintf(\"https://example.test/%%d\", %s + 1)", index)
+	}
+	if strings.Contains(name, "name") || strings.Contains(name, "title") || strings.Contains(name, "description") || strings.Contains(name, "content") {
+		return fmt.Sprintf("fmt.Sprintf(\"Example %%d\", %s + 1)", index)
+	}
+	if strings.Contains(name, "status") {
+		return "\"active\""
+	}
+	if strings.Contains(name, "role") {
+		return "\"user\""
+	}
+	switch strings.ToLower(kind) {
+	case "integer", "biginteger", "foreignid":
+		return "int64(" + index + " + 1)"
+	case "float", "decimal":
+		return "float64(" + index + " + 1) + 0.25"
+	case "boolean":
+		return index + " % 2 == 0"
+	case "json":
+		return "[]byte(\"[]\")"
+	default:
+		return fmt.Sprintf("fmt.Sprintf(%s, %s + 1)", strconv.Quote(column+" %d"), index)
+	}
 }
 
 // generateInstallSource emits the module package's compiled route table:

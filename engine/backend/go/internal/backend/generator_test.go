@@ -3,8 +3,58 @@ package backend
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestFactoryFlagGeneratesTypedFactorySource(t *testing.T) {
+	registration := Registration{
+		Name: "factory-test",
+		Databases: []DatabaseDefinition{{
+			Table: "users",
+			Columns: map[string]ColumnDefinition{
+				"id":     {Type: "integer", Primary: true},
+				"name":   {Type: "string"},
+				"email":  {Type: "string"},
+				"active": {Type: "boolean"},
+			},
+		}},
+		APIs: []APIBlock{{
+			Model: "User",
+			Table: "users",
+			Factory: true,
+		}},
+	}
+
+	generated, err := generateGoModule(registration)
+	if err != nil {
+		t.Fatalf("generate factory module: %v", err)
+	}
+	source, ok := generated.Files["factories.go"]
+	if !ok {
+		t.Fatal("factory-enabled module has no factories.go")
+	}
+	for _, expected := range []string{
+		"type UserFactory struct",
+		"func (factory *UserFactory) Make",
+		"func (factory *UserFactory) CreateMany",
+		"fmt.Sprintf(\"user%d@example.test\"",
+		"factoryGet[bool](values, \"active\", index%2 == 0)",
+	} {
+		if !strings.Contains(string(source), expected) {
+			t.Errorf("generated factory source missing %q", expected)
+		}
+	}
+
+	registration.APIs[0].Factory = false
+	withoutFactory, err := generateGoModule(registration)
+	if err != nil {
+		t.Fatalf("generate module without factory: %v", err)
+	}
+	if _, ok := withoutFactory.Files["factories.go"]; ok {
+		t.Fatal("factory-disabled module unexpectedly has factories.go")
+	}
+}
 
 func TestWriteGeneratedModuleRewritesExistingDirectory(t *testing.T) {
 	root := t.TempDir()
