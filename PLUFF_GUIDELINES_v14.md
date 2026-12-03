@@ -4345,7 +4345,7 @@
   - `include: [notes, auth]`: `auth` selects the generated auth routes when `meta.auth` is true.
   - Licenses with full text bundled: MIT, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Unlicense. Any other SPDX id gets a placeholder LICENSE and a warning.
 
-  **Real examples** live in `engine/package/fixtures/`: `greet-kit` (library), `greet-py`, `greet-both` (npm and PyPI from one file), `demo-cli`, `demo-py-cli`, `ui-kit` (components), `eslint-config-kit` (config), `brand-assets` (assets), `create-demo-app` (template), `vite-plugin-demo` (plugin), `greet-github`, `greet-jsr`, `notes-sdk`, `notes-types`, `notes-validators`, `notes-openapi`. Copy one folder into `tatemonos/` (same folder name) to try it, and delete the copy afterwards.
+  **Example:** [`text-slug`](./tatemonos/text-slug/core.tsx) is a library Tatemono targeting npm and PyPI, with TypeScript and Python sources.
 
 ## SECTION 32E - FREE FILES IN A PACKAGE (@arkzen:file)
 
@@ -4368,11 +4368,11 @@
   - **The web watcher leaves these blocks alone.** In a tatemono that has an `@arkzen:pkg:project` block the watcher only checks the paths and writes nothing, so they never land in `custom/`.
   - Do not put other `@arkzen:` markers inside a file body.
 
-  Example: `engine/package/fixtures/greet-free` (an npm helper, a Python helper and data file, a changelog, a guide, a file that is not shipped).
+  See [`text-slug`](./tatemonos/text-slug/core.tsx) for a package Tatemono that includes a changelog with `@arkzen:file`.
 
 ## SECTION 32F - crates.io, GO, MAVEN CENTRAL, NUGET AND PACKAGIST
 
-  These five registries build `library` packages from `@arkzen:pkg:source:<lang>` blocks (`rs`, `go`, `java`, `cs`, `php`) and `@arkzen:pkg:test:<lang>` blocks. One tatemono can build all of them: `engine/package/fixtures/greet-all` makes the same helper for seven registries.
+  These five registries build `library` packages from `@arkzen:pkg:source:<lang>` blocks (`rs`, `go`, `java`, `cs`, `php`) and `@arkzen:pkg:test:<lang>` blocks. A package can target multiple registries with language-specific source blocks.
 
   | Registry | Layout written | `pkg:target` keys |
   |---|---|---|
@@ -4409,11 +4409,11 @@
 
   | Need | Fetch |
   |---|---|
-  | Web pages | `go-backend-test`, `rust-backend-test`, `spring-test` |
+  | Web pages | `mizumi-try`, `go-backend-test`, `rust-backend-test` |
   | Native screens (Expo / RN) | `hello-native`, `frame-lab`, `mobile-sdui` |
   | Lynx pages | `hello-native`, `frame-lab`, `asset-hub` |
-  | Database models + migrations | `go-backend-test`, `rust-backend-test`, `spring-test` |
-  | CRUD API + validation | `go-backend-test`, `rust-backend-test`, `spring-test` |
+  | Database models + migrations | `ext-side-journal`, `go-backend-test`, `rust-backend-test` |
+  | CRUD API + validation | `ext-side-journal`, `go-backend-test`, `rust-backend-test` |
   | Custom endpoints | `ollama-studio`, `spring-ledger`, `fastapi-test` |
   | Custom route handlers | `fastapi-test`, `express-test`, `express-test-2` |
   | Custom routes | `fastapi-test`, `express-test`, `express-test-2` |
@@ -4431,14 +4431,15 @@
   | Components | `visual-lab` |
   | Desktop window config | `frame-lab`, `oauth-test`, `kotoba` |
   | Modules | `queue-flow`, `kotoba` |
-  | Free files (@arkzen:file) | `free-demo` |
-  | Godot game | `godot-block-arena`, `godot-sky-islands`, `godot-crystal-cave` |
+  | Free files (@arkzen:file) | `free-demo`, `text-slug` |
+  | Godot game | `godot-game`, `godot-sky-islands`, `godot-crystal-cave` |
   | Unity game | `dino-runner`, `unity-fox-hurdles`, `unity-garden-topdown` |
+  | Unreal Engine game | `unreal-physics-playground`, `unreal-scene-starter`, `unreal-sky-garden` |
 
-  Full index of 62 tatemonos (title · description · block families · stacks · size · raw URL):
+  Full index of 92 tatemonos (title · description · block families · stacks · size · raw URL):
 
-  - **a2ui-lab** — (no description in meta)
-    families: api, database, endpoint · stacks: web · S (~9k tokens, 29 KB)
+  - **a2ui-lab** — Test of the "agent drops the interface" pattern, now with a real conversation. A bicycle workshop counter where you can simply talk to the...
+    families: api, database, endpoint · stacks: web · M (~17k tokens, 54 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/a2ui-lab/core.tsx
   - **animation-lab** — (no description in meta)
     families: UI only (no backend blocks) · stacks: web, native, lynx · L (~51k tokens, 158 KB)
@@ -4459,10 +4460,10 @@
     families: api, database, endpoint, handler, routes · stacks: web, native, lynx · M (~25k tokens, 79 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/body-endpoint-handler/core.tsx
   - **body-mail-notification** — (no description in meta)
-    families: api, database, endpoint, mail, notifications · stacks: web, native, lynx · L (~34k tokens, 108 KB)
+    families: api, database, endpoint, mail, notifications · stacks: web, native, lynx · L (~35k tokens, 108 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/body-mail-notification/core.tsx
   - **broadcast-test** — (no description in meta)
-    families: api, database, realtime · stacks: web, native, lynx · M (~21k tokens, 64 KB)
+    families: api, database, realtime · stacks: web, native, lynx · M (~22k tokens, 68 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/broadcast-test/core.tsx
   - **cafe-teresita** — (no description in meta)
     families: UI only (no backend blocks) · stacks: web · M (~29k tokens, 90 KB)
@@ -4494,6 +4495,18 @@
   - **express-test-2** — (no description in meta)
     families: api, console, database, endpoint, events, handler, jobs, listener, mail, middleware, notifications, policy, realtime, routes · stacks: web · S (~7k tokens, 21 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/express-test-2/core.tsx
+  - **ext-focus-guard** — A focus timer with an address bar shortcut
+    families: ext · stacks: - · S (~1k tokens, 5 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/ext-focus-guard/core.tsx
+  - **ext-page-overlay** — Word count overlay for any page
+    families: ext · stacks: - · S (~1k tokens, 3 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/ext-page-overlay/core.tsx
+  - **ext-side-journal** — A shared notebook in the browser side panel
+    families: api, database, ext · stacks: - · S (~2k tokens, 7 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/ext-side-journal/core.tsx
+  - **ext-tab-notes** — Notes in the toolbar popup
+    families: ext · stacks: - · S (~1k tokens, 2 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/ext-tab-notes/core.tsx
   - **fastapi-test** — (no description in meta)
     families: api, console, database, endpoint, events, handler, jobs, listener, mail, middleware, notifications, policy, realtime, routes · stacks: web · S (~4k tokens, 13 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/fastapi-test/core.tsx
@@ -4509,17 +4522,17 @@
   - **go-concurrency-lab** — (no description in meta)
     families: api, database · stacks: web · S (~3k tokens, 10 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/go-concurrency-lab/core.tsx
-  - **godot-block-arena** — (no description in meta)
-    families: godot · stacks: - · S (~1k tokens, 4 KB) · has assets/
+  - **godot-block-arena** — Godot 4 neon block arena. A walled arena with a central ziggurat, corner towers you climb by crate stairs, pillars, cover and a glowing robot...
+    families: godot · stacks: - · S (~9k tokens, 28 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/godot-block-arena/core.tsx
-  - **godot-crystal-cave** — (no description in meta)
-    families: godot · stacks: - · S (~2k tokens, 5 KB) · has assets/
+  - **godot-crystal-cave** — Godot 4 cave exploration game. Walk a glowing crystal cavern with real point lights from every crystal and mushroom, mining lamps, ore boulders...
+    families: godot · stacks: - · S (~3k tokens, 8 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/godot-crystal-cave/core.tsx
   - **godot-game** — (no description in meta)
     families: godot · stacks: - · S (~2k tokens, 7 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/godot-game/core.tsx
-  - **godot-sky-islands** — (no description in meta)
-    families: godot · stacks: - · S (~1k tokens, 4 KB) · has assets/
+  - **godot-sky-islands** — Godot 4 floating-island exploration game. Walk bridges between grassy islands that hang in a golden-hour sky with a cloud sea below, lantern...
+    families: godot · stacks: - · S (~2k tokens, 7 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/godot-sky-islands/core.tsx
   - **hello-native** — (no description in meta)
     families: UI only (no backend blocks) · stacks: native, lynx · S (~4k tokens, 12 KB)
@@ -4534,7 +4547,7 @@
     families: api, database, endpoint · stacks: web, native, lynx · L (~59k tokens, 185 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/jo-payroll/core.tsx
   - **job-test** — (no description in meta)
-    families: api, database, endpoint, jobs · stacks: web, native, lynx · M (~10k tokens, 31 KB)
+    families: api, database, endpoint, jobs · stacks: web, native, lynx · M (~10k tokens, 32 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/job-test/core.tsx
   - **kairo** — (no description in meta)
     families: api, database · stacks: web · L (~32k tokens, 101 KB) · has assets/
@@ -4554,6 +4567,9 @@
   - **middleware-test** — (no description in meta)
     families: api, database, middleware · stacks: web, native, lynx · S (~9k tokens, 28 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/middleware-test/core.tsx
+  - **mizumi-try** — Web page tatemono
+    families: UI only (no backend blocks) · stacks: web · S (~0k tokens, 1 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/mizumi-try/core.tsx
   - **mobile-sdui** — (no description in meta)
     families: api, database · stacks: native · S (~6k tokens, 17 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/mobile-sdui/core.tsx
@@ -4569,9 +4585,45 @@
   - **ollama-studio** — (no description in meta)
     families: api, endpoint · stacks: web · S (~2k tokens, 8 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/ollama-studio/core.tsx
+  - **os-blinker-firmware** — (no description in meta)
+    families: os · stacks: - · S (~0k tokens, 1 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-blinker-firmware/core.tsx
+  - **os-console** — A kernel that writes to the VGA text console and checks what is on the screen
+    families: os · stacks: - · S (~1k tokens, 3 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-console/core.tsx
+  - **os-hello-module** — (no description in meta)
+    families: os · stacks: - · S (~0k tokens, 1 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-hello-module/core.tsx
+  - **os-interrupts** — A kernel with an IDT, exception handlers, the PIC and a timer
+    families: os · stacks: - · S (~1k tokens, 3 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-interrupts/core.tsx
+  - **os-kernel-features** — (no description in meta)
+    families: os · stacks: - · S (~2k tokens, 5 KB) · has assets/
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-kernel-features/core.tsx
+  - **os-keyboard** — A kernel that reads typed characters from the PS/2 keyboard
+    families: os · stacks: - · S (~1k tokens, 2 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-keyboard/core.tsx
+  - **os-kiosk-distro** — (no description in meta)
+    families: os · stacks: - · S (~0k tokens, 0 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-kiosk-distro/core.tsx
+  - **os-memory** — A kernel with a memory map, a frame allocator, a heap and guard pages
+    families: os · stacks: - · S (~2k tokens, 5 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-memory/core.tsx
+  - **os-scheduler** — A preemptive round robin scheduler where three tasks that never yield share the CPU
+    families: os · stacks: - · S (~1k tokens, 3 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-scheduler/core.tsx
+  - **os-tiny-iso** — The same kernel booted from a BIOS CD image made with GRUB
+    families: os · stacks: - · S (~0k tokens, 1 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-tiny-iso/core.tsx
+  - **os-tiny-kernel** — A kernel that prints a line, checks the boot hand-off and exits QEMU
+    families: os · stacks: - · S (~0k tokens, 1 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-tiny-kernel/core.tsx
   - **pay-lab** — (no description in meta)
     families: api, database, endpoint · stacks: web · M (~10k tokens, 31 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/pay-lab/core.tsx
+  - **pluffy-showcase** — Static portfolio site that tells the story of Pluffy and Pluffy Studio and links the v1.0.8 download
+    families: UI only (no backend blocks) · stacks: web · M (~24k tokens, 74 KB) · has assets/
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/pluffy-showcase/core.tsx
   - **portfolio-test** — (no description in meta)
     families: UI only (no backend blocks) · stacks: web, native, lynx · S (~7k tokens, 20 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/portfolio-test/core.tsx
@@ -4599,6 +4651,36 @@
   - **spring-test** — (no description in meta)
     families: api, database · stacks: web · S (~2k tokens, 7 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/spring-test/core.tsx
+  - **term-cli-data** — A task list that keeps its data and settings in files
+    families: term · stacks: - · S (~1k tokens, 2 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/term-cli-data/core.tsx
+  - **term-cli-features** — A command line program that uses every command feature
+    families: term · stacks: - · S (~2k tokens, 6 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/term-cli-features/core.tsx
+  - **term-cli-prompts** — A command line program that asks every kind of question
+    families: term · stacks: - · S (~1k tokens, 2 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/term-cli-prompts/core.tsx
+  - **term-create-site** — Prompt-only site scaffolder
+    families: term · stacks: - · S (~0k tokens, 1 KB) · has assets/
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/term-create-site/core.tsx
+  - **term-hybrid-shelf** — A book shelf with commands and a terminal UI over the same data
+    families: term · stacks: - · S (~1k tokens, 2 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/term-hybrid-shelf/core.tsx
+  - **term-shelf** — Book shelf record manager
+    families: term · stacks: - · S (~0k tokens, 1 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/term-shelf/core.tsx
+  - **term-snake** — Snake in the terminal
+    families: term · stacks: - · S (~1k tokens, 3 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/term-snake/core.tsx
+  - **term-todo-cli** — Command line todo list
+    families: term · stacks: - · S (~1k tokens, 2 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/term-todo-cli/core.tsx
+  - **term-tui-notes** — Notes in a terminal, with two screens
+    families: term · stacks: - · S (~0k tokens, 1 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/term-tui-notes/core.tsx
+  - **text-slug** — Turn any text into a clean URL slug
+    families: file, pkg · stacks: - · S (~2k tokens, 6 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/text-slug/core.tsx
   - **unity-fox-hurdles** — (no description in meta)
     families: unity · stacks: - · S (~0k tokens, 1 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/unity-fox-hurdles/core.tsx
@@ -4614,14 +4696,23 @@
   - **unity-scene-starter** — (no description in meta)
     families: unity · stacks: - · S (~1k tokens, 2 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/unity-scene-starter/core.tsx
+  - **unreal-physics-playground** — An Unreal Engine 5 physics playground with falling crates and balls, a tilted ramp, a point light, and a third-person player.
+    families: unreal · stacks: - · S (~1k tokens, 2 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/unreal-physics-playground/core.tsx
+  - **unreal-scene-starter** — An Unreal Engine 5 scene starter showing 3D objects, lighting, fog, a third-person player, and a camera that follows it.
+    families: unreal · stacks: - · S (~0k tokens, 2 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/unreal-scene-starter/core.tsx
+  - **unreal-sky-garden** — An Unreal Engine 5 top-down garden using an orthographic camera, grouped objects with children, a spinning pinwheel, spot lights, and fog.
+    families: unreal · stacks: - · S (~1k tokens, 2 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/unreal-sky-garden/core.tsx
   - **upload-test** — (no description in meta)
     families: api, database · stacks: web, native, lynx · S (~9k tokens, 28 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/upload-test/core.tsx
   - **visual-lab** — (no description in meta)
     families: components, script · stacks: web · L (~33k tokens, 105 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/visual-lab/core.tsx
-  - **webmcp-lab** — (no description in meta)
-    families: api, database · stacks: web · S (~8k tokens, 25 KB)
+  - **webmcp-lab** — Test of WebMCP, where a website tells the browser's own AI agent what it can do. A smart office control panel (floor plan, lights, climate, door...
+    families: api, database · stacks: web · M (~11k tokens, 35 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/webmcp-lab/core.tsx
 
   A tatemono with an `assets/` folder also has binary files (images, audio); fetch only `core.tsx`.
