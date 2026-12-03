@@ -60,6 +60,13 @@
 //        hasSections() updated: nativeAnimationExpo, nativeScriptExpo, nativeScriptRN,
 //          nativeScriptLynx, nativeAnimationLynx added. Old nativeScript removed.
 //
+// v21.0: UI in more web frameworks (vue, svelte, angular) and native toolkits (dart, kt, swift).
+//        scanFrameworkBlocks() / groupFrameworkBlocks() read @arkzen:web|native:<kind>:<token>:...
+//        into webFrameworks / nativeToolkits on ParsedTatemono. Those blocks are blanked out of
+//        the content the React parsers read, so existing Tatemonos parse exactly as before.
+//        Six new frame blocks: native:frame:flutter|android|ios, desktop:frame:flutter|compose|macos.
+//        validatePages() counts a framework page as valid. hasSections() gains two keys.
+//
 // v10.3: Full Lynx parser support — all Lynx-specific DSL blocks.
 //        Lynx is a separate renderer (not React Native). Its blocks live under
 //        the :lynx: namespace and are self-contained (no embedded import line).
@@ -155,6 +162,12 @@ import type {
   ArkzenDesktopConfig,
   ArkzenFrames,
   ArkzenFrameTarget,
+  ArkzenWebFramework,
+  ArkzenNativeToolkit,
+  ArkzenFileBody,
+  ArkzenFrameworkBlocks,
+  ArkzenFrameworkPage,
+  ArkzenFrameworkSection,
   ArkzenExt,
   ArkzenExtCodeBlock,
   ArkzenExtYamlBlock,
@@ -697,6 +710,8 @@ function parseDesktopConfig(content: string): ArkzenDesktopConfig | undefined {
 //   @arkzen:native:frame:lynx      — TSX, Frame component (Lynx has no navigator)
 //   @arkzen:desktop:frame:electron — JS (ESM), runs in the Electron main process
 //   @arkzen:desktop:frame:tauri    — Rust items, compiled into the Tauri shell
+//   v21.0 adds: native:frame:flutter|android|ios (Dart, Kotlin, Swift) and
+//               desktop:frame:flutter|compose|macos (Dart, Kotlin, Swift)
 //
 // Every block is a CODE block (Type B, :end required). At most one per
 // target per Tatemono. Opt-in: a Tatemono with no frame block parses
@@ -709,6 +724,13 @@ const FRAME_BLOCKS: ReadonlyArray<{ target: ArkzenFrameTarget; marker: string }>
   { target: 'lynx',     marker: 'native:frame:lynx' },
   { target: 'electron', marker: 'desktop:frame:electron' },
   { target: 'tauri',    marker: 'desktop:frame:tauri' },
+  // v21.0: Flutter, Compose (Android and desktop) and SwiftUI (iOS and macOS)
+  { target: 'flutter',         marker: 'native:frame:flutter' },
+  { target: 'android',         marker: 'native:frame:android' },
+  { target: 'ios',             marker: 'native:frame:ios' },
+  { target: 'flutter-desktop', marker: 'desktop:frame:flutter' },
+  { target: 'compose',         marker: 'desktop:frame:compose' },
+  { target: 'macos',           marker: 'desktop:frame:macos' },
 ]
 
 function parseFrames(content: string): ArkzenFrames | undefined {
@@ -2873,6 +2895,239 @@ function parseAllNativeErrorHandlers(content: string): ArkzenErrorHandler[] {
 }
 
 // ─────────────────────────────────────────────
+// FRAMEWORK AND TOOLKIT UI BLOCKS — v21.0
+//
+// Web UI in more frameworks and native UI in more toolkits. Each family carries
+// a token inside the marker, the same way Lynx does (@arkzen:native:page:lynx:name).
+// Unprefixed blocks stay React. The token is the SYNTAX a stack reads:
+//
+//   web tokens    vue     read by the vue, nuxt and vue-inertia stacks
+//                 svelte  read by the svelte and sveltekit stacks
+//                 angular read by the angular stack
+//   native tokens dart    read by the flutter stack (mobile and desktop)
+//                 kt      read by the android and compose-desktop stacks
+//                 swift   read by the ios and macos stacks
+//
+// Markers (<t> is a token of the matching family):
+//   @arkzen:web:page:<t>:name        @arkzen:native:page:<t>:name
+//   @arkzen:web:layout:<t>:name      @arkzen:native:layout:<t>:name     (optional `parent:`)
+//   @arkzen:web:components:<t>:id    @arkzen:native:components:<t>:id
+//   @arkzen:web:style:<t>            @arkzen:native:style:<t>           (global)
+//   @arkzen:web:style:<t>:name       @arkzen:native:style:<t>:name
+//   @arkzen:web:animation:<t>        @arkzen:native:animation:<t>
+//   @arkzen:web:script:<t>           @arkzen:native:script:<t>          (global)
+//   @arkzen:web:script:<t>:name      @arkzen:native:script:<t>:name
+//   @arkzen:web:error:404:<t>        @arkzen:native:error:404:<t>       (and 500)
+//
+// Pages use the same inline layout line as the React families:
+//   /* @arkzen:web:page:layout:+auth:app */    /* @arkzen:native:page:layout:+auth */
+// A native page may open with a YAML header (Shape B) holding `targets:`.
+// A components block may hold several files, split by a line that is exactly
+// `@@file <FileName>`. That line is not an @arkzen marker, so no other parser reads it.
+//
+// This parser reads the structure only. The contracts live in validator.ts.
+// Isolation: parseTatemono() blanks every block of these families (same length, newlines
+// kept) before it calls the React parsers, so a Tatemono that has none of them parses
+// exactly as before and one that mixes them is not misread by the React parsers.
+// ─────────────────────────────────────────────
+
+const WEB_FRAMEWORK_TOKENS: ReadonlyArray<ArkzenWebFramework>    = ['vue', 'svelte', 'angular']
+const NATIVE_TOOLKIT_TOKENS: ReadonlyArray<ArkzenNativeToolkit>  = ['dart', 'kt', 'swift']
+const ALL_UI_TOKENS = [...WEB_FRAMEWORK_TOKENS, ...NATIVE_TOOLKIT_TOKENS]
+
+interface FrameworkBlock {
+  family:     'web' | 'native'
+  token:      string
+  kind:       'page' | 'layout' | 'components' | 'style' | 'animation' | 'script' | 'error'
+  name?:      string
+  errorType?: ArkzenErrorHandlerType
+  raw:        string
+  start:      number
+  end:        number
+  parent?:    string
+  targets?:   string[]
+  layout?:    string
+  preamble?:  string
+  files?:     ArkzenFileBody[]
+}
+
+const FRAMEWORK_OPENER_RE = new RegExp(
+  `^[ \\t]*\\/\\*[ \\t]*@arkzen:(web|native):(?:(page|layout|components|style|animation|script):(${ALL_UI_TOKENS.join('|')})(?::([A-Za-z0-9_-]+))?|error:(404|500):(${ALL_UI_TOKENS.join('|')}))(?=[\\s*])`,
+  'gm',
+)
+
+const FRAMEWORK_INLINE_LAYOUT_RE = /\/\* @arkzen:(?:web|native):page:(?:(?:vue|svelte|angular|dart|kt|swift):)?layout:(\+?[a-zA-Z0-9_-]+(?::[a-zA-Z0-9_-]+)?) \*\/\n?/
+
+// Splits a components block on `@@file <FileName>` lines.
+function splitFileBodies(raw: string): { preamble: string; files: ArkzenFileBody[] } | undefined {
+  const lines = raw.split('\n')
+  const files: ArkzenFileBody[] = []
+  const pre: string[] = []
+  let current: { name: string; body: string[] } | null = null
+  for (const line of lines) {
+    const m = line.match(/^@@file[ \t]+(\S+)[ \t]*$/)
+    if (m) {
+      if (current) files.push({ name: current.name, raw: current.body.join('\n').trim() })
+      current = { name: m[1], body: [] }
+      continue
+    }
+    if (current) current.body.push(line)
+    else pre.push(line)
+  }
+  if (current) files.push({ name: (current as { name: string }).name, raw: (current as { body: string[] }).body.join('\n').trim() })
+  if (files.length === 0) return undefined
+  return { preamble: pre.join('\n').trim(), files }
+}
+
+function scanFrameworkBlocks(content: string): FrameworkBlock[] {
+  const blocks: FrameworkBlock[] = []
+  const re = new RegExp(FRAMEWORK_OPENER_RE.source, FRAMEWORK_OPENER_RE.flags)
+  let m: RegExpExecArray | null
+
+  while ((m = re.exec(content)) !== null) {
+    const family = m[1] as 'web' | 'native'
+    const kind   = (m[2] ?? 'error') as FrameworkBlock['kind']
+    const token  = m[3] ?? m[6]
+    const name   = m[4]
+    const errorType = m[5] as ArkzenErrorHandlerType | undefined
+
+    // The token must belong to the family. The tag validator explains a wrong one.
+    const okToken = family === 'web'
+      ? (WEB_FRAMEWORK_TOKENS as ReadonlyArray<string>).includes(token)
+      : (NATIVE_TOOLKIT_TOKENS as ReadonlyArray<string>).includes(token)
+    if (!okToken) continue
+    // A closer (":end") shows up as name "end"
+    if (name === 'end') continue
+    // Names are required for page, layout and components, and not allowed for animation and error
+    if ((kind === 'page' || kind === 'layout' || kind === 'components') && !name) continue
+    if ((kind === 'animation' || kind === 'error') && name) continue
+
+    const openIdx = m.index + m[0].search(/\S/)
+    const headStart = m.index + m[0].length
+    const openCommentEnd = findOpeningCommentEnd(content, openIdx, headStart)
+    if (openCommentEnd === -1) continue
+
+    const marker = frameworkMarker({ family, kind, token, name, errorType })
+    const closeMarker = `/* @arkzen:${marker}:end */`
+    const closeIdx = content.indexOf(closeMarker, openCommentEnd)
+    if (closeIdx === -1) continue
+
+    // Optional YAML header between the marker and the closing */ (layout parent, native page targets)
+    let parent: string | undefined
+    let targets: string[] | undefined
+    const headText = content.slice(headStart, openCommentEnd).trim()
+    if (headText) {
+      let header: unknown
+      try { header = yaml.load(headText) } catch (e) {
+        throw new Error(`[Arkzen Parser] @arkzen:${marker} has an invalid YAML header: ${e instanceof Error ? e.message : String(e)}`)
+      }
+      if (header && typeof header === 'object' && !Array.isArray(header)) {
+        const h = header as Record<string, unknown>
+        if (typeof h.parent === 'string') parent = h.parent.trim()
+        if (Array.isArray(h.targets)) targets = h.targets.map(String)
+      }
+    }
+
+    let raw = content.slice(openCommentEnd + 2, closeIdx).trim()
+    let layout: string | undefined
+    if (kind === 'page') {
+      const lm = raw.match(FRAMEWORK_INLINE_LAYOUT_RE)
+      if (lm) { layout = lm[1]; raw = raw.replace(FRAMEWORK_INLINE_LAYOUT_RE, '').trim() }
+      else layout = family === 'web' ? 'guest' : 'default'
+    }
+
+    const block: FrameworkBlock = {
+      family, token, kind, raw,
+      start: openIdx, end: closeIdx + closeMarker.length,
+    }
+    if (name) block.name = name
+    if (errorType) block.errorType = errorType
+    if (parent) block.parent = parent
+    if (targets) block.targets = targets
+    if (layout !== undefined) block.layout = layout
+    if (kind === 'components') {
+      const split = splitFileBodies(raw)
+      if (split) { block.preamble = split.preamble; block.files = split.files }
+    }
+    blocks.push(block)
+
+    re.lastIndex = Math.max(re.lastIndex, block.end)
+  }
+  return blocks
+}
+
+// Same length as the input, newlines kept, every character inside a framework block blanked.
+function maskFrameworkBlocks(content: string, blocks: FrameworkBlock[]): string {
+  if (blocks.length === 0) return content
+  let out = ''
+  let cursor = 0
+  for (const b of [...blocks].sort((x, y) => x.start - y.start)) {
+    if (b.start < cursor) continue
+    out += content.slice(cursor, b.start) + content.slice(b.start, b.end).replace(/[^\n]/g, ' ')
+    cursor = b.end
+  }
+  return out + content.slice(cursor)
+}
+
+function emptyFrameworkBlocks(): ArkzenFrameworkBlocks {
+  return { pages: [], layouts: [], components: [], styles: [], scripts: [], errorHandlers: [] }
+}
+
+function groupFrameworkBlocks(blocks: FrameworkBlock[], family: 'web' | 'native'): Record<string, ArkzenFrameworkBlocks> | undefined {
+  const out: Record<string, ArkzenFrameworkBlocks> = {}
+  for (const b of blocks) {
+    if (b.family !== family) continue
+    const set = (out[b.token] ??= emptyFrameworkBlocks())
+    const section: ArkzenFrameworkSection = { raw: b.raw, start: b.start, end: b.end, ...(b.name ? { name: b.name } : {}) }
+    switch (b.kind) {
+      case 'page': {
+        const page: ArkzenFrameworkPage = { name: b.name!, layout: b.layout ?? (family === 'web' ? 'guest' : 'default'), raw: b.raw, start: b.start, end: b.end }
+        if (b.targets) page.targets = b.targets
+        set.pages.push(page)
+        break
+      }
+      case 'layout':     set.layouts.push({ name: b.name!, raw: b.raw, ...(b.parent ? { parent: b.parent } : {}), ...(b.targets ? { targets: b.targets } : {}), start: b.start, end: b.end }); break
+      case 'components': set.components.push({ ...section, ...(b.files ? { preamble: b.preamble ?? '', files: b.files } : {}) }); break
+      case 'style':      if (b.name) set.styles.push(section); else set.styleGlobal = section; break
+      case 'animation':  set.animation = section; break
+      case 'script':     if (b.name) set.scripts.push(section); else set.script = section; break
+      case 'error':      set.errorHandlers.push({ type: b.errorType!, raw: b.raw }); break
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+function frameworkMarker(b: { family: string; kind: string; token: string; name?: string; errorType?: string }): string {
+  return b.kind === 'error'
+    ? `${b.family}:error:${b.errorType}:${b.token}`
+    : `${b.family}:${b.kind}:${b.token}${b.name ? ':' + b.name : ''}`
+}
+
+// Structure rules the parser enforces. The contracts of each body are in validator.ts.
+function validateFrameworkStructure(blocks: FrameworkBlock[]): void {
+  const seen = new Set<string>()
+  for (const b of blocks) {
+    const marker = frameworkMarker(b)
+    if (seen.has(marker)) throw new Error(`[Arkzen Parser] Duplicate @arkzen:${marker} block`)
+    seen.add(marker)
+    if (!b.raw.trim()) throw new Error(`[Arkzen Parser] @arkzen:${marker} is empty. Write its body or remove the block`)
+  }
+}
+
+// The stack folder decides which syntax token this run reads (same detection idea as detectNativeTarget).
+export function activeUiToken(): ArkzenWebFramework | ArkzenNativeToolkit | null {
+  switch (path.basename(process.cwd())) {
+    case 'vue': case 'nuxt': case 'vue-inertia': return 'vue'
+    case 'svelte': case 'sveltekit':             return 'svelte'
+    case 'angular':                              return 'angular'
+    case 'flutter':                              return 'dart'
+    case 'android': case 'compose-desktop':      return 'kt'
+    case 'ios': case 'macos':                    return 'swift'
+    default:                                     return null
+  }
+}
+
+// ─────────────────────────────────────────────
 // VALIDATION
 // ─────────────────────────────────────────────
 
@@ -2993,12 +3248,34 @@ function validateDslTags(content: string, filePath: string): void {
       continue
     }
 
+    // v21.0: a framework token in the wrong family (web:page:kt:x, native:page:vue:x) gets a clear message
+    {
+      const wrong = trimmed.match(/^\/\* @arkzen:(web|native):(?:page|layout|components|style|animation|script):([a-z]+)\b/)
+        ?? trimmed.match(/^\/\* @arkzen:(web|native):error:(?:404|500):([a-z]+)\b/)
+      if (wrong) {
+        const [, fam, tok] = wrong
+        const inWeb    = (WEB_FRAMEWORK_TOKENS as ReadonlyArray<string>).includes(tok)
+        const inNative = (NATIVE_TOOLKIT_TOKENS as ReadonlyArray<string>).includes(tok)
+        if ((fam === 'web' && inNative) || (fam === 'native' && inWeb)) {
+          errors.push({
+            line:    lineNum,
+            tag:     trimmed.replace('/* ', '').trim(),
+            problem: `"${tok}" is a ${inWeb ? 'web framework' : 'native toolkit'} token and cannot be used in a ${fam} block`,
+            fix:     `Web tokens: ${WEB_FRAMEWORK_TOKENS.join(', ')}. Native tokens: ${NATIVE_TOOLKIT_TOKENS.join(', ')}`,
+          })
+          continue
+        }
+      }
+    }
+
     const hasInlineClose = trimmed.endsWith('*/')
 
     // v11.0: web:layout and native:layout allow multi-line opening comments
     // for YAML metadata (e.g. parent: shell). The parser handles these via
     // findOpeningCommentEnd — skip the inline-close requirement for them.
-    const isLayoutTag = tagType === 'web:layout' || tagType === 'native:layout'
+    // v21.0: a native page of the new toolkits (dart, kt, swift) may open with a YAML header (`targets:`)
+    const isFrameworkNativePage = tagType === 'native:page' && /^\/\* @arkzen:native:page:(?:dart|kt|swift):/.test(trimmed)
+    const isLayoutTag = tagType === 'web:layout' || tagType === 'native:layout' || isFrameworkNativePage
     // v17.0: ext code blocks may also open with a multi-line YAML header (Shape B)
     // v19.0: terminal code blocks take the same two opening shapes
     const isTermCodeTag = TERM_CODE_TAGS.includes(tagType)
@@ -3150,7 +3427,8 @@ function validatePages(
   hasExt:          boolean = false,
   hasPkg:          boolean = false,
   hasTerm:         boolean = false,
-  hasOs:           boolean = false
+  hasOs:           boolean = false,
+  hasFramework:    boolean = false
 ): void {
   // v14.1: a tatemono made only of @arkzen:file blocks needs no pages
   // v10.0: valid if has web pages, native pages, or error handlers
@@ -3158,7 +3436,7 @@ function validatePages(
   // A native-only tatemono has zero web pages — that's fine
   // v20.0: a tatemono with @arkzen:os blocks needs no page either (the validator checks the os contracts)
   // v17.0: a tatemono with @arkzen:ext blocks needs no page either (the validator checks the ext contracts)
-  if (!hasFreeFiles && !hasExt && !hasPkg && !hasTerm && !hasOs && pages.length === 0 && errorHandlers.length === 0 && nativePages.length === 0 && nativeLynxPages.length === 0) {
+  if (!hasFreeFiles && !hasExt && !hasPkg && !hasTerm && !hasOs && !hasFramework && pages.length === 0 && errorHandlers.length === 0 && nativePages.length === 0 && nativeLynxPages.length === 0) {
     throw new Error('[Arkzen Parser] At least one @arkzen:web:page:name, @arkzen:native:page:name, or @arkzen:native:page:lynx:name section is required')
   }
   const seen = new Set<string>()
@@ -3207,6 +3485,11 @@ export function parseTatemono(filePath: string): ParsedTatemono {
   // v13.0: the active backend decides which code-block variant is read
   ACTIVE_VARIANT = activeBackendVariant(filePath)
 
+  // v21.0: framework and toolkit UI blocks are read on their own and blanked out of the
+  // content the React parsers see (identical text when a Tatemono has none of them)
+  const fwBlocks = scanFrameworkBlocks(content)
+  const uiContent = maskFrameworkBlocks(content, fwBlocks)
+
   const meta         = parseMeta(content)
   const webMeta      = parseWebMeta(content)      // v9.0: @arkzen:meta:web
   const nativeMeta   = parseNativeMeta(content)   // v10.0: @arkzen:meta:native
@@ -3215,11 +3498,11 @@ export function parseTatemono(filePath: string): ParsedTatemono {
   const desktopConfig = parseDesktopConfig(content)
   const databases    = parseAllDatabases(content)
   const customRoutes = parseAllCustomRoutes(content)  // internally calls parseAllHandlerSnippets
-  const pages        = parseAllPages(content)
-  const layouts      = parseAllLayouts(content)
-  const components   = parseAllComponents(content)
-  const styles       = parseAllStyles(content)  // ← v6.4: CSS + CSS Modules
-  const errorHandlers = parseAllErrorHandlers(content)
+  const pages        = parseAllPages(uiContent)
+  const layouts      = parseAllLayouts(uiContent)
+  const components   = parseAllComponents(uiContent)
+  const styles       = parseAllStyles(uiContent)  // ← v6.4: CSS + CSS Modules
+  const errorHandlers = parseAllErrorHandlers(uiContent)
 
   // v6.3: parse endpoint bodies BEFORE apis so we can attach them
   const endpointBodies = parseAllEndpointBodies(content)
@@ -3249,35 +3532,35 @@ export function parseTatemono(filePath: string): ParsedTatemono {
   const consoles      = parseAllConsoles(content)
 
   // v7.0: @arkzen:web:animation — strict, no fallback
-  const animation = extractSectionWithPosition(content, 'web:animation') ?? undefined
+  const animation = extractSectionWithPosition(uiContent, 'web:animation') ?? undefined
 
   // v8.0: @arkzen:web:script (global) + @arkzen:web:script:name (named)
-  const script  = parseGlobalScript(content)
-  const scripts = parseAllNamedScripts(content)
+  const script  = parseGlobalScript(uiContent)
+  const scripts = parseAllNamedScripts(uiContent)
 
   // v10.0 / v10.4: native blocks
-  const nativeComponents     = parseAllNativeComponents(content)
-  const nativeLayouts        = parseAllNativeLayouts(content)
-  const nativeStyleGlobal    = parseGlobalNativeStyle(content)         // v10.6: @arkzen:native:style (global)
-  const nativeStyles         = parseAllNativeStyles(content)
-  const nativePages          = parseAllNativePages(content)
-  const nativeAnimationExpo  = parseNativeAnimationExpo(content)   // v10.4: Expo-specific
-  const nativeAnimationRN    = parseNativeAnimationRN(content)     // v10.4: Bare RN-specific
-  const nativeAnimationLynx  = parseNativeAnimationLynx(content)
-  const nativeScriptExpo     = parseGlobalNativeScriptExpo(content)  // v10.4
-  const nativeScriptRN       = parseGlobalNativeScriptRN(content)    // v10.4
-  const nativeScriptLynx     = parseGlobalNativeScriptLynx(content)  // v10.4
-  const nativeScriptsExpo    = parseAllNamedNativeScriptsExpo(content)  // v10.4
-  const nativeScriptsRN      = parseAllNamedNativeScriptsRN(content)    // v10.4
-  const nativeScriptsLynx    = parseAllNamedNativeScriptsLynx(content)  // v10.4
-  const nativeErrorHandlers  = parseAllNativeErrorHandlers(content)  // v10.2
+  const nativeComponents     = parseAllNativeComponents(uiContent)
+  const nativeLayouts        = parseAllNativeLayouts(uiContent)
+  const nativeStyleGlobal    = parseGlobalNativeStyle(uiContent)         // v10.6: @arkzen:native:style (global)
+  const nativeStyles         = parseAllNativeStyles(uiContent)
+  const nativePages          = parseAllNativePages(uiContent)
+  const nativeAnimationExpo  = parseNativeAnimationExpo(uiContent)   // v10.4: Expo-specific
+  const nativeAnimationRN    = parseNativeAnimationRN(uiContent)     // v10.4: Bare RN-specific
+  const nativeAnimationLynx  = parseNativeAnimationLynx(uiContent)
+  const nativeScriptExpo     = parseGlobalNativeScriptExpo(uiContent)  // v10.4
+  const nativeScriptRN       = parseGlobalNativeScriptRN(uiContent)    // v10.4
+  const nativeScriptLynx     = parseGlobalNativeScriptLynx(uiContent)  // v10.4
+  const nativeScriptsExpo    = parseAllNamedNativeScriptsExpo(uiContent)  // v10.4
+  const nativeScriptsRN      = parseAllNamedNativeScriptsRN(uiContent)    // v10.4
+  const nativeScriptsLynx    = parseAllNamedNativeScriptsLynx(uiContent)  // v10.4
+  const nativeErrorHandlers  = parseAllNativeErrorHandlers(uiContent)  // v10.2
   // v10.3: Lynx-only blocks
-  const nativeLynxPages        = parseAllNativeLynxPages(content)
-  const nativeLynxLayouts      = parseAllNativeLynxLayouts(content)
-  const nativeLynxComponents   = parseAllNativeLynxComponents(content)
-  const nativeLynxStyleGlobal  = parseGlobalNativeLynxStyle(content)
-  const nativeLynxStyles       = parseAllNativeLynxStyles(content)
-  const nativeLynxErrorHandlers = parseAllNativeLynxErrorHandlers(content)
+  const nativeLynxPages        = parseAllNativeLynxPages(uiContent)
+  const nativeLynxLayouts      = parseAllNativeLynxLayouts(uiContent)
+  const nativeLynxComponents   = parseAllNativeLynxComponents(uiContent)
+  const nativeLynxStyleGlobal  = parseGlobalNativeLynxStyle(uiContent)
+  const nativeLynxStyles       = parseAllNativeLynxStyles(uiContent)
+  const nativeLynxErrorHandlers = parseAllNativeLynxErrorHandlers(uiContent)
 
 
 
@@ -3298,6 +3581,11 @@ export function parseTatemono(filePath: string): ParsedTatemono {
   // v20.0: operating system blocks (opt-in; undefined when the Tatemono declares none)
   const os = parseOs(content)
 
+  // v21.0: framework and toolkit UI blocks (opt-in; undefined when the Tatemono declares none)
+  validateFrameworkStructure(fwBlocks)
+  const webFrameworks  = groupFrameworkBlocks(fwBlocks, 'web')
+  const nativeToolkits = groupFrameworkBlocks(fwBlocks, 'native')
+
   // Clear any existing DSL error file for this tatemono on successful parse
   try {
     const tatemono  = path.basename(path.dirname(filePath))
@@ -3309,7 +3597,7 @@ export function parseTatemono(filePath: string): ParsedTatemono {
   validateTableNames(databases)
   validateNoDuplicateTables(databases)
   validateNoDuplicateControllers(apis)
-  validatePages(pages, errorHandlers, nativePages, nativeLynxPages, content.includes('/* @arkzen:file:'), ext !== undefined, pkg !== undefined, term !== undefined, os !== undefined)
+  validatePages(pages, errorHandlers, nativePages, nativeLynxPages, content.includes('/* @arkzen:file:'), ext !== undefined, pkg !== undefined, term !== undefined, os !== undefined, fwBlocks.some(b => b.kind === 'page'))
 
   const hasBackend =
     databases.length     > 0 ||
@@ -3380,6 +3668,8 @@ export function parseTatemono(filePath: string): ParsedTatemono {
     ...(pkg ? { pkg } : {}),         // v18.0
     ...(term ? { term } : {}),       // v19.0
     ...(os ? { os } : {}),           // v20.0
+    ...(webFrameworks  ? { webFrameworks: webFrameworks as ParsedTatemono['webFrameworks'] }   : {}),   // v21.0
+    ...(nativeToolkits ? { nativeToolkits: nativeToolkits as ParsedTatemono['nativeToolkits'] } : {}),   // v21.0
   }
 
   console.log(`[Arkzen Parser] ✓ Parsed: ${meta.name} v${meta.version}`)
@@ -3430,6 +3720,20 @@ export function parseTatemono(filePath: string): ParsedTatemono {
     if (nativeScriptsRN.length)          console.log(`[Arkzen Parser]   Native scripts rn (${nativeScriptsRN.length}): named blocks`)
   }
   if (frames) console.log(`[Arkzen Parser]   Frames: ${Object.keys(frames).join(', ')}`)
+  for (const [family, groups] of [['Web', webFrameworks], ['Native', nativeToolkits]] as const) {
+    for (const [token, set] of Object.entries(groups ?? {})) {
+      const parts = [
+        set.pages.length      > 0 && `pages (${set.pages.map(p => p.name).join(', ')})`,
+        set.layouts.length    > 0 && `layouts (${set.layouts.length})`,
+        set.components.length > 0 && `components (${set.components.length})`,
+        (set.styleGlobal || set.styles.length > 0) && `styles`,
+        set.animation         && 'animation',
+        (set.script || set.scripts.length > 0) && 'scripts',
+        set.errorHandlers.length > 0 && `errors (${set.errorHandlers.map(e => e.type).join(', ')})`,
+      ].filter(Boolean)
+      console.log(`[Arkzen Parser]   ── ${family} :${token} ── ${parts.join(', ')}`)
+    }
+  }
   if (ext) {
     const extParts = [
       ext.project    && 'project',
@@ -3555,6 +3859,9 @@ export function hasSections(filePath: string) {
     nativeLynxErrorHandler:  content.includes('/* @arkzen:native:error:') && content.includes(':lynx */'),
     nativeAnimationLynx:     content.includes('/* @arkzen:native:animation:lynx'),
     nativeScriptLynx:        content.includes('/* @arkzen:native:script:lynx'),
+    // framework and toolkit UI - v21.0
+    webFrameworkPage:        /\/\* @arkzen:web:page:(?:vue|svelte|angular):/.test(content),
+    nativeToolkitPage:       /\/\* @arkzen:native:page:(?:dart|kt|swift):/.test(content),
     // extension - v17.0
     ext:                     content.includes('/* @arkzen:ext:'),
     // package - v18.0

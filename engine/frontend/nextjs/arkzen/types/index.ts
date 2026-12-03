@@ -92,7 +92,11 @@ export interface ArkzenDesktopConfig {
 }
 
 // v15.0 — frame blocks: per-target parent chrome (see parser parseFrames)
-export type ArkzenFrameTarget = 'expo' | 'rn' | 'lynx' | 'electron' | 'tauri'
+export type ArkzenFrameTarget =
+  | 'expo' | 'rn' | 'lynx' | 'electron' | 'tauri'
+  // v21.0: Flutter (native:frame:flutter), Compose (native:frame:android), SwiftUI (native:frame:ios),
+  // and the desktop hosts desktop:frame:flutter|compose|macos
+  | 'flutter' | 'android' | 'ios' | 'flutter-desktop' | 'compose' | 'macos'
 
 export interface ArkzenFrame {
   target: ArkzenFrameTarget
@@ -102,6 +106,50 @@ export interface ArkzenFrame {
 }
 
 export type ArkzenFrames = Partial<Record<ArkzenFrameTarget, ArkzenFrame>>
+
+// v21.0 - UI in more web frameworks and native toolkits (see parser scanFrameworkBlocks).
+// The token is the syntax a stack reads: vue (vue, nuxt, vue-inertia), svelte (svelte, sveltekit),
+// angular (angular), dart (flutter), kt (android, compose-desktop), swift (ios, macos).
+export type ArkzenWebFramework   = 'vue' | 'svelte' | 'angular'
+export type ArkzenNativeToolkit  = 'dart' | 'kt' | 'swift'
+
+// One file of a components block that was split by an `@@file <FileName>` line
+export interface ArkzenFileBody {
+  name: string
+  raw:  string
+}
+
+// A section of the new families. A components block split by @@file also has `preamble` and `files`.
+export interface ArkzenFrameworkSection {
+  name?:     string
+  raw:       string
+  start:     number
+  end:       number
+  preamble?: string
+  files?:    ArkzenFileBody[]
+}
+
+// A page of the new families. `targets` (native only) lists the stack ids the page feeds.
+export interface ArkzenFrameworkPage {
+  name:     string
+  layout:   string
+  raw:      string
+  start:    number
+  end:      number
+  targets?: string[]
+}
+
+export interface ArkzenFrameworkBlocks {
+  pages:         ArkzenFrameworkPage[]
+  layouts:       Array<{ name: string; raw: string; parent?: string; targets?: string[]; start: number; end: number }>
+  components:    ArkzenFrameworkSection[]
+  styleGlobal?:  ArkzenFrameworkSection
+  styles:        ArkzenFrameworkSection[]
+  animation?:    ArkzenFrameworkSection
+  script?:       ArkzenFrameworkSection
+  scripts:       ArkzenFrameworkSection[]
+  errorHandlers: Array<{ type: '404' | '500'; raw: string }>
+}
 
 // v17.0 - browser extension blocks (@arkzen:ext:*). See parser parseExt.
 // A code block keeps its YAML header and its body apart. A YAML block keeps the
@@ -543,6 +591,8 @@ export interface ParsedTatemono {
   ext?:           ArkzenExt           // v17.0: @arkzen:ext:* browser extension blocks
   term?:          ArkzenTerm          // v19.0: @arkzen:term:* terminal (CLI/TUI) blocks
   os?:            ArkzenOs            // v20.0: @arkzen:os:* operating system blocks
+  webFrameworks?:  Partial<Record<ArkzenWebFramework, ArkzenFrameworkBlocks>>   // v21.0: @arkzen:web:<kind>:<vue|svelte|angular>:*
+  nativeToolkits?: Partial<Record<ArkzenNativeToolkit, ArkzenFrameworkBlocks>>   // v21.0: @arkzen:native:<kind>:<dart|kt|swift>:*
   pkg?:           ArkzenPkg           // v18.0: @arkzen:pkg:* package blocks
 
   databases:          ArkzenDatabase[]

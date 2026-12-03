@@ -51,6 +51,42 @@ function parentLayoutSnippet(label, tag, parent, body) {
   }
 }
 
+// Framework blocks (v21): web tokens vue|svelte|angular, native toolkits dart|kt|swift.
+const FW_SNIP = {
+  vue:     { fam: 'web',    page: '<script setup lang="ts">\n</script>\n\n<template>\n  <main>\n    <h1>${2:Title}</h1>\n  </main>\n</template>', layout: '<template>\n  <div><slot /></div>\n</template>', comp: 'export const ${2:PAGE_SIZE} = 20', style: ':root {\n  --brand: ${1:#6d28d9};\n}', err404: '<template>\n  <main><h1>404</h1></main>\n</template>', err500: '<template>\n  <main><h1>Something went wrong</h1></main>\n</template>' },
+  svelte:  { fam: 'web',    page: '<script lang="ts">\n</script>\n\n<main>\n  <h1>${2:Title}</h1>\n</main>', layout: '<script lang="ts">\n  let { children } = $props()\n</script>\n\n{@render children()}', comp: 'export const ${2:PAGE_SIZE} = 20', style: ':root {\n  --brand: ${1:#ff3e00};\n}', err404: '<main><h1>404</h1></main>', err500: '<main><h1>Something went wrong</h1></main>' },
+  angular: { fam: 'web',    page: "import { Component } from '@angular/core'\n\n@Component({\n  standalone: true,\n  template: `<main><h1>${2:Title}</h1></main>`,\n})\nexport class ${3:IndexPage} {}", layout: "import { Component } from '@angular/core'\nimport { RouterOutlet } from '@angular/router'\n\n@Component({\n  standalone: true,\n  imports: [RouterOutlet],\n  template: `<router-outlet />`,\n})\nexport class ${2:AppLayout} {}", comp: 'export const ${2:PAGE_SIZE} = 20', style: ':root {\n  --brand: ${1:#dd0031};\n}', err404: "import { Component } from '@angular/core'\n\n@Component({ standalone: true, template: `<h1>404</h1>` })\nexport class NotFoundPage {}", err500: "import { Component } from '@angular/core'\n\n@Component({ standalone: true, template: `<h1>Something went wrong</h1>` })\nexport class ErrorPage {}" },
+  dart:    { fam: 'native', page: "import 'package:flutter/material.dart';\n\nclass ${2:IndexPage} extends StatelessWidget {\n  const ${2:IndexPage}({super.key});\n\n  @override\n  Widget build(BuildContext context) => const Scaffold(body: Center(child: Text('${3:Hello}')));\n}", layout: "import 'package:flutter/material.dart';\n\nclass ${2:AppLayout} extends StatelessWidget {\n  const ${2:AppLayout}({super.key, required this.child});\n  final Widget child;\n\n  @override\n  Widget build(BuildContext context) => Scaffold(body: child);\n}", comp: "import 'package:flutter/material.dart';\n\nclass ${2:Card1} extends StatelessWidget {\n  const ${2:Card1}({super.key});\n\n  @override\n  Widget build(BuildContext context) => const Card();\n}", style: "import 'package:flutter/material.dart';\n\nfinal ThemeData appTheme = ThemeData(useMaterial3: true);", err404: "import 'package:flutter/material.dart';\n\nclass NotFoundPage extends StatelessWidget {\n  const NotFoundPage({super.key});\n\n  @override\n  Widget build(BuildContext context) => const Scaffold(body: Center(child: Text('404')));\n}", err500: "import 'package:flutter/material.dart';\n\nclass ErrorPage extends StatelessWidget {\n  const ErrorPage({super.key});\n\n  @override\n  Widget build(BuildContext context) => const Scaffold(body: Center(child: Text('Something went wrong')));\n}" },
+  kt:      { fam: 'native', page: '@Composable\nfun ${2:IndexPage}() {\n    Text("${3:Hello}")\n}', layout: '@Composable\nfun ${2:AppLayout}(content: @Composable () -> Unit) {\n    content()\n}', comp: '@Composable\nfun ${2:Card1}() {\n    Card { }\n}', style: 'val AppShapes = Shapes()', err404: '@Composable\nfun NotFoundPage() {\n    Text("404")\n}', err500: '@Composable\nfun ErrorPage() {\n    Text("Something went wrong")\n}' },
+  swift:   { fam: 'native', page: 'import SwiftUI\n\nstruct ${2:IndexPage}: View {\n    var body: some View {\n        Text("${3:Hello}")\n    }\n}', layout: 'import SwiftUI\n\nstruct ${2:AppLayout}<Content: View>: View {\n    @ViewBuilder var content: () -> Content\n    var body: some View { content() }\n}', comp: 'import SwiftUI\n\nstruct ${2:Card1}: View {\n    var body: some View { RoundedRectangle(cornerRadius: 12) }\n}', style: 'import SwiftUI\n\nextension Color {\n    static let brand = Color.accentColor\n}', err404: 'import SwiftUI\n\nstruct NotFoundPage: View {\n    var body: some View { Text("404") }\n}', err500: 'import SwiftUI\n\nstruct ErrorPage: View {\n    var body: some View { Text("Something went wrong") }\n}' },
+}
+const FW_FRAMES = [
+  ['native:frame:flutter', "import 'package:flutter/material.dart';\n\nclass Frame extends StatelessWidget {\n  const Frame({super.key, required this.child});\n  final Widget child;\n\n  @override\n  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('${1:App}')), body: child);\n}"],
+  ['native:frame:android', '@Composable\nfun Frame(content: @Composable () -> Unit) {\n    Scaffold { content() }\n}'],
+  ['native:frame:ios', 'import SwiftUI\n\nstruct Frame<Content: View>: View {\n    @ViewBuilder var content: () -> Content\n    var body: some View { NavigationStack { content() } }\n}'],
+  ['desktop:frame:flutter', "const windowTitle = '${1:App}';\n\nvoid setup() {\n  ${2:// window size, menu, tray}\n}"],
+  ['desktop:frame:compose', 'fun frame(): Unit {\n    ${1:// window, menu bar, tray, shortcuts}\n}'],
+  ['desktop:frame:macos', 'import SwiftUI\n\nstruct AppCommands: Commands {\n    var body: some Commands {\n        ${1:// menu items}\n    }\n}'],
+]
+function frameworkSnippets() {
+  const out = []
+  for (const [tk, t] of Object.entries(FW_SNIP)) {
+    const f = t.fam
+    out.push(
+      codeSnippet(`${f}:page:${tk}:<name>`, `${f}:page:${tk}:\${1:index}`, t.page),
+      codeSnippet(`${f}:layout:${tk}:<name>`, `${f}:layout:${tk}:\${1:app}`, t.layout),
+      parentLayoutSnippet(`${f}:layout:${tk}:<name> (parent)`, `${f}:layout:${tk}:\${2:panel}`, 'app', t.layout),
+      codeSnippet(`${f}:components:${tk}:<name>`, `${f}:components:${tk}:\${1:shared}`, t.comp),
+      codeSnippet(`${f}:style:${tk}`, `${f}:style:${tk}`, t.style),
+      codeSnippet(`${f}:style:${tk}:<name>`, `${f}:style:${tk}:\${1:shared}`, t.style),
+      codeSnippet(`${f}:error:404:${tk}`, `${f}:error:404:${tk}`, t.err404),
+      codeSnippet(`${f}:error:500:${tk}`, `${f}:error:500:${tk}`, t.err500),
+    )
+  }
+  for (const [tag, body] of FW_FRAMES) out.push(codeSnippet(tag, tag, body))
+  return out
+}
+
 function backendSnippetItems(marker, shape) {
   return backendVariants.map(({ token, language }) => {
     const tag = `${marker}:${token}:$1`
@@ -194,6 +230,8 @@ function frontendItems() {
     codeSnippet('native:error:500:lynx', 'native:error:500:lynx', 'const ErrorLynx = () => <view><text>Something went wrong</text></view>'),
     codeSnippet('native:style:lynx', 'native:style:lynx', '.card {\n  background-color: ${1:#ffffff};\n}'),
     codeSnippet('native:style:lynx:<name>', 'native:style:lynx:${1:shared}', '.card {\n  background-color: ${2:#ffffff};\n}'),
+
+    ...frameworkSnippets(),
 
     codeSnippet('native:frame:expo', 'native:frame:expo', "import React from 'react'\nimport { Tabs } from 'expo-router'\nimport { StatusBar } from 'expo-status-bar'\n\nexport default function ${1:MyLayout}() {\n  return (\n    <>\n      <StatusBar style=\"light\" />\n      <Tabs screenOptions={{ headerShown: true }}>\n        <Tabs.Screen name=\"index\" options={{ title: '${2:Home}' }} />\n      </Tabs>\n    </>\n  )\n}"),
     codeSnippet('native:frame:rn', 'native:frame:rn', "import React from 'react'\nimport { View, StatusBar } from 'react-native'\n\nexport const screenOptions = { headerShown: true }\n\nexport const Frame = ({ children }: { children: React.ReactNode }) => (\n  <View style={{ flex: 1 }}>\n    <StatusBar barStyle=\"light-content\" />\n    {children}\n  </View>\n)"),

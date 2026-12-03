@@ -539,7 +539,7 @@ Each phase ends with its "done when". A phase is not done while an existing tate
 ### Phase 0: decisions (done)
 Final list fixed (section 2). Placeholder folders created in `engine/frontend/` (not pushed). Java stays backend only.
 
-### Phase 1: DSL registration
+### Phase 1: DSL registration (done 2026-12-03)
 Register all new marker families in `parser.ts`, `validator.ts`, types, `scaffold.js` and the VS Code extension, in the same pass as `ext`, `pkg`, `term` and `os`.
 Done when: a tatemono holding `web:*:vue|svelte|angular` and `native:*:dart|kt|swift` blocks and the six new frames parses with zero errors in every existing stack, and every existing tatemono parses identically.
 
@@ -632,7 +632,7 @@ NOT checked: native toolchain versions, Inertia Vue adapter details, Astro islan
 
 Paste into the new Claude session along with the repo URL:
 
-> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md`, `PLUFFY_OS_PLAN.md`, `PLUFFY_EXTENSION_PLAN.md`, `PLUFFY_PACKAGE_PLAN.md` and `PLUFFY_TERMINAL_PLAN.md`, then read the CURRENT `engine/shared/arkzen/engine-core/parser.ts` (`validateDslTags`, `validatePages`, `parseTatemono`, the Lynx parse functions and the frame list), `engine/frontend/lynx/arkzen/types/index.ts` and `shared-sync.ts`. Do Phase 1 only: register the new web framework (`vue`, `svelte`, `angular`) and native toolkit (`dart`, `kt`, `swift`) block families and the six new frame markers, so tatemonos containing them parse with zero errors in every stack and existing tatemonos are unchanged. Show complete files, not diffs.
+> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md` (sections 5, 6 and phases 2 to 3), then read the CURRENT `engine/shared/arkzen/shared-sync.ts`, `engine/shared/arkzen/engine-core/parser.ts` (`activeUiToken`, `scanFrameworkBlocks`, `parseTatemono`), `export.js`, `export-docker.js`, `export-openapi.js`, `setup.js`, `lib/cache.ts` and `lib/dsl-style-emitter.ts`. Phase 1 (DSL registration) is done. Do Phase 2 only: record what the unread items contain in the progress log, write the per-stack contract (plan section 6) as a short spec, and split `shared-sync.ts` into per-stack sets so a non-React stack folder syncs without React files. Show complete files, not diffs.
 
 Constraints Mizumi has stated for this work: direct and decisive answers instead of option lists, complete file outputs instead of snippets or diffs, no unsolicited feature suggestions, read the actual source files before suggesting fixes, no em dashes. Java stays backend only until the OS plan says otherwise.
 
@@ -640,6 +640,7 @@ Constraints Mizumi has stated for this work: direct and decisive answers instead
 
 ## 16. Progress log
 
-Nothing implemented yet.
+Phase 0 and Phase 1 done. Phase 2 is next.
 
 - 2026-12-02: plan rewritten with the final stack list, phases and the full DSL plan. Placeholder folders for 11 stacks exist in `engine/frontend/` (local commit, unpushed).
+- 2026-12-03: Phase 1 done (DSL registration). Parser, validator, the 8 existing stack types files, all stack core copies, `scaffold.js` and the VS Code extension know the `vue|svelte|angular` and `dart|kt|swift` block families and the six new frames. New-family blocks are scanned first and masked out of the React parsers, so existing tatemonos are unaffected. Verified: parser output identical on all 90 tatemonos in 5 stacks (450/450), validator identical (270/270), scaffold lint identical (90/90), every new catalog block and frame lints with zero errors, no new TypeScript errors in any stack. NOT verified: the VS Code extension inside a live VS Code (syntax checked, grammar regexes tested, snippets not run in the editor).

@@ -17,7 +17,7 @@
 import * as fs   from 'fs'
 import * as path from 'path'
 import { spawnSync } from 'child_process'
-import { parsePageLayoutDecl, parseTatemono, findMissingBackendVariants } from './parser'
+import { parsePageLayoutDecl, parseTatemono, findMissingBackendVariants, activeUiToken } from './parser'
 import { activeBackendVariant, resolveActiveBackend } from './backends'
 import { hasFileBlocks, validateFileBlocks } from './file-writer'
 import type { ParsedTatemono, ValidationResult, ArkzenDatabase, ArkzenPkgBlock } from '../types'
@@ -77,8 +77,166 @@ function validateFrames(parsed: ParsedTatemono): { errors: string[]; warnings: s
     }
   }
 
+  // v21.0: Flutter, Compose and SwiftUI frames
+  const toolkitPages = (tk: 'dart' | 'kt' | 'swift') => parsed.nativeToolkits?.[tk]?.pages.length ?? 0
+  if (frames.flutter) {
+    if (!/class\s+Frame\b/.test(frames.flutter.raw)) errors.push('@arkzen:native:frame:flutter must define a `Frame` widget class that wraps every screen (a `child` parameter)')
+    if (toolkitPages('dart') === 0) warnings.push('@arkzen:native:frame:flutter is declared but there are no @arkzen:native:page:dart blocks for it to wrap')
+  }
+  if (frames.android) {
+    if (!/fun\s+Frame\s*\(/.test(frames.android.raw)) errors.push('@arkzen:native:frame:android must define a `@Composable fun Frame(...)` that hosts the navigation')
+    if (toolkitPages('kt') === 0) warnings.push('@arkzen:native:frame:android is declared but there are no @arkzen:native:page:kt blocks for it to wrap')
+  }
+  if (frames.ios) {
+    if (!/struct\s+Frame\b/.test(frames.ios.raw)) errors.push('@arkzen:native:frame:ios must define a `struct Frame: View` that wraps every screen')
+    if (toolkitPages('swift') === 0) warnings.push('@arkzen:native:frame:ios is declared but there are no @arkzen:native:page:swift blocks for it to wrap')
+  }
+  if (frames['flutter-desktop']) {
+    if (!/\bsetup\s*\(/.test(frames['flutter-desktop'].raw)) errors.push('@arkzen:desktop:frame:flutter must define a `setup` function (window, menu, tray)')
+    if (toolkitPages('dart') === 0) warnings.push('@arkzen:desktop:frame:flutter is declared but there are no @arkzen:native:page:dart blocks to show inside the window')
+  }
+  if (frames.compose) {
+    if (!/fun\s+frame\s*\(/.test(frames.compose.raw)) errors.push('@arkzen:desktop:frame:compose must define `fun frame(...)` (window, menu bar, tray, shortcuts)')
+    if (toolkitPages('kt') === 0) warnings.push('@arkzen:desktop:frame:compose is declared but there are no @arkzen:native:page:kt blocks to show inside the window')
+  }
+  if (frames.macos) {
+    if (!/\b(?:Scene|Commands)\b/.test(frames.macos.raw)) errors.push('@arkzen:desktop:frame:macos must define a SwiftUI `Scene` or `Commands` builder')
+    if (toolkitPages('swift') === 0) warnings.push('@arkzen:desktop:frame:macos is declared but there are no @arkzen:native:page:swift blocks to show inside the window')
+  }
+
   if ((frames.electron || frames.tauri) && parsed.pages.length === 0) {
     warnings.push('Desktop frames wrap the web app, but this Tatemono has no @arkzen:web:page blocks to show inside the window')
+  }
+
+  return { errors, warnings }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// FRAMEWORK AND TOOLKIT UI BLOCKS (v21.0)
+// @arkzen:web:<kind>:<vue|svelte|angular>:... and @arkzen:native:<kind>:<dart|kt|swift>:...
+// The parser reads the structure. This checks each family against its contract, so a
+// bad body is reported here and not later by the stack build. Only Tatemonos that declare
+// one of these blocks are checked, except the reserved-name rule, which every Tatemono gets.
+// ────────────────────────────────────────────────────────────────────────────
+
+const UI_WEB_TOKENS    = ['vue', 'svelte', 'angular'] as const
+const UI_NATIVE_TOKENS = ['dart', 'kt', 'swift'] as const
+const UI_ALL_TOKENS: readonly string[] = [...UI_WEB_TOKENS, ...UI_NATIVE_TOKENS]
+// Stack ids that each syntax token feeds (a native page may narrow this with `targets:`).
+const UI_TOKEN_STACKS: Record<string, string[]> = {
+  vue: ['vue', 'nuxt', 'vue-inertia'], svelte: ['svelte', 'sveltekit'], angular: ['angular'],
+  dart: ['flutter'], kt: ['android', 'compose-desktop'], swift: ['ios', 'macos'],
+}
+
+const uiPascal = (name: string): string =>
+  name.split(/[-_]/).filter(Boolean).map(p => p[0].toUpperCase() + p.slice(1)).join('')
+
+function validateFrameworkBlocks(parsed: ParsedTatemono): { errors: string[]; warnings: string[] } {
+  const errors:   string[] = []
+  const warnings: string[] = []
+
+  // A React block named after a token would collide with the new markers (web:style:vue is the global Vue style).
+  const reserved = (kind: string, names: string[]) => {
+    for (const n of names) if (UI_ALL_TOKENS.includes(n)) errors.push(`${kind} name "${n}" is reserved (framework and toolkit tokens: ${UI_ALL_TOKENS.join(', ')}). Rename it`)
+  }
+  reserved('Web page',        parsed.pages.map(p => p.name))
+  reserved('Web layout',      parsed.layouts.map(l => l.name))
+  reserved('Web components',  parsed.components.map(c => (c as any).name ?? ''))
+  reserved('Web style',       parsed.styles.map(s => (s as any).name ?? ''))
+  reserved('Web script',      parsed.scripts.map(s => (s as any).name ?? ''))
+  reserved('Native page',     [...((parsed as any).nativePages ?? []), ...((parsed as any).nativeLynxPages ?? [])].map((p: any) => p.name))
+  reserved('Native layout',   [...((parsed as any).nativeLayouts ?? []), ...((parsed as any).nativeLynxLayouts ?? [])].map((l: any) => l.name ?? ''))
+  reserved('Native style',    [...((parsed as any).nativeStyles ?? []), ...((parsed as any).nativeLynxStyles ?? [])].map((s: any) => s.name ?? ''))
+
+  const families: Array<['web' | 'native', string, NonNullable<ParsedTatemono['webFrameworks']>[keyof NonNullable<ParsedTatemono['webFrameworks']>]]> = []
+  for (const [tk, set] of Object.entries(parsed.webFrameworks ?? {}))  if (set) families.push(['web', tk, set])
+  for (const [tk, set] of Object.entries(parsed.nativeToolkits ?? {})) if (set) families.push(['native', tk, set])
+
+  for (const [family, token, set] of families) {
+    const marker = (kind: string) => `@arkzen:${family}:${kind}:${token}`
+    const where  = `${family === 'web' ? 'Web' : 'Native'} :${token}`
+
+    // Layouts: parents exist, no cycles
+    const declared = new Set(set.layouts.map(l => l.name))
+    for (const l of set.layouts) {
+      if (l.parent && !declared.has(l.parent)) errors.push(`${where} layout "${l.name}": parent "${l.parent}" is not defined. Define it with ${marker('layout')}:${l.parent}`)
+      let cur: typeof l | undefined = l
+      let hops = 0
+      while (cur?.parent && hops++ < 50) cur = set.layouts.find(x => x.name === cur!.parent)
+      if (hops >= 50) errors.push(`${where} layout chain cycles at "${l.name}"`)
+    }
+    // Pages: layouts they name exist
+    validateNativePageLayouts(set.pages, declared, where, `${family}:layout:${token}`, errors)
+
+    // Native `targets:` must name stacks this token feeds
+    if (family === 'native') {
+      for (const item of [...set.pages, ...set.layouts]) {
+        for (const t of item.targets ?? []) {
+          if (!UI_TOKEN_STACKS[token].includes(t)) errors.push(`${where} "${item.name}": targets lists "${t}", but :${token} feeds ${UI_TOKEN_STACKS[token].join(', ')}`)
+        }
+      }
+    }
+
+    // Body contracts
+    const need = (ok: boolean, msg: string) => { if (!ok) errors.push(msg) }
+    for (const p of set.pages) {
+      const P = uiPascal(p.name)
+      if (family === 'web') {
+        if (token === 'vue')     need(/<template\b|<script\b/.test(p.raw), `${marker('page')}:${p.name} must be a single file component with a <template> and/or <script setup>`)
+        if (token === 'angular') need(new RegExp(`export\\s+class\\s+${P}Page\\b`).test(p.raw), `${marker('page')}:${p.name} must export a standalone component class named ${P}Page`)
+      } else {
+        const decl = token === 'dart' ? `class\\s+${P}Screen\\b` : token === 'kt' ? `fun\\s+${P}Screen\\b` : `struct\\s+${P}Screen\\b`
+        const what = token === 'dart' ? `a widget class ${P}Screen` : token === 'kt' ? `a @Composable fun ${P}Screen` : `a struct ${P}Screen: View`
+        need(new RegExp(decl).test(p.raw), `${marker('page')}:${p.name} must define ${what}`)
+      }
+    }
+    for (const l of set.layouts) {
+      const P = uiPascal(l.name)
+      if (family === 'web') {
+        if (token === 'vue')     need(/<slot\b/.test(l.raw), `${marker('layout')}:${l.name} must render its children with <slot />`)
+        if (token === 'svelte')  need(/\{@render\s+children|<slot\b/.test(l.raw), `${marker('layout')}:${l.name} must render its children with {@render children()} (or <slot />)`)
+        if (token === 'angular') need(new RegExp(`export\\s+class\\s+${P}Layout\\b`).test(l.raw), `${marker('layout')}:${l.name} must export a component class named ${P}Layout`)
+      } else {
+        const decl = token === 'dart' ? `class\\s+${P}Layout\\b` : token === 'kt' ? `fun\\s+${P}Layout\\b` : `struct\\s+${P}Layout\\b`
+        need(new RegExp(decl).test(l.raw), `${marker('layout')}:${l.name} must define ${P}Layout`)
+      }
+    }
+    for (const e of set.errorHandlers) {
+      if (family === 'web' && token === 'angular') {
+        const cls = e.type === '404' ? 'NotFoundPage' : 'ServerErrorPage'
+        need(new RegExp(`export\\s+class\\s+${cls}\\b`).test(e.raw), `@arkzen:web:error:${e.type}:${token} must export a component class named ${cls}`)
+      }
+      if (family === 'native') {
+        const cls = e.type === '404' ? 'NotFoundScreen' : 'ErrorScreen'
+        const decl = token === 'dart' ? `class\\s+${cls}\\b` : token === 'kt' ? `fun\\s+${cls}\\b` : `struct\\s+${cls}\\b`
+        need(new RegExp(decl).test(e.raw), `@arkzen:native:error:${e.type}:${token} must define ${cls}`)
+      }
+    }
+    // A components block split by @@file: file names must be unique and match the framework's extension
+    const fileExt: Record<string, string> = { vue: '.vue', svelte: '.svelte', angular: '.ts', dart: '.dart', kt: '.kt', swift: '.swift' }
+    const seenFiles = new Set<string>()
+    for (const c of set.components) {
+      for (const f of c.files ?? []) {
+        if (!f.name.endsWith(fileExt[token])) errors.push(`${marker('components')}:${c.name}: file "${f.name}" must end in ${fileExt[token]} for :${token}`)
+        if (seenFiles.has(f.name)) errors.push(`${marker('components')}: duplicate file name "${f.name}" across components blocks`)
+        seenFiles.add(f.name)
+        if (!f.raw.trim()) errors.push(`${marker('components')}:${c.name}: file "${f.name}" is empty`)
+      }
+    }
+  }
+
+  // The stack that is running reads one token. Say so when this Tatemono has nothing for it.
+  const active = activeUiToken()
+  if (active) {
+    const mine = (parsed.webFrameworks?.[active as 'vue']?.pages.length ?? 0) + (parsed.nativeToolkits?.[active as 'dart']?.pages.length ?? 0)
+    if (mine === 0) {
+      const present = families.filter(([, , s]) => s.pages.length > 0).map(([, t]) => t)
+      const hasAnyPage = present.length > 0 || parsed.pages.length > 0 || ((parsed as any).nativePages ?? []).length > 0 || ((parsed as any).nativeLynxPages ?? []).length > 0
+      if (hasAnyPage) {
+        const marker = UI_WEB_TOKENS.includes(active as 'vue') ? `@arkzen:web:page:${active}:<name>` : `@arkzen:native:page:${active}:<name>`
+        warnings.push(`This stack reads :${active} blocks, but the Tatemono has no ${marker}. ${present.length ? `It has pages for: ${present.join(', ')}.` : 'It only has React pages.'} The stack will skip it`)
+      }
+    }
   }
 
   return { errors, warnings }
@@ -3105,6 +3263,16 @@ function validateOs(parsed: ParsedTatemono, filePath: string): { errors: string[
   return { errors, warnings }
 }
 
+function hasFrameworkPages(parsed: ParsedTatemono): boolean {
+  return Object.values(parsed.webFrameworks ?? {}).some(s => s && s.pages.length > 0) ||
+         Object.values(parsed.nativeToolkits ?? {}).some(s => s && s.pages.length > 0)
+}
+
+function hasFrameworkComponents(parsed: ParsedTatemono): boolean {
+  return Object.values(parsed.webFrameworks ?? {}).some(s => s && s.components.length > 0) ||
+         Object.values(parsed.nativeToolkits ?? {}).some(s => s && s.components.length > 0)
+}
+
 export function validateTatemono(filePath: string): ValidationResult {
   const errors:   string[] = []
   const warnings: string[] = []
@@ -3194,6 +3362,13 @@ export function validateTatemono(filePath: string): ValidationResult {
     warnings.push(...frameResult.warnings)
   }
 
+  // v21.0: framework and toolkit UI blocks (the reserved-name rule applies to every Tatemono)
+  {
+    const fwResult = validateFrameworkBlocks(parsed)
+    errors.push(...fwResult.errors)
+    warnings.push(...fwResult.warnings)
+  }
+
   // v17.0: extension blocks (opt-in)
   if (parsed.ext) {
     const extResult = validateExt(parsed, filePath)
@@ -3226,7 +3401,7 @@ export function validateTatemono(filePath: string): ValidationResult {
 
   // v14.1: @arkzen:file blocks are valid without any page
   // v17.0: @arkzen:ext blocks are valid without any page (validateExt checks the ext contracts)
-  if (!hasFreeFiles && !parsed.ext && !parsed.pkg && !parsed.term && !parsed.os && parsed.pages.length === 0 && parsed.nativePages.length === 0 && parsed.nativeLynxPages.length === 0) {
+  if (!hasFreeFiles && !parsed.ext && !parsed.pkg && !parsed.term && !parsed.os && !hasFrameworkPages(parsed) && parsed.pages.length === 0 && parsed.nativePages.length === 0 && parsed.nativeLynxPages.length === 0) {
     errors.push('At least one @arkzen:web:page:name, @arkzen:native:page:name, or @arkzen:native:page:lynx:name section is required')
   }
 
@@ -3235,8 +3410,8 @@ export function validateTatemono(filePath: string): ValidationResult {
     catch (e) { errors.push(e instanceof Error ? e.message : String(e)) }
   }
 
-  const extOnly = (!!parsed.ext || !!parsed.pkg || !!parsed.term) && parsed.pages.length === 0 && parsed.nativePages.length === 0 && parsed.nativeLynxPages.length === 0
-  if (!hasFreeFiles && !extOnly && parsed.components.length === 0 && parsed.nativeComponents.length === 0 && parsed.nativeLynxComponents.length === 0) {
+  const extOnly = (!!parsed.ext || !!parsed.pkg || !!parsed.term) && !hasFrameworkPages(parsed) && parsed.pages.length === 0 && parsed.nativePages.length === 0 && parsed.nativeLynxPages.length === 0
+  if (!hasFreeFiles && !extOnly && parsed.components.length === 0 && parsed.nativeComponents.length === 0 && parsed.nativeLynxComponents.length === 0 && !hasFrameworkComponents(parsed)) {
     warnings.push('No @arkzen:components or @arkzen:native:components found – consider adding shared UI components.')
   }
 

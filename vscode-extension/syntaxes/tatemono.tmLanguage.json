@@ -2,6 +2,9 @@
   "scopeName": "source.tatemono",
   "name": "Pluff Tatemono",
   "patterns": [
+    { "include": "#fw-css-block" },
+    { "include": "#fw-ts-block" },
+    { "include": "#fw-plain-block" },
     { "include": "#web-layout-b" },
     { "include": "#native-layout-lynx-b" },
     { "include": "#native-layout-b" },
@@ -44,6 +47,29 @@
     { "include": "source.tsx" }
   ],
   "repository": {
+    "fw-css-block": {
+      "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:web:style:(?:vue|svelte|angular)(?::[A-Za-z0-9_-]+)?)[ \\t]*\\*/[ \\t]*$",
+      "beginCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.web" } },
+      "end": "^[ \\t]*/\\*[ \\t]*((?:\\1):end)[ \\t]*\\*/[ \\t]*$",
+      "endCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.web" } },
+      "contentName": "meta.embedded.block.css",
+      "patterns": [{ "include": "source.css" }]
+    },
+    "fw-ts-block": {
+      "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:web:(?:animation|script|components):(?:vue|svelte|angular)(?::[A-Za-z0-9_-]+)?)[ \\t]*\\*/[ \\t]*$",
+      "beginCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.web" } },
+      "end": "^[ \\t]*/\\*[ \\t]*((?:\\1):end)[ \\t]*\\*/[ \\t]*$",
+      "endCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.web" } },
+      "contentName": "meta.embedded.block.typescript",
+      "patterns": [{ "include": "source.ts" }]
+    },
+    "fw-plain-block": {
+      "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:(?:web|native):[a-z]+(?::(?:404|500))?:(?:vue|svelte|angular|dart|kt|swift)(?::[A-Za-z0-9_-]+)?)[ \\t]*(?:\\*/)?[ \\t]*$",
+      "beginCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.native" } },
+      "end": "^[ \\t]*/\\*[ \\t]*((?:\\1):end)[ \\t]*\\*/[ \\t]*$",
+      "endCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.native" } },
+      "contentName": "meta.embedded.block.framework"
+    },
     "web-layout-b": {
       "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:web:layout:[A-Za-z0-9_-]+)[ \\t]*$",
       "beginCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.web" } },

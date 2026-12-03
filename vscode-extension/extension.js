@@ -18,6 +18,7 @@ const { completionProvider } = require('./lib/snippets')
 const LANG = 'tatemono'
 const SELECTOR = { language: LANG }
 const VARIANT_TOKENS = new Set(['php', 'ts', 'py', 'java', 'cs', 'go', 'rs', 'expo', 'rn', 'lynx'])
+const FW_TOKENS = new Set(['vue', 'svelte', 'angular', 'dart', 'kt', 'swift'])
 const PAGE_KEYS = ['web:page', 'native:page', 'lynx:page']
 const LAYOUT_KEYS = ['web:layout', 'native:layout', 'lynx:layout']
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -218,6 +219,16 @@ function blockForTag(api, tag) {
     else if (kind === 'error') tries.push(`lynx:error:${segs[2]}`)
     else tries.push(`lynx:${kind}`)
   }
+  // framework blocks: web:page:vue:name, native:error:404:dart, web:style:svelte:Card ...
+  if (segs[0] === 'web' || segs[0] === 'native') {
+    const ti = segs.findIndex((x, i) => i >= 2 && FW_TOKENS.has(x))
+    if (ti > 0) {
+      const tk = segs[ti], kind = segs[1]
+      if (kind === 'error') tries.push(`${tk}:error:${segs[2]}`)
+      else if (kind === 'style') tries.push(segs.length > ti + 1 ? `${tk}:style:name` : `${tk}:style`, `${tk}:style`)
+      else tries.push(`${tk}:${kind}`)
+    }
+  }
   for (let n = segs.length; n >= 1; n--) {
     const head = segs.slice(0, n)
     tries.push(head.join(':'), head.filter(s => !VARIANT_TOKENS.has(s)).join(':'))
@@ -282,7 +293,7 @@ const definitionProvider = {
     // parent: x inside a layout -> parent layout block
     if ((m = /^\s*parent:\s*["']?([A-Za-z0-9_-]+)/.exec(line))) {
       for (let i = pos.line; i >= 0; i--) {
-        const mm = /\/\*\s*@arkzen:(web:layout|native:layout:lynx|native:layout):[A-Za-z0-9_-]+/.exec(lines[i])
+        const mm = /\/\*\s*@arkzen:(web:layout:(?:vue|svelte|angular)|native:layout:(?:lynx|dart|kt|swift)|web:layout|native:layout):[A-Za-z0-9_-]+/.exec(lines[i])
         if (mm) return locate(doc, lines, openerRe(mm[1], m[1]))
       }
     }

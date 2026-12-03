@@ -68,7 +68,7 @@ const didYouMean = (word, list) => { const c = closest(word, list); return c ? `
 // ─── ARGUMENTS ────────────────────────────────────────────────
 // Value flags take a value (`--k=v` or `--k v`); bool flags do not.
 // Anything else starting with `-` is an error, not a silent no-op.
-const VALUE_FLAGS = new Set(['variant', 'backend', 'template', 'resource', 'layout', 'parent', 'path', 'mode', 'description'])
+const VALUE_FLAGS = new Set(['variant', 'backend', 'template', 'resource', 'layout', 'parent', 'path', 'mode', 'description', 'targets'])
 const BOOL_FLAGS = new Set(['dry', 'shared', 'list', 'force', 'exact', 'auth', 'help', 'all', 'quiet'])
 const SHORT_FLAGS = { d: 'dry', f: 'force', s: 'shared', l: 'list', h: 'help', a: 'all', q: 'quiet', t: 'template', v: 'variant', r: 'resource' }
 
@@ -553,6 +553,106 @@ add({ key: 'lynx:script', group: 'Native (Lynx)', sub: 'Lynx helpers (global, or
   tag: n => (n ? `native:script:lynx:${n}` : 'native:script:lynx'),
   build: ({ name }) => shapeC(name ? `native:script:lynx:${name}` : 'native:script:lynx', `export const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)`) })
 
+// ---- Web UI in more frameworks (vue, svelte, angular) and native UI in more toolkits (dart, kt, swift) ----
+// One catalog entry per block kind per token. The token is the syntax a stack reads:
+// vue (vue, nuxt, vue-inertia), svelte (svelte, sveltekit), angular, dart (flutter),
+// kt (android, compose-desktop), swift (ios, macos).
+const FW_WEB = ['vue', 'svelte', 'angular']
+const FW_NATIVE = ['dart', 'kt', 'swift']
+const FW_LABEL = { vue: 'Vue', svelte: 'Svelte', angular: 'Angular', dart: 'Flutter', kt: 'Kotlin Compose', swift: 'SwiftUI' }
+const TS_HELPER = `export const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)`
+const PAGE_VARIANTS = `export const pageVariants = {\n  initial: { opacity: 0 },\n  animate: { opacity: 1, transition: { duration: 0.4 } },\n  exit:    { opacity: 0, transition: { duration: 0.2 } },\n}`
+const FW_BODY = {
+  vue: {
+    page: P => `<script setup lang="ts">\n</script>\n\n<template>\n  <main>\n    <h1>${P}</h1>\n  </main>\n</template>`,
+    layout: () => `<template>\n  <div class="min-h-screen">\n    <main><slot /></main>\n  </div>\n</template>`,
+    components: () => `export const PAGE_SIZE = 20\n\n@@file Card.vue\n<template>\n  <div><slot /></div>\n</template>`,
+    style: CSS_STARTER, styleNamed: '.feature-card {\n  position: relative;\n}', animation: PAGE_VARIANTS, script: TS_HELPER, scriptNamed: 'export const hello = (who: string) => `hello ${who}`',
+    e404: `<template>\n  <div>404 - Page not found</div>\n</template>`,
+    e500: `<script setup lang="ts">\ndefineProps<{ reset: () => void }>()\n</script>\n\n<template>\n  <button @click="reset()">Try Again</button>\n</template>`,
+  },
+  svelte: {
+    page: P => `<script lang="ts">\n</script>\n\n<main>\n  <h1>${P}</h1>\n</main>`,
+    layout: () => `<script lang="ts">\n  let { children } = $props()\n</script>\n\n<div class="min-h-screen">\n  <main>{@render children()}</main>\n</div>`,
+    components: () => `export const PAGE_SIZE = 20\n\n@@file Card.svelte\n<script lang="ts">\n  let { children } = $props()\n</script>\n\n<div>{@render children()}</div>`,
+    style: CSS_STARTER, styleNamed: '.feature-card {\n  position: relative;\n}', animation: PAGE_VARIANTS, script: TS_HELPER, scriptNamed: 'export const hello = (who: string) => `hello ${who}`',
+    e404: `<div>404 - Page not found</div>`,
+    e500: `<script lang="ts">\n  let { reset } = $props()\n</script>\n\n<button onclick={reset}>Try Again</button>`,
+  },
+  angular: {
+    page: (P, n) => `import { Component } from '@angular/core'\n\n@Component({\n  selector: 'app-${n}',\n  standalone: true,\n  template: \`<main><h1>${P}</h1></main>\`,\n})\nexport class ${P}Page {}`,
+    layout: P => `import { Component } from '@angular/core'\n\n@Component({\n  selector: 'app-${P.toLowerCase()}-layout',\n  standalone: true,\n  template: \`<div class="min-h-screen"><main><ng-content /></main></div>\`,\n})\nexport class ${P}Layout {}`,
+    components: () => `export const PAGE_SIZE = 20\n\n@@file card.component.ts\nimport { Component } from '@angular/core'\n\n@Component({\n  selector: 'app-card',\n  standalone: true,\n  template: \`<div><ng-content /></div>\`,\n})\nexport class CardComponent {}`,
+    style: CSS_STARTER, styleNamed: '.feature-card {\n  position: relative;\n}', animation: PAGE_VARIANTS, script: TS_HELPER, scriptNamed: 'export const hello = (who: string) => `hello ${who}`',
+    e404: `import { Component } from '@angular/core'\n\n@Component({ selector: 'app-not-found', standalone: true, template: \`<div>404 - Page not found</div>\` })\nexport class NotFoundPage {}`,
+    e500: `import { Component, Input } from '@angular/core'\n\n@Component({ selector: 'app-server-error', standalone: true, template: \`<button (click)="reset()">Try Again</button>\` })\nexport class ServerErrorPage {\n  @Input() reset: () => void = () => {}\n}`,
+  },
+  dart: {
+    page: P => `import 'package:flutter/material.dart';\n\nclass ${P}Screen extends StatelessWidget {\n  const ${P}Screen({super.key});\n\n  @override\n  Widget build(BuildContext context) {\n    return Scaffold(body: Center(child: Text('${P}')));\n  }\n}`,
+    layout: P => `import 'package:flutter/material.dart';\n\nclass ${P}Layout extends StatelessWidget {\n  final Widget child;\n  const ${P}Layout({super.key, required this.child});\n\n  @override\n  Widget build(BuildContext context) => SafeArea(child: child);\n}`,
+    components: () => `import 'package:flutter/material.dart';\n\nclass Card extends StatelessWidget {\n  final Widget child;\n  const Card({super.key, required this.child});\n\n  @override\n  Widget build(BuildContext context) => Container(child: child);\n}`,
+    style: `import 'package:flutter/material.dart';\n\nfinal ThemeData appTheme = ThemeData(useMaterial3: true);`, styleNamed: `import 'package:flutter/material.dart';\n\nconst EdgeInsets cardPadding = EdgeInsets.all(16);`,
+    animation: `const Duration pageTransition = Duration(milliseconds: 300);`, script: `int clamp(int value, int lo, int hi) => value < lo ? lo : (value > hi ? hi : value);`, scriptNamed: `String hello(String who) => 'hello $who';`,
+    e404: `import 'package:flutter/material.dart';\n\nclass NotFoundScreen extends StatelessWidget {\n  const NotFoundScreen({super.key});\n\n  @override\n  Widget build(BuildContext context) => const Center(child: Text('404 - Page not found'));\n}`,
+    e500: `import 'package:flutter/material.dart';\n\nclass ErrorScreen extends StatelessWidget {\n  final VoidCallback reset;\n  const ErrorScreen({super.key, required this.reset});\n\n  @override\n  Widget build(BuildContext context) => Center(child: TextButton(onPressed: reset, child: const Text('Try Again')));\n}`,
+  },
+  kt: {
+    page: P => `@Composable\nfun ${P}Screen() {\n    Text("${P}")\n}`,
+    layout: P => `@Composable\nfun ${P}Layout(content: @Composable () -> Unit) {\n    Surface { content() }\n}`,
+    components: () => `@Composable\nfun Card(content: @Composable () -> Unit) {\n    Surface { content() }\n}`,
+    style: `val AppShapes = Shapes()`, styleNamed: `val CardPadding = 16.dp`,
+    animation: `const val PAGE_TRANSITION_MS = 300`, script: `fun clamp(value: Int, lo: Int, hi: Int): Int = value.coerceIn(lo, hi)`, scriptNamed: `fun hello(who: String): String = "hello $who"`,
+    e404: `@Composable\nfun NotFoundScreen() {\n    Text("404 - Page not found")\n}`,
+    e500: `@Composable\nfun ErrorScreen(reset: () -> Unit) {\n    Button(onClick = reset) { Text("Try Again") }\n}`,
+  },
+  swift: {
+    page: P => `import SwiftUI\n\nstruct ${P}Screen: View {\n    var body: some View {\n        Text("${P}")\n    }\n}`,
+    layout: P => `import SwiftUI\n\nstruct ${P}Layout<Content: View>: View {\n    let content: Content\n    init(@ViewBuilder content: () -> Content) { self.content = content() }\n    var body: some View { content }\n}`,
+    components: () => `import SwiftUI\n\nstruct Card<Content: View>: View {\n    let content: Content\n    init(@ViewBuilder content: () -> Content) { self.content = content() }\n    var body: some View { content }\n}`,
+    style: `import SwiftUI\n\nlet cardCornerRadius: CGFloat = 12`, styleNamed: `import SwiftUI\n\nlet cardPadding: CGFloat = 16`,
+    animation: `let pageTransitionDuration = 0.3`, script: `func clamp(_ value: Int, _ lo: Int, _ hi: Int) -> Int { min(max(value, lo), hi) }`, scriptNamed: `func hello(_ who: String) -> String { "hello \\(who)" }`,
+    e404: `import SwiftUI\n\nstruct NotFoundScreen: View {\n    var body: some View { Text("404 - Page not found") }\n}`,
+    e500: `import SwiftUI\n\nstruct ErrorScreen: View {\n    let reset: () -> Void\n    var body: some View { Button("Try Again", action: reset) }\n}`,
+  },
+}
+for (const tk of [...FW_WEB, ...FW_NATIVE]) {
+  const fam = FW_WEB.includes(tk) ? 'web' : 'native'
+  const group = fam === 'web' ? `Web UI (${FW_LABEL[tk]})` : `Native (${FW_LABEL[tk]})`
+  const B = FW_BODY[tk]
+  const what = fam === 'web' ? 'page' : 'screen'
+  add({ key: `${tk}:page`, group, sub: `a ${what} (--layout=${fam === 'web' ? '+auth for a guard' : 'app'}${fam === 'native' ? ', --targets=<stack,...>' : ''})`, name: { prompt: 'Page name', def: 'index' },
+    tag: n => `${fam}:page:${tk}:${n}`,
+    build: ({ name, flags }) => {
+      const tag = `${fam}:page:${tk}:${name}`
+      const decl = flags.layout ? `/* @arkzen:${fam}:page:layout:${flags.layout} */\n` : ''
+      const body = B.page(pascal(name), name)
+      return fam === 'native' && flags.targets
+        ? shapeB(tag, `targets: [${flags.targets}]`, `${decl}${body}`)
+        : shapeC(tag, body, decl)
+    } })
+  add({ key: `${tk}:layout`, group, sub: `${what} wrapper (--parent=name for nesting)`, name: { prompt: 'Layout name', def: 'app' },
+    tag: n => `${fam}:layout:${tk}:${n}`,
+    build: ({ name, flags }) => flags.parent
+      ? shapeB(`${fam}:layout:${tk}:${name}`, `parent: ${flags.parent}`, `\n${B.layout(pascal(name))}\n`)
+      : shapeC(`${fam}:layout:${tk}:${name}`, B.layout(pascal(name))) })
+  add({ key: `${tk}:components`, group, sub: fam === 'web' ? 'shared components (several files with @@file lines), helpers' : 'shared widgets and helpers', name: { prompt: 'Components identifier', def: 'shared' },
+    tag: n => `${fam}:components:${tk}:${n}`, build: ({ name }) => shapeC(`${fam}:components:${tk}:${name}`, B.components()) })
+  add({ key: `${tk}:style`, group, sub: fam === 'web' ? 'global CSS (once)' : 'theme and shape tokens (once)', name: null, once: true,
+    tag: () => `${fam}:style:${tk}`, build: () => shapeC(`${fam}:style:${tk}`, B.style) })
+  add({ key: `${tk}:style:name`, group, sub: 'named style', name: { prompt: fam === 'web' ? 'Component name (PascalCase)' : 'Style identifier', def: 'FeatureCard', ...(fam === 'web' ? { pascal: true } : {}) },
+    tag: n => `${fam}:style:${tk}:${n}`, build: ({ name }) => shapeC(`${fam}:style:${tk}:${name}`, B.styleNamed) })
+  add({ key: `${tk}:animation`, group, sub: 'animation setup (once)', name: null, once: true,
+    tag: () => `${fam}:animation:${tk}`, build: () => shapeC(`${fam}:animation:${tk}`, B.animation) })
+  add({ key: `${tk}:script`, group, sub: 'helpers (global, or named)', name: { prompt: 'Script name (blank = global)', def: '', optional: true },
+    tag: n => (n ? `${fam}:script:${tk}:${n}` : `${fam}:script:${tk}`),
+    build: ({ name }) => shapeC(name ? `${fam}:script:${tk}:${name}` : `${fam}:script:${tk}`, name ? B.scriptNamed : B.script) })
+  for (const code of ['404', '500']) {
+    add({ key: `${tk}:error:${code}`, group, sub: code === '404' ? 'not-found UI' : 'server-error UI', name: null, once: true,
+      tag: () => `${fam}:error:${code}:${tk}`,
+      build: () => shapeC(`${fam}:error:${code}:${tk}`, code === '404' ? B.e404 : B.e500) })
+  }
+}
+
 // ---- Frames ----
 add({ key: 'native:frame:expo', group: 'Frames', sub: 'Expo Router layout: tabs, stack, headers', name: null, once: true,
   tag: () => 'native:frame:expo',
@@ -573,6 +673,30 @@ add({ key: 'desktop:frame:electron', group: 'Frames', sub: 'Electron main-proces
 add({ key: 'desktop:frame:tauri', group: 'Frames', sub: 'Tauri shell code (Rust)', name: null, once: true,
   tag: () => 'desktop:frame:tauri',
   build: ({ slug }) => shapeC('desktop:frame:tauri', `// Rust, compiled into the Tauri shell.\npub fn frame(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {\n    if let Some(window) = app.get_webview_window("main") {\n        window.set_title("${pascal(slug)}")?;\n    }\n    Ok(())\n}`) })
+
+add({ key: 'native:frame:flutter', group: 'Frames', sub: 'Flutter Frame widget (navigation, app bar)', name: null, once: true,
+  tag: () => 'native:frame:flutter',
+  build: ({ slug }) => shapeC('native:frame:flutter', `import 'package:flutter/material.dart';\n\nclass Frame extends StatelessWidget {\n  final Widget child;\n  const Frame({super.key, required this.child});\n\n  @override\n  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('${pascal(slug)}')), body: child);\n}`) })
+
+add({ key: 'native:frame:android', group: 'Frames', sub: 'Compose Frame: NavHost, app bar, bottom bar (Kotlin)', name: null, once: true,
+  tag: () => 'native:frame:android',
+  build: ({ slug }) => shapeC('native:frame:android', `@Composable\nfun Frame(content: @Composable () -> Unit) {\n    Scaffold(topBar = { TopAppBar(title = { Text("${pascal(slug)}") }) }) { padding ->\n        Box(Modifier.padding(padding)) { content() }\n    }\n}`) })
+
+add({ key: 'native:frame:ios', group: 'Frames', sub: 'SwiftUI Frame: NavigationStack, toolbar (Swift)', name: null, once: true,
+  tag: () => 'native:frame:ios',
+  build: ({ slug }) => shapeC('native:frame:ios', `import SwiftUI\n\nstruct Frame<Content: View>: View {\n    let content: Content\n    init(@ViewBuilder content: () -> Content) { self.content = content() }\n    var body: some View {\n        NavigationStack { content.navigationTitle("${pascal(slug)}") }\n    }\n}`) })
+
+add({ key: 'desktop:frame:flutter', group: 'Frames', sub: 'Flutter desktop window, menu, tray (Dart)', name: null, once: true,
+  tag: () => 'desktop:frame:flutter',
+  build: ({ slug }) => shapeC('desktop:frame:flutter', `// Dart, runs before the Flutter app starts.\nFuture<void> setup() async {\n  // window size, title ("${pascal(slug)}"), menu, tray\n}`) })
+
+add({ key: 'desktop:frame:compose', group: 'Frames', sub: 'Compose Desktop window, menu bar, tray (Kotlin)', name: null, once: true,
+  tag: () => 'desktop:frame:compose',
+  build: ({ slug }) => shapeC('desktop:frame:compose', `// Kotlin, compiled into the Compose Desktop app.\nfun frame(): WindowFrame = WindowFrame(title = "${pascal(slug)}")`) })
+
+add({ key: 'desktop:frame:macos', group: 'Frames', sub: 'SwiftUI Scene and Commands for macOS (Swift)', name: null, once: true,
+  tag: () => 'desktop:frame:macos',
+  build: ({ slug }) => shapeC('desktop:frame:macos', `import SwiftUI\n\nstruct ${pascal(slug)}Commands: Commands {\n    var body: some Commands {\n        CommandGroup(replacing: .newItem) { }\n    }\n}`) })
 
 // ---- Free files ----
 add({ key: 'file', group: 'Free files', sub: 'write any text file to a path', name: { prompt: 'File block identifier', def: 'landing' },
@@ -1014,6 +1138,9 @@ const TEMPLATES = {
 const BACKEND_CODE = new Set(['endpoint', 'handler', 'policy', 'middleware', 'listener'])
 const BACKEND_MIXED = new Set(['jobs', 'console', 'notifications', 'mail'])
 const SHAPE_A_TAGS = new Set(['meta', 'meta:web', 'meta:native', 'web:config', 'native:config', 'desktop:config', 'oauth', 'routes'])
+const FW_WEB_SET = new Set(['vue', 'svelte', 'angular'])
+const FW_NATIVE_SET = new Set(['dart', 'kt', 'swift'])
+const FW_KINDS = new Set(['page', 'layout', 'components', 'style', 'animation', 'script'])
 const DECL_RE = /^(web:page:layout|native:page:layout|native:page:lynx:layout):(.+)$/
 // Browser extension blocks (@arkzen:ext:*). Named blocks carry a name after the family.
 const EXT_YAML_FAMILIES = new Set(['ext:project', 'ext:commands', 'ext:menus', 'ext:rules', 'ext:locale', 'ext:export'])
@@ -1057,6 +1184,11 @@ function parseTag(tag) {
   }
   if (head === 'module') return { family: 'module:rs', name: '' }
   if (head === 'meta') return { family: parts[1] ? `meta:${parts[1]}` : 'meta', name: '' }
+  // Framework and toolkit tokens (vue, svelte, angular, dart, kt, swift) sit after the kind: web:page:vue:index
+  if ((head === 'web' && FW_WEB_SET.has(parts[2]) && FW_KINDS.has(parts[1])) || (head === 'native' && FW_NATIVE_SET.has(parts[2]) && FW_KINDS.has(parts[1])))
+    return { family: `${head}:${parts[1]}:${parts[2]}`, name: parts.slice(3).join(':') }
+  if ((head === 'web' && parts[1] === 'error' && FW_WEB_SET.has(parts[3])) || (head === 'native' && parts[1] === 'error' && FW_NATIVE_SET.has(parts[3])))
+    return { family: `${head}:error:${parts[3]}`, name: parts[2] }
   if (head === 'web') return { family: `web:${parts[1]}`, name: parts.slice(2).join(':') }
   if (head === 'desktop') return { family: `desktop:${parts[1]}`, name: parts.slice(2).join(':') }
   if (head === 'ext') return { family: `ext:${parts[1]}`, name: parts.slice(2).join(':') }
@@ -1123,11 +1255,11 @@ export function scanSource(source) {
   const src = String(source).replace(/\r\n?/g, '\n')
   const model = {
     src, openers: [], meta: null, metaLine: 0, apis: [], tables: [], routes: [], events: [],
-    webPages: [], webLayouts: [], nativePages: [], nativeLayouts: [], lynxPages: [], lynxLayouts: [],
+    webPages: [], webLayouts: [], nativePages: [], nativeLayouts: [], lynxPages: [], lynxLayouts: [], fwPages: [], fwLayouts: [],
     code: [], mixed: [], frames: [], fileBlocks: [], game: null, ends: new Set(), oauth: null, exts: [], pkgs: [], terms: [], oss: [],
   }
   const lineOf = idx => src.slice(0, idx).split('\n').length
-  let lastWeb = null, lastNative = null, lastLynx = null
+  let lastWeb = null, lastNative = null, lastLynx = null, lastFw = null
   for (const m of src.matchAll(/\/\*[ \t]*@arkzen:([A-Za-z0-9:_+.{}-]+)([^\n]*)/g)) {
     const tag = m[1], rest = m[2]
     const afterOpen = m.index + m[0].length
@@ -1175,12 +1307,12 @@ export function scanSource(source) {
       case 'routes': model.routes.push({ line: o.line, handlers: [...yaml.matchAll(/\bhandler:[ \t]*["']?([A-Za-z0-9_]+)/g)].map(h => h[1]) }); break
       case 'events': model.events.push({ line: o.line, id: o.name, listeners: listedNames(yaml, 'listeners') }); break
       case 'oauth': model.oauth = { line: o.line, ...yamlTop(yaml), _raw: yaml }; break
-      case 'web:page': lastWeb = { name: o.name, line: o.line, layout: null }; model.webPages.push(lastWeb); break
-      case 'web:page:layout': if (lastWeb) lastWeb.layout = o.decl; break
+      case 'web:page': lastFw = null; lastWeb = { name: o.name, line: o.line, layout: null }; model.webPages.push(lastWeb); break
+      case 'web:page:layout': if (lastFw) lastFw.layout = o.decl; else if (lastWeb) lastWeb.layout = o.decl; break
       case 'web:layout': model.webLayouts.push({ name: o.name, line: o.line, parent: yamlTop(yaml).parent || null }); break
-      case 'native:page': lastNative = { name: o.name, line: o.line, layout: null }; model.nativePages.push(lastNative); break
-      case 'native:page:layout': if (lastNative) lastNative.layout = o.decl; break
-      case 'native:page:lynx': lastLynx = { name: o.name, line: o.line, layout: null }; model.lynxPages.push(lastLynx); break
+      case 'native:page': lastFw = null; lastNative = { name: o.name, line: o.line, layout: null }; model.nativePages.push(lastNative); break
+      case 'native:page:layout': if (lastFw) lastFw.layout = o.decl; else if (lastNative) lastNative.layout = o.decl; break
+      case 'native:page:lynx': lastFw = null; lastLynx = { name: o.name, line: o.line, layout: null }; model.lynxPages.push(lastLynx); break
       case 'native:page:lynx:layout': if (lastLynx) lastLynx.layout = o.decl; break
       case 'native:layout': model.nativeLayouts.push({ name: o.name, line: o.line, parent: yamlTop(yaml).parent || null }); break
       case 'native:layout:lynx': model.lynxLayouts.push({ name: o.name, line: o.line, parent: yamlTop(yaml).parent || null }); break
@@ -1189,9 +1321,17 @@ export function scanSource(source) {
       case 'godot:project': model.game = 'godot'; break
       case 'unity:project': model.game = 'unity'; break
       case 'unreal:project': model.game = 'unreal'; break
-      default:
+      default: {
+        // v21.0: pages and layouts of the framework and toolkit families (web:page:vue, native:layout:kt, ...)
+        const fwm = o.family.match(/^(web|native):(page|layout):(vue|svelte|angular|dart|kt|swift)$/)
+        if (fwm) {
+          if (fwm[2] === 'page') { lastFw = { fam: fwm[1], token: fwm[3], name: o.name, line: o.line, layout: null }; model.fwPages.push(lastFw) }
+          else model.fwLayouts.push({ fam: fwm[1], token: fwm[3], name: o.name, line: o.line, parent: yamlTop(yaml).parent || null })
+          break
+        }
         if (BACKEND_CODE.has(o.family)) model.code.push(o)
         else if (BACKEND_MIXED.has(o.family)) model.mixed.push(o)
+      }
     }
   }
   const bodyFor = (family, variant) => model.code.filter(o => o.family === family && (o.variant ?? 'php') === variant).map(o => o.name)
@@ -1238,7 +1378,7 @@ export function lintSource(source, opts = {}) {
     if (o.family.startsWith('godot:') || o.family.startsWith('unity:') || o.family.startsWith('unreal:') || o.tag.startsWith('import:') || o.tag.startsWith('resolved:')) continue
     if (o.decl !== undefined) continue
     // Expo and bare RN may each declare the same native block (the engine checks per target).
-    if (seen.has(o.tag) && o.tag.startsWith('native:') && !o.tag.includes('lynx')) continue
+    if (seen.has(o.tag) && o.tag.startsWith('native:') && !o.tag.includes('lynx') && !/^native:(?:[a-z]+:(?:dart|kt|swift)\b|error:(?:404|500):(?:dart|kt|swift)\b)/.test(o.tag)) continue
     if (seen.has(o.tag)) E(`Duplicate block @arkzen:${o.tag} (first at line ${seen.get(o.tag)})`, o.line)
     else seen.set(o.tag, o.line)
 
@@ -1287,7 +1427,7 @@ export function lintSource(source, opts = {}) {
       needsEnd()
     } else if (isC) {
       // Layouts and ext blocks may open with a multi-line YAML header (Shape B).
-      const layoutWithYaml = (o.family === 'web:layout' || o.family === 'native:layout' || o.family === 'native:layout:lynx' || EXT_CODE_FAMILIES.has(o.family) || PKG_CODE_FAMILIES.has(o.family) || TERM_CODE_FAMILIES.has(o.family) || OS_CODE_FAMILIES.has(o.family)) && !o.sameLineClose && o.closed
+      const layoutWithYaml = (o.family === 'web:layout' || o.family === 'native:layout' || o.family === 'native:layout:lynx' || /^(?:web|native):layout:(?:vue|svelte|angular|dart|kt|swift)$/.test(o.family) || /^native:page:(?:dart|kt|swift)$/.test(o.family) || EXT_CODE_FAMILIES.has(o.family) || PKG_CODE_FAMILIES.has(o.family) || TERM_CODE_FAMILIES.has(o.family) || OS_CODE_FAMILIES.has(o.family)) && !o.sameLineClose && o.closed
       if (!o.sameLineClose && !layoutWithYaml) E(`@arkzen:${o.tag} is a code block: put */ on the SAME line as the opening tag`, o.line)
       needsEnd()
     } else if (o.family === 'file') {
@@ -1330,8 +1470,8 @@ export function lintSource(source, opts = {}) {
   }
 
   // pages
-  if (!isGame && !hasFiles && !m.exts.length && !m.pkgs.length && !m.terms.length && !m.oss.length && !m.webPages.length && !m.nativePages.length && !m.lynxPages.length)
-    E('At least one @arkzen:web:page:<name>, @arkzen:native:page:<name> or @arkzen:native:page:lynx:<name> is required')
+  if (!isGame && !hasFiles && !m.exts.length && !m.pkgs.length && !m.terms.length && !m.oss.length && !m.webPages.length && !m.nativePages.length && !m.lynxPages.length && !m.fwPages.length)
+    E('At least one @arkzen:web:page:<name>, @arkzen:native:page:<name> or @arkzen:native:page:lynx:<name> is required (or a page of a framework family such as @arkzen:web:page:vue:<name>)')
   for (const [list, label] of [[m.webPages, 'web'], [m.nativePages, 'native'], [m.lynxPages, 'Lynx']]) {
     const names = new Set()
     for (const p of list) { if (names.has(p.name) && label !== 'native') E(`Duplicate ${label} page "${p.name}"`, p.line); names.add(p.name) }
@@ -1357,6 +1497,15 @@ export function lintSource(source, opts = {}) {
   layoutCheck(m.webPages, m.webLayouts, 'Web', 'web:layout', false)
   layoutCheck(m.nativePages, m.nativeLayouts, 'Native', 'native:layout', true)
   layoutCheck(m.lynxPages, m.lynxLayouts, 'Lynx', 'native:layout:lynx', true)
+  // v21.0: framework and toolkit families, one set per token
+  for (const tk of ['vue', 'svelte', 'angular', 'dart', 'kt', 'swift']) {
+    const pages = m.fwPages.filter(p => p.token === tk), layouts = m.fwLayouts.filter(l => l.token === tk)
+    if (!pages.length && !layouts.length) continue
+    const fam = pages[0]?.fam ?? layouts[0].fam
+    const names = new Set()
+    for (const p of pages) { if (names.has(p.name)) E(`Duplicate ${fam} :${tk} page "${p.name}"`, p.line); names.add(p.name) }
+    layoutCheck(pages, layouts, `${fam === 'web' ? 'Web' : 'Native'} :${tk}`, `${fam}:layout:${tk}`, fam === 'native')
+  }
 
   if (m.meta && /^true$/i.test(m.meta.auth ?? '')) {
     const guards = m.webPages.map(p => parseLayoutDecl(p.layout).guard)
@@ -1449,6 +1598,12 @@ export function lintSource(source, opts = {}) {
     if (f.target === 'lynx' && !/export\s+(?:const|let|function)\s+Frame\b/.test(body)) E('@arkzen:native:frame:lynx must export a `Frame` component', f.line)
     if (f.target === 'electron' && !/export\s+(?:default\b|(?:const|let|function)\s+(?:setup|windowOptions)\b)/.test(body)) E('@arkzen:desktop:frame:electron must export `setup`, `windowOptions` or a default function (plain JavaScript)', f.line)
     if (f.target === 'tauri' && !/pub\s+fn\s+frame\s*\(/.test(body)) E('@arkzen:desktop:frame:tauri must define `pub fn frame(app: ...)`', f.line)
+    if (o.tag === 'native:frame:flutter' && !/class\s+Frame\b/.test(body)) E('@arkzen:native:frame:flutter must define a `Frame` widget class', f.line)
+    if (o.tag === 'native:frame:android' && !/fun\s+Frame\s*\(/.test(body)) E('@arkzen:native:frame:android must define `@Composable fun Frame(...)`', f.line)
+    if (o.tag === 'native:frame:ios' && !/struct\s+Frame\b/.test(body)) E('@arkzen:native:frame:ios must define `struct Frame: View`', f.line)
+    if (o.tag === 'desktop:frame:flutter' && !/\bsetup\s*\(/.test(body)) E('@arkzen:desktop:frame:flutter must define a `setup` function', f.line)
+    if (o.tag === 'desktop:frame:compose' && !/fun\s+frame\s*\(/.test(body)) E('@arkzen:desktop:frame:compose must define `fun frame(...)`', f.line)
+    if (o.tag === 'desktop:frame:macos' && !/\b(?:Scene|Commands)\b/.test(body)) E('@arkzen:desktop:frame:macos must define a SwiftUI `Scene` or `Commands` builder', f.line)
   }
 
   // backend code blocks: cross-references and variants
@@ -1603,7 +1758,7 @@ export async function cmdNew(ctx, args) {
   const { positional, flags, problems } = parseArgs(args)
   if (flags.help) { printNewHelp(); return }
   if (problems.length) return reportProblems(ctx, problems)
-  const stray = ['shared', 'layout', 'parent', 'path', 'mode', 'list', 'all'].filter(k => flags[k] !== undefined && flags[k] !== false)
+  const stray = ['shared', 'layout', 'parent', 'targets', 'path', 'mode', 'list', 'all'].filter(k => flags[k] !== undefined && flags[k] !== false)
   if (stray.length) { ctx.error(`mizumi new does not use ${stray.map(k => '--' + k).join(', ')}. See: mizumi new --help`); return fail() }
 
   let [slug, tplWord, resWord, ...extra] = positional
@@ -1683,7 +1838,8 @@ function printBlockHelp() {
     --variant=<v>   backend (php ts py java cs go rs) or native target (expo rn); also --ts, --php, ...
     --shared        YAML-only form for jobs / console / mail / notifications
     --layout=<decl> page layout: +auth, +guest, +auth:shell, shell, none
-    --parent=<name> parent layout for web:layout / native:layout / lynx:layout
+    --parent=<name> parent layout for web:layout / native:layout / lynx:layout / <token>:layout
+    --targets=<stack,...> stacks a vue/svelte/angular/dart/kt/swift native page feeds (dart, kt, swift pages only)
     --path=<file>   output path for file blocks
     --mode=scene    unity:project mode (Unreal is always scene mode)
     --mode=<m>      term:project mode: cli (default), tui or hybrid
@@ -1730,11 +1886,15 @@ function crossCheck(block, name, variant, model, force) {
   return null
 }
 
+for (const tk of ['vue', 'svelte', 'angular']) { NAME_KIND[`${tk}:style:name`] = 'pascal'; NAME_KIND[`${tk}:script`] = 'free' }
+for (const tk of ['dart', 'kt', 'swift']) { NAME_KIND[`${tk}:style:name`] = 'free'; NAME_KIND[`${tk}:script`] = 'free' }
+
 function allowedFlagsFor(block) {
   const ok = new Set(['dry', 'force', 'exact', 'quiet', 'help'])
   if (block.variants) { ok.add('variant'); ok.add('backend'); if (block.variants.optional) ok.add('shared') }
-  if (['web:page', 'native:page', 'lynx:page'].includes(block.key)) ok.add('layout')
-  if (['web:layout', 'native:layout', 'lynx:layout'].includes(block.key)) ok.add('parent')
+  if (['web:page', 'native:page', 'lynx:page'].includes(block.key) || /^(?:vue|svelte|angular|dart|kt|swift):page$/.test(block.key)) ok.add('layout')
+  if (['web:layout', 'native:layout', 'lynx:layout'].includes(block.key) || /^(?:vue|svelte|angular|dart|kt|swift):layout$/.test(block.key)) ok.add('parent')
+  if (/^(?:dart|kt|swift):page$/.test(block.key)) ok.add('targets')
   if (block.key === 'file') ok.add('path')
   if (block.key === 'unity:project' || block.key === 'term:project' || block.key === 'os:project') ok.add('mode')
   return ok
@@ -1873,9 +2033,9 @@ export async function cmdBlock(ctx, args) {
     if (problem) { ctx.error(problem); return fail() }
 
     const f = { ...flags }
-    if (b.key === 'web:page' || b.key === 'native:page' || b.key === 'lynx:page') {
+    if (b.key === 'web:page' || b.key === 'native:page' || b.key === 'lynx:page' || /^(?:vue|svelte|angular|dart|kt|swift):page$/.test(b.key)) {
       if (f.layout === 'none') delete f.layout
-      else if (!f.layout && b.key === 'web:page' && /^true$/i.test(model.meta?.auth ?? '')) {
+      else if (!f.layout && (b.key === 'web:page' || /^(?:vue|svelte|angular):page$/.test(b.key)) && /^true$/i.test(model.meta?.auth ?? '')) {
         const guard = /^(login|register|signup|sign-in|sign-up|forgot-password|reset-password)$/.test(name) ? '+guest' : /^(dashboard|account|profile|settings|admin)$/.test(name) ? '+auth' : null
         if (guard) { f.layout = guard; notes.push(`page "${name}": added layout ${guard} because auth is on (pass --layout=none to skip)`) }
       }

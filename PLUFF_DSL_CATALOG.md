@@ -89,6 +89,52 @@ Lynx-specific markers and do not use Expo/RN import pairs.
 | `@arkzen:native:animation:lynx` | Defines Lynx animation helpers. |
 | `@arkzen:native:script:lynx` / `@arkzen:native:script:lynx:name` | Defines global or named Lynx helpers. |
 
+## Framework UI: Vue, Svelte, Angular, Flutter, Kotlin, Swift
+
+Every stack folder reads one syntax token. React stacks read the unprefixed
+`web:*` blocks above, and a React tatemono never needs to change. The tokens
+below are extra blocks in the same tatemono: a stack reads only its own token and
+ignores the rest, so one `core.tsx` can hold React and Vue pages side by side.
+
+| Token | Family | Read by |
+|---|---|---|
+| `vue` | web | `vue`, `nuxt`, `vue-inertia` |
+| `svelte` | web | `svelte`, `sveltekit` |
+| `angular` | web | `angular` |
+| `dart` | native | `flutter` (mobile and desktop) |
+| `kt` | native | `android`, `compose-desktop` |
+| `swift` | native | `ios`, `macos` |
+
+`<t>` is the token and `<fam>` is `web` for `vue|svelte|angular` and `native` for `dart|kt|swift`.
+
+| DSL marker | Purpose |
+|---|---|
+| `@arkzen:<fam>:page:<t>:name` | Page and its route. Body is the framework's own page code (Vue SFC, Svelte component, Angular standalone component, Dart widget, Composable, SwiftUI View). |
+| `@arkzen:<fam>:layout:<t>:name` | Reusable page wrapper. Shape B header may hold `parent:`. |
+| `@arkzen:<fam>:components:<t>:name` | Shared components. Split into files with a line exactly `@@file FileName.ext`. |
+| `@arkzen:<fam>:style:<t>` / `@arkzen:<fam>:style:<t>:name` | Global or named styles (CSS for web tokens, theme code for native tokens). |
+| `@arkzen:<fam>:animation:<t>` | Animation helpers. |
+| `@arkzen:<fam>:script:<t>` / `@arkzen:<fam>:script:<t>:name` | Global or named helpers. |
+| `@arkzen:<fam>:error:404:<t>` / `@arkzen:<fam>:error:500:<t>` | Not-found and error UI. |
+
+Native pages and layouts may carry a Shape B header (`targets:` to limit a block to some
+frame targets, `parent:` for layouts). Web page layout is set the same way as React, with the inline
+`@arkzen:web:page:layout:+auth:app` line.
+
+New frames (opt-in, same rules as the frames above):
+
+| DSL marker | Purpose |
+|---|---|
+| `@arkzen:native:frame:flutter` | Must define a `Frame` widget class with a `child` parameter. |
+| `@arkzen:native:frame:android` | Must define `@Composable fun Frame(...)`. |
+| `@arkzen:native:frame:ios` | Must define `struct Frame: View`. |
+| `@arkzen:desktop:frame:flutter` | Must define `setup` (window, menu, tray). |
+| `@arkzen:desktop:frame:compose` | Must define `fun frame(...)` (window, menu bar, tray, shortcuts). |
+| `@arkzen:desktop:frame:macos` | Must define a SwiftUI `Scene` or `Commands` builder. |
+
+Checks: duplicate names, reserved names, missing `:end`, empty bodies, layout parent cycles,
+unknown `parent` or `targets`, and a warning when the active stack reads a token the tatemono has no blocks for.
+
 ## Frames: per-target parent chrome
 
 A frame is the parent that wraps every screen of a Tatemono on one target:
