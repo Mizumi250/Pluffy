@@ -1,89 +1,163 @@
 // ============================================================
-// ARKZEN ENGINE — SHARED CORE SYNC v3.1
+// ARKZEN ENGINE — SHARED CORE SYNC v4.0
 //
-// Copies cross-platform and platform-specific shared files into
-// each stack's arkzen/core/ so every stack gets identical shared
-// logic.
+// Copies shared engine files into each stack's arkzen/core/ so every stack
+// runs identical shared logic. What a stack receives is decided by its
+// sync set (STACK_SYNC_SETS below), looked up by stack folder name.
 //
 // Source layout (engine/shared/arkzen/):
-//   engine-core/   — cross-platform: parser, backend-bridge, validator, shared-sync
-//   web-core/      — web components/layouts + cross-platform hooks/lib/stores + assets/sitemap
-//   native-core/   — Expo-flavored native components/layouts (NativeWind, expo-router,
-//                    @expo/vector-icons, react-native-reanimated). NOT a generic "native"
-//                    layer — it's specifically Expo's dependency surface.
+//   engine-core/   parser, validator, backend-bridge, backends, file-writer, shared-sync.
+//                  Node only (fs, path, js-yaml). No UI framework. Every stack gets these.
+//   web-core/      React web runtime (hooks, stores, components, layouts use react,
+//                  zustand, framer-motion) plus Node build helpers (assets.ts, sitemap.ts,
+//                  pwa-builder.ts, lib/dsl-style-emitter.ts) that import only fs and path.
+//   native-core/   Expo dependency surface (NativeWind, expo-router, @expo/vector-icons,
+//                  react-native-reanimated, AsyncStorage). NOT a generic native layer.
 //
 // Destination (always): <stack>/arkzen/core/
-//   ALL stacks get: engine-core files + hooks/ + lib/ + stores/ (cross-platform)
-//   Web stacks  add: web-core components/ + layouts/ + assets.ts + sitemap.ts
-//   'expo' adds:     native-core components/ + layouts/ (verbatim — deps match 1:1)
-//   'react-native' / 'lynx': own components/ + layouts/ — NOT synced from native-core.
-//     Each mobile framework's component primitives + router are different enough
-//     (RN CLI uses @react-navigation/native + lucide-react-native, no expo-router;
-//     Lynx uses @lynx-js/react, no react-native at all) that a shared implementation
-//     isn't viable. Same treatment web stacks give adapters/router.ts.
 //
-// v3.0: Renamed core/ → web-core/. Split engine files into engine-core/.
-//       Added platform detection (mobile vs web) for native-core sync.
-// v3.1: native-core components/layouts now only sync to stacks listed in
-//       NATIVE_CORE_COMPATIBLE_STACKS (currently just 'expo'). Previously every
-//       MOBILE_STACKS entry got an identical copy, but native-core imports
-//       expo-router/@expo/vector-icons directly — react-native and lynx don't
-//       have those packages, so the synced files didn't compile for either.
+// Sync sets:
+//   react-web       nextjs, react-vite, tanstack-start, astro, react-inertia (and any
+//                   stack name not listed, which is what v3.1 did for every non-mobile name)
+//                   engine-core + web-core hooks/ lib/ stores/ components/ layouts/
+//                   + assets.ts + sitemap.ts + pwa-builder.ts (as pwa-builder.shared.ts)
+//   expo            engine-core + web-core hooks/ lib/ + every native-core entry
+//   react-native    engine-core + web-core hooks/ lib/ + native-core minus components/ layouts/
+//   lynx            engine-core + web-core hooks/ lib/ (native-core skipped entirely)
+//   framework-web   vue, vue-inertia, nuxt, svelte, sveltekit, angular
+//                   engine-core + the React-free web-core build helpers only:
+//                   lib/dsl-style-emitter.ts, assets.ts, sitemap.ts, pwa-builder.shared.ts.
+//                   The stack supplies its own router adapter, auth store, data hooks and
+//                   built in components (plan section 6, Documentation/Frontend-Stack-Contract.md).
+//   toolkit-native  flutter, android, compose-desktop, ios, macos
+//                   engine-core only. The Node generator reads core.tsx and writes a
+//                   Gradle, Flutter or Xcode project. No web-core or native-core file applies.
+//
+// The first four sets copy exactly what v3.1 copied, file for file.
+//
+// pwa-builder.shared.ts in framework-web: parsePWAConfig, generateManifest,
+// generateServiceWorker, generateSWRegistration and writePWAPublicFiles are framework
+// neutral. generatePWAHook, writePWAHook and generateOfflinePageJSX emit React source;
+// a non-React stack must not call them. The file itself imports only fs and path.
+//
+// lib/cache.ts is NOT React-free: it calls create() from 'zustand', whose main entry
+// imports react. It stays out of framework-web.
 //
 // NEVER synced (each stack owns these):
-//   adapters/router.ts          — framework-specific (next/navigation vs react-router-dom)
-//   adapters/Link.tsx           — framework-specific (next/link vs react-router Link)
-//   pwa-builder.ts               — stack-specific thin wrapper
-//   generated/                   — runtime output
-//   vite-*/builder/router/watcher — stack engine files
-//   components/ + layouts/ for react-native & lynx — see NATIVE_CORE_COMPATIBLE_STACKS above
+//   adapters/router.ts, adapters/Link.tsx   framework specific
+//   pwa-builder.ts                          stack specific thin wrapper
+//   types/index.ts                          per stack (the copies differ)
+//   generated/                              runtime output
+//   <stack>-builder/router/watcher          stack engine files
+//   components/ + layouts/ for react-native and lynx
+//   assets.ts, stores/, lib/ from native-core for lynx
 //
+// This sync only adds and overwrites. It never deletes a file in the destination.
 // Skips unchanged files to avoid watch-restart loops.
+//
+// v3.0: Renamed core/ to web-core/. Split engine files into engine-core/.
+// v3.1: native-core components/layouts sync to expo only.
+// v4.0: Per-stack sync sets. framework-web and toolkit-native added for the
+//       PLUFFY_FRONTEND_EXTEND_PLAN stacks. Existing stacks unchanged.
 // ============================================================
 
 import * as fs from 'fs'
 import * as path from 'path'
 
-// Engine-core files (cross-platform — synced to ALL stacks)
+// Engine-core files (synced to EVERY stack)
 const ENGINE_FILES = ['parser.ts', 'backend-bridge.ts', 'validator.ts', 'backends.ts', 'file-writer.ts', 'shared-sync.ts'] as const
 
-// Cross-platform folders from web-core (hooks, lib, stores use fetch/zustand — no DOM)
-// Synced to ALL stacks (web + mobile)
-const CROSS_PLATFORM_FOLDERS = ['hooks', 'lib', 'stores'] as const
+export type SyncProfile = 'react-web' | 'expo' | 'react-native' | 'lynx' | 'framework-web' | 'toolkit-native'
 
-// Web-only folders and files (components, layouts use DOM/Tailwind)
-const WEB_ONLY_FOLDERS = ['components', 'layouts'] as const
-const WEB_FILES        = ['assets.ts', 'sitemap.ts'] as const
+export interface SyncSet {
+  profile:           SyncProfile
+  // Whole folders copied from web-core (recursive)
+  webCoreFolders:    readonly string[]
+  // Single files copied from web-core, path relative to web-core
+  webCoreFiles:      readonly string[]
+  // Copy web-core/pwa-builder.ts to <core>/pwa-builder.shared.ts
+  pwaShared:         boolean
+  // null: skip native-core. Otherwise copy every native-core entry not in `exclude`.
+  nativeCore:        { exclude: readonly string[] } | null
+}
 
-// Files inside shared folders that must NOT be overwritten per-stack
-const ADAPTER_PROTECTED = new Set(['router.ts', 'Link.tsx', 'Link.ts'])
+const SYNC_SETS: Record<SyncProfile, SyncSet> = {
+  'react-web': {
+    profile:        'react-web',
+    webCoreFolders: ['hooks', 'lib', 'stores', 'components', 'layouts'],
+    webCoreFiles:   ['assets.ts', 'sitemap.ts'],
+    pwaShared:      true,
+    nativeCore:     null,
+  },
+  // Mobile React stacks take stores/ from native-core, never from web-core.
+  'expo': {
+    profile:        'expo',
+    webCoreFolders: ['hooks', 'lib'],
+    webCoreFiles:   [],
+    pwaShared:      false,
+    nativeCore:     { exclude: [] },
+  },
+  // Bare RN has the RN runtime (AsyncStorage, require() assets, StyleSheet) but not
+  // expo-router or @expo/vector-icons, so it owns components/ and layouts/.
+  'react-native': {
+    profile:        'react-native',
+    webCoreFolders: ['hooks', 'lib'],
+    webCoreFiles:   [],
+    pwaShared:      false,
+    nativeCore:     { exclude: ['components', 'layouts'] },
+  },
+  // Lynx has no react-native at all: lynx.localStorage, ES-import assets, inline styles.
+  // It owns components/, layouts/, stores/, assets.ts and its own lib/dsl-lynx-style-emitter.ts.
+  'lynx': {
+    profile:        'lynx',
+    webCoreFolders: ['hooks', 'lib'],
+    webCoreFiles:   [],
+    pwaShared:      false,
+    nativeCore:     { exclude: ['components', 'layouts', 'assets.ts', 'stores', 'lib'] },
+  },
+  'framework-web': {
+    profile:        'framework-web',
+    webCoreFolders: [],
+    webCoreFiles:   ['lib/dsl-style-emitter.ts', 'assets.ts', 'sitemap.ts'],
+    pwaShared:      true,
+    nativeCore:     null,
+  },
+  'toolkit-native': {
+    profile:        'toolkit-native',
+    webCoreFolders: [],
+    webCoreFiles:   [],
+    pwaShared:      false,
+    nativeCore:     null,
+  },
+}
 
-// Mobile stack names (folder names under engine/frontend/)
-const MOBILE_STACKS = new Set(['expo', 'react-native', 'lynx'])
+// Stack folder name (engine/frontend/<name>) to sync profile
+export const STACK_SYNC_SETS: Readonly<Record<string, SyncProfile>> = {
+  'nextjs':          'react-web',
+  'react-vite':      'react-web',
+  'tanstack-start':  'react-web',
+  'astro':           'react-web',
+  'react-inertia':   'react-web',
+  'expo':            'expo',
+  'react-native':    'react-native',
+  'lynx':            'lynx',
+  'vue':             'framework-web',
+  'vue-inertia':     'framework-web',
+  'nuxt':            'framework-web',
+  'svelte':          'framework-web',
+  'sveltekit':       'framework-web',
+  'angular':         'framework-web',
+  'flutter':         'toolkit-native',
+  'android':         'toolkit-native',
+  'compose-desktop': 'toolkit-native',
+  'ios':             'toolkit-native',
+  'macos':           'toolkit-native',
+}
 
-// Of the mobile stacks, only these actually share native-core's dependency surface
-// (react-native primitives + expo-router + @expo/vector-icons + react-native-reanimated).
-// Stacks NOT in this set (react-native CLI, lynx) own components/ + layouts/ themselves —
-// the sync skips those two folders for them entirely, same as adapters/ for web.
-const NATIVE_CORE_COMPATIBLE_STACKS = new Set(['expo'])
-
-// Folders inside native-core that are Expo-specific and must not be force-fed to
-// mobile stacks outside NATIVE_CORE_COMPATIBLE_STACKS
-const NATIVE_CORE_EXPO_ONLY_FOLDERS = new Set(['components', 'layouts'])
-
-// Mobile stacks with an actual React Native runtime underneath (AsyncStorage,
-// require()-based asset imports, react-native StyleSheet.create). Expo and bare
-// RN both qualify — Lynx does not (no react-native at all: lynx.localStorage,
-// ES-import assets via Rspeedy/Rsbuild, fully inline styles via @lynx-js/react).
-const NATIVE_CORE_RN_RUNTIME_STACKS = new Set(['expo', 'react-native'])
-
-// Entries inside native-core that assume a real RN runtime and must not be
-// force-fed to mobile stacks outside NATIVE_CORE_RN_RUNTIME_STACKS (i.e. lynx).
-// assets.ts   — require()-based, Lynx uses ES imports instead
-// stores/     — authStore.ts uses @react-native-async-storage, Lynx has no RN at all
-// lib/        — dsl-native-style-emitter.ts emits StyleSheet.create(), meaningless
-//               to Lynx which has its own dsl-lynx-style-emitter.ts (inline styles)
-const NATIVE_CORE_RN_RUNTIME_ONLY = new Set(['assets.ts', 'stores', 'lib'])
+// Unlisted names get react-web: v3.1 treated every name outside the mobile list as a web stack.
+export function syncSetFor(stackName: string): SyncSet {
+  return SYNC_SETS[STACK_SYNC_SETS[stackName] ?? 'react-web']
+}
 
 export function syncSharedCoreToCurrentStack(label: string): void {
   const rootDir      = path.resolve(process.cwd(), '..', '..', '..')
@@ -94,7 +168,7 @@ export function syncSharedCoreToCurrentStack(label: string): void {
 // Same sync, but into an arbitrary destination core directory.
 // Used by the react-inertia builder to also fill
 // engine/backend/laravel-inertia/resources/js/arkzen/core/ (Vite + export target),
-// treating it as a web stack (stackName = 'react-inertia').
+// with stackName 'react-inertia'. vue-inertia will call it with 'vue-inertia'.
 export function syncSharedCoreToDir(
   rootDir:      string,
   stackName:    string,
@@ -105,90 +179,75 @@ export function syncSharedCoreToDir(
   const engineCoreDir = path.join(sharedDir, 'engine-core')
   const webCoreDir    = path.join(sharedDir, 'web-core')
   const nativeCoreDir = path.join(sharedDir, 'native-core')
-
-  // Determine if the target stack is mobile
-  const isMobile  = MOBILE_STACKS.has(stackName)
+  const set           = syncSetFor(stackName)
 
   fs.mkdirSync(stackCoreDir, { recursive: true })
 
-  // 1. Sync engine-core files (always — all platforms)
+  // 1. engine-core files (every stack)
   if (fs.existsSync(engineCoreDir)) {
     for (const file of ENGINE_FILES) {
-      const src  = path.join(engineCoreDir, file)
-      const dest = path.join(stackCoreDir, file)
+      const src = path.join(engineCoreDir, file)
       if (!fs.existsSync(src)) continue
-      copyFileIfChanged(src, dest)
+      copyFileIfChanged(src, path.join(stackCoreDir, file))
     }
   }
 
-// 2. Sync cross-platform folders (hooks, lib, stores) to ALL stacks
-if (fs.existsSync(webCoreDir)) {
-  for (const folder of CROSS_PLATFORM_FOLDERS) {
-    const src  = path.join(webCoreDir, folder)
-    const dest = path.join(stackCoreDir, folder)
-    if (!fs.existsSync(src)) continue
-    // Mobile stacks get stores/ from native-core (step 3), not web-core
-    if (isMobile && folder === 'stores') continue
-    syncDirectoryIfChanged(src, dest, new Set())
+  // 2. web-core folders, files and the shared PWA builder
+  if (fs.existsSync(webCoreDir)) {
+    for (const folder of set.webCoreFolders) {
+      const src = path.join(webCoreDir, folder)
+      if (!fs.existsSync(src)) continue
+      syncDirectoryIfChanged(src, path.join(stackCoreDir, folder))
+    }
+    for (const file of set.webCoreFiles) {
+      const src = path.join(webCoreDir, file)
+      if (!fs.existsSync(src)) continue
+      const dest = path.join(stackCoreDir, file)
+      fs.mkdirSync(path.dirname(dest), { recursive: true })
+      copyFileIfChanged(src, dest)
+    }
+    if (set.pwaShared) {
+      const pwaSrc = path.join(webCoreDir, 'pwa-builder.ts')
+      if (fs.existsSync(pwaSrc)) copyFileIfChanged(pwaSrc, path.join(stackCoreDir, 'pwa-builder.shared.ts'))
+    }
   }
-}
 
-  // 3. Sync platform-specific shared files
-  if (isMobile && fs.existsSync(nativeCoreDir)) {
-    // Only stacks whose deps actually match native-core (currently just 'expo')
-    // get components/ and layouts/ verbatim. react-native and lynx skip those two
-    // folders and keep whatever they already have under arkzen/core/components|layouts —
-    // hand-written, never touched by this sync, exactly like adapters/ for web stacks.
-    const inheritsExpoUI = NATIVE_CORE_COMPATIBLE_STACKS.has(stackName)
-
-    // Only stacks with a real RN runtime (expo, react-native) get assets.ts,
-    // stores/, and lib/ verbatim. Lynx skips all three and keeps its own
-    // hand-written versions under arkzen/core/ — never touched by this sync.
-    const hasRNRuntime = NATIVE_CORE_RN_RUNTIME_STACKS.has(stackName)
-
+  // 3. native-core entries
+  if (set.nativeCore && fs.existsSync(nativeCoreDir)) {
+    const exclude = new Set(set.nativeCore.exclude)
     for (const entry of fs.readdirSync(nativeCoreDir, { withFileTypes: true })) {
-      if (!inheritsExpoUI && NATIVE_CORE_EXPO_ONLY_FOLDERS.has(entry.name)) continue
-      if (!hasRNRuntime && NATIVE_CORE_RN_RUNTIME_ONLY.has(entry.name)) continue
-
+      if (exclude.has(entry.name)) continue
       const src  = path.join(nativeCoreDir, entry.name)
       const dest = path.join(stackCoreDir, entry.name)
-      if (entry.isDirectory()) {
-        syncDirectoryIfChanged(src, dest, new Set())
-      } else if (entry.isFile()) {
-        copyFileIfChanged(src, dest)
-      }
+      if (entry.isDirectory()) syncDirectoryIfChanged(src, dest)
+      else if (entry.isFile()) copyFileIfChanged(src, dest)
     }
-
-    const excluded: string[] = []
-    if (!inheritsExpoUI) excluded.push('components/', 'layouts/')
-    if (!hasRNRuntime)   excluded.push('assets.ts', 'stores/', 'lib/')
-    const syncedLabel = excluded.length === 0
-      ? 'native-core/*'
-      : `native-core/* (excl. ${excluded.join(', ')} — stack-owned)`
-    console.log(`[${label}] ✓ Synced shared core (${[...ENGINE_FILES, ...CROSS_PLATFORM_FOLDERS, syncedLabel].join(', ')})`)
-  } else if (!isMobile && fs.existsSync(webCoreDir)) {
-    // Web stacks: sync web-only folders (components, layouts)
-    for (const folder of WEB_ONLY_FOLDERS) {
-      const src  = path.join(webCoreDir, folder)
-      const dest = path.join(stackCoreDir, folder)
-      if (!fs.existsSync(src)) continue
-      syncDirectoryIfChanged(src, dest, new Set())
-    }
-
-    for (const file of WEB_FILES) {
-      const src  = path.join(webCoreDir, file)
-      const dest = path.join(stackCoreDir, file)
-      if (!fs.existsSync(src)) continue
-      copyFileIfChanged(src, dest)
-    }
-
-    // Special: pwa-builder.ts syncs as pwa-builder.shared.ts
-    const pwaSrc  = path.join(webCoreDir, 'pwa-builder.ts')
-    const pwaDest = path.join(stackCoreDir,  'pwa-builder.shared.ts')
-    if (fs.existsSync(pwaSrc)) copyFileIfChanged(pwaSrc, pwaDest)
-
-    console.log(`[${label}] ✓ Synced shared core (${[...ENGINE_FILES, ...CROSS_PLATFORM_FOLDERS, ...WEB_ONLY_FOLDERS, ...WEB_FILES, 'pwa-builder.shared.ts'].join(', ')})`)
   }
+
+  logSync(label, stackName, set, fs.existsSync(webCoreDir), fs.existsSync(nativeCoreDir))
+}
+
+// The four existing sets print the v3.1 line (v4.0 only swaps the dash before "stack-owned" for a comma).
+function logSync(label: string, stackName: string, set: SyncSet, hasWebCore: boolean, hasNativeCore: boolean): void {
+  if (set.nativeCore) {
+    if (!hasNativeCore) return
+    const exclude = new Set(set.nativeCore.exclude)
+    const excluded: string[] = []
+    if (exclude.has('components')) excluded.push('components/', 'layouts/')
+    if (exclude.has('stores'))     excluded.push('assets.ts', 'stores/', 'lib/')
+    const nativeLabel = excluded.length === 0
+      ? 'native-core/*'
+      : `native-core/* (excl. ${excluded.join(', ')}, stack-owned)`
+    console.log(`[${label}] ✓ Synced shared core (${[...ENGINE_FILES, 'hooks', 'lib', 'stores', nativeLabel].join(', ')})`)
+    return
+  }
+  if (set.profile === 'react-web') {
+    if (!hasWebCore) return
+    console.log(`[${label}] ✓ Synced shared core (${[...ENGINE_FILES, 'hooks', 'lib', 'stores', 'components', 'layouts', 'assets.ts', 'sitemap.ts', 'pwa-builder.shared.ts'].join(', ')})`)
+    return
+  }
+  const parts = [...ENGINE_FILES, ...set.webCoreFolders.map(f => `${f}/`), ...set.webCoreFiles, ...(set.pwaShared ? ['pwa-builder.shared.ts'] : [])]
+  console.log(`[${label}] ✓ Synced shared core for ${stackName} [${set.profile}] (${parts.join(', ')})`)
 }
 
 function copyFileIfChanged(src: string, dest: string): void {
@@ -200,12 +259,10 @@ function copyFileIfChanged(src: string, dest: string): void {
   }
 }
 
-function syncDirectoryIfChanged(srcDir: string, destDir: string, skip: Set<string> = new Set()): void {
+function syncDirectoryIfChanged(srcDir: string, destDir: string): void {
   fs.mkdirSync(destDir, { recursive: true })
 
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    if (skip.has(entry.name)) continue
-
     const srcPath  = path.join(srcDir, entry.name)
     const destPath = path.join(destDir, entry.name)
 

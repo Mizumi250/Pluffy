@@ -204,6 +204,7 @@ Rules:
 - `useCRDT` needs a CRDT library per framework. If a stack lacks it, the validator warns when a page uses it.
 - Which component libraries and animation libraries are installed is stack specific (as in Guideline 26). Each new stack documents its own list.
 - Names above are written as functions and components. Framework idioms (an Angular service, a Vue composable) are fine as long as the imports a tatemono author writes stay the same.
+- The full spec (exact public names, wire rules, what the sync delivers, which engine files must learn each stack) is `Documentation/Frontend-Stack-Contract.md` (Phase 2).
 
 ---
 
@@ -543,7 +544,7 @@ Final list fixed (section 2). Placeholder folders created in `engine/frontend/` 
 Register all new marker families in `parser.ts`, `validator.ts`, types, `scaffold.js` and the VS Code extension, in the same pass as `ext`, `pkg`, `term` and `os`.
 Done when: a tatemono holding `web:*:vue|svelte|angular` and `native:*:dart|kt|swift` blocks and the six new frames parses with zero errors in every existing stack, and every existing tatemono parses identically.
 
-### Phase 2: prerequisites and the per-stack contract
+### Phase 2: prerequisites and the per-stack contract (done 2026-12-03)
 Check the unread items: `lib/cache.ts`, `lib/dsl-style-emitter.ts`, `export-docker.js`, `export-openapi.js`, `setup.js` Node requirement. Write the section 6 contract as a short spec. Split `shared-sync.ts` into per-stack sets.
 Done when: each unchecked item is read and its result is recorded in the progress log, and a non-React stack folder can be synced without React files.
 
@@ -603,11 +604,14 @@ Add the Java, Kotlin and Swift layer to the OS plan using the `kt` and `swift` t
 - About 60 new markers plus six frames is a large parser change. It must be one pass with `ext`, `pkg`, `term` and `os`.
 - Reserved page names can clash with a React page named like a token. The same risk for `lynx` pages is unchecked.
 - The `@@file` separator is a new convention inside code blocks. It avoids one block per component but must not collide with real code.
-- How much of `web-core` `lib` is framework neutral, and the React coupling of `lib/cache.ts` and `lib/dsl-style-emitter.ts`: not checked.
+- `web-core` `lib` coupling (checked 2026-12-03): `lib/cache.ts` is React bound (`create` from `zustand`), `lib/dsl-style-emitter.ts` is neutral. Each framework-web stack writes its own cache.
 - `useCRDT` and the realtime client have no known library per framework and per native language. Validator warnings stand in until chosen.
-- `export-docker.js` and `export-openapi.js` assumptions about the web stack were not read.
+- `export-docker.js` knows only the 5 React web stacks (checked 2026-12-03, contract section 9). `export-openapi.js` works with any stack that has `node_modules/tsx` and the synced parser.
+- `export.js` `BUILDER_MAP` has no `lynx` entry, so a Lynx export runs the Next.js builder (found 2026-12-03, pre-existing, not fixed in Phase 2).
+- `vue-inertia` syncs into the same `laravel-inertia/resources/js/arkzen/core/` as `react-inertia`. The sync never deletes, so React files from an earlier `react-inertia` sync stay there. Phase 4 decides how that folder is cleaned or split.
+- Angular has no CSS Module class mapping by default, so `web:style:angular:Name` cannot use the `.module.css` output of `dsl-style-emitter.ts` as is. Phase 6 decides.
 - Tauri and SSR: Tauri production needs static output. Whether Nuxt generate and the SvelteKit static adapter give a usable bundle for the wrapper is unverified.
-- Nuxt and Angular need Node 22.22 or 24 and newer. Check against `setup.js`.
+- Nuxt and Angular need Node `^22.22.3 || ^24.15.0 || >=26`. `setup.js` has no Node version check at all (checked 2026-12-03); Phases 6 and 7 add one.
 - Android emulator host `10.0.2.2` and iOS App Transport Security for `http://localhost` are from knowledge, untested.
 - Compose draws its own widgets with Skia and Flutter draws its own with its own engine. Neither uses each OS's widget set. Mizumi accepted this as "native" for Pluffy.
 - Native stacks have a watcher that regenerates a project, but a live reload loop is only as good as the toolchain (Flutter has hot reload; Gradle and Xcode rebuild).
@@ -623,7 +627,8 @@ Add the Java, Kotlin and Swift layer to the OS plan using the `kt` and `swift` t
 Read fully: `FUTURE_PLANS.md`, `PLUFFY_EXTENSION_PLAN.md`, `PLUFFY_PACKAGE_PLAN.md`, `PLUFFY_TERMINAL_PLAN.md` (in the 2026-11-25 session); `PLUFF_DSL_CATALOG.md` (both sessions).
 Read in the 2026-12-02 session: `PLUFF_GUIDELINES_v14.md` Sections 1B, 1D, 3D, 5B, 5C, 6, 6B, 19 to 26B, 19C, 25L, 30; the heading structure of `PLUFFY_OS_PLAN.md` and its sections 7.1 to 7.4 and 15; the section list of the terminal and package plans; `engine/frontend/` listing.
 Read in code (2026-11-25 only): `parser.ts` Lynx parsing, native import resolution and frame list; `arkzen.json`; `mizumi.js` stack switching; `electron/main.js`; `tauri.conf.json`; `lynx/arkzen/core/native-bridge.ts`; folder listings of `web-core` and `engine/game`.
-NOT read: Guideline Sections 2C to 2F body, 1E to 1G, 28, game appendices; `export.js` beyond the 2026-12-02 export changes; backend generators; `shared-sync.ts` body; Expo and react-native stack internals; `export-docker.js` beyond the 2026-12-02 changes; `export-openapi.js`; `setup.js`; `gui/`.
+Read in the 2026-12-03 Phase 2 session: `shared-sync.ts` body; `parser.ts` `activeUiToken`, `detectNativeTarget`, `scanFrameworkBlocks`, `parseTatemono`; `lib/cache.ts`; `lib/dsl-style-emitter.ts`; imports of every `web-core` and `native-core` file; `web-core/stores/authStore.ts`, `hooks/*`, `components/index.ts`, `pwa-builder.ts` exports; `react-vite` adapters, `sync.ts`, `package.json`; the stack-relevant parts of `export.js` (`BUILDER_MAP`, `ENGINE_ONLY_FRONTEND`, `FRONTEND_DIR`, `isNative`, BACKEND_URL branches, WebSocket glue), `export-docker.js` (stack lists, `FRONTENDS`, `frontendDockerfile`, `stackKind`), `export-openapi.js` (stack discovery and parser run), `setup.js` (`FRONTEND_STACKS`, requirement checks); Guideline Sections 26 and 26B.
+NOT read: Guideline Sections 2C to 2F body, 1E to 1G, 28, game appendices; `export.js` and `export-docker.js` outside the parts above; backend generators; Expo and react-native stack internals; `gui/`.
 NOT checked: native toolchain versions, Inertia Vue adapter details, Astro island support for other frameworks.
 
 ---
@@ -632,7 +637,7 @@ NOT checked: native toolchain versions, Inertia Vue adapter details, Astro islan
 
 Paste into the new Claude session along with the repo URL:
 
-> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md` (sections 5, 6 and phases 2 to 3), then read the CURRENT `engine/shared/arkzen/shared-sync.ts`, `engine/shared/arkzen/engine-core/parser.ts` (`activeUiToken`, `scanFrameworkBlocks`, `parseTatemono`), `export.js`, `export-docker.js`, `export-openapi.js`, `setup.js`, `lib/cache.ts` and `lib/dsl-style-emitter.ts`. Phase 1 (DSL registration) is done. Do Phase 2 only: record what the unread items contain in the progress log, write the per-stack contract (plan section 6) as a short spec, and split `shared-sync.ts` into per-stack sets so a non-React stack folder syncs without React files. Show complete files, not diffs.
+> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md` (sections 5, 6, 7.3, 7.6, phase 3 and the progress log) and `Documentation/Frontend-Stack-Contract.md` in full. Then read the CURRENT `engine/frontend/react-vite/` stack (`package.json`, `vite.config.ts`, `arkzen.ts`, `arkzen/sync.ts`, `arkzen/core/*-watcher.ts`, `*-builder.ts`, `*-router.ts`, `adapters/`), `engine/shared/arkzen/web-core/stores/authStore.ts`, `hooks/*`, `lib/cache.ts`, `components/*`, `engine/shared/arkzen/engine-core/shared-sync.ts` and the `react-vite` parts of `export.js`. Phases 1 and 2 are done. Do Phase 3 only: build the `vue` stack in `engine/frontend/vue/` to the contract (Vite, router adapter, auth store, data hooks, built in components, `BACKEND_URL`, `.env.production`, export entries), plus a `vue-notes` tatemono. Existing stacks must generate exactly as before. Show complete files, not diffs.
 
 Constraints Mizumi has stated for this work: direct and decisive answers instead of option lists, complete file outputs instead of snippets or diffs, no unsolicited feature suggestions, read the actual source files before suggesting fixes, no em dashes. Java stays backend only until the OS plan says otherwise.
 
@@ -640,7 +645,18 @@ Constraints Mizumi has stated for this work: direct and decisive answers instead
 
 ## 16. Progress log
 
-Phase 0 and Phase 1 done. Phase 2 is next.
+Phases 0, 1 and 2 done. Phase 3 (`vue`) is next.
 
 - 2026-12-02: plan rewritten with the final stack list, phases and the full DSL plan. Placeholder folders for 11 stacks exist in `engine/frontend/` (local commit, unpushed).
 - 2026-12-03: Phase 1 done (DSL registration). Parser, validator, the 8 existing stack types files, all stack core copies, `scaffold.js` and the VS Code extension know the `vue|svelte|angular` and `dart|kt|swift` block families and the six new frames. New-family blocks are scanned first and masked out of the React parsers, so existing tatemonos are unaffected. Verified: parser output identical on all 90 tatemonos in 5 stacks (450/450), validator identical (270/270), scaffold lint identical (90/90), every new catalog block and frame lints with zero errors, no new TypeScript errors in any stack. NOT verified: the VS Code extension inside a live VS Code (syntax checked, grammar regexes tested, snippets not run in the editor).
+- 2026-12-03: Phase 2 done (prerequisites and contract).
+  - `shared-sync.ts` v4.0: per-stack sync sets (`STACK_SYNC_SETS`, `syncSetFor`). Profiles `react-web`, `expo`, `react-native`, `lynx` (unchanged), `framework-web` (vue, vue-inertia, nuxt, svelte, sveltekit, angular: engine-core plus `lib/dsl-style-emitter.ts`, `assets.ts`, `sitemap.ts`, `pwa-builder.shared.ts`) and `toolkit-native` (flutter, android, compose-desktop, ios, macos: engine-core only). Unlisted names keep the old web behavior. Copied to all 9 stack core copies. Only visible change for existing stacks: the mobile sync log says ", stack-owned" instead of " — stack-owned".
+  - Verified: old and new sync produce byte-identical trees for all 8 existing stacks plus `tauri`, `electron` and an unknown name; the 6 framework-web stacks get no `hooks/`, `stores/`, `components/`, `layouts/` or `lib/cache.ts` and no file with a React-family import; every synced framework-web helper loads in Node with no `node_modules`; a re-sync leaves unchanged files untouched; `tsc --strict` clean on the new file.
+  - New spec `Documentation/Frontend-Stack-Contract.md` (stack identity, toolchain baseline, owned files, sync table, block input, web runtime core names and wire rules, build helpers, dev proxy and export rules, engine file checklist, native stacks).
+  - `lib/cache.ts`: zustand store with TTL, in-flight dedup and prefix invalidation. React bound through `create` from `zustand`. Not synced to framework-web.
+  - `lib/dsl-style-emitter.ts`: build-time Node (fs, path only). Writes `styles/global.css` and `styles/<Name>.module.css`. Framework neutral for Vite stacks; Angular needs its own mapping.
+  - `pwa-builder.ts`: Node only. Manifest, service worker and registration are neutral; `generatePWAHook`, `writePWAHook`, `generateOfflinePageJSX` emit React source and are off limits for non-React stacks.
+  - `export.js`: `BUILDER_MAP` (9 stacks, missing `lynx`, unknown stacks fall back to the Next.js builder), `ENGINE_ONLY_FRONTEND` per stack, desktop `FRONTEND_DIR` hard wired to `react-vite`, `isNative` list, one BACKEND_URL branch per web stack matching the literal proxy target, WebSocket glue that silently skips a missing `hooks/useWebSocket.ts`.
+  - `export-docker.js`: `DOCKER_STACKS` and `FRONTENDS` cover the 5 React web stacks only; `frontendDockerfile` has a case per stack (nginx for `react-vite`, `node:22-bookworm-slim` for SSR); unknown stacks are rejected for Docker.
+  - `export-openapi.js`: needs a frontend folder with `node_modules/tsx` and `arkzen/core/parser.ts`; any stack qualifies, the fallback list is a preference order only.
+  - `setup.js`: `FRONTEND_STACKS` lists 10 stacks; only checks that `node` exists, no version check.
