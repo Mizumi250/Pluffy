@@ -4345,7 +4345,7 @@
   - `include: [notes, auth]`: `auth` selects the generated auth routes when `meta.auth` is true.
   - Licenses with full text bundled: MIT, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Unlicense. Any other SPDX id gets a placeholder LICENSE and a warning.
 
-  **Example:** [`text-slug`](./tatemonos/text-slug/core.tsx) is a library Tatemono targeting npm and PyPI, with TypeScript and Python sources.
+  **Real examples** live in `engine/package/fixtures/`: `greet-kit` (library), `greet-py`, `greet-both` (npm and PyPI from one file), `demo-cli`, `demo-py-cli`, `ui-kit` (components), `eslint-config-kit` (config), `brand-assets` (assets), `create-demo-app` (template), `vite-plugin-demo` (plugin), `greet-github`, `greet-jsr`, `notes-sdk`, `notes-types`, `notes-validators`, `notes-openapi`. Copy one folder into `tatemonos/` (same folder name) to try it, and delete the copy afterwards.
 
 ## SECTION 32E - FREE FILES IN A PACKAGE (@arkzen:file)
 
@@ -4368,11 +4368,11 @@
   - **The web watcher leaves these blocks alone.** In a tatemono that has an `@arkzen:pkg:project` block the watcher only checks the paths and writes nothing, so they never land in `custom/`.
   - Do not put other `@arkzen:` markers inside a file body.
 
-  See [`text-slug`](./tatemonos/text-slug/core.tsx) for a package Tatemono that includes a changelog with `@arkzen:file`.
+  Example: `engine/package/fixtures/greet-free` (an npm helper, a Python helper and data file, a changelog, a guide, a file that is not shipped).
 
 ## SECTION 32F - crates.io, GO, MAVEN CENTRAL, NUGET AND PACKAGIST
 
-  These five registries build `library` packages from `@arkzen:pkg:source:<lang>` blocks (`rs`, `go`, `java`, `cs`, `php`) and `@arkzen:pkg:test:<lang>` blocks. A package can target multiple registries with language-specific source blocks.
+  These five registries build `library` packages from `@arkzen:pkg:source:<lang>` blocks (`rs`, `go`, `java`, `cs`, `php`) and `@arkzen:pkg:test:<lang>` blocks. One tatemono can build all of them: `engine/package/fixtures/greet-all` makes the same helper for seven registries.
 
   | Registry | Layout written | `pkg:target` keys |
   |---|---|---|
