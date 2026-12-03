@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — QueueResource
 // Tatemono: queue-flow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:16.552386Z
+// Generated: 2026-12-03T06:52:28.467800Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\QueueFlow;

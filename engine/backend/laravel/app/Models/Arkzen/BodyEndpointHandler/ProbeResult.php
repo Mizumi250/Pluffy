@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — ProbeResult
 // Tatemono: body-endpoint-handler
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:44.683780Z
+// Generated: 2026-12-03T06:51:55.142741Z
 // ============================================================
 
 namespace App\Models\Arkzen\BodyEndpointHandler;

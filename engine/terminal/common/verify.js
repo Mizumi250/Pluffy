@@ -163,7 +163,7 @@ export function keyBytes(spec) {
 
 // The key this program quits with: the first binding of the quit action that can be typed.
 export function quitKey(model) {
-  const first = model.screens[0]?.name
+  const first = model.screens[0]?.name ?? model.loops?.[0]?.name
   const maps = [...model.keymaps.filter(k => k.scope === first), ...model.keymaps.filter(k => k.scope === 'global')]
   const keys = maps.flatMap(k => k.actions.quit ?? []).filter(k => keyBytes(k) !== null)
   return keys.find(k => !/^ctrl\+/i.test(k)) ?? keys[0] ?? 'ctrl+c'
@@ -175,14 +175,17 @@ export async function verifyTui(model, launch, { timeoutMs = 30_000 } = {}) {
   const add = (name, status, detail) => steps.push({ name, status, detail: status === 'PASS' ? undefined : detail })
   const { runInPty, ptyAvailable } = await import('./pty.js')
   const envName = `${model.project.binary.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_DATA_DIR`
-  const first = model.screens[0]
-  const lists = first.panes.some(p => p.data && (p.widget === 'table' || p.widget === 'list'))
+  const first = model.screens[0] ?? { title: model.project.title ?? model.project.name, panes: [] }
+  const isGame = model.loops.length > 0
+  const lists = isGame || first.panes.some(p => p.data && (p.widget === 'table' || p.widget === 'list'))
+  // a hybrid program opens its terminal UI with a flag
+  const tuiArgs = model.project.mode === 'hybrid' ? [model.project.tuiFlag] : []
 
   await inFreshDir(async data => {
     // 1. No terminal: print the data, or say a terminal is needed. Never hang.
-    const plain = await inFreshDir(cwd => run(launch.cmd, [...launch.prefix], { cwd, env: { ...process.env, NO_COLOR: '1', [envName]: data }, timeoutMs }))
+    const plain = await inFreshDir(cwd => run(launch.cmd, [...launch.prefix, ...tuiArgs], { cwd, env: { ...process.env, NO_COLOR: '1', [envName]: data }, timeoutMs }))
     const ok = lists ? (plain.code === 0 && plain.stdout.trim() !== '') : (plain.code !== 0 && /needs a terminal/.test(plain.stderr))
-    add(lists ? 'without a terminal it prints the data' : 'without a terminal it says a terminal is needed', plain.timedOut ? 'FAIL' : ok ? 'PASS' : 'FAIL',
+    add(isGame ? 'without a terminal it prints the first picture' : lists ? 'without a terminal it prints the data' : 'without a terminal it says a terminal is needed', plain.timedOut ? 'FAIL' : ok ? 'PASS' : 'FAIL',
       `exit ${plain.code}${plain.timedOut ? ' (timed out)' : ''}\nstdout: ${clip(plain.stdout)}\nstderr: ${clip(plain.stderr)}`)
 
     const can = await ptyAvailable()
@@ -193,7 +196,7 @@ export async function verifyTui(model, launch, { timeoutMs = 30_000 } = {}) {
     const env = { [envName]: data, TERM: 'xterm-256color' }
 
     // 2. A terminal: the first screen appears, the quit key leaves cleanly, the terminal is put back.
-    const r = await inFreshDir(cwd => runInPty({ cmd: launch.cmd, args: [...launch.prefix], cwd, env, ...size, timeout: timeoutMs / 1000,
+    const r = await inFreshDir(cwd => runInPty({ cmd: launch.cmd, args: [...launch.prefix, ...tuiArgs], cwd, env, ...size, timeout: timeoutMs / 1000,
       steps: [{ expect: escapeRegExp(first.title), delay: 0.8, send: keyBytes(quit) }] }))
     if (!r.ok) { add('terminal run', 'UNVERIFIED', r.unavailable); return }
     add(`the first screen appears and "${quit}" quits`, !r.error && r.exitCode === 0 && !CRASH.test(r.text) ? 'PASS' : 'FAIL',
@@ -207,7 +210,7 @@ export async function verifyTui(model, launch, { timeoutMs = 30_000 } = {}) {
 
     // 3. Smaller than min_size: say so instead of drawing a broken screen.
     if (min && min.width > 1) {
-      const small = await inFreshDir(cwd => runInPty({ cmd: launch.cmd, args: [...launch.prefix], cwd, env, cols: min.width - 1, rows: Math.max(min.height, 10), timeout: timeoutMs / 1000,
+      const small = await inFreshDir(cwd => runInPty({ cmd: launch.cmd, args: [...launch.prefix, ...tuiArgs], cwd, env, cols: min.width - 1, rows: Math.max(min.height, 10), timeout: timeoutMs / 1000,
         steps: [{ expect: 'Terminal too small', delay: 0.5, send: '\u0003' }] }))
       add(`below ${min.width}x${min.height} it says the terminal is too small`, small.ok ? (!small.error ? 'PASS' : 'FAIL') : 'UNVERIFIED',
         small.ok ? `${small.error ?? ''}\n${clip(small.text)}` : small.unavailable)

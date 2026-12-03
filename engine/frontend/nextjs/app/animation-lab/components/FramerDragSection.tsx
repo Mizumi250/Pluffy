@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — FramerDragSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:41.156Z
+// Generated: 2026-12-03T06:51:51.893Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

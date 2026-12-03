@@ -10,13 +10,16 @@ import { register } from 'tsx/esm/api'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const T = path.join(HERE, 'templates')
-let data, keys, theme, layout, config
+let data, keys, theme, layout, config, frame, random, core
 before(async () => {
   register()
   data = await import(path.join(T, 'data.ts'))
   keys = await import(path.join(T, 'tui/keys.ts'))
   theme = await import(path.join(T, 'tui/theme.ts'))
   layout = await import(path.join(T, 'tui/layout.ts'))
+  frame = await import(path.join(T, 'tui/frame.ts'))
+  random = await import(path.join(T, 'tui/random.ts'))
+  core = await import(path.join(T, 'tui/game-core.ts'))
   // the config template has two placeholders; fill them the way the generator does
   const src = fs.readFileSync(path.join(T, 'config.ts'), 'utf8').replace('/*__CONFIG_IMPORTS__*/', '').replace('/*__CONFIG_FORMATS__*/', '')
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-cfg-')), 'config.ts')
@@ -305,4 +308,225 @@ test('data: an update is checked as the whole record, so a small change is accep
   assert.equal(store.update(record.id, { read: true }).record.read, true, 'no need to repeat the required title')
   assert.equal(store.get(record.id).title, 'Dune')
   assert.match(store.update(record.id, { title: '' }).problems[0], /title is required/, 'but it cannot blank a required field')
+})
+
+// ── games: random numbers, the frame, cell styles ────────
+
+test('random: the same seed gives the same numbers, different seeds differ, all are in [0, 1)', () => {
+  const a = random.seeded(42), b = random.seeded(42), c = random.seeded(43)
+  const first = Array.from({ length: 20 }, () => a())
+  assert.deepEqual(first, Array.from({ length: 20 }, () => b()))
+  assert.notDeepEqual(first, Array.from({ length: 20 }, () => c()))
+  assert.ok(first.every(n => n >= 0 && n < 1))
+  const many = random.seeded(7)
+  const sample = Array.from({ length: 5000 }, () => many())
+  const mean = sample.reduce((x, y) => x + y, 0) / sample.length
+  assert.ok(mean > 0.47 && mean < 0.53, `mean ${mean}`)
+})
+
+test('random: a number seed is used as it is, "random" varies with the clock', () => {
+  assert.equal(random.pickSeed(5), 5)
+  assert.equal(random.pickSeed(5.9), 5)
+  assert.equal(random.pickSeed(-1), 4294967295)
+  const seeds = new Set(Array.from({ length: 20 }, (_, i) => random.pickSeed('random', 1000 + i)))
+  assert.ok(seeds.size > 1)
+})
+
+test('frame: put, text and center write cells, and anything outside is ignored', () => {
+  const f = new frame.Frame(10, 3)
+  f.put(0, 0, 'a'); f.put(-1, 0, 'x'); f.put(10, 0, 'x'); f.put(0, 3, 'x'); f.put(8.9, 1, 'b')
+  f.text(7, 2, 'abcdef'); f.center(1, 'hi')
+  assert.deepEqual(f.lines(), ['a         ', '    hi  b ', '       abc'])
+  assert.equal(f.at(0, 0).char, 'a')
+  assert.equal(f.at(8, 1).char, 'b', 'a fractional position rounds down')
+  assert.equal(f.at(99, 0), undefined)
+})
+
+test('frame: fill, box (unicode and ascii) and clear', () => {
+  const f = new frame.Frame(6, 4)
+  f.box(0, 0, 6, 4)
+  assert.deepEqual(f.lines(), ['┌────┐', '│    │', '│    │', '└────┘'])
+  const a = new frame.Frame(6, 3, true)
+  a.box(0, 0, 6, 3)
+  assert.deepEqual(a.lines(), ['+----+', '|    |', '+----+'])
+  f.fill(1, 1, 4, 2, '#')
+  assert.equal(f.lines()[1], '│####│')
+  f.clear('.')
+  assert.deepEqual(f.lines(), ['......', '......', '......', '......'])
+  f.clear()
+  assert.equal(f.lines()[0], '      ')
+  new frame.Frame(1, 1).box(0, 0, 1, 1)
+})
+
+test('frame: runs merge neighbouring cells with the same style, and a copy is independent', () => {
+  const f = new frame.Frame(5, 1)
+  f.text(0, 0, 'ab', { color: 'red' }); f.text(2, 0, 'cd', { color: 'red', bold: true }); f.put(4, 0, 'e')
+  assert.deepEqual(f.runs()[0].map(r => [r.text, r.style?.color, r.style?.bold]), [['ab', 'red', undefined], ['cd', 'red', true], ['e', undefined, undefined]])
+  const copy = f.copy()
+  copy.put(0, 0, 'Z')
+  assert.equal(f.at(0, 0).char, 'a')
+  assert.equal(copy.at(0, 0).char, 'Z')
+  assert.equal(copy.width, 5)
+})
+
+test('frame: an empty or fractional size is safe', () => {
+  assert.equal(new frame.Frame(0, 0).lines().length, 0)
+  assert.equal(new frame.Frame(3.7, 2.2).width, 3)
+  assert.equal(new frame.Frame(-4, 2).width, 0)
+})
+
+test('theme: a cell color can be a role, a palette name, an ansi name or a hex value', () => {
+  const o = opts()
+  assert.equal(theme.cellProps(tdef(), { color: 'primary' }, o).color, '#7a9a6d', 'a role takes its role color')
+  assert.equal(theme.cellProps(tdef(), { color: 'rust' }, o).color, '#c0705a', 'a palette name')
+  assert.equal(theme.cellProps(tdef(), { color: 'red' }, o).color, 'red')
+  assert.equal(theme.cellProps(tdef(), { color: '#112233' }, o).color, '#112233')
+  assert.equal(theme.cellProps(tdef(), { color: 'bright-blue' }, o).color, 'blueBright')
+  assert.equal(theme.cellProps(tdef(), { color: 'rust' }, opts({ depth: 8 })).color, 'red', 'the 16 color fallback')
+  assert.equal(theme.cellProps(tdef(), { color: 'rust' }, opts({ color: 'none' })).color, undefined)
+  assert.deepEqual(theme.cellProps(tdef(), undefined, o), {})
+})
+
+test('theme: a cell can add weight on top of a role, and its own flags win', () => {
+  const p = theme.cellProps(tdef(), { color: 'error', dim: true }, opts())
+  assert.equal(p.bold, true, 'the role is bold')
+  assert.equal(p.dimColor, true)
+  assert.equal(theme.cellProps(tdef(), { color: 'error', bold: false }, opts()).bold, false)
+  assert.equal(theme.cellProps(tdef(), { inverse: true }, opts()).inverse, true)
+})
+
+// ── games: the session ───────────────────────────────────
+
+const LOOP = (over = {}) => ({ name: 'g', tickRate: 10, render: 'full', size: null, input: 'events', seed: 5, pauseKey: null, saveFile: null, fixedTimestep: true, ...over })
+const MAPS = [
+  { scope: 'global', actions: { left: ['left', 'a'], right: ['right', 'd'], pause: ['p'], quit: ['q'], boost: ['b'] }, vim: false, help: false },
+  { scope: 'g', actions: { right: ['x'], jump: ['space'] }, vim: false, help: false },
+]
+// a small game that records what it was given
+function makeGame() {
+  const log = { init: null, updates: [], draws: 0 }
+  return {
+    log,
+    init: setup => { log.init = setup; return { n: 0 } },
+    update: (state, input, dt, api) => { log.updates.push({ keys: input.keys, actions: input.actions, dt, ticks: api.ticks }); state.n++ },
+    draw: (state, frame) => { log.draws++; frame.text(0, 0, `n=${state.n}`) },
+  }
+}
+const session = (game, loop = {}, extra = {}) => new core.GameSession({ loop: LOOP(loop), module: game, keymaps: MAPS, width: 12, height: 4, ...extra })
+
+test('game: init gets the playfield, a random function and the api', () => {
+  const game = makeGame()
+  const s = session(game)
+  assert.equal(game.log.init.width, 12)
+  assert.equal(game.log.init.height, 4)
+  assert.equal(typeof game.log.init.random(), 'number')
+  assert.equal(game.log.init.api, s.api)
+  assert.equal(s.api.width, 12)
+  assert.equal(s.state.n, 0)
+})
+
+test('game: update runs once per tick, with the fixed dt, a tick count, and an in-place change is kept', () => {
+  const game = makeGame()
+  const s = session(game, { tickRate: 4 })
+  s.tick(s.step(0.9)); s.tick(s.step(0.9))
+  assert.deepEqual(game.log.updates.map(u => [u.dt, u.ticks]), [[0.25, 1], [0.25, 2]], 'a fixed step ignores the real elapsed time')
+  assert.equal(s.state.n, 2, 'update returned nothing, so the changed state stays')
+  const returning = session({ ...makeGame(), update: (st) => ({ n: st.n + 10 }) })
+  returning.tick(0.1)
+  assert.equal(returning.state.n, 10, 'a returned state replaces the old one')
+})
+
+test('game: keys become actions, the loop keymap beats the global one, unbound keys have no action', () => {
+  const game = makeGame()
+  const s = session(game)
+  for (const k of ['left', 'x', 'space', 'z', 'd']) s.press(k)
+  s.tick(0.1)
+  assert.deepEqual(game.log.updates[0].keys, ['left', 'x', 'space', 'z', 'd'])
+  assert.deepEqual(game.log.updates[0].actions, ['left', 'right', 'jump', 'right'])
+  s.tick(0.1)
+  assert.deepEqual(game.log.updates[1].keys, [], 'keys are used up by the update that saw them')
+})
+
+test('game: the input helpers answer has() and pressed()', () => {
+  let seen
+  const s = session({ ...makeGame(), update: (st, input) => { seen = [input.has('left'), input.has('right'), input.pressed('a'), input.pressed('b')] } })
+  s.press('a'); s.press('left')
+  s.tick(0.1)
+  assert.deepEqual(seen, [true, false, true, false])
+})
+
+test('game: poll input hands over only the latest key', () => {
+  const game = makeGame()
+  const s = session(game, { input: 'poll' })
+  s.press('left'); s.press('right'); s.press('d')
+  s.tick(0.1)
+  assert.deepEqual(game.log.updates[0].keys, ['d'])
+})
+
+test('game: quit acts at once, by action or exit code, and nothing runs afterwards', () => {
+  const game = makeGame()
+  const s = session(game)
+  s.press('left'); s.press('q')
+  assert.equal(s.quitCode, 0)
+  s.tick(0.1)
+  assert.equal(game.log.updates.length, 0)
+  const byApi = session({ ...makeGame(), update: (st, i, dt, api) => { api.quit(3) } })
+  byApi.tick(0.1)
+  assert.equal(byApi.quitCode, 3)
+})
+
+test('game: pause by the pause action or by pause_key stops updates and drops keys, and says so in the picture', () => {
+  const game = makeGame()
+  const s = session(game, { pauseKey: 'Space' })
+  s.press('p')
+  assert.equal(s.paused, true)
+  s.press('left'); s.tick(0.1); s.tick(0.1)
+  assert.equal(game.log.updates.length, 0, 'no update while paused')
+  assert.match(s.draw().lines().join('\n'), /PAUSED/)
+  s.press('space')
+  assert.equal(s.paused, false, 'pause_key resumes')
+  s.tick(0.1)
+  assert.equal(game.log.updates.length, 1)
+  assert.deepEqual(game.log.updates[0].keys, [], 'keys pressed while paused were dropped')
+  assert.equal(s.draw().lines().join('').includes('PAUSED'), false)
+})
+
+test('game: the time step is fixed, or the real time with a ceiling and a floor', () => {
+  const fixed = session(makeGame(), { tickRate: 20 })
+  assert.equal(fixed.step(1.5), 0.05)
+  const real = session(makeGame(), { fixedTimestep: false })
+  assert.equal(real.step(0.04), 0.04)
+  assert.equal(real.step(3), 0.25, 'a stall does not skip ahead')
+  assert.equal(real.step(-1), 0)
+})
+
+test('game: the same seed gives the same game, a different seed a different one', () => {
+  const picks = seed => { const s = session({ ...makeGame(), init: ({ random }) => ({ n: Math.floor(random() * 1e6) }) }, { seed }); return s.state.n }
+  assert.equal(picks(42), picks(42))
+  assert.notEqual(picks(42), picks(43))
+})
+
+test('game: draw gives the game a frame of the right size, in ascii mode when asked', () => {
+  let seen
+  const s = session({ ...makeGame(), draw: (st, frame) => { seen = frame; frame.box(0, 0, 4, 3) } }, {}, { ascii: true })
+  const frame = s.draw()
+  assert.equal(seen.width, 12)
+  assert.equal(seen.height, 4)
+  assert.deepEqual(frame.lines().slice(0, 3).map(l => l.slice(0, 4)), ['+--+', '|  |', '+--+'])
+})
+
+test('game: save and load go through the store, and throw a clear error without one', () => {
+  let stored
+  const s = session(makeGame(), {}, { store: { load: () => stored, save: v => { stored = v } } })
+  assert.equal(s.api.load(), undefined)
+  s.api.save({ best: 9 })
+  assert.deepEqual(s.api.load(), { best: 9 })
+  const none = session(makeGame())
+  assert.throws(() => none.api.save(1), /has no save_file/)
+  assert.throws(() => none.api.load(), /has no save_file/)
+})
+
+test('game: a throwing update is not swallowed', () => {
+  const s = session({ ...makeGame(), update: () => { throw new Error('boom') } })
+  assert.throws(() => s.tick(0.1), /boom/)
 })

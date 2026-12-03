@@ -3,7 +3,7 @@
 // ARKZEN GENERATED HOOKS — kairo
 // Source: @arkzen:components (kairo)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:00.390Z
+// Generated: 2026-12-03T06:52:09.994Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

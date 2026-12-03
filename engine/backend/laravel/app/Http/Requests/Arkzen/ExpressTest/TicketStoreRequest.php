@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — TicketStoreRequest
 // Tatemono: express-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:51.110270Z
+// Generated: 2026-12-03T06:52:01.479067Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\ExpressTest;

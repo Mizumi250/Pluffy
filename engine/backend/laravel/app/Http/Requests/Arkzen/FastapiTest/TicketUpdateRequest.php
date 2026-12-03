@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — TicketUpdateRequest
 // Tatemono: fastapi-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:54.363762Z
+// Generated: 2026-12-03T06:52:04.545970Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\FastapiTest;

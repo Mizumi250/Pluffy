@@ -2,7 +2,7 @@
 // ARKZEN GENERATED — jo-payroll/not-found.tsx
 // Next.js segment-scoped 404 handler.
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:error:404 block in the tatemono instead.
-// Generated: 2026-12-02T06:29:58.671Z
+// Generated: 2026-12-03T06:52:08.638Z
 // ============================================================
 
 import React from 'react'

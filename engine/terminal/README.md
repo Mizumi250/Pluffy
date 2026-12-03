@@ -9,7 +9,8 @@ Plan: `PLUFFY_TERMINAL_PLAN.md`.
 - Step 2: command line programs in TypeScript (commander). Builds, runs `--help`, `--version`, every command's examples and your tests.
 - Step 3: prompts (`term:prompt`), scaffolders (a prompt plus `term:assets` templates), bundled assets, and a pseudo-terminal harness that drives the program like a person.
 - Step 4 (first half): terminal UIs on Ink (`mode: tui`): screens with the `table`, `list`, `form`, `text` and `status` widgets, `term:data` (json and jsonl), keymaps, themes, and `term:config` (json, yaml, toml) for command line programs.
-- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, `term:loop` games, `term:view`, `sqlite`, `hybrid` mode, mouse input (the next phase); other languages (step 5); completions, man pages and packaging (step 6).
+- Step 4 (second half): games (`term:loop` with a `term:view` of `kind: loop`) and `mode: hybrid` (commands and a terminal UI in one program).
+- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input (the next phase); other languages (step 5); completions, man pages and packaging (step 6).
 
 ## Use
 
@@ -24,7 +25,7 @@ Output goes to `projects/terminal/<tatemono>/<lang>/`. Options: `--lang=ts`, `--
 
 `build` needs Node 22.12 or newer and the npm registry (the generated project installs commander and TypeScript).
 
-Fixtures to try: `term-todo-cli`, `term-cli-features` (every command feature), `term-cli-prompts` (every question type), `term-create-site` (a scaffolder), `term-cli-data` (data and a yaml config in a command line program), `term-shelf` (a record manager on Ink), `term-tui-notes` (lists, text, two screens, ASCII borders, no alternate screen, soft delete).
+Fixtures to try: `term-todo-cli`, `term-cli-features` (every command feature), `term-cli-prompts` (every question type), `term-create-site` (a scaffolder), `term-cli-data` (data and a yaml config in a command line program), `term-shelf` (a record manager on Ink), `term-tui-notes` (lists, text, two screens, ASCII borders, no alternate screen, soft delete), `term-snake` (a game), `term-hybrid-shelf` (commands and a terminal UI over one data file).
 
 ## What the generated program looks like
 
@@ -117,7 +118,36 @@ Actions a keymap can bind: `up`, `down`, `left`, `right`, `top`, `bottom`, `page
 - Colors come from `term:theme`. `NO_COLOR` or `color: none` removes all color and keeps the selection visible. Below truecolor the `fallback` colors are used, otherwise the palette's colors. `unicode: ascii` or `border: ascii` draws plain `+-|` borders.
 - With no terminal, the program prints the first screen's tables and lists as plain text, or says a terminal is needed.
 
-Not generated (and refused, never silently left out): the `input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown` and `modal` widgets, `grid` and `tabs` layouts, `term:view`, `term:loop`, `on_start` and `on_key`, `sqlite`, and `mode: hybrid`. Mouse input and `display.format` are ignored with a warning.
+Not generated (and refused, never silently left out): the `input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown` and `modal` widgets, `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, a program with both screens and a game, and more than one game. Mouse input and `display.format` are ignored with a warning.
+
+## Games
+
+A `term:loop` with a `term:view` of the same name and `kind: loop` is a game. The view body exports three functions:
+
+```ts
+export function init({ width, height, random, api }) { return { score: 0 } }   // the first state
+export function update(state, input, dt, api) { return { ...state, score: state.score + 1 } }
+export function draw(state, frame) { frame.text(0, 0, `Score ${state.score}`) }
+```
+
+- `update` runs `tick_rate` times a second. It returns the next state, or nothing when it changed the state in place. `dt` is in seconds: `1 / tick_rate` with `fixed_timestep: true`, otherwise the real time since the last update, never more than a quarter of a second.
+- `input.keys` are the key names pressed since the last update (`up`, `space`, `a`). `input.actions` are the keymap actions those keys are bound to, so `up: [up, w]` in the keymap gives `'up'` for either key. `input.has('left')` and `input.pressed('a')` answer yes or no. With `input: poll` only the latest key is passed, with `events` (the default) every key is.
+- `quit` and `pause` actions are handled for you. `pause_key` adds another pause key. A paused game stops updating, drops keys, and shows PAUSED. The keymap scope for a game is the loop's name, then `global`. Any other action name (`restart`, `boost`) is yours to read.
+- `api`: `width` and `height` (the playfield in cells), `random()` (numbers in [0, 1) from `seed`: a number replays the same game, `random` picks one), `quit(code)`, `ticks` (updates so far), and `save(value)` and `load()` which keep a value in `save_file` in the data folder (they throw if the loop has no `save_file`, and `load()` gives `undefined` before the first save).
+- `frame` is a grid of characters: `put(x, y, char, style)`, `text(x, y, string, style)`, `center(y, string, style)`, `fill(x, y, w, h, char, style)`, `box(x, y, w, h, style)`, `clear()`, `at(x, y)`, `width`, `height`. Anything outside the grid is ignored, and one character is one cell (no wide characters). A style is `{ color, bold, dim, inverse, underline }`, and a color is a theme role (`success`), a palette name, an ANSI name (`red`, `bright-blue`) or a hex value.
+- `size` is the playfield. Without it the game fills the terminal less its border and the title and key lines. A terminal smaller than that says how big it must be. `render: diff` redraws only what changed.
+- With no terminal the program prints the first picture, which is the same every time for a given seed.
+- A game cannot be combined with screens in one program, and a program has one game.
+
+## Hybrid programs
+
+`mode: hybrid` is a command line program and a terminal UI in one. The commands work as in `mode: cli`, and the screens (or the game) work as in `mode: tui`. They share the same data and settings.
+
+- `tui_flag` (default `--tui`) opens the terminal UI, and `--help` lists it.
+- Running with no arguments opens the terminal UI, unless the project has a `default_command`, which runs instead.
+- Without a terminal, the flag prints the first screen's tables, like a `mode: tui` program does.
+- `framework` may be `ink` or `commander`. Both are installed.
+
 
 ## Pseudo-terminal harness
 

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED FACTORY — TestRecordFactory
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:51.977333Z
+// Generated: 2026-12-03T06:52:02.288374Z
 // ============================================================
 
 namespace Database\Factories\Arkzen\ExpressTest2;

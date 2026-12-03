@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — LangSelect
 // Source: @arkzen:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:01.856Z
+// Generated: 2026-12-03T08:58:07.919Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

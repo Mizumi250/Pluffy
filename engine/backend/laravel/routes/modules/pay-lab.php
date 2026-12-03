@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — pay-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:14.492798Z
+// Generated: 2026-12-03T06:52:26.706794Z
 // Resources: Product, Order
 // Custom controllers: 
 // ============================================================

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED HOOKS — ethan-pool
 // Source: @arkzen:components (ethan-pool)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:49.678Z
+// Generated: 2026-12-03T06:52:00.048Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

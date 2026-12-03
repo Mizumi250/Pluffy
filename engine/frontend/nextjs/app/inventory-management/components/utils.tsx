@@ -2,7 +2,7 @@
 // ARKZEN GENERATED UTILITIES — inventory-management
 // Source: @arkzen:components (inventory-management)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:58.052Z
+// Generated: 2026-12-03T06:52:07.973Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

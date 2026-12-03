@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ConfirmDialog
 // Source: @arkzen:components (webmcp-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:26.865Z
+// Generated: 2026-12-03T06:52:38.163Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

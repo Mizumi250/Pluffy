@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — JobResult
 // Tatemono: job-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:59.844429Z
+// Generated: 2026-12-03T06:52:09.571538Z
 // ============================================================
 
 namespace App\Models\Arkzen\JobTest;

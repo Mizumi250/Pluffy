@@ -334,9 +334,7 @@ for (const [label, source, pattern] of [
   ['sqlite storage', META + TUI_PROJECT + '/* @arkzen:term:data:items\nstorage: sqlite\nfields:\n  - name: title\n    type: string\n*/\n' + SCREEN(TABLE), /uses sqlite, which is not generated yet/],
   ['a text widget whose bind is not a field', META + TUI_PROJECT + DATA + SCREEN(TABLE + '  - widget: text\n    data: items\n    bind: nope\n'), /bind: naming a field of items/],
   ['a list widget with no data', META + TUI_PROJECT + DATA + SCREEN('  - widget: list\n'), /list widget needs data: naming a term:data block/],
-  ['on_start', META + TUI_PROJECT + DATA + '/* @arkzen:term:view:ts:boot\nkind: screen\n*/\nexport default function B() { return null }\n/* @arkzen:term:view:ts:boot:end */\n' + SCREEN(TABLE, 'on_start: boot\n'), /custom views \(term:view\) are not generated yet/],
-  ['a loop', META + TUI_PROJECT + '/* @arkzen:term:loop:g\ntick_rate: 5\n*/\n/* @arkzen:term:view:ts:g\nkind: loop\n*/\nexport function init() {}\nexport function update() {}\nexport function draw() {}\n/* @arkzen:term:view:ts:g:end */\n', /real-time loops \(term:loop\) are not generated yet/],
-  ['hybrid mode', META + TUI_PROJECT.replace('mode: tui', 'mode: hybrid') + CMD + HANDLER + DATA + SCREEN(TABLE), /mode "hybrid".*is not built yet/],
+  ['on_start', META + TUI_PROJECT + DATA + '/* @arkzen:term:view:ts:boot\nkind: screen\n*/\nexport default function B() { return null }\n/* @arkzen:term:view:ts:boot:end */\n' + SCREEN(TABLE, 'on_start: boot\n'), /on_start or on_key, which need custom views/],
   ['a soft delete field called deleted', META + TUI_PROJECT + '/* @arkzen:term:data:items\nsoft_delete: true\nfields:\n  - name: deleted\n    type: bool\n*/\n' + SCREEN(TABLE), /would collide with it/],
 ]) {
   test(`a tui project refuses ${label}, instead of leaving it out`, async () => {
@@ -393,4 +391,112 @@ test('the config file name and format are inferred when not given', async () => 
   assert.equal(m.config.format, 'toml')
   const m2 = await modelFromSource(META + project + CMD + HANDLER + '/* @arkzen:term:config\nformat: yaml\n*/\n')
   assert.equal(m2.config.file, 'tool.yaml')
+})
+
+// ── games and hybrid programs ────────────────────────────
+
+const LOOP_BLOCK = '/* @arkzen:term:loop:g\ntick_rate: 5\n*/\n'
+const GAME = LOOP_BLOCK + '/* @arkzen:term:view:ts:g\nkind: loop\n*/\nexport function init() { return {} }\nexport function update() {}\nexport function draw() {}\n/* @arkzen:term:view:ts:g:end */\n'
+
+test('a game gets the frame, the random numbers, the session, the Ink view and its own code', async () => {
+  const out = dir()
+  const result = generateTs(await modelOf('term-snake'), out)
+  for (const f of ['src/tui/frame.ts', 'src/tui/random.ts', 'src/tui/game-core.ts', 'src/tui/game.tsx', 'src/views/snake.ts', 'src/data.ts']) assert.ok(result.files.includes(f), `missing ${f}`)
+  assert.match(fs.readFileSync(path.join(out, 'src/views/snake.ts'), 'utf8'), /export function init\(\{ width, height, random, api \}\)/, 'the view body is kept as written')
+  const defs = fs.readFileSync(path.join(out, 'src/tui/defs.ts'), 'utf8')
+  assert.match(defs, /import \* as loopModule from '\.\.\/views\/snake\.js'/)
+  assert.match(defs, /export const game: GameModule \| null = loopModule/)
+  assert.match(defs, /"tickRate": 12/)
+  assert.match(defs, /"saveFile": "best\.json"/)
+  assert.match(defs, /"seed": 42/)
+  assert.match(defs, /"fixedTimestep": true/)
+  assert.match(defs, /"title": "Snake"/)
+  const pkg = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'))
+  assert.equal(pkg.dependencies.ink, '8.0.0')
+})
+
+test('a project without a game has no loop and no game module', async () => {
+  const out = dir()
+  generateTs(await modelOf('term-shelf'), out)
+  const defs = fs.readFileSync(path.join(out, 'src/tui/defs.ts'), 'utf8')
+  assert.match(defs, /export const loop: LoopDef \| null = null/)
+  assert.match(defs, /export const game: GameModule \| null = null/)
+  assert.equal(fs.existsSync(path.join(out, 'src/views')), false)
+})
+
+test('a game keymap may name any action, and is not warned about', async () => {
+  const result = generateTs(await modelOf('term-snake'), dir())
+  assert.equal(result.warnings.some(w => /has no behavior/.test(w)), false, result.warnings.join('\n'))
+})
+
+for (const [label, source, pattern] of [
+  ['two games', META + TUI_PROJECT + GAME + GAME.replace(/:g\b/g, ':h'), /declares 2 term:loop blocks/],
+  ['a game next to screens', META + TUI_PROJECT + DATA + SCREEN(TABLE) + GAME, /game and declared screens is not generated yet/],
+  ['a custom screen view', META + TUI_PROJECT + DATA + '/* @arkzen:term:view:ts:boot\nkind: screen\n*/\nexport default function B() { return null }\n/* @arkzen:term:view:ts:boot:end */\n' + SCREEN(TABLE), /custom screens and widgets .* are not generated yet/],
+  ['a widget view', META + TUI_PROJECT + DATA + SCREEN(TABLE) + '/* @arkzen:term:view:ts:w\nkind: widget\nscreen: main\n*/\nexport default function W() { return null }\n/* @arkzen:term:view:ts:w:end */\n', /custom screens and widgets/],
+  ['a loop size with no height', META + TUI_PROJECT + GAME.replace('tick_rate: 5\n', 'tick_rate: 5\nsize:\n  width: 20\n'), /size needs both a width and a height/],
+]) {
+  test(`a tui project refuses ${label}`, async () => {
+    const model = await modelFromSource(source)
+    assert.throws(() => generateTs(model, dir()), err => err instanceof GenerateError && pattern.test(err.message), `expected ${pattern}`)
+  })
+}
+
+const HYBRID = (extra = '') => META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: hybrid\nruntimes: [ts]\n' + extra + '*/\n' + CMD + HANDLER + DATA + SCREEN(TABLE)
+
+test('a hybrid program has the commands and the terminal UI, opened by a flag', async () => {
+  const out = dir()
+  const result = generateTs(await modelFromSource(HYBRID()), out)
+  assert.ok(result.files.includes('src/commands/run.ts'))
+  assert.ok(result.files.includes('src/tui/app.tsx'))
+  const cli = fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8')
+  assert.match(cli, /const TUI_FLAG = "--tui"/)
+  assert.match(cli, /program\.addOption\(new Option\(TUI_FLAG, 'Open the terminal UI'\)\)/)
+  assert.match(cli, /if \(process\.argv\.slice\(2\)\.includes\(TUI_FLAG\)\) \{\n    const \{ runTui \} = await import\('\.\/tui\/run\.js'\)/)
+  assert.match(cli, /program\.action\(async \(\) => \{\n  const \{ runTui \}/, 'with no command to run, running with nothing opens the terminal UI')
+  assert.match(cli, /\.command\("run"\)/)
+  const pkg = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'))
+  assert.equal(pkg.dependencies.ink, '8.0.0')
+  assert.equal(pkg.dependencies.commander, '15.1.0')
+})
+
+test('a hybrid program with a default command runs it when given nothing, and the flag still opens the UI', async () => {
+  const out = dir()
+  generateTs(await modelFromSource(HYBRID('default_command: run\n')), out)
+  const cli = fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8')
+  assert.match(cli, /\.command\("run", \{ isDefault: true \}\)/)
+  assert.equal(/program\.action\(async/.test(cli), false, 'no root action, the default command takes its place')
+  assert.match(cli, /includes\(TUI_FLAG\)/)
+})
+
+test('a hybrid program uses its own flag name, and accepts either framework name', async () => {
+  const out = dir()
+  const model = await modelFromSource(HYBRID('tui_flag: --screen\n'))
+  generateTs(model, out)
+  assert.match(fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8'), /const TUI_FLAG = "--screen"/)
+  const withCommander = await modelFromSource(HYBRID().replace('runtimes: [ts]\n', 'runtimes: [ts]\n') + '/* @arkzen:term:runtime:ts\nframework: commander\n*/\n')
+  assert.doesNotThrow(() => generateTs(withCommander, dir()))
+  const yargs = await modelFromSource(HYBRID() + '/* @arkzen:term:runtime:ts\nframework: yargs\n*/\n')
+  assert.throws(() => generateTs(yargs, dir()), /framework "yargs" is not supported for mode hybrid. Use ink or commander/)
+})
+
+test('a hybrid program shares data and settings between its commands and its screens', async () => {
+  const out = dir()
+  const model = await modelFromSource(HYBRID() + '/* @arkzen:term:config\nformat: json\n*/\n')
+  const result = generateTs(model, out)
+  for (const f of ['src/data.ts', 'src/config.ts', 'src/extras.ts']) assert.ok(result.files.includes(f), f)
+  assert.match(fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8'), /withExtras\(handler0\)/)
+})
+
+test('a hybrid program can have prompts, and warns when it has no commands', async () => {
+  const prompt = '/* @arkzen:term:prompt:p\nsteps:\n  - id: name\n    type: text\n    message: Name\n    default: x\n*/\n'
+  const out = dir()
+  generateTs(await modelFromSource(META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: hybrid\nruntimes: [ts]\n*/\n/* @arkzen:term:command:run\nprompt: p\n*/\n' + HANDLER + prompt + DATA + SCREEN(TABLE)), out)
+  assert.ok(fs.existsSync(path.join(out, 'src/prompts.ts')))
+})
+
+test('a game works in a hybrid program too', async () => {
+  const out = dir()
+  const result = generateTs(await modelFromSource(META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: hybrid\nruntimes: [ts]\n*/\n' + CMD + HANDLER + GAME), out)
+  assert.ok(result.files.includes('src/views/g.ts'))
 })

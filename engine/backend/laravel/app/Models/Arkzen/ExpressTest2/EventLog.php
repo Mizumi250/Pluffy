@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — EventLog
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:51.998703Z
+// Generated: 2026-12-03T06:52:02.314817Z
 // ============================================================
 
 namespace App\Models\Arkzen\ExpressTest2;

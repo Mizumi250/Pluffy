@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — mail-test
 // Source: @arkzen:components (mail-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:06.068Z
+// Generated: 2026-12-03T06:52:15.637Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

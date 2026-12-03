@@ -5,7 +5,7 @@
 // Tatemono: express-test
 // v6.0: Methods may include injected logic from @arkzen:policy:methodName blocks
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:51.127829Z
+// Generated: 2026-12-03T06:52:01.496951Z
 // ============================================================
 
 namespace App\Policies\Arkzen\ExpressTest;

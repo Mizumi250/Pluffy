@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — body-mail-notification
 // Source: @arkzen:components (body-mail-notification)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:45.271Z
+// Generated: 2026-12-03T06:51:55.776Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { readTatemono } from '../common/read.js'
 import { buildModel } from '../common/model.js'
 import { run } from '../common/run.js'
@@ -52,7 +53,15 @@ before(async () => {
     '/* @arkzen:term:command:show\ndescription: show settings\n*/',
     '/* @arkzen:term:handler:ts:show */\nexport default function show({ config, out }) { out.json(config) }\n/* @arkzen:term:handler:ts:show:end */',
   ].join('\n\n') + '\n')
-  for (const name of ['term-todo-cli', 'term-cli-features', 'term-cli-prompts', 'term-create-site', 'term-shelf', 'term-tui-notes', 'term-cli-data', embed, toml]) {
+  // variants of fixtures: another seed for the game, a hybrid program with a default command
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'tatemonos')
+  const snake7 = path.join(tmp, 'src-snake7')
+  fs.mkdirSync(snake7, { recursive: true })
+  fs.writeFileSync(path.join(snake7, 'core.tsx'), fs.readFileSync(path.join(root, 'term-snake/core.tsx'), 'utf8').replace('seed: 42', 'seed: 7'))
+  const hybrid2 = path.join(tmp, 'src-hybrid2')
+  fs.mkdirSync(hybrid2, { recursive: true })
+  fs.writeFileSync(path.join(hybrid2, 'core.tsx'), fs.readFileSync(path.join(root, 'term-hybrid-shelf/core.tsx'), 'utf8').replace('license: MIT\n', 'license: MIT\ndefault_command: list\n'))
+  for (const name of ['term-todo-cli', 'term-cli-features', 'term-cli-prompts', 'term-create-site', 'term-shelf', 'term-tui-notes', 'term-cli-data', 'term-snake', 'term-hybrid-shelf', snake7, hybrid2, embed, toml]) {
     built[path.basename(name)] = await build(name)
     const key = path.basename(name)
     const bad = built[key].steps.find(s => s.status !== 'PASS')
@@ -740,4 +749,185 @@ test('toml settings are read, typed by the schema, and overridden by the environ
   assert.equal(r.code, 0, r.stderr)
   assert.deepEqual(JSON.parse(r.stdout), { depth: 3, name: 'from toml', nested: { ok: true } })
   assert.equal(JSON.parse((await exec('src-toml', ['show'], { env: { ...env, TOMLISH_DEPTH: '9' } })).stdout).depth, 9)
+})
+
+// ── a game ───────────────────────────────────────────────
+
+const snakeEnv = (dir, extra = {}) => ({ SNAKE_DATA_DIR: dir, ...extra })
+async function snake(steps, { dir = freshData(), cols = 60, rows = 24, env = {}, name = 'term-snake' } = {}) {
+  const r = await ptyOf(name, [], steps, { env: snakeEnv(dir, env), cols, rows, timeout: 25 })
+  return { ...r, dir }
+}
+
+test('snake: it draws a bordered playfield with a title, the score and the keys', async t => {
+  if (!await needPty(t)) return
+  const r = await snake([{ expect: 'Score 0', delay: 0.2, send: 'q' }])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.equal(r.exitCode, 0)
+  assert.match(r.text, /Snake/)
+  assert.match(r.text, /╭─{30}╮/)
+  assert.match(r.text, /Score 0  Best 0/)
+  assert.match(r.text, /@/)
+  assert.match(r.text, /\*/)
+  assert.match(r.text, /p pause {2}q quit/)
+})
+
+test('snake: left alone it runs into the wall, says game over, and restarts with r', async t => {
+  if (!await needPty(t)) return
+  const r = await snake([
+    { expect: 'Score 0', send: '' },
+    { expect: 'GAME OVER', send: '' },
+    { expect: 'press r to restart', delay: 0.3, send: 'r' },
+    { expect: 'GAME OVER', send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.equal(r.exitCode, 0, 'the second game over came from a fresh game')
+})
+
+test('snake: pause really stops the game, and the picture says so', async t => {
+  if (!await needPty(t)) return
+  // left alone the snake hits the wall in about 1.3 seconds, so 2.5 seconds paused would show GAME OVER if it still ran
+  const r = await snake([
+    { expect: 'Score 0', send: 'p' },
+    { expect: 'PAUSED', delay: 2.5, send: 'q' },
+  ])
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.equal(r.exitCode, 0)
+  assert.equal(r.text.includes('GAME OVER'), false, 'the game kept running while paused')
+})
+
+test('snake: quit with q or ctrl+c, and the terminal is put back', async t => {
+  if (!await needPty(t)) return
+  for (const key of ['q', '\u0003']) {
+    const r = await snake([{ expect: 'Score 0', delay: 0.2, send: key }])
+    assert.equal(r.error, null, `${r.error}\n${r.text}`)
+    assert.equal(r.exitCode, 0)
+    assert.ok(r.output.lastIndexOf('\u001b[?1049l') > r.output.lastIndexOf('\u001b[?1049h'), 'the alternate screen was left')
+    assert.ok(r.output.lastIndexOf('\u001b[?25h') > r.output.lastIndexOf('\u001b[?25l'), 'the cursor is back')
+  }
+})
+
+test('snake: a terminal smaller than the playfield says how big it must be', async t => {
+  if (!await needPty(t)) return
+  const r = await snake([{ expect: 'Terminal too small: 32x16', send: '\u0003' }], { cols: 31, rows: 20 })
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+})
+
+test('snake: without a terminal it prints the first picture, the same every time for one seed', async t => {
+  if (skipReason) return t.skip(skipReason)
+  const first = await exec('term-snake', [], { env: snakeEnv(freshData()) })
+  const again = await exec('term-snake', [], { env: snakeEnv(freshData()) })
+  assert.equal(first.code, 0, first.stderr)
+  assert.equal(first.stdout, again.stdout, 'a seeded game starts the same way')
+  const lines = first.stdout.split('\n')
+  assert.match(lines[0], /^Score 0 {2}Best 0/)
+  assert.equal(lines.filter(l => l.includes('@')).length, 1)
+  assert.equal((first.stdout.match(/\*/g) ?? []).length, 1, 'one piece of food')
+  assert.match(first.stdout, /oo@/)
+  const other = await exec('src-snake7', [], { env: snakeEnv(freshData()) })
+  assert.notEqual(first.stdout, other.stdout, 'a different seed puts the food somewhere else')
+})
+
+test('snake: the compiled game can be played to the food, and its best score is saved and loaded', async t => {
+  if (skipReason) return t.skip(skipReason)
+  const dist = path.join(built['term-snake'].out, 'dist/src')
+  const { GameSession } = await import(pathToFileURL(path.join(dist, 'tui/game-core.js')).href)
+  const { game, loop, keymaps } = await import(pathToFileURL(path.join(dist, 'tui/defs.js')).href)
+  const file = path.join(freshData(), 'best.json')
+  const store = { load: () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : undefined), save: v => fs.writeFileSync(file, JSON.stringify(v)) }
+  const play = () => new GameSession({ loop, module: game, keymaps, width: loop.size.width, height: loop.size.height, store })
+  const s = play()
+  assert.equal(s.state.best, 0)
+  // steer toward the food: first the row, then the column
+  for (let i = 0; i < 80 && s.state.score === 0 && !s.state.over; i++) {
+    const { snake, food } = s.state
+    const head = snake[0]
+    s.press(head.y !== food.y ? (food.y < head.y ? 'up' : 'down') : (food.x < head.x ? 'left' : 'right'))
+    s.tick(s.step(0))
+  }
+  assert.equal(s.state.score, 1, 'it ate the first piece of food')
+  assert.equal(s.state.snake.length, 4, 'and grew')
+  assert.equal(fs.existsSync(file), false, 'nothing is saved while the game is still on')
+  for (let i = 0; i < 80 && !s.state.over; i++) s.tick(s.step(0))
+  assert.equal(s.state.over, true, 'left alone it hits a wall')
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { best: 1 })
+  assert.equal(play().state.best, 1, 'the next game starts knowing the best score')
+  s.press('r'); s.tick(s.step(0))
+  assert.equal(s.state.over, false, 'r starts again')
+  assert.equal(s.state.score, 0)
+  assert.equal(s.state.best, 1)
+})
+
+test('snake: it cannot turn back on itself', async t => {
+  if (skipReason) return t.skip(skipReason)
+  const dist = path.join(built['term-snake'].out, 'dist/src')
+  const { GameSession } = await import(pathToFileURL(path.join(dist, 'tui/game-core.js')).href)
+  const { game, loop, keymaps } = await import(pathToFileURL(path.join(dist, 'tui/defs.js')).href)
+  const s = new GameSession({ loop, module: game, keymaps, width: 30, height: 12, store: { load: () => undefined, save: () => {} } })
+  s.press('left'); s.tick(s.step(0))
+  assert.equal(s.state.dir, 'right', 'a reversal is ignored')
+  s.press('up'); s.tick(s.step(0))
+  assert.equal(s.state.dir, 'up')
+  assert.equal(s.state.over, false)
+})
+
+// ── hybrid: commands and a terminal UI over the same data ──
+
+const hybridEnv = (dir, extra = {}) => ({ HSHELF_DATA_DIR: dir, ...extra })
+
+test('hybrid: the commands and the terminal UI share one data file', async t => {
+  if (!await needPty(t)) return
+  const dir = freshData()
+  const add = await exec('term-hybrid-shelf', ['add', 'Dune', '--author', 'Herbert'], { env: hybridEnv(dir) })
+  assert.equal(add.code, 0, add.stderr)
+  assert.match(add.stdout, /added 1/)
+  const list = await exec('term-hybrid-shelf', ['list'], { env: hybridEnv(dir) })
+  assert.match(list.stdout, /title +author/)
+  assert.match(list.stdout, /Dune +Herbert/)
+  const r = await ptyOf('term-hybrid-shelf', ['--tui'], [
+    { expect: 'books \\(1\\)', delay: 0.4, send: 'e' },
+    { expect: 'Edit record', send: KEY.backspace.repeat(4) + 'Dune II' },
+    { expect: 'Dune II', send: CTRL_S },
+    { expect: 'saved', delay: 0.3, send: 'q' },
+  ], { env: hybridEnv(dir), cols: 100, rows: 30 })
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.equal(r.exitCode, 0)
+  assert.match(r.text, /Dune/)
+  const after = await exec('term-hybrid-shelf', ['list'], { env: hybridEnv(dir) })
+  assert.match(after.stdout, /Dune II +Herbert/, 'the command sees what the terminal UI saved')
+})
+
+test('hybrid: running with nothing to do opens the terminal UI, and --help lists the flag', async t => {
+  if (!await needPty(t)) return
+  const dir = freshData()
+  await exec('term-hybrid-shelf', ['add', 'Emma'], { env: hybridEnv(dir) })
+  const r = await ptyOf('term-hybrid-shelf', [], [{ expect: 'books \\(1\\)', delay: 0.4, send: 'q' }], { env: hybridEnv(dir), cols: 100, rows: 30 })
+  assert.equal(r.error, null, `${r.error}\n${r.text}`)
+  assert.ok(r.output.includes('\u001b[?1049h'), 'it opened the terminal UI')
+  const help = await exec('term-hybrid-shelf', ['--help'])
+  assert.match(help.stdout, /--tui +Open the terminal UI/)
+  assert.match(help.stdout, /add \[options\] <title>/)
+})
+
+test('hybrid: without a terminal the flag prints the data, like a terminal UI program does', async t => {
+  if (skipReason) return t.skip(skipReason)
+  const dir = freshData()
+  await exec('term-hybrid-shelf', ['add', 'Emma'], { env: hybridEnv(dir) })
+  const r = await exec('term-hybrid-shelf', ['--tui'], { env: hybridEnv(dir) })
+  assert.equal(r.code, 0, r.stderr)
+  assert.match(r.stdout, /^title +author\n/)
+  assert.match(r.stdout, /Emma/)
+})
+
+test('hybrid: with a default command, running with nothing runs it, and the flag still opens the terminal UI', async t => {
+  if (!await needPty(t)) return
+  const dir = freshData()
+  await exec('src-hybrid2', ['add', 'Kim'], { env: hybridEnv(dir) })
+  const plain = await ptyOf('src-hybrid2', [], [], { env: hybridEnv(dir), cols: 100, rows: 30 })
+  assert.equal(plain.exitCode, 0, plain.text)
+  assert.match(plain.text, /Kim/)
+  assert.equal(plain.output.includes('\u001b[?1049h'), false, 'the default command ran, not the terminal UI')
+  const tui = await ptyOf('src-hybrid2', ['--tui'], [{ expect: 'books \\(1\\)', delay: 0.4, send: 'q' }], { env: hybridEnv(dir), cols: 100, rows: 30 })
+  assert.equal(tui.error, null, `${tui.error}\n${tui.text}`)
+  assert.ok(tui.output.includes('\u001b[?1049h'))
 })

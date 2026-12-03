@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — job-test/dashboard
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:59.584Z
+// Generated: 2026-12-03T06:52:09.463Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -80,7 +80,7 @@ const DashboardPage = () => {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold flex items-center gap-2"><Cpu size={20} /> Job Test</h1>
-            <p className="text-sm text-neutral-500 mt-1">Queue: <code>php artisan queue:work</code></p>
+            <p className="text-sm text-neutral-500 mt-1">Queue processing requires the selected backend's worker.</p>
           </div>
         </div>
 
@@ -130,7 +130,7 @@ const DashboardPage = () => {
         </div>
 
         <div className="text-xs text-neutral-400 bg-neutral-50 rounded-xl p-4">
-          <strong>How to test:</strong> Run <code>php artisan queue:work</code> in a terminal, then dispatch jobs here. Results update after ~2s. The "Always Fails" job will appear in the failed_jobs table.
+          <strong>How to test:</strong> Make sure the selected backend's queue worker is running, then dispatch jobs here. Results update after ~2s. The "Always Fails" job will appear in the failed_jobs table.
         </div>
       </div>
     </div>

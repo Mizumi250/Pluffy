@@ -2,7 +2,7 @@
 // ARKZEN GENERATED — queue-flow/not-found.tsx
 // Next.js segment-scoped 404 handler.
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:error:404 block in the tatemono instead.
-// Generated: 2026-12-02T06:30:16.181Z
+// Generated: 2026-12-03T06:52:28.157Z
 // ============================================================
 
 import React from 'react'

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — UploadedFile
 // Tatemono: upload-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:25.868629Z
+// Generated: 2026-12-03T06:52:37.103884Z
 // ============================================================
 
 namespace App\Models\Arkzen\UploadTest;

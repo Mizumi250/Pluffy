@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Inventory
 // Tatemono: inventory-management
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:58.215786Z
+// Generated: 2026-12-03T06:52:08.137845Z
 // ============================================================
 
 namespace App\Models\Arkzen\InventoryManagement;

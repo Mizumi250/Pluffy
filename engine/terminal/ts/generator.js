@@ -34,10 +34,13 @@ const J = value => JSON.stringify(value)
 function isGenerated(model, cmd) {
   return !!cmd.prompt && !cmd.builtin && !model.handlers.ts?.[cmd.name] && (model.assets?.templates.length ?? 0) > 0
 }
-const usesPrompts = model => model.project.mode === 'cli' && model.commands.some(c => c.prompt && !c.builtin)
+// cli: commands only. tui: screens or a game only. hybrid: both, the terminal UI opened with a flag.
+const hasTui = model => model.project.mode === 'tui' || model.project.mode === 'hybrid'
+const hasCommands = model => model.project.mode === 'cli' || model.project.mode === 'hybrid'
+const usesPrompts = model => hasCommands(model) && model.commands.some(c => c.prompt && !c.builtin)
 const isTui = model => model.project.mode === 'tui'
 // A command line program with data or settings hands them to every handler on ctx.
-const usesExtras = model => !isTui(model) && (model.data.length > 0 || !!model.config)
+const usesExtras = model => hasCommands(model) && (model.data.length > 0 || !!model.config)
 
 // ── what this generator can and cannot build yet ─────────
 
@@ -46,9 +49,7 @@ const usesExtras = model => !isTui(model) && (model.data.length > 0 || !!model.c
 export function checkSupported(model) {
   const errors = [], warnings = []
   const tui = model.project.mode === 'tui'
-  if (model.project.mode === 'hybrid') {
-    errors.push('mode "hybrid" (commands and a terminal UI in one program) is not built yet. Use mode: cli or mode: tui.')
-  }
+  const hybrid = model.project.mode === 'hybrid'
   const generated = model.commands.filter(c => isGenerated(model, c))
   if (generated.length > 1) {
     errors.push(`commands ${generated.map(c => `"${c.name}"`).join(' and ')} would both write the same templates. Give all but one of them a handler.`)
@@ -62,16 +63,17 @@ export function checkSupported(model) {
     if (/(^|[\\/])\.\.([\\/]|$)|^[\\/]|^[A-Za-z]:/.test(model.assets.dest)) errors.push(`term:assets dest "${model.assets.dest}" must be a folder inside the project.`)
   }
   const runtime = model.runtimes.ts
-  const wanted = tui ? 'ink' : 'commander'
-  if (runtime && runtime.framework && runtime.framework !== wanted) {
-    errors.push(`ts framework "${runtime.framework}" is not supported for mode ${model.project.mode}. Use ${wanted}.`)
+  // a hybrid program uses commander for its commands and Ink for its screens, so it accepts either name
+  const accepted = tui ? ['ink'] : hybrid ? ['ink', 'commander'] : ['commander']
+  if (runtime && runtime.framework && !accepted.includes(runtime.framework)) {
+    errors.push(`ts framework "${runtime.framework}" is not supported for mode ${model.project.mode}. Use ${accepted.join(' or ')}.`)
   }
-  if (tui) checkTui(model, errors, warnings)
+  if (tui || hybrid) checkTui(model, errors, warnings)
   const d = model.declared
   const deferred = []
   if (d.export) deferred.push('term:export (platforms, formats, completions, man page)')
   if (deferred.length) warnings.push(`declared but not generated yet: ${deferred.join(', ')}.`)
-  if (!tui) {
+  if (!tui && !hybrid) {
     const unused = []
     if (d.theme) unused.push('theme')
     if (d.keymaps) unused.push('keymaps')
@@ -90,9 +92,12 @@ const TUI_ACTIONS = ['up', 'down', 'left', 'right', 'top', 'bottom', 'pageup', '
 
 function checkTui(model, errors, warnings) {
   const dataNames = new Set(model.data.map(d => d.name))
-  if (model.declared.views) errors.push('custom views (term:view) are not generated yet.')
-  if (model.declared.loops) errors.push('real-time loops (term:loop) are not generated yet.')
-  if (model.screens.length === 0) errors.push('a terminal UI needs at least one term:screen to draw.')
+  const loops = model.loops.length
+  if (model.views.some(v => v.kind !== 'loop')) errors.push('custom screens and widgets (term:view with kind: screen or widget) are not generated yet. Only kind: loop is.')
+  if (loops > 1) errors.push(`a program can have one game, and this one declares ${loops} term:loop blocks.`)
+  if (loops && model.screens.length) errors.push('a program with a game and declared screens is not generated yet. Use one or the other.')
+  if (loops && model.loops[0].size && (!model.loops[0].size.width || !model.loops[0].size.height)) errors.push(`loop "${model.loops[0].name}" size needs both a width and a height.`)
+  if (!loops && model.screens.length === 0) errors.push('a terminal UI needs at least one term:screen, or a term:loop, to draw.')
   for (const s of model.screens) {
     if (!TUI_LAYOUTS.includes(s.layout)) errors.push(`screen "${s.name}" uses layout "${s.layout}", which is not generated yet (use ${TUI_LAYOUTS.join(', ')}).`)
     if (s.onStart || s.onKey) errors.push(`screen "${s.name}" has on_start or on_key, which need custom views that are not generated yet.`)
@@ -112,13 +117,16 @@ function checkTui(model, errors, warnings) {
     if (d.fields.some(f => f.display?.format)) warnings.push(`data "${d.name}": display.format is not generated yet and is ignored.`)
   }
   for (const k of model.keymaps) {
+    // a game reads any action name from input.actions, so only screens have a fixed list
+    if (loops) break
     for (const action of Object.keys(k.actions)) {
       if (!TUI_ACTIONS.includes(action)) warnings.push(`keymap "${k.scope}": the action "${action}" has no behavior in a generated program and does nothing (known actions: ${TUI_ACTIONS.join(', ')}).`)
     }
   }
   if (model.project.mouse || model.keymaps.some(k => k.mouse)) warnings.push('mouse input is not generated yet and is ignored.')
-  if (model.commands.length) warnings.push('commands are not reachable in a mode: tui program and are left out (hybrid mode is not built yet).')
-  if (model.config) warnings.push('term:config is read by commands, and a mode: tui program has none, so it is left out.')
+  if (model.project.mode === 'tui' && model.commands.length) warnings.push('commands are not reachable in a mode: tui program and are left out. Use mode: hybrid for commands and a terminal UI.')
+  if (model.project.mode === 'tui' && model.config) warnings.push('term:config is read by commands, and a mode: tui program has none, so it is left out.')
+  if (model.project.mode === 'hybrid' && !model.commands.length) warnings.push('a hybrid program with no commands is just a terminal UI. Use mode: tui.')
 }
 
 // ── small helpers ────────────────────────────────────────
@@ -262,11 +270,14 @@ function buildCli(model, handlerFiles) {
     lines.push('')
     for (const child of cmd.children) emit(child, v)
   }
+  const launchTui = ['  const { runTui } = await import(\'./tui/run.js\')', '  await runTui()']
   if (isTui(model)) {
     // a terminal UI is the program's one action; Ink is loaded only when it is needed, so --help stays quick
-    lines.push('program.action(async () => {', "  const { runTui } = await import('./tui/run.js')", '  await runTui()', '})', '')
+    lines.push('program.action(async () => {', ...launchTui, '})', '')
   } else {
     for (const cmd of model.commandTree) emit(cmd, 'program')
+    // a hybrid program opens its terminal UI with a flag, or when run with nothing to do
+    if (model.project.mode === 'hybrid' && !model.project.defaultCommand) lines.push('program.action(async () => {', ...launchTui, '})', '')
   }
 
   return [
@@ -282,17 +293,33 @@ function buildCli(model, handlerFiles) {
     `const VERSION = ${J(model.project.version)}`,
     '',
     'const program = new Command()',
+    ...(model.project.mode === 'hybrid' ? [`const TUI_FLAG = ${J(model.project.tuiFlag)}`] : []),
     `program.name(${J(model.project.binary)})`,
     `program.description(${J(model.project.description)})`,
     "program.version(VERSION, '-V, --version', 'Print the version')",
+    ...(model.project.mode === 'hybrid' ? ["program.addOption(new Option(TUI_FLAG, 'Open the terminal UI'))"] : []),
     '',
     ...lines,
-    'try {',
-    '  await program.parseAsync(process.argv)',
-    '} catch (error) {',
-    '  reportError(error)',
-    '}',
-    '',
+    ...(model.project.mode === 'hybrid' ? [
+      'try {',
+      '  if (process.argv.slice(2).includes(TUI_FLAG)) {',
+      "    const { runTui } = await import('./tui/run.js')",
+      '    await runTui()',
+      '  } else {',
+      '    await program.parseAsync(process.argv)',
+      '  }',
+      '} catch (error) {',
+      '  reportError(error)',
+      '}',
+      '',
+    ] : [
+      'try {',
+      '  await program.parseAsync(process.argv)',
+      '} catch (error) {',
+      '  reportError(error)',
+      '}',
+      '',
+    ]),
   ].join('\n')
 }
 
@@ -323,12 +350,12 @@ function packageJson(model, runtime, warnings) {
     dependencies: {
       commander: COMMANDER_VERSION,
       ...(prompts ? { '@inquirer/prompts': INQUIRER_VERSION } : {}),
-      ...(isTui(model) ? { ink: INK_VERSION, react: REACT_VERSION } : {}),
-      ...(model.config && !isTui(model) && model.config.format === 'yaml' ? { yaml: YAML_VERSION } : {}),
-      ...(model.config && !isTui(model) && model.config.format === 'toml' ? { 'smol-toml': TOML_VERSION } : {}),
+      ...(hasTui(model) ? { ink: INK_VERSION, react: REACT_VERSION } : {}),
+      ...(model.config && hasCommands(model) && model.config.format === 'yaml' ? { yaml: YAML_VERSION } : {}),
+      ...(model.config && hasCommands(model) && model.config.format === 'toml' ? { 'smol-toml': TOML_VERSION } : {}),
       ...runtime.dependencies,
     },
-    devDependencies: { '@types/node': '^22.0.0', ...(isTui(model) ? { '@types/react': '^19.3.0' } : {}), typescript: '^5.9.0', ...runtime.devDependencies },
+    devDependencies: { '@types/node': '^22.0.0', ...(hasTui(model) ? { '@types/react': '^19.3.0' } : {}), typescript: '^5.9.0', ...runtime.devDependencies },
   }
   if (runtime.dependencies.commander && runtime.dependencies.commander !== COMMANDER_VERSION) {
     warnings.push(`ts dependencies pins commander to ${runtime.dependencies.commander}. The generated code was written for ${COMMANDER_VERSION}.`)
@@ -337,7 +364,7 @@ function packageJson(model, runtime, warnings) {
 }
 
 function tsconfigFor(model) {
-  const tui = isTui(model)
+  const tui = hasTui(model)
   return {
     ...TSCONFIG,
     compilerOptions: { ...TSCONFIG.compilerOptions, ...(tui ? { jsx: 'react-jsx' } : {}) },
@@ -427,7 +454,9 @@ function extrasModule(model) {
 
 function tuiDefs(model) {
   const p = model.project
-  const project = { binary: p.binary, name: p.name, version: p.version, altScreen: p.altScreen, minSize: p.minSize, color: p.color, unicode: p.unicode }
+  const project = { binary: p.binary, name: p.name, version: p.version, altScreen: p.altScreen, minSize: p.minSize, color: p.color, unicode: p.unicode, title: p.title }
+  const loop = model.loops[0] ?? null
+  const view = loop ? model.views.find(v => v.lang === 'ts' && v.kind === 'loop' && v.name === loop.name) : null
   const keymaps = model.keymaps.map(k => ({ scope: k.scope, actions: k.actions, vim: k.vim, help: k.help }))
   const datas = Object.fromEntries(model.data.map(d => [d.name, d]))
   const screens = model.screens.map(s => ({ name: s.name, title: s.title, layout: s.layout, size: s.size, panes: s.panes }))
@@ -437,7 +466,9 @@ function tuiDefs(model) {
     "import type { KeymapDef } from './keys.js'",
     "import { EMPTY_THEME } from './theme.js'",
     "import type { ThemeDef } from './theme.js'",
-    "import type { ProjectDef, ScreenDef } from './types.js'",
+    "import type { LoopDef, ProjectDef, ScreenDef } from './types.js'",
+    "import type { GameModule } from './game-core.js'",
+    ...(view ? [`import * as loopModule from '../views/${view.name}.js'`] : []),
     '',
     `export const project: ProjectDef = ${JSON.stringify(project, null, 2)}`,
     '',
@@ -448,6 +479,10 @@ function tuiDefs(model) {
     `export const datas: Record<string, DataDef> = ${JSON.stringify(datas, null, 2)}`,
     '',
     `export const screens: ScreenDef[] = ${JSON.stringify(screens, null, 2)}`,
+    '',
+    `export const loop: LoopDef | null = ${loop ? JSON.stringify(loop, null, 2) : 'null'}`,
+    '',
+    `export const game: GameModule | null = ${view ? 'loopModule' : 'null'}`,
     '',
   ].join('\n')
 }
@@ -472,7 +507,7 @@ function promptDefs(model) {
 function readmeFor(model, runtime) {
   if (model.readme) return model.readme.trim() + '\n'
   const name = model.project.binary
-  const rows = (isTui(model) ? [] : model.commands).filter(c => !c.hidden && c.builtin !== 'completion')
+  const rows = (hasCommands(model) ? model.commands : []).filter(c => !c.hidden && c.builtin !== 'completion')
     .map(c => `- \`${name} ${c.path.join(' ')}\`: ${c.description || 'no description'}`)
   return [
     `# ${model.project.name}`, '',
@@ -486,7 +521,7 @@ function readmeFor(model, runtime) {
 
 function examplesTest(model) {
   const examples = []
-  for (const c of isTui(model) ? [] : model.commands) {
+  for (const c of hasCommands(model) ? model.commands : []) {
     for (const e of c.examples) {
       examples.push({ label: `${model.project.binary} ${e.cmd}`, args: splitArgs(e.cmd), expectExit: e.expectExit, expectStdout: e.expectStdout, expectStderr: e.expectStderr })
     }
@@ -540,7 +575,7 @@ export function generateTs(model, outDir) {
 
   const handlerFiles = new Map()
   // a mode: tui program has one action, the screens; its commands (already warned about) are left out
-  for (const c of isTui(model) ? [] : model.commands) {
+  for (const c of hasCommands(model) ? model.commands : []) {
     if (c.builtin) continue
     const handler = model.handlers.ts?.[c.name]
     if (!handler) {
@@ -562,14 +597,15 @@ export function generateTs(model, outDir) {
   write(outDir, 'README.md', readmeFor(model, runtime), files)
   write(outDir, 'src/runtime.ts', fs.readFileSync(path.join(TEMPLATES, 'runtime.ts'), 'utf8'), files)
   write(outDir, 'src/cli.ts', buildCli(model, handlerFiles), files)
-  if (model.data.length) write(outDir, 'src/data.ts', fs.readFileSync(path.join(TEMPLATES, 'data.ts'), 'utf8'), files)
-  if (model.config && !isTui(model)) write(outDir, 'src/config.ts', configModule(model), files)
+  if (model.data.length || model.loops.length) write(outDir, 'src/data.ts', fs.readFileSync(path.join(TEMPLATES, 'data.ts'), 'utf8'), files)
+  if (model.config && hasCommands(model)) write(outDir, 'src/config.ts', configModule(model), files)
   if (usesExtras(model)) write(outDir, 'src/extras.ts', extrasModule(model), files)
-  if (isTui(model)) {
-    for (const f of ['keys.ts', 'theme.ts', 'layout.ts', 'ui.ts', 'types.ts', 'panes.tsx', 'app.tsx', 'run.tsx']) {
+  if (hasTui(model)) {
+    for (const f of ['keys.ts', 'theme.ts', 'layout.ts', 'ui.ts', 'types.ts', 'panes.tsx', 'app.tsx', 'run.tsx', 'frame.ts', 'random.ts', 'game-core.ts', 'game.tsx']) {
       write(outDir, `src/tui/${f}`, fs.readFileSync(path.join(TEMPLATES, 'tui', f), 'utf8'), files)
     }
     write(outDir, 'src/tui/defs.ts', tuiDefs(model), files)
+    for (const v of model.views.filter(v => v.lang === 'ts' && v.kind === 'loop')) write(outDir, `src/views/${v.name}.ts`, v.raw + '\n', files)
   }
   if (usesPrompts(model)) {
     write(outDir, 'src/prompts.ts', fs.readFileSync(path.join(TEMPLATES, 'prompts.ts'), 'utf8'), files)

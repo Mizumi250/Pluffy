@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — a2ui-lab/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:39.457Z
+// Generated: 2026-12-03T06:51:48.507Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

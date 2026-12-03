@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — InventoryRow
 // Source: @arkzen:components (inventory-management)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:58.063Z
+// Generated: 2026-12-03T06:52:07.981Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — TimeRecord
 // Tatemono: dtr-geofencing
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:48.510952Z
+// Generated: 2026-12-03T06:51:59.031641Z
 // ============================================================
 
 namespace App\Models\Arkzen\DtrGeofencing;

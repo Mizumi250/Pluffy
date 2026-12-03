@@ -30,4 +30,26 @@ export interface ProjectDef {
   minSize: { width: number; height: number } | null
   color: string
   unicode: string
+  /** Shown above a game. Defaults to the program name. */
+  title?: string | null
+}
+
+/** The settings of a term:loop block. */
+export interface LoopDef {
+  name: string
+  /** Updates per second. */
+  tickRate: number
+  /** "diff" asks Ink to redraw only what changed. */
+  render: 'full' | 'diff'
+  /** The playfield in cells. Null means the terminal, less the border and the status line. */
+  size: { width: number; height: number } | null
+  /** "events": every key pressed since the last update. "poll": only the latest one. */
+  input: 'events' | 'poll'
+  seed: number | 'random'
+  /** A key that pauses and resumes, written like a keymap key. */
+  pauseKey: string | null
+  /** A file in the data folder where api.save and api.load keep a value. */
+  saveFile: string | null
+  /** True: every update gets dt = 1 / tickRate. False: the real time since the last update. */
+  fixedTimestep: boolean
 }

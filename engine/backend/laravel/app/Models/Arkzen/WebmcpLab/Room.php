@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Room
 // Tatemono: webmcp-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:27.069864Z
+// Generated: 2026-12-03T06:52:38.346264Z
 // ============================================================
 
 namespace App\Models\Arkzen\WebmcpLab;

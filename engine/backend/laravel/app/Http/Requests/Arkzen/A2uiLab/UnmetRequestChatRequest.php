@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — UnmetRequestChatRequest
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:39.738215Z
+// Generated: 2026-12-03T06:51:50.009270Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\A2uiLab;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — InventoryStoreRequest
 // Tatemono: inventory-management
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:58.220433Z
+// Generated: 2026-12-03T06:52:08.141480Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\InventoryManagement;

@@ -183,6 +183,7 @@ test('keyBytes writes keys the way a terminal sends them', () => {
 const tuiModel = (over = {}) => ({
   project: { binary: 'demo', version: '1.0.0', altScreen: true, minSize: null, ...over.project },
   screens: [{ name: 'main', title: 'Demo', panes: [{ widget: 'table', data: 'x' }] }],
+  loops: [],
   keymaps: over.keymaps ?? [{ scope: 'global', actions: { quit: ['q'] }, vim: false, help: false }],
   commands: [],
 })
@@ -245,4 +246,39 @@ test('min_size: a program must say the terminal is too small, not draw a broken 
   assert.equal(tuiStatus(good, 'too small'), 'PASS', JSON.stringify(good))
   const rude = await verifyTui(model, fake(tuiProgram()), { timeoutMs: 3000 })
   assert.equal(tuiStatus(rude, 'too small'), 'FAIL')
+})
+
+// ── games and hybrid programs ────────────────────────────
+
+const gameModel = (over = {}) => ({
+  project: { binary: 'demo', version: '1.0.0', altScreen: true, minSize: null, mode: 'tui', title: 'Demo Game', tuiFlag: '--tui', ...over.project },
+  screens: [],
+  loops: [{ name: 'g' }],
+  keymaps: over.keymaps ?? [{ scope: 'global', actions: { quit: ['q'] } }],
+  commands: [],
+})
+
+test('quitKey looks in the game keymap, then the global one', () => {
+  assert.equal(quitKey(gameModel({ keymaps: [{ scope: 'g', actions: { quit: ['x'] } }, { scope: 'global', actions: { quit: ['q'] } }] })), 'x')
+  assert.equal(quitKey(gameModel()), 'q')
+})
+
+test('a game is checked by its title and by the first picture it prints without a terminal', async () => {
+  const steps = await verifyTui(gameModel(), fake(tuiProgram().replace("'Demo screen'", "'Demo Game'")), { timeoutMs: 5000 })
+  assert.deepEqual(steps.filter(s => s.status !== 'PASS'), [], JSON.stringify(steps))
+  assert.ok(steps.some(s => s.name === 'without a terminal it prints the first picture'))
+  const wrongTitle = await verifyTui(gameModel(), fake(tuiProgram()), { timeoutMs: 3000 })
+  assert.equal(tuiStatus(wrongTitle, 'first screen appears'), 'FAIL', 'the title of the game never showed')
+  const silent = tuiProgram().replace("'Demo screen'", "'Demo Game'").replace("console.log('title  author'); console.log('Dune  Frank'); process.exit(0)", 'process.exit(0)')
+  assert.equal(tuiStatus(await verifyTui(gameModel(), fake(silent), { timeoutMs: 5000 }), 'without a terminal'), 'FAIL')
+})
+
+test('a hybrid program is started with its flag, because without it the terminal UI would not open', async () => {
+  const model = gameModel({ project: { mode: 'hybrid', tuiFlag: '--screen' } })
+  const needsFlag = tuiProgram().replace("'Demo screen'", "'Demo Game'")
+  const guarded = `if (!process.argv.includes('--screen')) { console.error('no flag'); process.exit(2) }\n` + needsFlag
+  const steps = await verifyTui(model, fake(guarded), { timeoutMs: 5000 })
+  assert.deepEqual(steps.filter(s => s.status !== 'PASS'), [], JSON.stringify(steps))
+  const forgot = await verifyTui(gameModel({ project: { mode: 'tui' } }), fake(guarded), { timeoutMs: 3000 })
+  assert.equal(tuiStatus(forgot, 'first screen appears'), 'FAIL', 'a tui program is not given the flag')
 })

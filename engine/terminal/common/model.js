@@ -209,6 +209,18 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
   } : null
   if (config && !config.file) config.file = `${project.binary}.${config.format === 'yaml' ? 'yaml' : config.format}`
 
+  const loops = term.loops.map(l => ({
+    name: l.name,
+    tickRate: l.data.tick_rate,
+    render: l.data.render ?? 'full',
+    size: l.data.size ? { width: l.data.size.width ?? null, height: l.data.size.height ?? null } : null,
+    input: l.data.input ?? 'events',
+    seed: l.data.seed === undefined ? 'random' : l.data.seed,
+    pauseKey: l.data.pause_key ?? null,
+    saveFile: l.data.save_file ?? null,
+    fixedTimestep: l.data.fixed_timestep === true,
+  }))
+
   const a = term.assets ? term.assets.data : null
   const assets = a ? {
     include: a.include ?? [],
@@ -227,6 +239,8 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
     prompts,
     assets,
     data,
+    loops,
+    views: term.views.map(v => ({ lang: v.lang, name: v.name, kind: v.header.kind, screen: v.header.screen ?? null, raw: v.raw })),
     screens,
     keymaps,
     theme,

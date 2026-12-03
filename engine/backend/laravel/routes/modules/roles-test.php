@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/roles-test/auth')->grou
 // ============================================================
 // ARKZEN GENERATED ROUTES — roles-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:17.320538Z
+// Generated: 2026-12-03T06:52:29.168197Z
 // Resources: RoleAuditLog
 // Custom controllers: 
 // ============================================================

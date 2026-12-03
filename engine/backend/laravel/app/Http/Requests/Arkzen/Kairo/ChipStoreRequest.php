@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — ChipStoreRequest
 // Tatemono: kairo
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:30:00.655845Z
+// Generated: 2026-12-03T06:52:10.206425Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\Kairo;

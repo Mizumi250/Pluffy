@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — broadcast-test/dashboard
 // Layout: auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:46.216Z
+// Generated: 2026-12-03T06:51:56.965Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
@@ -292,9 +292,9 @@ const DashboardPage = () => {
         <div className="text-xs text-neutral-400 bg-neutral-50 rounded-xl p-4 space-y-1">
           <p><strong>How each type works:</strong></p>
           <p><strong>Public</strong> — open channel, any WebSocket client subscribes freely, no auth handshake.</p>
-          <p><strong>Private</strong> — channel name is scoped to your user ID. Reverb verifies ownership via HMAC before subscribing.</p>
-          <p><strong>Presence</strong> — like private but Reverb also tracks a live member roster, firing member_added / member_removed events.</p>
-          <p className="pt-1 text-neutral-300">Run <code>php artisan reverb:start</code> + <code>php artisan queue:work</code> for full functionality.</p>
+          <p><strong>Private</strong> — channel name is scoped to your user ID. The backend verifies ownership before subscribing.</p>
+          <p><strong>Presence</strong> — like private but also tracks a live member roster, firing member_added / member_removed events.</p>
+          <p className="pt-1 text-neutral-300">Make sure the selected backend's realtime service is running. Queued work also requires its queue worker.</p>
         </div>
 
       </div>

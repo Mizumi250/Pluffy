@@ -1127,6 +1127,16 @@ if (!isNative && hasBackend && isPg) {
     fs.writeFileSync(destSqlite, '')
     warn(`${databaseRelativeDir}/${tatName}.sqlite not found in engine — created empty; the backend build will configure its schema`)
   }
+
+  const databaseIgnore = path.join(PROJ_BACK, path.dirname(databaseRelativeDir), '.gitignore')
+  if (fs.existsSync(databaseIgnore)) {
+    const databaseSubdir = path.relative(path.dirname(databaseRelativeDir), databaseRelativeDir).replace(/\\/g, '/')
+    const allowExportedDatabase = `!${databaseSubdir}/${tatName}.sqlite`
+    const ignoreText = fs.readFileSync(databaseIgnore, 'utf-8')
+    if (!ignoreText.split(/\r?\n/).includes(allowExportedDatabase)) {
+      fs.writeFileSync(databaseIgnore, `${ignoreText}${ignoreText.endsWith('\n') ? '' : '\n'}${allowExportedDatabase}\n`)
+    }
+  }
 } else {
   skip('SQLite copy' + (isNative ? ' (Native)' : ' (frontend-only)'))
 }

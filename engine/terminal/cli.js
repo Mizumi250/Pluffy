@@ -117,7 +117,7 @@ async function cmdBuild(target, flags, { verifyOnly = false } = {}) {
     if (!flags['no-verify'] && built) {
       steps.push(...await verifyCli(model, result.launch))
       steps.push(...await verifyPrompts(model, result.launch))
-      if (model.project.mode === 'tui') steps.push(...await verifyTui(model, result.launch))
+      if (model.project.mode !== 'cli') steps.push(...await verifyTui(model, result.launch))
       const r = await runNpm(['test'], { cwd: outDir })
       steps.push(r.code === 0
         ? { name: 'npm test (your tests and the generated example tests)', status: 'PASS' }

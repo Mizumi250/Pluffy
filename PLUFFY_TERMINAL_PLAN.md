@@ -748,3 +748,34 @@ Verified: 292 tests pass. The end to end suite does real `npm install` and `tsc`
 Not verified: Windows. A real terminal emulator (only the pseudo-terminal and escape codes were checked, not how a particular emulator draws them). Resizing a running program. Wide characters and right-to-left text. Mouse input does not exist.
 
 Next: the rest of the Ink widgets and layouts, `term:loop` and `term:view`, hybrid mode, and then other languages.
+
+### Step 4 (done, second half): games and hybrid programs
+
+Built on commit `7ea72e9ef`. Nothing outside `engine/terminal/` and two fixtures changed.
+
+Scope: `term:loop` games with a `term:view` of `kind: loop`, and `mode: hybrid`. Still not generated: the `input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown` and `modal` widgets, `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse. They need one shared design for view state and are the next step.
+
+New:
+- `ts/templates/tui/frame.ts`, `random.ts`, `game-core.ts` (the session: no React, so it is unit tested directly) and `game.tsx` (the Ink view with the timer and keyboard), copied into generated projects.
+- Generator support: the game view body is written to `src/views/<name>.ts` and imported by `defs.ts`. Hybrid programs get both the commands and the screens or game.
+- `resolveColor` and `cellProps` in `theme.ts`, so a game cell can use a theme role, a palette name, an ANSI name or hex.
+- `verifyTui` knows games (checked by title and first picture) and hybrid (started with its flag).
+- Fixtures: `tatemonos/term-snake` is now a real game, new `tatemonos/term-hybrid-shelf`.
+- 47 more tests (212 in `engine/terminal`, 339 with step 1).
+
+Decisions made while building (the loop contract was only proposed in this plan):
+- `init({ width, height, random, api })`, `update(state, input, dt, api)`, `draw(state, frame)`. `update` returns the next state, or nothing when it changed the state in place.
+- `input.keys` are key names, `input.actions` are the keymap actions they are bound to (scope: the loop's name, then global). `quit` and `pause` actions are handled by the runtime. Any other action name is the game's.
+- `api` has `width`, `height`, `random()`, `quit(code)`, `ticks`, `save(value)` and `load()`. `save_file` lives in the data folder. They throw without a `save_file`.
+- `frame` is a grid of characters: `put`, `text`, `center`, `fill`, `box`, `clear`, `at`. One character is one cell. A style is `{ color, bold, dim, inverse, underline }`.
+- `input: events` passes every key since the last update, `poll` only the latest. `fixed_timestep: true` gives `dt = 1 / tick_rate`, otherwise real time capped at a quarter second. `render: diff` turns on Ink's incremental rendering.
+- `seed` as a number replays the same game, `random` picks one from the clock.
+- With no terminal a game prints its first picture.
+- A program has at most one game, and cannot have both a game and screens.
+- Hybrid: `tui_flag` (default `--tui`) opens the UI. With no arguments the UI opens too, unless the project has a `default_command`, which runs instead. `framework` may be `ink` or `commander`.
+
+Verified: 339 tests pass (127 step 1, 145 unit, 67 end to end). The end to end suite builds thirteen projects and ran three times in a row with the same result. It drives Snake through the pseudo-terminal (the playfield, running into the wall, restarting, pause really stopping the game, quitting with the terminal restored, a too small terminal) and plays the compiled game headlessly to the food to check growth, game over, the saved best score and loading it back. It also checks the hybrid program: the commands and the UI sharing one file, the flag, no arguments, and a default command.
+
+Not verified: Windows. A real terminal emulator (only the escape codes were checked). Resizing a running game: the playfield is measured once at start. Wide characters in a game. Frame rate under load: updates use a timer and are not compensated for a slow terminal. With `render: diff` Ink sends only changed lines, so a test must wait for text that changes.
+
+Next: the remaining widgets and custom screens, with a shared state model, then other languages.

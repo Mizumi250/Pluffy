@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — MessageController
 // Tatemono: broadcast-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:46.343070Z
+// Generated: 2026-12-03T06:51:57.092729Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\BroadcastTest;
@@ -41,8 +41,22 @@ class MessageController extends Controller
             'channel_type' => 'sometimes|string|max:50'
             ]);
 
-            $message     = Message::create($validated);
             $channelType = $validated['channel_type'] ?? 'public';
+            $user = $request->user('sanctum');
+            if (in_array($channelType, ['private', 'presence'], true) && !$user) {
+                return response()->json(['message' => 'Unauthenticated.'], 401);
+            }
+
+            $messageModel = new Message();
+            $hasUserId = $messageModel->getConnection()->getSchemaBuilder()
+                ->hasColumn($messageModel->getTable(), 'user_id');
+            if ($channelType === 'private' && !$hasUserId) {
+                return response()->json(['message' => 'Private broadcasts require a user_id column.'], 501);
+            }
+            if ($channelType !== 'public' && $hasUserId) {
+                $validated['user_id'] = $user->getAuthIdentifier();
+            }
+            $message = Message::create($validated);
 
             $map = [
                 'public'   => '\App\Events\Arkzen\BroadcastTest\Broadcast\\MessageSentPublic',
@@ -51,7 +65,7 @@ class MessageController extends Controller
             ];
 
             if ($channelType === 'private') {
-                broadcast(new \App\Events\Arkzen\BroadcastTest\Broadcast\MessageSentPrivate($request->user('sanctum')?->id, $message->toArray()));
+                broadcast(new \App\Events\Arkzen\BroadcastTest\Broadcast\MessageSentPrivate($user->id, $message->toArray()));
             } elseif ($channelType === 'presence') {
                 broadcast(new \App\Events\Arkzen\BroadcastTest\Broadcast\MessageSentPresence($message->toArray()));
             } else {

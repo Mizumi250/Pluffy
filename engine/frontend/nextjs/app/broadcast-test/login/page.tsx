@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — broadcast-test/login
 // Layout: guest | Auth guard: false | Guest-only: true
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-02T06:29:46.189Z
+// Generated: 2026-12-03T06:51:56.941Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
