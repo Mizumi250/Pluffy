@@ -105,7 +105,7 @@ struct Stack([u8; DOUBLE_FAULT_STACK]);
 
 static mut TSS: Tss = Tss { reserved0: 0, rsp: [0; 3], reserved1: 0, ist: [0; 7], reserved2: 0, reserved3: 0, iomap_base: size_of::<Tss>() as u16 };
 static mut DOUBLE_FAULT_STACK_MEM: Stack = Stack([0; DOUBLE_FAULT_STACK]);
-static mut GDT: [u64; 5] = [0, 0x00209A0000000000, 0x0000920000000000, 0, 0];
+static mut GDT: [u64; @@GDT_LEN@@] = [@@GDT_INIT@@];
 
 #[repr(C, packed)]
 struct Pointer {
@@ -119,6 +119,11 @@ pub const KERNEL_CODE: u16 = 0x08;
 pub const KERNEL_DATA: u16 = 0x10;
 /// IST slot (1 based) used by the double fault handler.
 pub const DOUBLE_FAULT_IST: u8 = 1;
+@@USER_SELECTORS@@
+/// Where the CPU finds the kernel stack to use when an interrupt arrives from ring 3 (TSS.rsp0).
+pub fn rsp0_ptr() -> *mut u64 {
+    unsafe { addr_of_mut!(TSS.rsp).cast::<u64>() }
+}
 
 pub fn init() {
     unsafe {
@@ -129,10 +134,10 @@ pub fn init() {
         let limit = size_of::<Tss>() as u64 - 1;
         let low = (limit & 0xFFFF) | ((base & 0xFF_FFFF) << 16) | (0x89u64 << 40) | (((limit >> 16) & 0xF) << 48) | (((base >> 24) & 0xFF) << 56);
         let gdt = addr_of_mut!(GDT).cast::<u64>();
-        gdt.add(3).write(low);
-        gdt.add(4).write(base >> 32);
+        gdt.add(@@TSS_INDEX@@).write(low);
+        gdt.add(@@TSS_INDEX@@ + 1).write(base >> 32);
 
-        let pointer = Pointer { limit: (size_of::<[u64; 5]>() - 1) as u16, base: addr_of!(GDT) as u64 };
+        let pointer = Pointer { limit: (size_of::<[u64; @@GDT_LEN@@]>() - 1) as u16, base: addr_of!(GDT) as u64 };
         asm!("lgdt [{}]", in(reg) &pointer, options(readonly, nostack, preserves_flags));
         // Reload CS with a far return, then the data segment registers, then the task register.
         asm!(
@@ -153,7 +158,7 @@ pub fn init() {
             tmp = lateout(reg) _,
             out("ax") _,
         );
-        asm!("ltr ax", in("ax") 0x18u16, options(nostack, preserves_flags));
+        asm!("ltr ax", in("ax") @@TSS_SELECTOR@@u16, options(nostack, preserves_flags));
     }
 }
 `
@@ -409,7 +414,7 @@ fn default_exception(frame: &mut ExceptionFrame) {
 extern "C" fn interrupt_dispatch(frame: &mut ExceptionFrame) {
     let vector = frame.vector as usize;
     if vector < 32 {
-        match vector {
+@@USER_FAULT@@        match vector {
 @@EXCEPTION_ARMS@@            _ => default_exception(frame),
         }
     } else {
@@ -430,7 +435,13 @@ export function interruptFiles(plan, ir) {
   const irqArms = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([line, list]) => list.length === 1 ? `        ${line} => ${list[0]},\n` : `        ${line} => {\n${list.map(c => `            ${c};\n`).join('')}        }\n`).join('')
   const excArms = ir.exceptions.filter(x => x.handler).map(x => `            ${x.vector} => ${handlerPath(x.handler)}(frame),\n`).join('')
   const files = new Map()
-  files.set('src/gdt.rs', GDT_RS)
+  const user = !!ir.userGdt
+  files.set('src/gdt.rs', fill(GDT_RS, {
+    GDT_LEN: user ? 7 : 5,
+    GDT_INIT: user ? '0, 0x00209A0000000000, 0x0000920000000000, 0x0000F20000000000, 0x0020FA0000000000, 0, 0' : '0, 0x00209A0000000000, 0x0000920000000000, 0, 0',
+    TSS_INDEX: user ? 5 : 3, TSS_SELECTOR: user ? '0x28' : '0x18',
+    USER_SELECTORS: user ? '/// Selectors of the ring 3 segments (the low bits are the privilege level 3).\npub const USER_DATA: u16 = 0x1B;\npub const USER_CODE: u16 = 0x23;\n' : '',
+  }))
   files.set('src/idt.rs', fill(IDT_RS, {
     STUBS: stubs(), VECTORS: IDT_VECTORS,
     NAMES: NAMES.map(n => JSON.stringify(n)).join(', '),
@@ -439,6 +450,7 @@ export function interruptFiles(plan, ir) {
     TICK: ir.hz ? '    if line == 0 {\n        crate::time::tick();\n    }\n' : '',
     SCHED: ir.schedulerTick ? '    // The scheduler runs after the acknowledgement, so a task switch cannot block the controller.\n    if line == 0 {\n        crate::scheduler::tick();\n    }\n' : '',
     IRQ_ARMS: irqArms, EXCEPTION_ARMS: excArms,
+    USER_FAULT: ir.userFault ? '        // A fault in a user program stops that program, not the kernel.\n        if frame.cs & 3 == 3 {\n            crate::userland::fault(frame);\n        }\n' : '',
   }))
   if (ir.hz) files.set('src/time.rs', fill(TIME_RS, { HZ: ir.hz, PIT_HZ }))
   return files

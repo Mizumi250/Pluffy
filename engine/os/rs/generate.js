@@ -19,6 +19,7 @@ import { planInterrupts, interruptFiles } from './interrupts.js'
 import { planMemory, memoryFiles } from './memory.js'
 import { planDrivers, driverFiles } from './drivers.js'
 import { planScheduler, schedulerFile } from './scheduler.js'
+import { planUserland, syscallRs, userlandRs, USER_LD, USER_BUILD_RS, userSysRs, USER_RT_RS, USER_BASE } from './userland.js'
 
 export const TRIPLE = 'x86_64-unknown-none'
 const RESERVED_CRATES = ['test', 'core', 'std', 'alloc', 'proc_macro', 'self', 'super', 'crate']
@@ -39,7 +40,7 @@ export function planRustKernel({ os, meta, project, arch }) {
   const config = os.config?.data ?? {}
   const where = project.name ? `project "${project.name}"` : 'the project'
 
-  if (p.kind !== 'kernel') E(`kind: ${p.kind} is not generated yet. This step builds kind: kernel (see the work order, section 12 of the plan).`)
+  if (p.kind !== 'kernel' && p.kind !== 'os') E(`kind: ${p.kind} is not generated yet. This step builds kind: kernel and kind: os (see the work order, section 12 of the plan).`)
   if (arch !== 'x86_64') E(`architecture ${arch} is not generated yet. This step builds x86_64.`)
   if (p.language !== 'rs') E(`language: ${p.language} is not generated yet. This step builds language: rs kernels.`)
   if (target.triple !== undefined && target.triple !== TRIPLE) E(`os:target:${arch} triple "${target.triple}" is not supported. Use ${TRIPLE} (or leave triple out).`)
@@ -84,11 +85,18 @@ export function planRustKernel({ os, meta, project, arch }) {
   errors.push(...sched.errors)
   notes.push(...sched.notes)
   ir.schedulerTick = sched.enabled && sched.hasTimer && ir.enabled
+  const user = planUserland(os, { interruptsEnabled: ir.enabled })
+  errors.push(...user.errors)
+  notes.push(...user.notes)
+  ir.userFault = user.enabled
+  ir.userGdt = user.enabled
   const mem = planMemory(os, load.base)
+  mem.userland = user.enabled
+  if (user.enabled && mem.heap?.startDeclared && mem.heap.start < BigInt(USER_BASE + 0x40_0000) && mem.heap.start + mem.heap.max > BigInt(USER_BASE)) errors.push('os:memory heap overlaps the user program region (64 MiB to 68 MiB). Move the heap start.')
   errors.push(...mem.errors)
   notes.push(...mem.notes)
   if (mem.guard && !ir.enabled) N('os:memory guard_pages is on but there is no os:interrupts block, so touching a guard page ends in a CPU reset instead of a message.')
-  const reserved = [...GENERATED_MODULES, ...(drv.keyboard ? ['keyboard'] : []), ...(drv.vga ? ['vga'] : []), ...(sched.enabled ? ['scheduler'] : []), ...(ir.enabled ? ['gdt', 'idt', ...(ir.hz ? ['time'] : [])] : []), ...(mem.enabled ? ['memory'] : []), ...(mem.heap ? ['heap'] : []), ...(mem.guard ? ['paging'] : [])]
+  const reserved = [...GENERATED_MODULES, ...(drv.keyboard ? ['keyboard'] : []), ...(drv.vga ? ['vga'] : []), ...(sched.enabled ? ['scheduler'] : []), ...(user.enabled ? ['syscall', 'userland'] : []), ...(ir.enabled ? ['gdt', 'idt', ...(ir.hz ? ['time'] : [])] : []), ...(mem.enabled ? ['memory'] : []), ...(mem.heap ? ['heap'] : []), ...(mem.guard ? ['paging'] : [])]
   const modules = []
   for (const s of rsSources) {
     if (s === entry) continue
@@ -122,14 +130,12 @@ export function planRustKernel({ os, meta, project, arch }) {
 
   // things that are declared but not generated yet
   for (const d of os.drivers) if (d !== serial && !['keyboard', 'framebuffer'].includes(d.data?.class)) N(`os:driver:${d.name} (class ${d.data?.class}) is declared but not generated yet.`)
-  if (os.syscalls.length) N(`os:syscall (${os.syscalls.length}) is declared but not generated yet (step 4).`)
   if (os.fs) N('os:fs is declared but not generated yet (step 4).')
-  if (os.userland.length) N('os:userland is declared but not generated yet (step 4).')
   if (os.shell) N('os:shell is declared but not generated yet (step 4).')
   if (os.assets) N('os:assets is declared but not copied into the image yet.')
   if (Array.isArray(memory.regions) && memory.regions.length > 1) N('os:memory regions: only the code region sets the load address. The others are listed in linker.ld for reference.')
   if (boot.requests && Object.keys(boot.requests).length) N(`os:boot requests are not parsed for you. The Multiboot information pointer is available as boot::multiboot_info_addr().`)
-  for (const s of sources) if (s.header.part === 'user') N(`source ${s.lang}:${s.name} (part: user) is not built yet (userland is step 4).`)
+  if (!os.userland.length) for (const s of sources) if (s.header.part === 'user') N(`source ${s.lang}:${s.name} (part: user) belongs to no os:userland program, so it is not built.`)
   const features = Array.isArray(config.features) ? config.features : []
   for (const f of features) if (f !== 'serial_log' && f !== 'framebuffer_console') N(`os:config feature "${f}" is declared but nothing is generated for it yet.`)
 
@@ -141,7 +147,7 @@ export function planRustKernel({ os, meta, project, arch }) {
     license: p.license, author: p.author, arch, triple: TRIPLE,
     firmware, loader, direct, grub,
     loadAddress: load.base, loadSource: load.source, stackSize,
-    interrupts: ir, memoryPlan: mem, drivers: drv, scheduler: sched, serialBase, serialDriver: serial?.name ?? 'default COM1',
+    interrupts: ir, memoryPlan: mem, drivers: drv, scheduler: sched, userland: user, serialBase, serialDriver: serial?.name ?? 'default COM1',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
     panicMode: config.panic ?? 'halt', hasPanicHandler,
     entry, modules, formats, target, config, memory,
@@ -184,6 +190,10 @@ export function injectCrateRoot(source, { mods, attrs, externCrates = [] }) {
 }
 
 const tomlString = s => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+
+// Runs the programs marked autostart, in order, before kernel_main.
+const autostart = programs => [...programs].filter(p => p.autostart).sort((a, b) => a.order - b.order).map(p =>
+  `    match crate::userland::run(${JSON.stringify(p.name)}) {\n        Ok(code) => kprintln!("userland: {} exited with {}", ${JSON.stringify(p.name)}, code),\n        Err(error) => kprintln!("userland: {}: {}", ${JSON.stringify(p.name)}, error),\n    }\n`).join('')
 
 // One boot step that can fail: print why and stop (a kernel that cannot get memory has nothing to run on).
 const initStep = mod => `    if let Err(error) = crate::${mod}::init() {\n        kprintln!("${mod}: {}", error);\n        crate::platform::halt();\n    }\n`
@@ -289,6 +299,7 @@ function buildScript(plan, formats) {
     '# Builds the kernel and its boot images. Needs a nightly Rust toolchain with rust-src, and GNU binutils objcopy.',
     'set -eu',
     'cd "$(dirname "$0")"',
+    ...(plan.userland?.enabled ? ['# The user programs are built first: the kernel embeds their ELF files.', ...plan.userland.programs.flatMap(p => [`(cd userland/${p.name} && cargo build --release)`, `cp "userland/${p.name}/target/${plan.triple}/release/${p.name}" userland/${p.name}.elf`])] : []),
     'cargo build --release',
     `KERNEL="target/${plan.triple}/release/${plan.crate}"`,
     'mkdir -p images',
@@ -324,7 +335,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   put('rust-toolchain.toml', toolchainToml(plan))
   put('build.rs', BUILD_RS)
   put('linker.ld', linkerScript({ base: plan.loadAddress, pageSize: 4096n, regions: Array.isArray(plan.memory.regions) ? plan.memory.regions : [] }))
-  put('.gitignore', 'target/\nimages/\n')
+  put('.gitignore', 'target/\nimages/\nuserland/*/target/\nuserland/*.elf\n')
 
   const lic = plan.license ? licenseText(plan.license, { year, holder: plan.author ?? plan.name }) : null
   if (lic) {
@@ -342,14 +353,33 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
       + (plan.memoryPlan.enabled ? initStep('memory') : '')
       + (plan.memoryPlan.heap ? initStep('heap') : '')
       + (plan.memoryPlan.guard ? initStep('paging') : '')
-      + (plan.scheduler.enabled ? '    crate::scheduler::init();\n' : ''),
+      + (plan.scheduler.enabled ? '    crate::scheduler::init();\n' : '')
+      + (plan.userland.enabled ? initStep('userland') : ''),
     BANNER: plan.banner ? `    kprintln!("{}", crate::config::BANNER);\n` : '',
     ENABLE: ir.enabled && ir.enableAtBoot ? '    crate::idt::enable();\n' : '',
+    AUTOSTART: plan.userland.enabled ? autostart(plan.userland.programs) : '',
   }))
   if (ir.enabled) for (const [rel, text] of interruptFiles(plan, ir)) put(rel, text)
   if (plan.memoryPlan.enabled) for (const [rel, text] of memoryFiles(plan.memoryPlan)) put(rel, text)
   for (const [rel, text] of driverFiles(plan.drivers)) put(rel, text)
   if (plan.scheduler.enabled) put('src/scheduler.rs', schedulerFile(plan.scheduler))
+  if (plan.userland.enabled) {
+    const u = plan.userland
+    put('src/syscall.rs', syscallRs(u))
+    put('src/userland.rs', userlandRs(u))
+    for (const program of u.programs) {
+      const dir = `userland/${program.name}`
+      const userPanic = /#\s*\[\s*panic_handler\s*\]/.test(program.source.raw)
+      put(`${dir}/Cargo.toml`, ['[package]', `name = ${tomlString(program.name)}`, 'version = "0.1.0"', 'edition = "2021"', '', '# An empty workspace keeps Cargo from joining the kernel project.', '[workspace]', '', '[profile.dev]', 'panic = "abort"', '', '[profile.release]', 'panic = "abort"', ''].join('\n'))
+      put(`${dir}/.cargo/config.toml`, cargoConfig({ ...plan, memoryPlan: {} }))
+      put(`${dir}/rust-toolchain.toml`, toolchainToml(plan))
+      put(`${dir}/build.rs`, USER_BUILD_RS)
+      put(`${dir}/linker.ld`, USER_LD(USER_BASE))
+      put(`${dir}/src/sys.rs`, userSysRs(u))
+      put(`${dir}/src/rt.rs`, USER_RT_RS(u.exitNumber, program.entry, userPanic))
+      put(`${dir}/src/main.rs`, injectCrateRoot(program.source.raw, { mods: [{ name: 'sys' }, { name: 'rt' }], attrs: ['no_std', 'no_main'] }) + '\n')
+    }
+  }
   put('src/platform.rs', fill(PLATFORM_RS, { EXIT_SUCCESS: `0x${DEBUG_EXIT.success.toString(16)}`, EXIT_FAILURE: `0x${DEBUG_EXIT.failure.toString(16)}` }))
   put('src/serial.rs', fill(SERIAL_RS, { ALSO_VGA: plan.drivers.vga && plan.drivers.consoleMirror ? '    crate::vga::_print(args);\n' : '', BASE: `0x${plan.serialBase.toString(16).toUpperCase()}`, DRIVER: plan.serialDriver === 'default COM1' ? 'the default COM1 port' : `the "${plan.serialDriver}" driver declaration` }))
   if (os.config) put('src/config.rs', configRs(plan))
@@ -363,6 +393,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   const mods = [{ name: 'serial', macroUse: true }, ...(plan.drivers.vga ? [{ name: 'vga', macroUse: true }] : []), { name: 'platform' }, { name: 'boot' }, ...(plan.drivers.keyboard ? [{ name: 'keyboard' }] : []), ...(plan.scheduler.enabled ? [{ name: 'scheduler' }] : [])]
   if (ir.enabled) mods.push({ name: 'gdt' }, { name: 'idt' }, ...(ir.hz ? [{ name: 'time' }] : []))
   if (plan.memoryPlan.enabled) mods.push({ name: 'memory' }, ...(plan.memoryPlan.heap ? [{ name: 'heap' }] : []), ...(plan.memoryPlan.guard ? [{ name: 'paging' }] : []))
+  if (plan.userland.enabled) mods.push({ name: 'syscall' }, { name: 'userland' })
   if (os.config) mods.push({ name: 'config' })
   if (!plan.hasPanicHandler) mods.push({ name: 'panic_handler' })
   for (const m of plan.modules) { mods.push({ name: m.mod }); put(m.rel, m.source.raw + '\n') }

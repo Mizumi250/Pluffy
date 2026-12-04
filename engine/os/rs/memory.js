@@ -363,6 +363,7 @@ pub fn init() -> Result<(), &'static str> {
     if end + 4096 > crate::memory::MAPPED_LIMIT {
         return Err("the heap region runs past the mapped first GiB");
     }
+@@USER_CHECK@@
     let inside_ram = crate::memory::regions().iter().any(|r| r.kind == crate::memory::Kind::Usable && start >= r.base && end <= r.base + r.length);
     if !inside_ram {
         return Err("the heap region is not inside usable RAM (is the emulator given enough memory?)");
@@ -691,13 +692,15 @@ pub fn init() -> Result<(), &'static str> {
 export function memoryFiles(mem) {
   const files = new Map()
   const kind = mem.physical === 'freelist' ? 'free list' : 'bitmap'
-  const reserveExtra = mem.heap ? '    let (heap_start, heap_end) = crate::heap::planned_range();\n    reserved.add(heap_start, heap_end + if @@GUARD@@ { FRAME_SIZE } else { 0 });\n'.replace('@@GUARD@@', String(mem.guard)) : ''
+  const reserveExtra = (mem.heap ? '    let (heap_start, heap_end) = crate::heap::planned_range();\n    reserved.add(heap_start, heap_end + if @@GUARD@@ { FRAME_SIZE } else { 0 });\n'.replace('@@GUARD@@', String(mem.guard)) : '')
+    + (mem.userland ? '    reserved.add(crate::userland::USER_BASE, crate::userland::USER_END);\n' : '')
   files.set('src/memory.rs', fill(MEMORY_COMMON_RS, { KIND: kind, RESERVE_EXTRA: reserveExtra, FRAMES: mem.physical === 'freelist' ? FRAMES_FREELIST : FRAMES_BITMAP }))
   if (mem.heap) {
     const h = mem.heap
     const mib = n => (n % MIB === 0n ? `${n / MIB} MiB` : `${n / KIB} KiB`)
     files.set('src/heap.rs', fill(HEAP_COMMON_RS, {
       KIND: h.allocator, INITIAL: Number(h.initial), MAX: Number(h.max), START: h.startDeclared ? `0x${h.start.toString(16)}` : '0',
+      USER_CHECK: mem.userland ? '    if start < crate::userland::USER_END && end > crate::userland::USER_BASE {\n        return Err("the heap region overlaps the user program region (64 MiB to 68 MiB)");\n    }\n' : '',
       SIZES: `${mib(h.initial)} at boot, growing to at most ${mib(h.max)}.`,
       ALLOCATOR: h.allocator === 'bump' ? HEAP_BUMP : HEAP_LINKED_LIST,
     }))

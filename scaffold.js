@@ -944,15 +944,20 @@ add(OSB({ key: 'os:boot', sub: 'firmware, loader and what the kernel asks the lo
 add(OSB({ key: 'os:memory', sub: 'physical allocator (bitmap, freelist), heap (linked_list, bump), guard pages (needs os:interrupts)', name: null, once: true,
   tag: () => 'os:memory',
   build: () => shapeA('os:memory', `physical: bitmap`) }))
-add(OSB({ key: 'os:interrupts', sub: 'interrupt controller, exceptions, irq lines and timer', name: null, once: true,
+add(OSB({ key: 'os:interrupts', sub: 'interrupt controller (pic), exceptions, irq lines and timer (pit)', name: null, once: true,
   tag: () => 'os:interrupts',
-  build: () => shapeA('os:interrupts', `controller: apic\ntimer:\n  source: apic\n  hz: 100`) }))
-add(OSB({ key: 'os:scheduler', sub: 'scheduling policy and tick rate', name: null, once: true,
+  build: () => shapeA('os:interrupts', `controller: pic\ntimer:\n  source: pit\n  hz: 100`) }))
+add(OSB({ key: 'os:scheduler', sub: 'scheduling policy (round_robin, cooperative), tick rate, task limits', name: null, once: true,
   tag: () => 'os:scheduler',
-  build: () => shapeA('os:scheduler', `policy: round_robin\ntick_hz: 100\npreemptive: true\nmax_tasks: 64\nidle_task: true`) }))
+  build: () => shapeA('os:scheduler', `policy: round_robin\ntick_hz: 100\npreemptive: true\nmax_tasks: 16\nidle_task: true`) }))
 add(OSB({ key: 'os:syscall', sub: 'one syscall: number, arguments, return type, handler (<source>::<function>)', name: { prompt: 'Syscall name', def: 'write' },
   tag: n => `os:syscall:${n}`,
-  build: ({ name }) => shapeA(`os:syscall:${name}`, `number: 1\nargs:\n  - name: fd\n    type: u64\nreturns: i64\nhandler: syscalls::sys_${name}`) }))
+  // write (1), exit (2) and getticks (3) get their usual shape. Any other name gets a plain syscall to adapt.
+  build: ({ name }) => shapeA(`os:syscall:${name}`, name === 'write'
+    ? `number: 1\nargs:\n  - name: fd\n    type: u64\n  - name: buf\n    type: ptr\n  - name: len\n    type: u64\nreturns: i64\nerrors: [EBADF, EFAULT]\nhandler: syscalls::sys_write`
+    : name === 'exit' ? `number: 2\nargs:\n  - name: code\n    type: i64\nreturns: never\nhandler: syscalls::sys_exit`
+    : name === 'getticks' ? `number: 3\nreturns: u64\nhandler: syscalls::sys_getticks`
+    : `number: 10\nargs:\n  - name: value\n    type: u64\nreturns: i64\nhandler: syscalls::sys_${name}`) }))
 add(OSB({ key: 'os:driver', sub: 'one driver: class, bus, ports or mmio, model (name it keyboard or screen for those defaults)', name: { prompt: 'Driver name', def: 'serial' },
   tag: n => `os:driver:${n}`,
   build: ({ name }) => shapeA(`os:driver:${name}`,
@@ -963,9 +968,9 @@ add(OSB({ key: 'os:driver', sub: 'one driver: class, bus, ports or mmio, model (
 add(OSB({ key: 'os:fs', sub: 'filesystem type, root folder under assets/ and mounts', name: null, once: true,
   tag: () => 'os:fs',
   build: () => shapeA('os:fs', `type: tarfs\nroot: initrd\nvfs: true`) }))
-add(OSB({ key: 'os:userland', sub: 'one userland program (write it with an os:source part: user block)', name: { prompt: 'Program name', def: 'hello' },
+add(OSB({ key: 'os:userland', sub: 'one userland program, run with userland::run(name) (add autostart: true to run it at boot)', name: { prompt: 'Program name', def: 'hello' },
   tag: n => `os:userland:${n}`,
-  build: ({ name }) => shapeA(`os:userland:${name}`, `language: rs\nentry: main\nautostart: true\nlibc: none`) }))
+  build: ({ name }) => shapeA(`os:userland:${name}`, `language: rs\nentry: main\nlibc: none`) }))
 add(OSB({ key: 'os:shell', sub: 'built-in shell prompt and builtins', name: null, once: true,
   tag: () => 'os:shell',
   build: () => shapeA('os:shell', `prompt: "> "\nbuiltins: [help, echo, halt]\nhistory: true`) }))
@@ -1118,9 +1123,11 @@ const TEMPLATES = {
     make: ({ slug }) => [metaBlock(slug, 'Record manager tatemono'), make('term:project', null, { slug, flags: { mode: 'tui' } }), make('term:runtime', null, { slug, variant: 'ts', flags: { tui: true } }), make('term:data', 'items', { slug }), make('term:screen', 'main', { slug, flags: { data: 'items' } }), make('term:keymap', 'main', { slug, flags: { name: 'main' } }), make('term:export')] },
   kernel: { label: 'Kernel (OS)', sub: 'meta + os project (kernel) + target + boot + memory + image + run + boot test + entry source',
     make: ({ slug }) => [metaBlock(slug, 'Kernel tatemono'), make('os:project', null, { slug, flags: { mode: 'kernel' } }), make('os:target', 'x86_64', { slug }), make('os:boot'), make('os:memory'), make('os:driver', 'serial', { slug }), make('os:image'), make('os:run'), make('os:test', 'boots', { slug }), make('os:source', 'main', { slug, variant: 'rs' })] },
-  os:     { label: 'Operating system', sub: 'kernel + interrupts, scheduler, syscall, userland program and shell',
-    make: ({ slug }) => [metaBlock(slug, 'Operating system tatemono'), make('os:project', null, { slug, flags: { mode: 'os' } }), make('os:target', 'x86_64', { slug }), make('os:boot'), make('os:memory'), make('os:interrupts'), make('os:scheduler'), make('os:syscall', 'write', { slug }), make('os:userland', 'hello', { slug }), make('os:shell'), make('os:image'), make('os:run'), make('os:test', 'boots', { slug }), make('os:source', 'main', { slug, variant: 'rs' }), make('os:source', 'syscalls', { slug, variant: 'rs' }), shapeB('os:source:rs:hello', 'part: user', '#![no_std]\n#![no_main]\n\n#[no_mangle]\npub extern "C" fn main() -> i64 {\n    0\n}')] },
-  firmware: { label: 'Firmware (microcontroller)', sub: 'meta + os project (firmware) + arm-cortex-m target + board + image + entry source',
+  os:     { label: 'Operating system', sub: 'kernel + interrupts, scheduler, syscalls and a ring 3 program (builds and boots)',
+    make: ({ slug }) => [metaBlock(slug, 'Operating system tatemono'), make('os:project', null, { slug, flags: { mode: 'os' } }), make('os:target', 'x86_64', { slug }), make('os:boot'), make('os:memory'), make('os:interrupts'), make('os:scheduler'), make('os:syscall', 'write', { slug }), make('os:syscall', 'exit', { slug }), make('os:syscall', 'getticks', { slug }), make('os:userland', 'hello', { slug }), make('os:image'), make('os:run'), make('os:test', 'boots', { slug }),
+      shapeB('os:source:rs:main', 'part: kernel\nentry: true', '// The boot code, the serial driver and the panic handler are generated. This file is the kernel entry.\nuse crate::platform::{exit_qemu, halt, QemuExit};\n\n#[no_mangle]\npub extern "C" fn kernel_main() -> ! {\n    kprintln!("boot ok");\n    match userland::run("hello") {\n        Ok(code) => kprintln!("hello exited with {}", code),\n        Err(error) => kprintln!("hello failed: {}", error),\n    }\n    exit_qemu(QemuExit::Success);\n    halt()\n}'),
+      shapeB('os:source:rs:syscalls', 'part: kernel', 'use crate::syscall::errno;\n\n/// write(fd, buf, len): fd 1 is the serial port. The buffer has to be inside the program\'s own memory.\npub fn sys_write(fd: u64, buf: usize, len: u64) -> i64 {\n    if fd != 1 {\n        return errno::EBADF;\n    }\n    match crate::userland::user_slice(buf, len as usize) {\n        Ok(bytes) => {\n            for &byte in bytes {\n                crate::serial::write_byte(byte);\n            }\n            len as i64\n        }\n        Err(()) => errno::EFAULT,\n    }\n}\n\n/// exit(code): ends the program, and userland::run returns the code.\npub fn sys_exit(code: i64) -> ! {\n    crate::userland::finish(code)\n}\n\npub fn sys_getticks() -> u64 {\n    crate::time::ticks()\n}'),
+      shapeB('os:source:rs:hello', 'part: user', '#[no_mangle]\npub extern "C" fn main() -> i64 {\n    let text = "hello from ring 3\\n";\n    sys::write(1, text.as_ptr(), text.len() as u64);\n    0\n}')] },  firmware: { label: 'Firmware (microcontroller)', sub: 'meta + os project (firmware) + arm-cortex-m target + board + image + entry source',
     make: ({ slug }) => [metaBlock(slug, 'Firmware tatemono'), make('os:project', null, { slug, flags: { mode: 'firmware' } }), make('os:target', 'arm-cortex-m', { slug }), make('os:board'), shapeA('os:image', 'formats: [uf2]'), make('os:source', 'main', { slug, variant: 'rs' })] },
   driver: { label: 'Driver (host OS)', sub: 'meta + os project (driver, linux) + driver block + C source',
     make: ({ slug }) => [metaBlock(slug, 'Driver tatemono'), make('os:project', null, { slug, flags: { mode: 'driver' } }), shapeA('os:driver:hello', 'class: serial\nbus: platform\nmodule: hello_serial'), shapeB('os:source:c:hello', 'part: driver', '#include <linux/init.h>\n#include <linux/module.h>\n\nMODULE_LICENSE("GPL");')] },

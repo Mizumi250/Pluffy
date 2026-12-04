@@ -904,3 +904,211 @@ test('scheduler: the context switch saves exactly the registers the C ABI says a
   assert.deepEqual(pops, [...pushes].reverse())
   assert.match(sch, /task_trampoline:\n\s+sti\n\s+mov rdi, r12/)
 })
+
+// ── syscalls and userland (step 4) ───────────────────────
+const SYS_BLOCKS = `/* @arkzen:os:syscall:write
+number: 1
+args:
+  - {name: fd, type: u64}
+  - {name: buf, type: ptr}
+  - {name: len, type: u64}
+returns: i64
+errors: [EBADF, EFAULT]
+handler: syscalls::sys_write
+*/
+/* @arkzen:os:syscall:exit
+number: 2
+args:
+  - {name: code, type: i64}
+returns: never
+handler: syscalls::sys_exit
+*/
+/* @arkzen:os:syscall:getticks
+number: 3
+returns: u64
+handler: syscalls::sys_getticks
+*/
+/* @arkzen:os:syscall:flag
+number: 4
+args:
+  - {name: on, type: bool}
+  - {name: small, type: u8}
+returns: bool
+handler: syscalls::sys_flag
+*/
+/* @arkzen:os:syscall:poke
+number: 5
+args:
+  - {name: value, type: i32}
+handler: syscalls::sys_poke
+*/
+`
+const KSYS = sourceBlock('rs', 'syscalls', 'part: kernel\n', 'pub fn sys_write(_fd: u64, _buf: usize, _len: u64) -> i64 { 0 }\npub fn sys_exit(code: i64) -> ! { crate::userland::finish(code) }\npub fn sys_getticks() -> u64 { 0 }\npub fn sys_flag(_on: bool, _small: u8) -> bool { true }\npub fn sys_poke(_value: i32) {}')
+const USRC = (name: string, body = '#[no_mangle]\npub extern "C" fn main() -> i64 { 0 }') => sourceBlock('rs', name, 'part: user\n', body)
+const ULAND = (name: string, extra = '') => `/* @arkzen:os:userland:${name}\nlanguage: rs\nlibc: none\n${extra}*/\n`
+const OS_BASE: Record<string, string | null> = {
+  project: '/* @arkzen:os:project\nname: k\nkind: os\narch: [x86_64]\nlanguage: rs\nlicense: MIT\n*/\n',
+  interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\ntimer:\n  hz: 100\n*/\n',
+  scheduler: '/* @arkzen:os:scheduler\npolicy: round_robin\ntick_hz: 100\n*/\n',
+  syscalls: SYS_BLOCKS, ksys: KSYS,
+}
+const osKernel = (programs: Record<string, string>, extra: Record<string, string | null> = {}) =>
+  kernel({ ...OS_BASE, userland: Object.keys(programs).map(n => ULAND(n)).join(''), ...Object.fromEntries(Object.entries(programs).map(([n, body]) => ['u_' + n, USRC(n.replace(/-/g, '_'), body)])), ...extra })
+const hello = { hello: '#[no_mangle]\npub extern "C" fn main() -> i64 { sys::getticks() as i64 }' }
+
+test('userland: a kind os kernel with programs can be generated; other kinds are still refused', () => {
+  assert.deepEqual(plan(osKernel(hello)).errors, [])
+  assert.ok(plan(kernel({ project: '/* @arkzen:os:project\nname: k\nkind: distro\nlicense: MIT\n*/\n' })).errors.some((e: string) => e.includes('kind: distro is not generated yet')))
+})
+
+test('userland: kernel and user files are all generated', () => {
+  const g = generate(osKernel(hello))
+  for (const f of ['src/syscall.rs', 'src/userland.rs', 'userland/hello/Cargo.toml', 'userland/hello/.cargo/config.toml', 'userland/hello/rust-toolchain.toml', 'userland/hello/build.rs', 'userland/hello/linker.ld', 'userland/hello/src/main.rs', 'userland/hello/src/sys.rs', 'userland/hello/src/rt.rs']) assert.ok(g.files.includes(f), f)
+  assert.match(text(g, 'src/main.rs'), /mod syscall;\nmod userland;/)
+  assert.match(text(g, 'src/userland.rs'), /include_bytes!\("\.\.\/userland\/hello\.elf"\)/)
+  assert.match(text(g, 'src/userland.rs'), /pub const USER_BASE: u64 = 0x4000000;/)
+  assert.match(text(g, '.gitignore'), /userland\/\*\/target\/\nuserland\/\*\.elf/)
+})
+
+test('userland: the GDT gets ring 3 segments and the TSS moves, only when there is userland', () => {
+  const gdt = text(generate(osKernel(hello)), 'src/gdt.rs')
+  assert.match(gdt, /static mut GDT: \[u64; 7\] = \[0, 0x00209A0000000000, 0x0000920000000000, 0x0000F20000000000, 0x0020FA0000000000, 0, 0\];/)
+  assert.match(gdt, /gdt\.add\(5\)\.write\(low\);\n\s+gdt\.add\(5 \+ 1\)\.write\(base >> 32\);/)
+  assert.match(gdt, /in\("ax"\) 0x28u16/)
+  assert.match(gdt, /pub const USER_DATA: u16 = 0x1B;\npub const USER_CODE: u16 = 0x23;/)
+  assert.match(gdt, /pub fn rsp0_ptr\(\)/)
+  const plain = text(generate(kernel({ interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n' })), 'src/gdt.rs')
+  assert.match(plain, /static mut GDT: \[u64; 5\]/)
+  assert.match(plain, /in\("ax"\) 0x18u16/)
+  assert.ok(!/USER_CODE/.test(plain))
+})
+
+test('userland: a fault in ring 3 stops the program, not the kernel', () => {
+  assert.match(text(generate(osKernel(hello)), 'src/idt.rs'), /if frame\.cs & 3 == 3 \{\n\s+crate::userland::fault\(frame\);/)
+  assert.ok(!/userland::fault/.test(text(generate(kernel({ interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n' })), 'src/idt.rs')))
+})
+
+test('userland: the user region is kept out of the frame allocator, and the heap may not overlap it', () => {
+  const g = generate(osKernel(hello, { memory: '/* @arkzen:os:memory\nphysical: bitmap\nheap:\n  initial_size: 64K\n*/\n' }))
+  assert.match(text(g, 'src/memory.rs'), /reserved\.add\(crate::userland::USER_BASE, crate::userland::USER_END\);/)
+  assert.match(text(g, 'src/heap.rs'), /if start < crate::userland::USER_END && end > crate::userland::USER_BASE/)
+  assert.ok(!/userland/.test(text(generate(kernel()), 'src/memory.rs')))
+  const clash = plan(osKernel(hello, { memory: '/* @arkzen:os:memory\nphysical: bitmap\nheap:\n  start: "0x4000000"\n  initial_size: 64K\n*/\n' }))
+  assert.ok(clash.errors.some((e: string) => e.includes('heap overlaps the user program region')))
+})
+
+test('userland: boot order is memory, scheduler, userland, then autostart programs in order, then kernel_main', () => {
+  const two = { zed: '#[no_mangle]\npub extern "C" fn main() -> i64 { 1 }', alpha: '#[no_mangle]\npub extern "C" fn main() -> i64 { 2 }' }
+  const src = osKernel(two).replace('/* @arkzen:os:userland:zed\nlanguage: rs\nlibc: none\n*/', '/* @arkzen:os:userland:zed\nlanguage: rs\nlibc: none\nautostart: true\norder: 2\n*/').replace('/* @arkzen:os:userland:alpha\nlanguage: rs\nlibc: none\n*/', '/* @arkzen:os:userland:alpha\nlanguage: rs\nlibc: none\nautostart: true\norder: 1\n*/')
+  const boot = text(generate(src), 'src/boot.rs')
+  assert.ok(boot.indexOf('crate::scheduler::init') < boot.indexOf('crate::userland::init'))
+  assert.ok(boot.indexOf('crate::idt::enable') < boot.indexOf('userland::run("alpha")'))
+  assert.ok(boot.indexOf('userland::run("alpha")') < boot.indexOf('userland::run("zed")'))
+  assert.ok(boot.indexOf('userland::run("zed")') < boot.indexOf('crate::kernel_main()'))
+  assert.ok(!/userland::run/.test(text(generate(osKernel(hello)), 'src/boot.rs')), 'programs that are not autostart are not run at boot')
+})
+
+test('syscalls: the dispatch table converts each argument and result by its declared type', () => {
+  const d = text(generate(osKernel(hello)), 'src/syscall.rs')
+  assert.match(d, /1 => crate::syscalls::sys_write\(f\[1\] as u64, f\[2\] as usize, f\[3\] as u64\) as i64,/)
+  assert.match(d, /2 => crate::syscalls::sys_exit\(f\[1\] as i64\),/)
+  assert.match(d, /3 => crate::syscalls::sys_getticks\(\) as i64,/)
+  assert.match(d, /4 => crate::syscalls::sys_flag\(f\[1\] != 0, f\[2\] as u8\) as i64,/)
+  assert.match(d, /5 => \{ crate::syscalls::sys_poke\(f\[1\] as i32\); 0 \},/)
+  assert.match(d, /_ => errno::ENOSYS,/)
+  assert.match(d, /pub const EBADF: i64 = -9;/)
+  assert.match(d, /pub const EFAULT: i64 = -14;/)
+  assert.match(d, /pub const ENOSYS: i64 = -38;/)
+})
+
+test('syscalls: the user wrappers follow the ABI (rax number, rdi rsi rdx r10 r8 r9 arguments)', () => {
+  const sys = text(generate(osKernel(hello)), 'userland/hello/src/sys.rs')
+  assert.match(sys, /pub fn write\(fd: u64, buf: \*const u8, len: u64\) -> i64/)
+  assert.match(sys, /inlateout\("rax"\) 1i64 => result,\n\s+in\("rdi"\) fd as u64,\n\s+in\("rsi"\) buf as u64,\n\s+in\("rdx"\) len as u64,/)
+  assert.match(sys, /lateout\("rcx"\) _,\n\s+lateout\("r11"\) _,/)
+  assert.match(sys, /pub fn exit\(code: i64\) -> !/)
+  assert.match(sys, /in\("rax"\) 2u64,\n\s+in\("rdi"\) code as u64,\n\s+options\(noreturn, nostack\)/)
+  assert.match(sys, /pub fn flag\(on: bool, small: u8\) -> bool/)
+  assert.match(sys, /result != 0/)
+  assert.match(sys, /pub fn poke\(value: i32\) \{/)
+  assert.match(sys, /pub const EFAULT: i64 = -14;/)
+})
+
+test('syscalls: the kernel entry puts the argument registers back (a bug found by booting)', () => {
+  const asm = text(generate(osKernel(hello)), 'src/userland.rs')
+  const entry = /syscall_entry:\n((?:    .*\n|\s*\/\/.*\n)+)/.exec(asm)![1]
+  const after = entry.slice(entry.indexOf('call syscall_dispatch'))
+  for (const reg of ['rdi', 'rsi', 'rdx', 'r10', 'r8', 'r9']) assert.match(after, new RegExp(`pop ${reg}\\n`), `${reg} is restored`)
+  assert.ok(after.indexOf('pop r9') < after.indexOf('pop r11') && after.indexOf('pop r11') < after.indexOf('pop rcx'))
+  assert.match(after, /sysretq/)
+  assert.ok(entry.indexOf('push rcx') < entry.indexOf('call syscall_dispatch'))
+})
+
+test('syscalls: the CPU is set up for syscall and sysret with matching selectors', () => {
+  const u = text(generate(osKernel(hello)), 'src/userland.rs')
+  assert.match(u, /wrmsr\(0xC000_0081, \(0x10u64 << 48\) \| \(0x08u64 << 32\)\);/)
+  assert.match(u, /wrmsr\(0xC000_0084, 0x700\);/)
+  assert.match(u, /push 0x1B\n\s+push rsi\n\s+push 0x202\n\s+push 0x23\n\s+push rdi/)
+})
+
+test('userland: each program gets its own crate with start code, a panic handler and a linker script', () => {
+  const g = generate(osKernel(hello))
+  assert.match(text(g, 'userland/hello/Cargo.toml'), /name = "hello"[\s\S]*\[workspace\][\s\S]*panic = "abort"/)
+  assert.match(text(g, 'userland/hello/linker.ld'), /\. = 0x4000000 \+ SIZEOF_HEADERS;/)
+  const rt = text(g, 'userland/hello/src/rt.rs')
+  assert.match(rt, /call main\n\s+mov rdi, rax\n\s+mov eax, 2\n\s+syscall/)
+  assert.match(rt, /#\[panic_handler\]/)
+  assert.match(text(g, 'userland/hello/src/main.rs'), /^#!\[no_std\]\n#!\[no_main\]\nmod sys;\nmod rt;/)
+  assert.match(text(g, 'userland/hello/.cargo/config.toml'), /build-std = \["core", "compiler_builtins"\]/)
+  const own = generate(osKernel({ hello: '#[panic_handler]\nfn p(_: &core::panic::PanicInfo) -> ! { loop {} }\n#[no_mangle]\npub extern "C" fn main() -> i64 { 0 }' }))
+  assert.ok(!/#\[panic_handler\]/.test(text(own, 'userland/hello/src/rt.rs')), 'a program that defines its own panic handler gets none')
+})
+
+test('userland: build.sh builds the programs before the kernel', () => {
+  const b = text(generate(osKernel(hello)), 'build.sh')
+  assert.ok(b.indexOf('(cd userland/hello && cargo build --release)') < b.indexOf('\ncargo build --release'))
+  assert.match(b, /cp "userland\/hello\/target\/x86_64-unknown-none\/release\/hello" userland\/hello\.elf/)
+  assert.ok(!/userland/.test(text(generate(kernel()), 'build.sh')))
+})
+
+test('userland: the exported project stays free of Pluffy, kernel and user files alike', () => {
+  for (const [rel, { text }] of generate(osKernel(hello)).contents as Map<string, { text: string }>) assert.ok(!/pluffy|arkzen|mizumi/i.test(text), rel)
+})
+
+test('userland: what cannot be built is refused', () => {
+  const noExit = SYS_BLOCKS.replace(/\/\* @arkzen:os:syscall:exit[\s\S]*?\*\/\n/, '')
+  const cases: [string, string][] = [
+    [osKernel(hello, { syscalls: null }), 'need syscalls'],
+    [osKernel(hello, { interrupts: null, scheduler: null }), 'needs an os:interrupts block'],
+    [osKernel(hello, { syscalls: noExit }), 'needs an os:syscall named exit'],
+    [osKernel(hello, { syscalls: SYS_BLOCKS.replace('returns: never', 'returns: void') }), 'exit must have returns: never'],
+    [osKernel(hello, { syscalls: SYS_BLOCKS.replace('- {name: code, type: i64}', '- {name: code, type: u32}') }), 'exactly one argument of type i64'],
+    [osKernel(hello, { syscalls: SYS_BLOCKS.replace('errors: [EBADF, EFAULT]', 'errors: [EWHATEVER]') }), '"EWHATEVER" is not a known error name'],
+    [osKernel(hello).replace(/language: rs\n(libc: none\n\*\/)/, 'language: c\n$1'), 'language: c is not generated yet'],
+    [osKernel(hello).replace('libc: none', 'libc: minimal'), 'libc: minimal is not generated yet'],
+    [osKernel(hello, { u_hello: null }), 'needs exactly one @arkzen:os:source:rs:hello block with part: user'],
+    [osKernel({ hello: '#[no_mangle]\npub extern "C" fn other() -> i64 { 0 }' }), 'must define fn main() -> i64'],
+    [osKernel({ hello: 'pub extern "C" fn main() -> i64 { 0 }' }), 'with #[no_mangle]'],
+  ]
+  for (const [src, needle] of cases) {
+    const p = plan(src)
+    assert.ok(p.errors.some((e: string) => e.includes(needle)), `expected "${needle}", got ${JSON.stringify(p.errors)}`)
+  }
+})
+
+test('userland: notes for what is accepted but not applied, and for syscalls with nobody to call them', () => {
+  const n = plan(osKernel({ hello: hello.hello }).replace('libc: none\n*/', 'libc: none\nargs: [a]\nheap_size: 1M\nstack_size: 64K\n*/')).notes.join('\n')
+  assert.match(n, /args: are not passed/)
+  assert.match(n, /heap_size is not used/)
+  assert.match(n, /stack_size is not applied/)
+  assert.ok(plan(kernel({ syscalls: SYS_BLOCKS, ksys: KSYS })).notes.some((x: string) => /no os:userland program to call them/.test(x)))
+  assert.ok(!generate(kernel({ syscalls: SYS_BLOCKS, ksys: KSYS })).files.includes('src/syscall.rs'))
+})
+
+test('userland: a source named syscall or userland clashes only when generated', () => {
+  const named = (n: string) => sourceBlock('rs', n, 'part: lib\n', 'pub fn x() {}')
+  assert.ok(plan(osKernel(hello, { clash: named('syscall') })).errors.some((e: string) => e.includes('the module "syscall"')))
+  assert.ok(plan(osKernel(hello, { clash: named('userland') })).errors.some((e: string) => e.includes('the module "userland"')))
+  assert.deepEqual(plan(kernel({ clash: named('syscall') })).errors, [])
+  assert.deepEqual(plan(osKernel(hello, { clash: named('syscall_helpers') })).errors, [], 'similar names are fine')
+})

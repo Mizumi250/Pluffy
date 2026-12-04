@@ -147,7 +147,7 @@ pub fn kernel_range() -> (usize, usize) {
 #[no_mangle]
 pub extern "C" fn boot_main() -> ! {
     crate::serial::init();
-@@INIT@@@@BANNER@@@@ENABLE@@    crate::kernel_main()
+@@INIT@@@@BANNER@@@@ENABLE@@@@AUTOSTART@@    crate::kernel_main()
 }
 `
 

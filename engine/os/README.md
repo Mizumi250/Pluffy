@@ -10,12 +10,12 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 1. Register the `os` family (parser, validator, types, scaffold, VS Code) | done |
 | 2. `engine/os/common/` and the Rust `x86_64` bare kernel: boot, serial driver, image, headless QEMU boot test | done |
 | 3. Memory, interrupts, core drivers | done: interrupts, timer, memory, keyboard, VGA text console |
-| 4. Scheduler, syscalls, userland, filesystem, shell | in progress: the scheduler is done; syscalls, ring 3 userland with an ELF loader, the filesystem and the shell are not |
+| 4. Scheduler, syscalls, userland, filesystem, shell | in progress: scheduler, syscalls and ring 3 userland with an ELF loader are done; the filesystem and the shell are not |
 | 5 to 10. Other architectures, bootloader kinds, firmware, distro, host drivers, tooling | not started |
 
 ## What builds today
 
-`kind: kernel`, `arch: x86_64`, `language: rs`, with these boot paths:
+`kind: kernel` and `kind: os`, `arch: x86_64`, `language: rs`, with these boot paths:
 
 | `os:boot` | Image | How it boots |
 |---|---|---|
@@ -34,9 +34,13 @@ On top of that, these blocks generate real code (all verified by booting, see th
 
 | `os:scheduler` | `scheduler.rs`: kernel tasks with their own stacks and a context switch. `scheduler::spawn(name, fn)`, `yield_now()`, `exit()`, `sleep_ticks(n)`, `current_id()`, `task_count()`, `switches()`. The boot context is task 0 (`main`). An idle task runs when nothing else can | `policy: round_robin` (preemptive by the timer, `tick_hz` sets the slice) or `cooperative`, `max_tasks`, `stack_size`, `idle_task`; one CPU. Preemption needs an `os:interrupts` timer. `priority`, `mlfq` and `smp: true` are refused |
 
+| `os:syscall` and `os:userland` (kind `os`) | `syscall.rs` (the dispatch table and error numbers), `userland.rs` (an ELF loader, the `syscall` entry, the switch to ring 3), a GDT with ring 3 segments, and one Cargo crate per program in `userland/<name>/` (start code, `sys.rs` wrappers for your syscalls, a linker script). The programs are built first and embedded in the kernel. `userland::run("name")` runs one and returns its exit code; `autostart: true` runs it at boot, `order` sets the sequence | Rust programs, `libc: none`. Syscall ABI like Linux x86_64: number in `rax`, arguments in `rdi rsi rdx r10 r8 r9`, result in `rax`, only `rax rcx r11` change. You write the handlers (`<source>::<fn>`), and you need a syscall named `exit` with `returns: never` and one `i64` argument |
+
+A user program lives in a 4 MiB region at 64 MiB (needs at least 72 MiB of RAM): 2 MiB for the image, 2 MiB for the stack. One program runs at a time. Check every pointer a syscall receives with `userland::user_slice(addr, len)`: it only accepts addresses inside that region, so a program cannot make a syscall read kernel memory. A CPU exception in ring 3 (a bad address, an illegal or privileged instruction) stops that program and makes `run` return `-1000 - vector`. In a user program the entry is `#[no_mangle] pub extern "C" fn main() -> i64`, and your syscalls are `sys::write(...)`, `sys::exit(...)`.
+
 Handlers you reference from `os:interrupts` are plain functions in your own sources: an IRQ handler is `pub fn name()`, an exception handler is `pub fn name(frame: &mut crate::idt::ExceptionFrame)`. An exception without a handler prints `exception: <name> (vector N) ...` and halts. With a timer or irqs declared, interrupts are switched on just before `kernel_main`.
 
-Anything else is refused with the reason (for example `uefi`, `limine`, `bootloader_crate`, `higher_half: true`, `controller: apic`, `physical: buddy`, heap `slab`, other kinds, other architectures, other languages). Blocks that are declared but not generated yet (syscalls, drivers other than the serial, keyboard and framebuffer ones, filesystem, userland, shell, assets) are listed as notes in the report so nothing is silently ignored.
+Anything else is refused with the reason (for example `uefi`, `limine`, `bootloader_crate`, `higher_half: true`, `controller: apic`, `physical: buddy`, heap `slab`, other kinds, other architectures, other languages). Blocks that are declared but not generated yet (drivers other than the serial, keyboard and framebuffer ones, filesystem, shell, assets) are listed as notes in the report so nothing is silently ignored.
 
 ## Use
 
@@ -54,7 +58,7 @@ A boot test can type: `input: ["h", "shift-a", "ret"]` lists QEMU key names. The
 Options: `--arch=x86_64`, `--id=<project>`, `--out=<dir>`, `--no-build`, `--no-test`, `--display=none|gtk|sdl|vnc` (run).
 Output goes to `projects/os/<tatemono>/<id>/<arch>/` (gitignored). The cargo target folder and test images live in `projects/os/<tatemono>/<id>/.cache/<arch>/`, and `projects/os/<tatemono>/report.json` has the result.
 
-Fixtures: `os-tiny-kernel` (direct boot), `os-tiny-iso` (GRUB CD image), `os-interrupts` (exceptions, IRQs, timer), `os-memory` (memory map, frames, heap, guard pages), `os-keyboard` (typed input), `os-console` (VGA text console), `os-scheduler` (preemption). The other `os-*` fixtures parse and validate but are not generated yet. `node mizumi.js new <name> --template=kernel` scaffolds a kernel that builds and boots.
+Fixtures: `os-tiny-kernel` (direct boot), `os-tiny-iso` (GRUB CD image), `os-interrupts` (exceptions, IRQs, timer), `os-memory` (memory map, frames, heap, guard pages), `os-keyboard` (typed input), `os-console` (VGA text console), `os-scheduler` (preemption), `os-userland` (ring 3 programs and isolation). The other `os-*` fixtures parse and validate but are not generated yet. `node mizumi.js new <name> --template=kernel` scaffolds a kernel that builds and boots, and `--template=os` a small operating system with a ring 3 program (both are tested end to end).
 
 ## Tools needed
 
@@ -86,4 +90,4 @@ tests/    registration, scaffold, generator and real boot tests
 ## The exported project
 
 A plain Cargo project: `Cargo.toml`, `.cargo/config.toml` (build-std), `rust-toolchain.toml`, `build.rs`, `linker.ld`, `src/`, `build.sh`, `run.sh`, `LICENSE`, `README.md`. It has no Pluffy files, no Pluffy imports and no runtime: `./build.sh` then `./run.sh` work on their own (a test copies one out of the repository and does exactly that).
-Your entry source becomes `src/main.rs` unchanged. The generated modules (`serial`, `platform`, `boot`, and `gdt`, `idt`, `time`, `memory`, `heap`, `paging`, `keyboard`, `vga`, `scheduler` when declared) are declared in it, so inside the entry source they are already in scope (write `memory::alloc_frame()`, not `use crate::memory`). Other sources reach them as `crate::memory::...`. Generated `mod` lines are added after its `#![...]` attributes, and `#![no_std]` and `#![no_main]` are added if missing. It must define `fn kernel_main() -> !`. Generated helpers: `kprint!`, `kprintln!`, `crate::platform::{outb, inb, halt, exit_qemu, QemuExit}`, `crate::boot::{multiboot_magic, multiboot_info_addr, kernel_range}` and `crate::config::*` (from `os:config`). A default panic handler is added unless a source defines `#[panic_handler]`.
+Your entry source becomes `src/main.rs` unchanged. The generated modules (`serial`, `platform`, `boot`, and `gdt`, `idt`, `time`, `memory`, `heap`, `paging`, `keyboard`, `vga`, `scheduler`, `syscall`, `userland` when declared) are declared in it, so inside the entry source they are already in scope (write `memory::alloc_frame()`, not `use crate::memory`). Other sources reach them as `crate::memory::...`. Generated `mod` lines are added after its `#![...]` attributes, and `#![no_std]` and `#![no_main]` are added if missing. It must define `fn kernel_main() -> !`. Generated helpers: `kprint!`, `kprintln!`, `crate::platform::{outb, inb, halt, exit_qemu, QemuExit}`, `crate::boot::{multiboot_magic, multiboot_info_addr, kernel_range}` and `crate::config::*` (from `os:config`). A default panic handler is added unless a source defines `#[panic_handler]`.

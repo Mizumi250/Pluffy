@@ -64,6 +64,18 @@ async function exportOne({ tatemono, os, meta, project, arch, root, opts }) {
     return res
   }
   const targetDir = opts.targetDir ?? process.env.PLUFFY_OS_TARGET_DIR ?? path.join(cacheDir, 'target')
+
+  // User programs are separate crates. Build them first: the kernel embeds their ELF files.
+  for (const program of plan.plan.userland?.enabled ? plan.plan.userland.programs : []) {
+    const user = cargoBuild({ rust, projectDir: path.join(outDir, 'userland', program.name), targetDir, triple: TRIPLE, crate: program.name })
+    if (!user.ok) {
+      res.build = { ok: false, command: user.command, toolchain: rust.note, seconds: Math.round(user.durationMs / 100) / 10 }
+      res.status = 'BUILD FAILED'
+      res.errors.push(`building the user program "${program.name}" failed${user.error ? `: ${user.error}` : ''}\n${user.output}`)
+      return res
+    }
+    fs.copyFileSync(user.artifact, path.join(outDir, 'userland', `${program.name}.elf`))
+  }
   const built = cargoBuild({ rust, projectDir: outDir, targetDir, triple: TRIPLE, crate: plan.plan.crate })
   res.build = { ok: built.ok, command: built.command, toolchain: rust.note, seconds: Math.round(built.durationMs / 100) / 10 }
   if (!built.ok) {

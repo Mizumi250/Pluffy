@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 // @ts-ignore: plain JavaScript modules
 import { exportOs } from '../export.js'
 // @ts-ignore
@@ -544,3 +545,230 @@ pub extern "C" fn kernel_main() -> ! {
   const fast = await run(100, 'slice1'), slow = await run(20, 'slice5')
   assert.ok(fast > slow * 2, `a 1 tick slice (${fast} switches) must switch much more than a 5 tick slice (${slow})`)
 })
+
+// ── syscalls and userland (step 4), end to end ───────────
+test('os-userland: ring 3 programs make syscalls, faults are contained, pointers are checked', { skip, timeout: 600000 }, async () => {
+  const p = only(await exportOs(fixture('os-userland'), opts('userland')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  const out = p.tests[0].output as string
+  assert.match(out, /hello from ring 3\ndata\nstack\nticks ok\nhello exited with 7/)
+  assert.match(out, /kernel pointer rejected\nbadptr exited with 0/)
+  assert.match(out, /user program faulted: vector 14 error 0x5 at 0x4000[0-9a-f]+\ncrash exited with -1014/)
+  assert.match(out, /vector 6 [^\n]*\nillegal exited with -1006/)
+  assert.match(out, /vector 13 [^\n]*\nprivileged exited with -1013/)
+  assert.ok(p.images.length > 0)
+  assert.ok(fs.existsSync(path.join(p.dir, 'userland', 'hello.elf')), 'the user programs are built into the project')
+})
+
+const SYS = `/* @arkzen:os:syscall:write
+number: 1
+args:
+  - {name: fd, type: u64}
+  - {name: buf, type: ptr}
+  - {name: len, type: u64}
+returns: i64
+errors: [EFAULT]
+handler: syscalls::sys_write
+*/
+/* @arkzen:os:syscall:exit
+number: 2
+args:
+  - {name: code, type: i64}
+returns: never
+handler: syscalls::sys_exit
+*/
+/* @arkzen:os:syscall:getticks
+number: 3
+returns: u64
+handler: syscalls::sys_getticks
+*/
+`
+const KSYS = (extra = '') => sourceBlock('rs', 'syscalls', 'part: kernel\n', `use crate::syscall::errno;
+${extra}
+pub fn sys_write(_fd: u64, buf: usize, len: u64) -> i64 {
+    match crate::userland::user_slice(buf, len as usize) {
+        Ok(bytes) => { for &b in bytes { record(b); crate::serial::write_byte(b); } len as i64 }
+        Err(()) => errno::EFAULT,
+    }
+}
+pub fn sys_exit(code: i64) -> ! { crate::userland::finish(code) }
+pub fn sys_getticks() -> u64 { crate::time::ticks() }`)
+const SAY = 'fn say(text: &str) { sys::write(1, text.as_ptr(), text.len() as u64); }\n'
+const RECORD = `use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+const Z: AtomicU8 = AtomicU8::new(0);
+static LOG: [AtomicU8; 16] = [Z; 16];
+static N: AtomicUsize = AtomicUsize::new(0);
+fn record(b: u8) { let i = N.fetch_add(1, Ordering::Relaxed); if i < 16 { LOG[i].store(b, Ordering::Relaxed); } }
+pub fn log_text(out: &mut [u8; 16]) -> usize { let n = N.load(Ordering::Relaxed).min(16); for i in 0..n { out[i] = LOG[i].load(Ordering::Relaxed); } n }`
+const osBoot = (programs: Record<string, { code: string; extra?: string }>, kernelMain: string, expect: string, extraKernel = '', ram = '128M') => {
+  const names = Object.keys(programs)
+  return kernel({
+    project: '/* @arkzen:os:project\nname: k\nkind: os\narch: [x86_64]\nlanguage: rs\nlicense: MIT\n*/\n',
+    interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\ntimer:\n  hz: 100\n*/\n',
+    scheduler: '/* @arkzen:os:scheduler\npolicy: round_robin\ntick_hz: 100\n*/\n',
+    syscalls: SYS, ksys: KSYS(RECORD),
+    userland: names.map(n => `/* @arkzen:os:userland:${n}\nlanguage: rs\nlibc: none\n${programs[n].extra ?? ''}*/\n`).join(''),
+    ...Object.fromEntries(names.map(n => ['u_' + n, sourceBlock('rs', n, 'part: user\n', SAY + programs[n].code)])),
+    source: sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', `use crate::platform::{exit_qemu, halt, QemuExit};\n${extraKernel}\n#[no_mangle]\npub extern "C" fn kernel_main() -> ! {\n${kernelMain}\n    exit_qemu(QemuExit::Success);\n    halt()\n}`),
+    run: `/* @arkzen:os:run\nemulator: qemu\nram: ${ram}\ndisplay: none\nserial: stdio\n*/\n`,
+    test: bootTest(`timeout: 30\nexpect: [${expect}]\nforbid: ["exception:", "panic", "leaked"]\nexit: isa-debug-exit\n`),
+  })
+}
+const ret = (n: number) => `#[no_mangle]\npub extern "C" fn main() -> i64 { ${n} }`
+
+test('programs marked autostart run before kernel_main, in order', { skip, timeout: 600000 }, async () => {
+  const src = osBoot({
+    second: { code: `#[no_mangle]\npub extern "C" fn main() -> i64 { say("S"); 2 }`, extra: 'autostart: true\norder: 2\n' },
+    first: { code: `#[no_mangle]\npub extern "C" fn main() -> i64 { say("F"); 1 }`, extra: 'autostart: true\norder: 1\n' },
+    manual: { code: `#[no_mangle]\npub extern "C" fn main() -> i64 { say("M"); 3 }` },
+  }, `    let mut text = [0u8; 16];\n    let n = syscalls::log_text(&mut text);\n    kprintln!("log: {}", core::str::from_utf8(&text[..n]).unwrap());`,
+  '"userland: first exited with 1", "userland: second exited with 2", "log: FS"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('autostart')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  const out = p.tests[0].output as string
+  assert.ok(out.indexOf('userland: first') < out.indexOf('userland: second'), 'order: 1 runs before order: 2')
+  assert.ok(!/manual/.test(out), 'a program that is not autostart does not run at boot')
+})
+
+test('the syscall instruction keeps every register except rax, rcx and r11', { skip, timeout: 600000 }, async () => {
+  const code = `#[no_mangle]
+pub extern "C" fn main() -> i64 {
+    let (a, b, c, d, e, f): (u64, u64, u64, u64, u64, u64);
+    unsafe {
+        core::arch::asm!(
+            "syscall",
+            inlateout("rax") 3u64 => _,
+            inout("rdi") 0x1111_1111_1111_1111u64 => a,
+            inout("rsi") 0x2222_2222_2222_2222u64 => b,
+            inout("rdx") 0x3333_3333_3333_3333u64 => c,
+            inout("r10") 0x4444_4444_4444_4444u64 => d,
+            inout("r8") 0x5555_5555_5555_5555u64 => e,
+            inout("r9") 0x6666_6666_6666_6666u64 => f,
+            lateout("rcx") _,
+            lateout("r11") _,
+        );
+    }
+    if (a, b, c, d, e, f) == (0x1111_1111_1111_1111, 0x2222_2222_2222_2222, 0x3333_3333_3333_3333, 0x4444_4444_4444_4444, 0x5555_5555_5555_5555, 0x6666_6666_6666_6666) {
+        say("registers preserved\\n");
+    } else {
+        say("leaked: registers changed\\n");
+    }
+    // Many calls in a row, with values kept in registers between them.
+    let mut total = 0u64;
+    for i in 0..50u64 { total += sys::getticks() * 0 + i; }
+    if total == 1225 { say("loop ok\\n"); }
+    0
+}`
+  const src = osBoot({ abi: { code } }, '    match userland::run("abi") { Ok(c) => kprintln!("abi exited with {}", c), Err(e) => kprintln!("abi failed: {}", e) }', '"registers preserved", "loop ok", "abi exited with 0"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('abi')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('a user program has working static data, zeroed bss and a deep stack', { skip, timeout: 600000 }, async () => {
+  const code = `static mut ZEROS: [u8; 4096] = [0; 4096];
+static TABLE: [u32; 4] = [1, 2, 3, 4];
+fn depth(n: u64) -> u64 {
+    let pad = [n as u8; 256];
+    core::hint::black_box(&pad);
+    if n == 0 { 0 } else { 1 + depth(n - 1) }
+}
+#[no_mangle]
+pub extern "C" fn main() -> i64 {
+    let zero = unsafe { (*core::ptr::addr_of!(ZEROS)).iter().all(|&b| b == 0) };
+    if zero { say("bss zero\\n"); }
+    if TABLE.iter().sum::<u32>() == 10 { say("data ok\\n"); }
+    if depth(2000) == 2000 { say("deep stack ok\\n"); }
+    unsafe { (*core::ptr::addr_of_mut!(ZEROS))[0] = 9; }
+    0
+}`
+  // Run it twice: the second run must see a zeroed bss again (the region is reset), not the 9 left behind.
+  const src = osBoot({ mem: { code } }, '    for _ in 0..2 { match userland::run("mem") { Ok(c) => kprintln!("mem exited with {}", c), Err(e) => kprintln!("mem failed: {}", e) } }',
+    '"bss zero", "data ok", "deep stack ok", "mem exited with 0"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('memprog')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.equal((p.tests[0].output.match(/bss zero/g) ?? []).length, 2, 'bss is zero on the second run too')
+})
+
+test('the ELF loader accepts a valid image and rejects every malformed one', { skip, timeout: 600000 }, async () => {
+  const helpers = `fn put(image: &mut [u8], at: usize, bytes: &[u8]) { image[at..at + bytes.len()].copy_from_slice(bytes); }
+fn elf(class: u8, kind: u16, machine: u16, entry: u64, phoff: u64, vaddr: u64, offset: u64, filesz: u64, memsz: u64) -> [u8; 120] {
+    let mut i = [0u8; 120];
+    put(&mut i, 0, &[0x7F, b'E', b'L', b'F', class, 1, 1]);
+    put(&mut i, 16, &kind.to_le_bytes());
+    put(&mut i, 18, &machine.to_le_bytes());
+    put(&mut i, 24, &entry.to_le_bytes());
+    put(&mut i, 32, &phoff.to_le_bytes());
+    put(&mut i, 52, &64u16.to_le_bytes());
+    put(&mut i, 54, &56u16.to_le_bytes());
+    put(&mut i, 56, &1u16.to_le_bytes());
+    put(&mut i, 64, &1u32.to_le_bytes());
+    put(&mut i, 72, &offset.to_le_bytes());
+    put(&mut i, 80, &vaddr.to_le_bytes());
+    put(&mut i, 88, &vaddr.to_le_bytes());
+    put(&mut i, 96, &filesz.to_le_bytes());
+    put(&mut i, 104, &memsz.to_le_bytes());
+    i
+}
+fn show(label: &str, result: Result<u64, &'static str>) { kprintln!("{}: {:?}", label, result); }`
+  const main = `    const B: u64 = 0x400_0000;
+    show("valid", userland::load(&elf(2, 2, 0x3E, B + 0x100, 64, B, 0, 16, 4096)));
+    show("empty", userland::load(&[]));
+    let mut bad = elf(2, 2, 0x3E, B + 0x100, 64, B, 0, 16, 4096);
+    bad[0] = 0x7E;
+    show("magic", userland::load(&bad));
+    show("32bit", userland::load(&elf(1, 2, 0x3E, B + 0x100, 64, B, 0, 16, 4096)));
+    show("machine", userland::load(&elf(2, 2, 0x28, B + 0x100, 64, B, 0, 16, 4096)));
+    show("shared", userland::load(&elf(2, 3, 0x3E, B + 0x100, 64, B, 0, 16, 4096)));
+    show("below", userland::load(&elf(2, 2, 0x3E, B + 0x100, 64, B - 0x1000, 0, 16, 4096)));
+    show("above", userland::load(&elf(2, 2, 0x3E, B + 0x100, 64, B + 0x1F_F000, 0, 16, 0x2000)));
+    show("wrap", userland::load(&elf(2, 2, 0x3E, B + 0x100, 64, B, 0, 16, u64::MAX)));
+    show("filesize", userland::load(&elf(2, 2, 0x3E, B + 0x100, 64, B, 0, 4096, 16)));
+    show("offset", userland::load(&elf(2, 2, 0x3E, B + 0x100, 64, B, 100, 64, 4096)));
+    show("table", userland::load(&elf(2, 2, 0x3E, B + 0x100, 0x1000, B, 0, 16, 4096)));
+    show("entry", userland::load(&elf(2, 2, 0x3E, 0x1000, 64, B, 0, 16, 4096)));`
+  const src = osBoot({ hello: { code: ret(0) } }, main,
+    ['"valid: Ok\\\\(67109120\\\\)"', '"empty: Err\\\\(\\"the program is too small to be an ELF file\\"\\\\)"',
+      '"magic: Err\\\\(\\"the program is not a 64 bit little endian ELF file\\"\\\\)"', '"32bit: Err\\\\(\\"the program is not a 64 bit little endian ELF file\\"\\\\)"',
+      '"machine: Err\\\\(\\"the program is not an x86_64 executable\\"\\\\)"', '"shared: Err\\\\(\\"the program is not an x86_64 executable\\"\\\\)"',
+      '"below: Err\\\\(\\"a segment is outside the program image area\\"\\\\)"', '"above: Err\\\\(\\"a segment is outside the program image area\\"\\\\)"',
+      '"wrap: Err\\\\(\\"a segment wraps around the address space\\"\\\\)"', '"filesize: Err\\\\(\\"a segment is bigger than the file\\"\\\\)"',
+      '"offset: Err\\\\(\\"a segment is bigger than the file\\"\\\\)"', '"table: Err\\\\(\\"the program header table is outside the file\\"\\\\)"',
+      '"entry: Err\\\\(\\"the entry point is outside the program image area\\"\\\\)"'].join(', '), helpers)
+  const p = only(await exportOs(writeTatemono(src).dir, opts('elfload')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+test('a machine with too little RAM for the user region says so at boot', { skip, timeout: 600000 }, async () => {
+  const src = osBoot({ hello: { code: ret(0) } }, '    kprintln!("should not get here");', '"userland: the user region \\\\(64 MiB to 68 MiB\\\\) is not inside usable RAM"', '', '32M')
+    .replace('exit: isa-debug-exit', 'exit: serial')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('smallram')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.ok(!/should not get here/.test(p.tests[0].output))
+})
+
+test('a broken user program is a build failure that names the program', { skip, timeout: 600000 }, async () => {
+  const src = osBoot({ broken: { code: '#[no_mangle]\npub extern "C" fn main() -> i64 { let x: u8 = "no"; 0 }' } }, '    kprintln!("never");', '"never"')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('brokenuser')))
+  assert.equal(p.status, 'BUILD FAILED')
+  assert.match(p.errors.join('\n'), /building the user program "broken" failed[\s\S]*mismatched types/)
+})
+
+// ── the scaffold templates are a promise: they build and boot ──
+async function scaffoldTemplates(): Promise<any> {
+  const source = fs.readFileSync(path.resolve(ROOT, 'scaffold.js'), 'utf-8') + '\nexport { TEMPLATES }\n'
+  const file = path.join(tmpRoot, 'scaffold-with-exports.mjs')
+  fs.writeFileSync(file, source)
+  return import(pathToFileURL(file).href)
+}
+
+for (const name of ['kernel', 'os']) {
+  test(`new --template=${name}: the scaffolded tatemono lints clean, then builds and boots with no edits`, { skip, timeout: 600000 }, async () => {
+    const sc = await scaffoldTemplates()
+    const src = sc.TEMPLATES[name].make({ slug: `scaffolded-${name}` }).join('\n')
+    assert.deepEqual((sc.lintSource(src, {}).errors ?? []).map((f: any) => sc.formatFinding(f)), [])
+    const p = only(await exportOs(writeTatemono(src).dir, opts(`scaffold-${name}`)))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+    assert.match(p.tests[0].output, /boot ok/)
+    if (name === 'os') assert.match(p.tests[0].output, /hello from ring 3\nhello exited with 0/)
+  })
+}

@@ -788,9 +788,9 @@ Test hygiene, found the hard way: every test run used to leave a 270 MB temp fol
 
 Next: step 4 (scheduler, syscalls, userland, filesystem, shell).
 
-### Step 4, part 1 (done): the scheduler. Syscalls, userland, filesystem and shell are NOT done yet.
+### Step 4, part 1 (done): the scheduler
 
-Built on GitHub `ac79c462d` (your push of step 3b). Step 4 is split again. This part is `os:scheduler`. The rest of step 4 (syscalls, ring 3 userland with an ELF loader, the filesystem and the shell) is still to do, so step 4 is not complete.
+Built on GitHub `ac79c462d` (your push of step 3b). Step 4 is split again. This part is `os:scheduler`. Syscalls and userland are part 2, below.
 
 What exists (`engine/os/rs/scheduler.js`, small hooks in `interrupts.js` and `generate.js`):
 - `scheduler.rs`: a task table and one stack per task in `.bss`, a context switch that saves exactly the callee saved registers (`rbp rbx r12 to r15`), a trampoline that turns interrupts on and runs the task's `fn()` then calls `exit()`, round robin selection, an idle task, sleeping tasks woken by the timer, task slots that are reused after a task ends.
@@ -816,4 +816,39 @@ Decisions and limits:
 - A preemptive scheduler requires a timer and a `tick_hz` that divides the timer rate. There are no task priorities, no blocking primitives (mutexes, semaphores, channels) and no task kill.
 - The scheduler and the heap lock by turning interrupts off, which is enough on one CPU.
 
-Next: syscalls (the `syscall` instruction, an ABI table from `os:syscall`), then ring 3 userland and the loader, then the filesystem and shell.
+### Step 4, part 2 (done): syscalls and ring 3 userland. The filesystem and the shell are NOT done yet.
+
+Built on GitHub `c75cc7819` (your push of step 4 part 1). `kind: os` is now generated like `kind: kernel`, plus the blocks below.
+
+What exists (`engine/os/rs/userland.js`, plus changes in `interrupts.js`, `memory.js`, `generate.js`, `templates.js`, `export.js`):
+- **Syscalls.** The `syscall` instruction path: EFER.SCE, STAR (kernel CS 0x08, user base 0x10, so sysret gives CS 0x20 and SS 0x18), LSTAR, FMASK. The entry stub saves the user stack pointer, switches to a kernel stack, calls a Rust `syscall_dispatch`, restores every register except `rax rcx r11`, and `sysretq`s. `syscall.rs` is generated from the `os:syscall` blocks: a `match` on the number that converts each argument by its declared type (`ptr` arrives as `usize`, `bool` as `!= 0`) and the result back to `i64`, `-ENOSYS` for an unknown number, and an `errno` module from each syscall's `errors:` list (28 standard names).
+- **Ring 3.** The GDT gets ring 3 code and data segments and the TSS moves to selector `0x28`. `userland::init` sets the user bit on the page table path to the user region only (the first GiB stays kernel only everywhere else), checks that the region is real RAM, and enables syscall. `enter_user` builds an `iretq` frame and clears every general register so no kernel value leaks. `finish(code)` returns to the caller of `run` like a `longjmp`.
+- **Programs.** Each `os:userland` program becomes its own Cargo crate (`userland/<name>/`): a linker script at 64 MiB, start code that calls your `main` and passes the result to `exit`, a default panic handler (`exit(-1)`), and `sys.rs` with one wrapper per syscall. `export.js` and the generated `build.sh` build the programs first, and the kernel embeds the ELF files with `include_bytes!`.
+- **Loader.** `userland::load` parses a 64 bit x86_64 ELF executable, checks every field it uses, zeroes the image page, copies each `PT_LOAD` segment, and refuses a segment outside the 2 MiB image area, a segment that wraps or is bigger than the file, a bad table or an entry point outside the image.
+- **Isolation.** `user_slice` and `user_slice_mut` accept only addresses inside the user region, with overflow checked. A CPU exception with `cs & 3 == 3` stops the program (`userland::fault`) and `run` returns `-1000 - vector`. The user region is kept out of the frame allocator and the heap refuses to overlap it.
+- Fixtures: `os-userland`. The `os` scaffold template is now a small operating system that builds and boots (it was a placeholder), with working defaults for `os:syscall` (`write`, `exit`, `getticks`), `os:interrupts` (pic and pit) and `os:scheduler`.
+
+Verified by booting:
+- A program prints through `write`, reads static data and its stack, reads `getticks`, and exits with code 7. A second run of the same program works.
+- A kernel address passed to `write` returns `-EFAULT`, and the program sees it.
+- A program that reads kernel memory ends with a page fault, error `0x5` (protection violation from user mode), reported as `-1014`. An illegal instruction gives `-1006` (vector 6) and a privileged one (`hlt`) `-1013` (vector 13). The kernel keeps running after all three.
+- Registers: `rdi rsi rdx r10 r8 r9` survive a syscall, in a test that loads each with a distinct 64 bit value and compares afterwards, and over 50 calls in a loop.
+- Static data, a zeroed bss on the second run of the same program (the region is reset), and a 2000 deep recursion on the user stack.
+- `autostart` programs run in `order`, before `kernel_main`, and a program without `autostart` does not run at boot.
+- The loader accepts a valid image and refuses 12 crafted bad ones with the exact message for each.
+- A machine with 32 MiB of RAM gets `userland: the user region (64 MiB to 68 MiB) is not inside usable RAM` instead of a crash. A user program that does not compile is a build failure that names the program.
+- `new --template=kernel` and `new --template=os` build and boot with no edits (tested).
+
+Findings from running it:
+- **A real bug in my syscall entry stub.** It let the kernel's Rust code clobber `rdi rsi rdx r8 r9 r10`, although the ABI I documented says only `rax rcx r11` change. The first syscall of every program worked and later ones got garbage arguments, so `write` quietly returned an error. It is fixed (the stub restores them), and there are a unit test on the assembly and a boot test that checks all six registers.
+- My test helper `kernel()` joins blocks with a blank line, which made a string replacement silently match nothing. The test now uses a regular expression.
+
+Limits (all deliberate and listed so nobody trusts more than is built):
+- **One user program at a time**, in one fixed 4 MiB region. There are no processes, no address spaces, no `fork`, `exec` or `wait`, and no memory for a program beyond its image and a 2 MiB stack. `userland::run` blocks the calling task.
+- **Isolation is only what is listed above.** There is no NX bit, so user data is executable and the kernel image is not write protected from ring 3 beyond the supervisor bit. SMEP and SMAP are not enabled. A user program can loop forever (the timer interrupts it, but nothing kills it), and its syscalls run with interrupts off.
+- A user program that makes a syscall from inside an interrupt handler's stack or that the scheduler switches away from while it is in ring 3 has not been tested with several competing tasks (the scheduler and userland were each tested, together only in `os-userland`, with a single user task).
+- `libc: none` only. Programs have no heap, no `argc` or `argv` (`args:` is accepted and ignored), `stack_size` and `heap_size` are not applied, and languages other than Rust are refused.
+- `privilege` on a syscall is accepted and ignored. Syscall numbers are not checked for gaps.
+- The ELF loader handles static executables only: no relocations, no dynamic linking, no `PT_TLS`.
+
+Next: the filesystem (`os:fs`, ramfs and tarfs from `assets/`) and the shell, which finish step 4.

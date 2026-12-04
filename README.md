@@ -34,7 +34,7 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 - **BrowserExtension:** in progress...phase 7
 - **TUI/CLI:** in progress...phase 4.5
 - **Packages:** JavaScript/TypeScript (npm, GitHub Packages, JSR), Python (PyPI), Rust (crates.io), Go modules, Java (Maven), C#/.NET (NuGet) and PHP (Packagist); outputs include libraries, CLIs, components, configs, assets, templates, plugins, SDKs, types, validators and OpenAPI specs
-- **OS:** in progress...phase 3
+- **OS:** in progress...phase 4 part 2
 
 Pick the stack you like, and the same tatemono runs on it.
 
