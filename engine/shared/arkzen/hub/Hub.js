@@ -54,6 +54,7 @@ const frontendLabels = {
   'react-inertia': 'React + Inertia',
   astro: 'Astro',
   'tanstack-start': 'TanStack Start',
+  vue: 'Vue + Vite',
   expo: 'Expo',
   'react-native': 'React Native',
   lynx: 'Lynx',

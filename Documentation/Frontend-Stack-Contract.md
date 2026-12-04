@@ -146,6 +146,26 @@ Barrel with `Modal, Drawer, Dialog, Tooltip, Breadcrumb, Table, Form, Field, Pag
 | Router under the adapter | Vue Router (Nuxt: its router) | stack router (SvelteKit: its router) | Angular Router |
 | Tailwind | same classes as React | same | same |
 
+### 6.6 Vue reference implementation (`engine/frontend/vue`, done 2026-12-04)
+
+The first framework-web stack. Later stacks copy its shape. Where it differs from React it is listed here.
+
+| Piece | File | Notes |
+|---|---|---|
+| Auth store | `stores/authStore.ts` | One `reactive` state object per app. `useAuthStore()` returns it (read `auth.user`, call `auth.login(...)`), `useAuthStore.getState()` returns the same object for non-component code. `useAuthStoreHydrated()` returns a `Ref<boolean>`. `setActiveTatemono` re-reads the token of the new slug. Wire rules of 6.1 unchanged. |
+| Router adapter | `adapters/router.ts`, `adapters/Link.ts` | `useArkzenPathname()` returns a `ComputedRef<string>`. `Link` wraps `RouterLink` and accepts `href` or `to`. |
+| Cache | `lib/cache.ts` | Plain `Map` with TTL, in-flight dedup, `invalidatePrefix`, and `subscribe`: a mounted `useQuery` refetches when its key is invalidated. |
+| Data hooks | `hooks/*.ts` | Composables. Results are refs. `useQuery(url)` accepts a string, ref or getter; `enabled` and `params` too. The `retry = 3,` and `refetchOnFocus = true,` lines in `useQuery` and the `const REVERB_HOST` and `if (wsRef.current?.readyState === WebSocket.OPEN) return` lines in `useWebSocket` stay literal: `export.js` patches them for `--backend=none`. |
+| `web:config` | `lib/config.ts` | The page wrapper calls `setArkzenConfig(<web:config>)`; components read `useArkzenConfig()` (Modal, Dialog, Toast, Table, Breadcrumb). The `layout.<name>` container is applied by the wrapper. |
+| Toast | `lib/toast.ts`, `components/vue/ToastProvider.vue` | Module state. `App.vue` mounts one `ToastProvider`; if several mount, the last one renders. `useToast()` returns `{ toast }`. |
+| Components | `components/vue/*.vue`, `components/<Name>.ts` | One SFC each, re-exported by a `.ts` file so `@/arkzen/core/components/<Name>` works. The barrel holds the 6.4 list plus `ToastProvider`, and `motion`, `AnimatePresence` from `motion-v`. Heavy ones are separate files: `Chart` (SVG, no library), `FileUpload` (native drag and drop), `Map` (leaflet), `RichTextEditor` (tiptap, `v-model`), `SortableList` (pointer events). React props map to Vue as: `children` is the default slot, `onX` callbacks are events, render props are scoped slots. |
+| Layouts | `layouts/vue/*.vue` | `AuthLayout`, `GuestLayout`, `BlankLayout`, `BaseLayout`. Guards take `tatemono` and `redirect-to` from the generator. |
+| Page transition | wrapper | `motion.div` with the tatemono's `pageVariants` inside `AnimatePresence` in `App.vue`. |
+| Hub | `src/arkzen/hub.ts` | Mounts the shared `engine/shared/arkzen/hub/Hub.js` through a small React-hooks shim over Vue. Dev only; export removes it. |
+| PWA | `arkzen/core/pwa-builder.ts` | Shared manifest and service worker from `pwa-builder.shared.ts`, plus a Vue `usePWA` composable (`arkzen/core/hooks/usePWA-<tat>.ts`) and an `offline.vue` page. |
+
+Generated output (all from `vue-router.ts`): `src/pages/<tat>/<page>.vue` wrappers, `<Pascal>Page.vue` bodies, `components/`, `styles/`, `NotFoundPage.vue`, `ServerErrorPage.vue`, `error-boundary.vue`; `arkzen/core/layouts/custom/<tat>-<name>.vue`; `src/arkzen/generated/routes.ts` (one route per line, each with `tatemono: '<tat>'`), `<tat>.animations.ts`, `<tat>.scripts.ts`, `<tat>.<name>.script.ts`; `index.html` meta, `robots.txt`, sitemap and assets like React+Vite.
+
 ---
 
 ## 7. Build-time helpers a framework-web router may call
@@ -176,16 +196,20 @@ Read 2026-12-03. Each phase adds its stack to these; Phase 9 closes the desktop 
 
 | File | Entry | Today |
 |---|---|---|
-| `export.js` | `BUILDER_MAP` | 9 entries. A stack missing from it falls back to the Next.js builder silently (`lynx` has no entry today). |
+| `export.js` | `BUILDER_MAP` | 10 entries (`vue` added). A stack missing from it falls back to the Next.js builder silently (`lynx` has no entry today). |
 | `export.js` | `ENGINE_ONLY_FRONTEND` | lists watcher, builder and router files per stack by exact path |
 | `export.js` | `FRONTEND_DIR` | desktop exports use `react-vite` (hard wired) |
 | `export.js` | `isNative` | `native`, `expo`, `react-native`, `lynx` |
-| `export.js` | BACKEND_URL branch | one `if` per stack: `nextjs`, `react-vite` or desktop, `astro`, `tanstack-start` |
-| `export.js` | WebSocket glue | patches `arkzen/core/hooks/useWebSocket.ts` for every non-Next web stack; a missing file is skipped without a message |
-| `export-docker.js` | `DOCKER_STACKS`, `FRONTENDS` (`label`, `port`, `prefix`), `frontendDockerfile` switch, `MANUAL_FRONTEND` | 5 React stacks. Static SPA uses nginx (`react-vite`); SSR stacks run Node (`node:22-bookworm-slim`). An unknown stack is kind `unknown` and Docker is rejected. |
+| `export.js` | BACKEND_URL branch | one `if` per stack: `nextjs`, `react-vite` or desktop, `astro`, `tanstack-start`, `vue`. `react-vite`, desktop and `vue` share `patchEngineViteConfig()` (proxy to `BACKEND_URL`, engine-only Vite plugins removed). |
+| `export.js` | WebSocket glue | patches `arkzen/core/hooks/useWebSocket.ts` for every non-Next web stack; a missing file is skipped without a message. `vue` reads `VITE_REVERB_*` directly and is skipped. |
+| `export.js` | Vue route and file scoping | `vue` keeps only the lines of `routes.ts` with `tatemono: '<tat>'`, only `layouts/custom/<tat>-*.vue` and `hooks/usePWA-<tat>.ts`, adds `.vue` to the URL prefix rewrite, writes a standalone `src/router.ts`, and removes `src/api/arkzen`, `src/arkzen/hub.ts`, `arkzen/sync.ts`. |
+| `export-docker.js` | `DOCKER_STACKS`, `FRONTENDS` (`label`, `port`, `prefix`), `frontendDockerfile` switch, `MANUAL_FRONTEND` | 5 React stacks plus `vue` (nginx static, like `react-vite`). Static SPA uses nginx (`react-vite`); SSR stacks run Node (`node:22-bookworm-slim`). An unknown stack is kind `unknown` and Docker is rejected. |
 | `export-docker.js` | `MOBILE_STACKS`, `DESKTOP_STACKS` | `expo`, `react-native`, `lynx`, `native`; `tauri`, `electron` |
-| `export-openapi.js` | `FALLBACK_FRONTENDS` | Works with any stack that has `node_modules/tsx` and `arkzen/core/parser.ts`. Adding new stacks to the fallback list is optional. |
-| `setup.js` | `FRONTEND_STACKS` (`category`, `dir`), requirement checks | 10 stacks, no Node version check |
+| `export-openapi.js` | `FALLBACK_FRONTENDS` | Works with any stack that has `node_modules/tsx` and `arkzen/core/parser.ts`. `vue` is last in the fallback list. |
+| `setup.js` | `FRONTEND_STACKS` (`category`, `dir`), requirement checks, default `arkzen.json` `stacks` | 11 stacks (`vue` added), no Node version check |
+| `mizumi.js` | `WEB_STACKS`, `WEB_LABELS`, help line | `vue` added (`Vue + Vite`) |
+| `start.js` | `startWebStack` | `vue` runs `npm run dev` in its folder like the other Vite stacks |
+| hub (`engine/shared/arkzen/hub`) | `Hub.js` `frontendLabels`, `filters.js` `FRONTEND_TARGETS.web`, `registry.ts` `WEB_FRAMEWORK_FRONTENDS` | `vue` added. `registry.ts` lists the React web stacks only when a tatemono has plain `web:page` blocks (or web blocks and no framework pages), lists `Vue + Vite` when it has `web:page:vue` blocks, and reads page names from both. |
 | `shared-sync.ts` | `STACK_SYNC_SETS` | all 19 stack ids (done in Phase 2) |
 
 ---

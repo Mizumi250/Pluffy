@@ -126,6 +126,7 @@ const WEB_STACKS = {
   'react-inertia':  'engine/frontend/react-inertia',
   'astro':          'engine/frontend/astro',
   'tanstack-start': 'engine/frontend/tanstack-start',
+  'vue':            'engine/frontend/vue',
 }
 const APP_STACKS = {
   'expo':         'engine/frontend/expo',
@@ -142,6 +143,7 @@ const WEB_LABELS = {
   'react-inertia':  'React + Inertia (Laravel monolith)',
   'astro':          'Astro',
   'tanstack-start': 'TanStack Start',
+  'vue':            'Vue + Vite',
 }
 const APP_LABELS = {
   'expo':         'Expo (SDK 58, Expo Go)',
@@ -1484,7 +1486,7 @@ function printHelp() {
     console.log(`  ${paint(c.cyan, cmd.padEnd(30))} ${paint(c.gray, desc)}`)
   })
   console.log()
-  console.log(`  ${paint(c.gray, 'Web:')} nextjs, react-vite, react-inertia, astro, tanstack-start`)
+  console.log(`  ${paint(c.gray, 'Web:')} nextjs, react-vite, react-inertia, astro, tanstack-start, vue`)
   console.log(`  ${paint(c.gray, 'App:')} expo, react-native, lynx`)
   console.log(`  ${paint(c.gray, 'Desktop:')} tauri, electron`)
   console.log(`  ${paint(c.gray, 'Backend:')} laravel, express, fastapi, spring-boot, aspnet, go, rust  (laravel-inertia is automatic with react-inertia)`)

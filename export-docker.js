@@ -18,7 +18,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 
-export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia']
+export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia', 'vue']
 export const MOBILE_STACKS = ['expo', 'react-native', 'lynx', 'native']
 export const DESKTOP_STACKS = ['tauri', 'electron']
 
@@ -57,6 +57,7 @@ const FRONTENDS = {
   'tanstack-start': { label: 'TanStack Start',  port: 3001, prefix: 'VITE_' },
   'astro':          { label: 'Astro',           port: 3001, prefix: 'PUBLIC_' },
   'react-inertia':  { label: 'React + Inertia', port: null, prefix: 'VITE_' },
+  'vue':            { label: 'Vue + Vite',      port: 3001, prefix: 'VITE_' },
 }
 
 const q = s => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
@@ -353,6 +354,7 @@ EXPOSE ${f.port}
 CMD ["npx", "vite", "preview", "--config", "vite.docker.config.ts", "--host", "0.0.0.0", "--port", "${f.port}"]
 `
     case 'react-vite':
+    case 'vue':
       return `FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 ${install}${args}RUN npm run build
@@ -601,7 +603,7 @@ export function writeDockerFiles(ctx) {
   if (!n.inertia) {
     w(path.join(ctx.projFront, 'Dockerfile'), frontendDockerfile(ctx))
     w(path.join(ctx.projFront, '.dockerignore'), dockerignore(ctx))
-    if (ctx.stack === 'react-vite') w(path.join(ctx.projFront, 'nginx.conf'), NGINX_SPA(n.frontend.port))
+    if (ctx.stack === 'react-vite' || ctx.stack === 'vue') w(path.join(ctx.projFront, 'nginx.conf'), NGINX_SPA(n.frontend.port))
     if (ctx.stack === 'tanstack-start') w(path.join(ctx.projFront, 'vite.docker.config.ts'), VITE_DOCKER_CONFIG)
     ctx.log.success(`frontend/Dockerfile (${n.frontend.label})`)
   }
@@ -641,6 +643,7 @@ const MANUAL_BACKEND = {
 const MANUAL_FRONTEND = {
   'nextjs': { run: ['cd frontend', 'npm ci', 'npm run build', 'npm start        # listens on port 3001'], need: 'Node.js 22' },
   'react-vite': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22', staticDir: 'frontend/dist' },
+  'vue': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22', staticDir: 'frontend/dist' },
   'tanstack-start': { run: ['cd frontend', 'npm ci', 'npm run build', 'npm start        # listens on port 3001'], need: 'Node.js 22' },
   'astro': { run: ['cd frontend', 'npm ci', 'npm run build', 'HOST=0.0.0.0 PORT=3001 node dist/server/entry.mjs'], need: 'Node.js 22' },
 }

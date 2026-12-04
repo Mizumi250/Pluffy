@@ -26,6 +26,9 @@ type HubRegistry = {
 }
 
 const WEB_FRONTENDS = ['Next.js', 'React + Vite', 'React + Inertia', 'Astro', 'TanStack Start']
+// Non-React web stacks, keyed by the framework token in their blocks (web:page:vue:<name>)
+const WEB_FRAMEWORK_FRONTENDS: Record<string, string> = { vue: 'Vue + Vite' }
+const WEB_FRAMEWORK_TOKENS = Object.keys(WEB_FRAMEWORK_FRONTENDS).join('|')
 const APP_FRONTENDS = ['Expo', 'React Native']
 const DESKTOP_FRONTENDS = ['Tauri', 'Electron']
 const BACKEND_LABELS: Record<string, string> = {
@@ -70,7 +73,7 @@ function parseMeta(source: string): { name: string; version: string; auth: boole
 
 function pageNames(source: string): string[] {
   const names = new Set<string>()
-  const pattern = /\/\* @arkzen:(?:web|native):page:(?!layout:)([a-zA-Z0-9_-]+)/g
+  const pattern = new RegExp(`/\\* @arkzen:(?:web:page:(?:(?:${WEB_FRAMEWORK_TOKENS}):)?|native:page:)(?!layout:)([a-zA-Z0-9_-]+)`, 'g')
   for (const match of source.matchAll(pattern)) {
     if (match[1] !== 'end' && match[1] !== 'layout') names.add(match[1])
   }
@@ -159,12 +162,21 @@ export function enrichHubRegistry(registry: HubRegistry, repoRoot: string): HubR
 
       const source = fs.readFileSync(sourcePath, 'utf8')
       const backend = moduleBackends(source, activeBackend)
-      const hasWeb = /@arkzen:(?:web:|meta:web\b)/.test(source)
+      const hasAnyWeb = /@arkzen:(?:web:|meta:web\b)/.test(source)
+      // Framework pages (web:page:vue:<name>) run only on that framework's stack. The React
+      // web stacks apply when the tatemono has plain web:page blocks, or web blocks and no
+      // framework pages at all (as before).
+      const webFrameworks = Object.keys(WEB_FRAMEWORK_FRONTENDS)
+        .filter(fw => new RegExp(`/\\* @arkzen:web:page:${fw}:[a-zA-Z0-9_-]+`).test(source))
+      const hasWeb = hasAnyWeb && (
+        /\/\* @arkzen:web:page:(?!layout:)[a-zA-Z0-9_-]+(?:\s|\*\/)/.test(source) || webFrameworks.length === 0
+      )
       const hasApp = /\/\* @arkzen:native:page:(?!lynx:)[a-zA-Z0-9_-]+/.test(source)
       const hasLynx = /\/\* @arkzen:native:page:lynx:[a-zA-Z0-9_-]+/.test(source)
       const hasDesktop = hasWeb || /@arkzen:desktop:|desktopConfig|@arkzen:meta:desktop/.test(source)
       const frontend = [
         ...(hasWeb ? WEB_FRONTENDS : []),
+        ...webFrameworks.map(fw => WEB_FRAMEWORK_FRONTENDS[fw]),
         ...(hasApp ? APP_FRONTENDS : []),
         ...(hasLynx ? ['Lynx'] : []),
         ...(hasDesktop ? DESKTOP_FRONTENDS : []),

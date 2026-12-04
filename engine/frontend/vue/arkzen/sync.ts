@@ -1,0 +1,9 @@
+// ============================================================
+// ARKZEN VUE — SYNC ENTRY
+// Runs shared-sync locally. The "vue" folder name selects the
+// framework-web profile: engine-core plus the framework-neutral
+// web-core helpers. No React file is copied.
+// ============================================================
+import { syncSharedCoreToCurrentStack } from './core/shared-sync'
+
+syncSharedCoreToCurrentStack('Arkzen Vue')

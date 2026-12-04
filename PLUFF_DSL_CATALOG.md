@@ -121,6 +121,21 @@ Native pages and layouts may carry a Shape B header (`targets:` to limit a block
 frame targets, `parent:` for layouts). Web page layout is set the same way as React, with the inline
 `@arkzen:web:page:layout:+auth:app` line.
 
+### Vue (`vue` token, `vue` stack)
+
+| Block | Body | Generated as |
+|---|---|---|
+| `web:page:vue:name` | Vue SFC (`<script setup lang="ts">`, `<template>`, optional `<style>`) plus the inline `web:page:layout:` line | `src/pages/<tat>/<Pascal>Page.vue` and a route wrapper `<page>.vue`. Route `/<tat>/<page>`, `index` is the root; without an `index` page the root redirects like React (first guest page when `meta` has `auth: true`, otherwise the first auth page, otherwise the first page). |
+| `web:layout:vue:name` | SFC that renders `<slot />`. Optional Shape B header `parent: <layout>` | `arkzen/core/layouts/custom/<tat>-<name>.vue`, nested outermost parent first |
+| `web:components:vue:id` | Optional TypeScript preamble, then one `@@file X.vue` section per component | `src/pages/<tat>/components/X.vue`; the preamble is split into `constants.ts`, `hooks.ts`, `utils.ts`, `types.ts` |
+| `web:style:vue` / `web:style:vue:Name` | CSS | `styles/global.css` (imported by every page) and `styles/Name.module.css` (`styles` in `Name.vue`) |
+| `web:animation:vue` | TypeScript. Optional `pageVariants` (motion-v variants) and `<camelTat>Animations(pageRef)` | `src/arkzen/generated/<tat>.animations.ts`; the wrapper animates each page with `pageVariants` and calls the function with `{ current: pageEl }` on mount (a returned function runs on unmount) |
+| `web:script:vue` / `web:script:vue:name` | TypeScript | `src/arkzen/generated/<tat>.scripts.ts` / `<tat>.<name>.script.ts`; import as `./<tat>.scripts` or `./<tat>.<name>.script` |
+| `web:error:404:vue` | SFC | `NotFoundPage.vue`, route `/<tat>/:pathMatch(.*)*` |
+| `web:error:500:vue` | SFC; declare `defineProps<{ reset?: () => void }>()` or emit `reset` | `ServerErrorPage.vue`, shown by the error boundary around every page |
+
+Shared blocks used unchanged: `meta`, `meta:web` (title, icons, PWA, sitemap), `web:config` (applied to Modal, Dialog, Toast, Table, Breadcrumb and `layout.<name>` containers), `assets`, and every backend block. Guard layouts get the tatemono name and redirect from the generator: `+auth` sends a signed-out user to `/<tat>/login`, `+guest` sends a signed-in user to `/<tat>/dashboard`. The `vue` stack does not read unprefixed React `web:*` blocks, and React stacks do not read `vue` blocks. A tatemono with only `vue` pages shows as "Vue + Vite" in the hub.
+
 New frames (opt-in, same rules as the frames above):
 
 | DSL marker | Purpose |

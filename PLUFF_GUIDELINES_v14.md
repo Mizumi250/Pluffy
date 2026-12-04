@@ -2693,6 +2693,31 @@
 
   The Next.js generator can resolve ordinary imports such as `next/navigation`, but does not rewrite their routing behavior. TanStack Start additionally normalizes common Next.js page patterns (`useRouter()`, `usePathname()`, `<Link href>` and `process.env.NEXT_PUBLIC_*`) into its own router adapter and Vite environment form; this is a targeted compatibility conversion, not support for every Next.js API. Native Expo uses `useRouter()` from `expo-router`; bare React Native uses React Navigation.
 
+  **Vue stack (`vue`, blocks with the `vue` token).** Same import paths and names as React. Data hooks return Vue refs (`data.value` in script, `data` in the template), and the auth store is a reactive object:
+
+  ```ts
+  import { ref, computed, watch, onMounted } from 'vue'
+  import { useAuthStore, arkzenFetch, arkzenGet } from '@/arkzen/core/stores/authStore'
+  import { useArkzenRouter, useArkzenPathname } from '@/arkzen/core/adapters/router'   // pathname is a ComputedRef<string>
+  import { Link } from '@/arkzen/core/adapters/Link'                                    // RouterLink that accepts href or to
+  import { Modal, Drawer, Dialog, Tooltip, Breadcrumb, Table, Form, Field,
+    Pagination, Loading, PageTransition, Badge, Avatar, EmptyState,
+    Toast, ToastProvider, useToast, motion, AnimatePresence } from '@/arkzen/core/components'   // motion from motion-v
+  import { Chart } from '@/arkzen/core/components/Chart'                    // also FileUpload, Map, RichTextEditor, SortableList
+  import { useArkzenConfig } from '@/arkzen/core/lib/config'               // the tatemono's web:config
+  ```
+
+  Installed in the `vue` stack: `vue`, `vue-router`, `motion-v`, `lucide-vue-next`, `gsap`, `leaflet`, `@tiptap/vue-3` with `@tiptap/starter-kit`, Tailwind. React packages are not available there.
+
+  Imports the Vue generator adds by itself (write them anyway if you prefer, a declared name is never imported twice):
+  - every component file of the tatemono's `web:components:vue:*` blocks, and every name exported from a components preamble (constants, composables, utils, types);
+  - the built in components, when the template uses them as a tag (`<Modal>`, `<Table>`, `<Chart>`, `<Link>`, ...). `Link` comes from the adapter, the heavy ones from their own files;
+  - `styles`, when a `web:style:vue:Name` block exists whose `Name` matches the component file (`NoteCard.vue` gets `styles` from `NoteCard.module.css`).
+
+  Vue equivalents of the React component API: `children` is the default slot; `onClose`/`onConfirm`/`onCancel`/`onSort`/`onSubmit` props are events (`@close`, `@confirm`, `@cancel`, `@sort`, `@submit`); render props are scoped slots (`Modal` `#header`/`#footer` receive `onClose`, `Table` `#cell-<key>` receives `value` and `row`, `#row`, `#empty`, `#toolbar`); `RichTextEditor` uses `v-model`. `useToast()` returns `{ toast }` with `toast.success/error/warning/info(message)`; the app renders the toasts, no provider is needed in a page.
+
+  **Vue routing:** `useArkzenRouter()` wraps Vue Router (`push`, `replace`). Write tatemono paths in full (`/vue-notes/dashboard`): the export rewrites them like React paths.
+
   * * *
 
 ## SECTION 26B - FRONTEND DATA FETCHING
@@ -2713,6 +2738,21 @@
   ```
 
   `arkzenGet<T>(url)` is also exported and returns parsed JSON directly. Always wrap calls in `try/catch` and guard the result (`d?.data ?? []`).
+
+  **Vue (`vue` stack).** `arkzenFetch` and `arkzenGet` are the same. `useQuery`, `useMutation`, `useWebSocket` and `useCRDT` take the same options as React; their results are refs, and `useQuery` accepts a getter or ref for the URL so it refetches when the URL changes:
+
+  ```ts
+  const page = ref(1)
+  const { data, isLoading, refetch } = useQuery<Paginated<Note>>(() => `/api/vue-notes/notes?page=${page.value}`)
+  const { mutate, isLoading: saving } = useMutation<Note, NoteInput>({
+    method: 'POST',
+    invalidates: ['/api/vue-notes/notes'],          // every mounted query on that prefix refetches
+    onSuccess: () => toast.success('Saved'),
+  })
+  await mutate('/api/vue-notes/notes', { title, body, pinned })
+  ```
+
+  `useWebSocket` reads `VITE_REVERB_HOST`, `_PORT`, `_SCHEME` and `_APP_KEY` and disconnects when the component unmounts. `useCRDT` returns a readonly reactive `state`, `update`, `merge`, `mergeMany` and a `clock` ref.
 
   * * *
 

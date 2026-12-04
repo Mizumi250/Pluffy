@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "preserve",
+    "types": ["node", "vite/client"],
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "allowJs": true,
+    "noEmit": true,
+    "paths": {
+      "@/arkzen/generated/*": ["./src/arkzen/generated/*"],
+      "@/arkzen/*": ["./arkzen/*"],
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue", "arkzen/core/adapters/**/*", "arkzen/core/stores/**/*", "arkzen/core/hooks/**/*", "arkzen/core/lib/**/*", "arkzen/core/components/**/*", "arkzen/core/layouts/**/*", "env.d.ts"],
+  "exclude": ["node_modules", "dist"]
+}

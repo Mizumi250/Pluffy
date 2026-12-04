@@ -259,9 +259,9 @@ That is 10 new markers per framework for 3 frameworks. The inline layout line is
 |---|---|---|---|
 | Page body | single file component: `<script setup lang="ts">`, `<template>`, optional `<style>` | Svelte 5 component: `<script lang="ts">`, markup, optional `<style>` | standalone component class `<Name>Page` with inline template |
 | Page name the engine finds | file written as `<Name>Page.vue` | `<Name>Page.svelte` | exported class `<Name>Page` |
-| Layout | exports `<Pascal>Layout`, renders `<slot />` | `<Pascal>Layout`, renders children snippet | `<Pascal>Layout` with `<ng-content />` |
+| Layout | SFC that renders `<slot />` (written as `layouts/custom/<tat>-<name>.vue`) | `<Pascal>Layout`, renders children snippet | `<Pascal>Layout` with `<ng-content />` |
 | Error 404 | `NotFoundPage` | `NotFoundPage` | `NotFoundPage` |
-| Error 500 | `ServerErrorPage`, emits or receives `reset` | `ServerErrorPage` with a `reset` prop | `ServerErrorPage` with a `reset` input |
+| Error 500 | `ServerErrorPage`, `reset` prop or `reset` event | `ServerErrorPage` with a `reset` prop | `ServerErrorPage` with a `reset` input |
 | Helpers | TypeScript, no template | TypeScript (runes allowed in `.svelte.ts`) | TypeScript |
 
 **Components block with several files.** React components are TypeScript exports that the engine sorts into files. Vue, Svelte and Angular components are one file each, so a `components` block may contain several files separated by a line that is exactly `@@file <FileName>` (for example `@@file Card.vue`). The engine removes that line. Everything before the first `@@file` line is TypeScript and follows the existing export rules: `useXxx` to composables, ALL_CAPS to constants, camelCase to utils, `type` and `interface` to types. `@@file` does not start with `@arkzen:`, so the existing parser never reads it. The validator rejects a duplicate file name.
@@ -548,7 +548,7 @@ Done when: a tatemono holding `web:*:vue|svelte|angular` and `native:*:dart|kt|s
 Check the unread items: `lib/cache.ts`, `lib/dsl-style-emitter.ts`, `export-docker.js`, `export-openapi.js`, `setup.js` Node requirement. Write the section 6 contract as a short spec. Split `shared-sync.ts` into per-stack sets.
 Done when: each unchecked item is read and its result is recorded in the progress log, and a non-React stack folder can be synced without React files.
 
-### Phase 3: `vue`
+### Phase 3: `vue` (done 2026-12-04, Laravel run UNVERIFIED)
 Vite stack, section 6 core, router adapter, auth store, hooks, built in components, `BACKEND_URL`, `.env.production`, export.
 Done when: `vue-notes` runs against the Laravel and Express backends, exports with `.env.production`, and the build uses `BACKEND_URL`.
 
@@ -599,7 +599,11 @@ Add the Java, Kotlin and Swift layer to the OS plan using the `kt` and `swift` t
 
 ## 13. Risks and unverified items
 
-- Nothing in this plan has been built or run. Framework versions are registry metadata from 2026-11-25.
+- Only Phase 3 (`vue`) has been built and run. Other framework versions are registry metadata from 2026-11-25.
+- `vue-notes` against Laravel is UNVERIFIED: the sandbox has PHP 8.3.6 (the lock needs 8.4.1 or newer) and Packagist is blocked. Express was verified.
+- `export.js` does not pass `--backend` to the engine build it triggers, so exporting with a backend other than `arkzen.json` `activeBackend` parses the wrong backend variant unless `PLUFF_BACKEND` is set (found 2026-12-04, pre-existing, same for React stacks, not fixed).
+- The React web stacks' sitemap lists every module's pages, Vue-only tatemonos included (pre-existing behavior of the shared sitemap).
+- `node mizumi.js new` has no Vue template yet (Phase 12).
 - Kotlin, Compose, Gradle, Flutter, Dart, Swift and Xcode versions and APIs were not checked. No JDK, Gradle, Android SDK, Flutter or Xcode is available in the sandbox.
 - About 60 new markers plus six frames is a large parser change. It must be one pass with `ext`, `pkg`, `term` and `os`.
 - Reserved page names can clash with a React page named like a token. The same risk for `lynx` pages is unchecked.
@@ -637,7 +641,7 @@ NOT checked: native toolchain versions, Inertia Vue adapter details, Astro islan
 
 Paste into the new Claude session along with the repo URL:
 
-> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md` (sections 5, 6, 7.3, 7.6, phase 3 and the progress log) and `Documentation/Frontend-Stack-Contract.md` in full. Then read the CURRENT `engine/frontend/react-vite/` stack (`package.json`, `vite.config.ts`, `arkzen.ts`, `arkzen/sync.ts`, `arkzen/core/*-watcher.ts`, `*-builder.ts`, `*-router.ts`, `adapters/`), `engine/shared/arkzen/web-core/stores/authStore.ts`, `hooks/*`, `lib/cache.ts`, `components/*`, `engine/shared/arkzen/engine-core/shared-sync.ts` and the `react-vite` parts of `export.js`. Phases 1 and 2 are done. Do Phase 3 only: build the `vue` stack in `engine/frontend/vue/` to the contract (Vite, router adapter, auth store, data hooks, built in components, `BACKEND_URL`, `.env.production`, export entries), plus a `vue-notes` tatemono. Existing stacks must generate exactly as before. Show complete files, not diffs.
+> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md` (sections 5, 6, 7.3, 7.6, phase 4 and the progress log) and `Documentation/Frontend-Stack-Contract.md` in full (section 6.6 is the Vue reference implementation). Then read `engine/frontend/vue/` (`arkzen/core/vue-router.ts`, `vue-builder.ts`, `stores/`, `hooks/`, `components/`, `layouts/`), `engine/frontend/react-inertia/`, `engine/backend/laravel-inertia/` and the `vue` and `react-inertia` parts of `export.js`. Phases 1 to 3 are done. Do Phase 4 only: `vue-inertia` on `laravel-inertia`, reusing the Vue runtime, plus a `vue-inertia-notes` tatemono. Existing stacks must generate exactly as before. Show complete files, not diffs.
 
 Constraints Mizumi has stated for this work: direct and decisive answers instead of option lists, complete file outputs instead of snippets or diffs, no unsolicited feature suggestions, read the actual source files before suggesting fixes, no em dashes. Java stays backend only until the OS plan says otherwise.
 
@@ -645,7 +649,7 @@ Constraints Mizumi has stated for this work: direct and decisive answers instead
 
 ## 16. Progress log
 
-Phases 0, 1 and 2 done. Phase 3 (`vue`) is next.
+Phases 0 to 3 done. Phase 4 (`vue-inertia`) is next.
 
 - 2026-12-02: plan rewritten with the final stack list, phases and the full DSL plan. Placeholder folders for 11 stacks exist in `engine/frontend/` (local commit, unpushed).
 - 2026-12-03: Phase 1 done (DSL registration). Parser, validator, the 8 existing stack types files, all stack core copies, `scaffold.js` and the VS Code extension know the `vue|svelte|angular` and `dart|kt|swift` block families and the six new frames. New-family blocks are scanned first and masked out of the React parsers, so existing tatemonos are unaffected. Verified: parser output identical on all 90 tatemonos in 5 stacks (450/450), validator identical (270/270), scaffold lint identical (90/90), every new catalog block and frame lints with zero errors, no new TypeScript errors in any stack. NOT verified: the VS Code extension inside a live VS Code (syntax checked, grammar regexes tested, snippets not run in the editor).
@@ -660,3 +664,11 @@ Phases 0, 1 and 2 done. Phase 3 (`vue`) is next.
   - `export-docker.js`: `DOCKER_STACKS` and `FRONTENDS` cover the 5 React web stacks only; `frontendDockerfile` has a case per stack (nginx for `react-vite`, `node:22-bookworm-slim` for SSR); unknown stacks are rejected for Docker.
   - `export-openapi.js`: needs a frontend folder with `node_modules/tsx` and `arkzen/core/parser.ts`; any stack qualifies, the fallback list is a preference order only.
   - `setup.js`: `FRONTEND_STACKS` lists 10 stacks; only checks that `node` exists, no version check.
+
+- 2026-12-04: Phase 3 done (`vue`), Laravel run UNVERIFIED.
+  - New stack `engine/frontend/vue/` (Vue 3.5, Vue Router, Vite 8, `vue-tsc`, `motion-v`, `lucide-vue-next`, `gsap`, `leaflet`, `@tiptap/vue-3`, Tailwind). Engine side: `vue-builder.ts`, `vue-watcher.ts`, `vue-router.ts` (generator), `registry.ts`, `pwa-builder.ts`. Runtime: auth store, router adapter and `Link`, cache, the four data hooks, `web:config` store, toast, all 15 barrel components plus the 5 heavy ones as SFCs, the 4 guard and base layouts, page transition with `motion-v`, error boundary, 404 and 500 pages, PWA, sitemap, robots, assets, `index.html` meta. Details in contract section 6.6.
+  - New conventions (documented in the catalog, guideline 26 and 26B, contract 6.6): built in components and local component files are auto-imported when used as a template tag; `styles` is auto-imported for a component whose name matches a `web:style:vue:Name` block; React `children` and render props map to slots, callbacks to events; data hook results are refs and `useQuery` accepts a getter.
+  - Wiring: `export.js` (`BUILDER_MAP`, `ENGINE_ONLY_FRONTEND`, route and file scoping, `.vue` in the URL prefix rewrite, standalone router, hub removed, `patchEngineViteConfig()` shared with `react-vite`), `export-docker.js` (nginx static), `export-openapi.js` (fallback list), `setup.js`, `mizumi.js`, `start.js` (comment), hub (`Hub.js`, `filters.js`, `registry.ts`: Vue-only tatemonos show as "Vue + Vite" with their page names).
+  - New fixture `tatemonos/vue-notes` (auth, paginated notes API, nested custom layouts, components with preamble, global and named styles, animation, global and named scripts, every heavy component, `useCRDT`, 404 and 500).
+  - Verified: `vue-tsc --noEmit` clean and `vite build` passes on the engine stack and on the exported project; `vue-notes` built by the engine against the Express backend and passed a Playwright run with zero console errors (root redirect, login, notes fetched from Express, create, update, delete with refetch, Dialog, toasts, Table, Chart SVG, leaflet Map, tiptap editor, Drawer, `useCRDT`, tatemono 404, hub lists `vue-notes`, auth guard redirect). Export with `--backend=express --docker --openapi`: the exported frontend built, `vite preview` proxied `/api` to the exported Express backend through `BACKEND_URL`, and the same Playwright run passed on the exported app. `--backend=none` export: hook patches applied and the build passes. Regression: a `react-vite` export of `crud-test` from the old and new `export.js` is byte identical apart from timestamps; regenerating every React+Vite tatemono with the current engine changed nothing beyond timestamps, line endings and output that was already stale against its tatemono sources; hub registry output identical for all 93 tatemonos except `vue-notes`.
+  - UNVERIFIED: `vue-notes` on Laravel (PHP 8.3.6 in the sandbox, lock needs 8.4.1 or newer, Packagist blocked); the 500 error boundary at runtime (compiled, not triggered); realtime `useWebSocket` against a running Reverb-compatible server (compiled, connection loop not exercised); the Docker image build (no Docker in the sandbox); PWA on a tatemono with `pwa` enabled (generator ported, `vue-notes` has PWA off).

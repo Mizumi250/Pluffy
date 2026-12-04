@@ -1,0 +1,42 @@
+{
+  "name": "arkzen-vue-engine",
+  "version": "1.0.0",
+  "description": "Pluff — Vue 3 + Vite stack. Reads @arkzen:web:*:vue blocks, Vite-powered SPA.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:shared": "tsx arkzen/sync.ts",
+    "arkzen": "tsx watch arkzen.ts",
+    "dev": "npm run sync:shared && concurrently \"npm run arkzen\" \"vite --port 3000 --host 0.0.0.0\"",
+    "build": "npm run sync:shared && vue-tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@tiptap/extension-placeholder": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "@tiptap/vue-3": "^3.35.1",
+    "@vueuse/core": "^14.0.0",
+    "chokidar": "^5.0.0",
+    "gsap": "^3.15.0",
+    "js-yaml": "^5.4.3",
+    "leaflet": "^1.9.4",
+    "lucide-vue-next": "^1.0.0",
+    "motion-v": "^2.13.0",
+    "vue": "^3.5.47",
+    "vue-router": "^5.6.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/js-yaml": "^4.0.9",
+    "@types/leaflet": "^1.9.22",
+    "@types/node": "^26.6.4",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "concurrently": "^10.0.6",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.4",
+    "vue-tsc": "^3.3.14"
+  }
+}

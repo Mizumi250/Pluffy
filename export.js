@@ -405,6 +405,17 @@ function ownerOfGenerated(name) {
   }
   return owner
 }
+// "<tatemono>-<suffix>" names (Vue custom layouts). Longest tatemono name wins, so
+// "notes-app" with tatemonos "notes" and "notes-app" belongs to "notes-app".
+function ownerOfPrefixed(name) {
+  let owner = null
+  for (const t of ALL_TATEMONO_NAMES) {
+    if (name === t || name.startsWith(`${t}-`)) {
+      if (!owner || t.length > owner.length) owner = t
+    }
+  }
+  return owner
+}
 // <tatemono>.animations.ts / .scripts.ts / .<x>.script.ts — always per-tatemono
 const PER_TATEMONO_GENERATED = /\.(animations|scripts|script)\.(ts|tsx|js)$/
 const belongsToOtherTatemono = (name) => {
@@ -593,6 +604,7 @@ const BUILDER_MAP = {
   'react-inertia': { file: './arkzen/core/inertia-builder',fn: 'buildInertiaTatemono' },
   'astro':         { file: './arkzen/core/astro-builder',  fn: 'buildAstroTatemono'   },
   'tanstack-start':{ file: './arkzen/core/tanstack-builder',fn:'buildTanstackTatemono'},
+  'vue':           { file: './arkzen/core/vue-builder',    fn: 'buildVueTatemono'     },
   'expo':          { file: './arkzen/core/expo-builder',   fn: 'buildExpoTatemono'    },
   'react-native':  { file: './arkzen/core/native-builder', fn: 'buildNativeTatemono'  },
 }
@@ -761,6 +773,10 @@ const ENGINE_ONLY_FRONTEND = new Set([
   // tanstack-start
   'arkzen/core/tanstack-builder.ts',
   'arkzen/core/tanstack-watcher.ts',
+  // vue
+  'arkzen/core/vue-builder.ts',
+  'arkzen/core/vue-watcher.ts',
+  'arkzen/core/vue-router.ts',
   // shared engine-only
   'arkzen/core/backend-bridge.ts',
   'arkzen/core/parser.ts',
@@ -821,6 +837,15 @@ if (isInertia) {
         if (rel === 'src/routeTree.gen.ts')                  return false
         if (rel === 'src/arkzen/generated/routeTree.ts')     return false
       }
+      // Vue: custom layouts (<tat>-<layout>.vue) and PWA composables (usePWA-<tat>.ts) are
+      // written per tatemono into arkzen/core. Keep only this tatemono's.
+      if (activeStack === 'vue') {
+        if (rel.startsWith('arkzen/core/layouts/custom/') && rel.endsWith('.vue')) {
+          return ownerOfPrefixed(path.basename(rel, '.vue')) === tatName
+        }
+        const pwaHook = rel.match(/^arkzen\/core\/hooks\/usePWA-(.+)\.ts$/)
+        if (pwaHook) return pwaHook[1] === tatName
+      }
       // src/arkzen/generated/ (Astro / TanStack / Vite): drop other tatemonos' animations,
       // scripts, islands, components and styles, plus the Astro hub island.
       if (rel.startsWith('src/arkzen/generated/')) {
@@ -840,6 +865,19 @@ if (isInertia) {
 
   // The engine arkzen.json registers every tatemono — keep only this one
   scopeArkzenJson(path.join(PROJ_FRONT, 'arkzen.json'))
+
+  // Vue: the route registry has one route per line, each carrying tatemono: '<tat>'.
+  // Keep this tatemono's lines; the URL prefix rewrite (step 10) turns '/<tat>/x' into '/x'
+  // and '@/pages/<tat>/x.vue' into '@/pages/x.vue'.
+  if (activeStack === 'vue') {
+    const vueRoutesTs = path.join(PROJ_FRONT, 'src', 'arkzen', 'generated', 'routes.ts')
+    if (fs.existsSync(vueRoutesTs)) {
+      const kept = fs.readFileSync(vueRoutesTs, 'utf-8').split('\n')
+        .filter(line => !/^\s*\{ path: '/.test(line) || line.includes(`tatemono: '${tatName}'`))
+      fs.writeFileSync(vueRoutesTs, kept.join('\n'))
+      success(`vue routes.ts scoped to ${tatName}`)
+    }
+  }
 
   // Astro: the route registry lists every tatemono's routes — keep only this tatemono's lines
   if (activeStack === 'astro') {
@@ -933,7 +971,7 @@ if (isInertia) {
   const projRoutesTs = path.join(PROJ_FRONT, 'src', 'arkzen', 'generated', 'routes.ts')
   // Astro's routes.ts has a different format ({ name, path, layout }, no // ROUTE: markers) and is
   // scoped above — regenerating it here produced an empty React-Router style file.
-  if (fs.existsSync(projRoutesTs) && activeStack !== 'astro') {
+  if (fs.existsSync(projRoutesTs) && activeStack !== 'astro' && activeStack !== 'vue') {
     const routeSrc   = fs.readFileSync(projRoutesTs, 'utf-8')
 
     // Extract only ROUTE lines for this tatemono
@@ -1607,6 +1645,30 @@ function backendEnvPatch(src) {
   return helper + src.replace(re, 'target: BACKEND_URL')
 }
 
+// react-vite / desktop / vue: proxy port 8000 → 8001 (then BACKEND_URL), engine-only plugins removed.
+function patchEngineViteConfig() {
+  const vcPath = path.join(PROJ_FRONT, 'vite.config.ts')
+  if (fs.existsSync(vcPath)) {
+    // Normalize CRLF first. On Windows the engine file has CRLF line endings, and the ^}\n
+    // patterns below silently fail on them, leaving arkzenApiPlugin (and its import of
+    // src/api/arkzen/registry) in the exported config.
+    let vc = fs.readFileSync(vcPath, 'utf-8').replace(/\r\n/g, '\n')
+    // Patch proxy port
+    vc = vc.replace(/target:\s*['"]http:\/\/127\.0\.0\.1:8000['"]/, `target: 'http://127.0.0.1:8001'`)
+    // Remove arkzenReadyPlugin and arkzenApiPlugin function definitions + usages
+    vc = vc.replace(/\/\/ PROCESS_START_TS[\s\S]*?(?=\nexport default)/m, '')
+    vc = vc.replace(/const PROCESS_START_TS[^\n]*\n/, '')
+    vc = vc.replace(/const READY_FLAG[^\n]*\n/, '')
+    vc = vc.replace(/function isFreshReadyFlag[\s\S]*?^}\n/m, '')
+    vc = vc.replace(/function arkzenReadyPlugin[\s\S]*?^}\n/m, '')
+    vc = vc.replace(/function arkzenApiPlugin[\s\S]*?^}\n/m, '')
+    vc = vc.replace(/\s*arkzenReadyPlugin\(\),/g, '')
+    vc = vc.replace(/\s*arkzenApiPlugin\(\),/g, '')
+    fs.writeFileSync(vcPath, backendEnvPatch(vc))
+    success('vite.config.ts patched (proxy → BACKEND_URL, engine plugins removed)')
+  }
+}
+
 // ── Stack-specific glue
 if (activeStack === 'nextjs') {
 
@@ -1698,26 +1760,7 @@ export default nextConfig
   //   1. proxy port 8000 → 8001
   //   2. remove arkzenReadyPlugin entirely (engine-only, polls for watcher flag)
   //   3. remove arkzenApiPlugin entirely (engine-only, handles /api/arkzen/* internally)
-  const vcPath = path.join(PROJ_FRONT, 'vite.config.ts')
-  if (fs.existsSync(vcPath)) {
-    // Normalize CRLF first. On Windows the engine file has CRLF line endings, and the ^}\n
-    // patterns below silently fail on them, leaving arkzenApiPlugin (and its import of
-    // src/api/arkzen/registry) in the exported config.
-    let vc = fs.readFileSync(vcPath, 'utf-8').replace(/\r\n/g, '\n')
-    // Patch proxy port
-    vc = vc.replace(/target:\s*['"]http:\/\/127\.0\.0\.1:8000['"]/, `target: 'http://127.0.0.1:8001'`)
-    // Remove arkzenReadyPlugin and arkzenApiPlugin function definitions + usages
-    vc = vc.replace(/\/\/ PROCESS_START_TS[\s\S]*?(?=\nexport default)/m, '')
-    vc = vc.replace(/const PROCESS_START_TS[^\n]*\n/, '')
-    vc = vc.replace(/const READY_FLAG[^\n]*\n/, '')
-    vc = vc.replace(/function isFreshReadyFlag[\s\S]*?^}\n/m, '')
-    vc = vc.replace(/function arkzenReadyPlugin[\s\S]*?^}\n/m, '')
-    vc = vc.replace(/function arkzenApiPlugin[\s\S]*?^}\n/m, '')
-    vc = vc.replace(/\s*arkzenReadyPlugin\(\),/g, '')
-    vc = vc.replace(/\s*arkzenApiPlugin\(\),/g, '')
-    fs.writeFileSync(vcPath, backendEnvPatch(vc))
-    success('vite.config.ts patched (proxy → BACKEND_URL, engine plugins removed)')
-  }
+  patchEngineViteConfig()
 
   // The engine hub is dev-only. src/api/arkzen/registry.ts reads arkzen.json and imports
   // engine/shared/arkzen/hub, and src/App.tsx imports the same shared Hub. Neither folder exists
@@ -1773,6 +1816,70 @@ export default function App() {
 `
   fs.writeFileSync(path.join(PROJ_FRONT, 'src', 'App.tsx'), standaloneApp)
   success('src/App.tsx (standalone router, hub removed)')
+
+  if (hasRealtime) {
+    fs.writeFileSync(path.join(PROJ_FRONT, '.env'), [
+      'VITE_REVERB_HOST=localhost',
+      'VITE_REVERB_PORT=8081',
+      'VITE_REVERB_SCHEME=ws',
+      'VITE_REVERB_APP_KEY=arkzen-key',
+    ].join('\n'))
+    success('.env (Reverb config)')
+  }
+
+} else if (activeStack === 'vue') {
+
+  const pkgPath = path.join(PROJ_FRONT, 'package.json')
+  if (fs.existsSync(pkgPath)) {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))
+    pkg.name    = tatName
+    pkg.scripts = {
+      dev:     'vite --port 3001',
+      build:   'vue-tsc --noEmit && vite build',
+      preview: 'vite preview --port 3001',
+    }
+    fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2))
+    success('package.json (name + scripts updated)')
+  }
+
+  patchEngineViteConfig()
+
+  // The engine hub is dev-only: src/api/arkzen/registry.ts reads arkzen.json and
+  // src/arkzen/hub.ts imports engine/shared/arkzen/hub. Neither exists in an export.
+  const projApiDir = path.join(PROJ_FRONT, 'src', 'api', 'arkzen')
+  if (fs.existsSync(projApiDir)) {
+    fs.rmSync(projApiDir, { recursive: true, force: true })
+    const apiParent = path.join(PROJ_FRONT, 'src', 'api')
+    if (fs.existsSync(apiParent) && fs.readdirSync(apiParent).length === 0) fs.rmdirSync(apiParent)
+    success('src/api/arkzen removed (engine-only registry endpoint)')
+  }
+  for (const engineOnly of [['src', 'arkzen', 'hub.ts'], ['arkzen', 'sync.ts']]) {
+    fs.rmSync(path.join(PROJ_FRONT, ...engineOnly), { force: true })
+  }
+
+  // Standalone router: the tatemono's routes (already hoisted to "/" by step 10, its root
+  // redirect included) plus a catch-all 404. No hub.
+  fs.writeFileSync(path.join(PROJ_FRONT, 'src', 'router.ts'), `// ============================================================
+// ${tatName} — Vue Router (standalone export, no engine hub)
+// ============================================================
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { ARKZEN_ROUTES } from '@/arkzen/generated/routes'
+import NotFoundScreen from './NotFoundScreen.vue'
+
+const routes: RouteRecordRaw[] = [
+  ...ARKZEN_ROUTES.map(r => (r.redirect
+    ? { path: r.path, redirect: r.redirect }
+    : { path: r.path, name: r.name, component: r.component!, meta: { tatemono: r.tatemono, auth: r.auth } }) as RouteRecordRaw),
+  { path: '/:pathMatch(.*)*', component: NotFoundScreen },
+]
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior: () => ({ top: 0 }),
+})
+`)
+  success('src/router.ts (standalone router, hub removed)')
 
   if (hasRealtime) {
     fs.writeFileSync(path.join(PROJ_FRONT, '.env'), [
@@ -1907,7 +2014,8 @@ if (!isInertia && !isNative) {
   const hookDir = path.join(PROJ_FRONT, 'arkzen', 'core', 'hooks')
   const wsHook  = path.join(hookDir, 'useWebSocket.ts')
 
-  if (activeStack !== 'nextjs') {
+  // The Vue hook already reads import.meta.env.VITE_REVERB_*; nothing to rewrite there.
+  if (activeStack !== 'nextjs' && activeStack !== 'vue') {
     const envPrefix = activeStack === 'astro' ? 'PUBLIC' : 'VITE'
     patchExportFile(
       wsHook,
@@ -2086,7 +2194,7 @@ if (!isInertia && !isNative) {
     return results
   }
 
-  const frontendFiles = getAllFiles(PROJ_FRONT, ['.tsx', '.ts', '.js', '.jsx'])
+  const frontendFiles = getAllFiles(PROJ_FRONT, ['.tsx', '.ts', '.js', '.jsx', '.vue'])
   let replacedCount = 0
 
   for (const file of frontendFiles) {

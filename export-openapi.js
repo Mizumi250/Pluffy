@@ -43,7 +43,7 @@ const SWAGGER_UI_VERSION = '5.17.14'
 // ─────────────────────────────────────────────
 
 const STACK_TO_FRONTEND = { tauri: 'react-vite', electron: 'react-vite' }
-const FALLBACK_FRONTENDS = ['nextjs', 'react-vite', 'astro', 'tanstack-start', 'react-inertia', 'expo', 'react-native']
+const FALLBACK_FRONTENDS = ['nextjs', 'react-vite', 'astro', 'tanstack-start', 'react-inertia', 'expo', 'react-native', 'vue']
 
 export function findFrontendDir(engineDir, stack) {
   const preferred = STACK_TO_FRONTEND[stack] ?? stack
