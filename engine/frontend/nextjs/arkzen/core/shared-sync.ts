@@ -61,6 +61,7 @@
 //       shared runtime (vue: engine/shared/arkzen/vue-core) also gets that folder
 //       (stores, hooks, lib, components, layouts). Router adapters stay stack-owned.
 //       Every other stack syncs exactly as in v4.0.
+// v4.2: svelte and sveltekit get engine/shared/arkzen/svelte-core the same way.
 // v4.0: Per-stack sync sets. framework-web and toolkit-native added for the
 //       PLUFFY_FRONTEND_EXTEND_PLAN stacks. Existing stacks unchanged.
 // ============================================================
@@ -165,6 +166,8 @@ export const FRAMEWORK_CORES: Readonly<Record<string, string>> = {
   'vue':         'vue-core',
   'vue-inertia': 'vue-core',
   'nuxt':        'vue-core',
+  'svelte':      'svelte-core',
+  'sveltekit':   'svelte-core',
 }
 
 // Unlisted names get react-web: v3.1 treated every name outside the mobile list as a web stack.
@@ -225,7 +228,7 @@ export function syncSharedCoreToDir(
     }
   }
 
-  // 2b. framework runtime core (vue-core for vue, vue-inertia, nuxt)
+  // 2b. framework runtime core (vue-core for vue, vue-inertia, nuxt; svelte-core for svelte, sveltekit)
   const frameworkCore = FRAMEWORK_CORES[stackName]
   const frameworkCoreDir = frameworkCore ? path.join(sharedDir, frameworkCore) : null
   if (frameworkCoreDir && fs.existsSync(frameworkCoreDir)) {

@@ -140,6 +140,7 @@ const FRONTEND_STACKS = {
   'tanstack-start': { category: 'web',     dir: path.join(FRONTEND_DIR, 'tanstack-start') },
   'vue':            { category: 'web',     dir: path.join(FRONTEND_DIR, 'vue') },
   'vue-inertia':    { category: 'web',     dir: path.join(FRONTEND_DIR, 'vue-inertia') },
+  'svelte':         { category: 'web',     dir: path.join(FRONTEND_DIR, 'svelte') },
   'expo':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'expo') },
   'react-native':   { category: 'app',     dir: path.join(FRONTEND_DIR, 'react-native') },
   'lynx':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'lynx') },
@@ -1246,6 +1247,7 @@ function initRegistry() {
         'tanstack-start': 'engine/frontend/tanstack-start',
         'vue':            'engine/frontend/vue',
         'vue-inertia':    'engine/frontend/vue-inertia',
+        'svelte':         'engine/frontend/svelte',
         'tauri':          'engine/frontend/tauri',
         'electron':       'engine/frontend/electron',
         'expo':           'engine/frontend/expo',
@@ -1278,6 +1280,7 @@ function printDone() {
     engine/frontend/tanstack-start/ ← TanStack Start
     engine/frontend/vue/            ← Vue + Vite
     engine/frontend/vue-inertia/    ← Vue + Inertia builder/watcher (pages → laravel-inertia)
+    engine/frontend/svelte/         ← Svelte + Vite
 
   Desktop:
     engine/frontend/tauri/          ← Tauri desktop shell

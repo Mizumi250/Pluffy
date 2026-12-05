@@ -611,6 +611,7 @@ const BUILDER_MAP = {
   'tanstack-start':{ file: './arkzen/core/tanstack-builder',fn:'buildTanstackTatemono'},
   'vue':           { file: './arkzen/core/vue-builder',    fn: 'buildVueTatemono'     },
   'vue-inertia':   { file: './arkzen/core/vue-inertia-builder', fn: 'buildVueInertiaTatemono' },
+  'svelte':        { file: './arkzen/core/svelte-builder', fn: 'buildSvelteTatemono'  },
   'expo':          { file: './arkzen/core/expo-builder',   fn: 'buildExpoTatemono'    },
   'react-native':  { file: './arkzen/core/native-builder', fn: 'buildNativeTatemono'  },
 }
@@ -823,6 +824,10 @@ const ENGINE_ONLY_FRONTEND = new Set([
   'arkzen/core/vue-inertia-builder.ts',
   'arkzen/core/vue-inertia-watcher.ts',
   'arkzen/core/vue-inertia-router.ts',
+  // svelte
+  'arkzen/core/svelte-builder.ts',
+  'arkzen/core/svelte-watcher.ts',
+  'arkzen/core/svelte-router.ts',
   // shared engine-only
   'arkzen/core/backend-bridge.ts',
   'arkzen/core/parser.ts',
@@ -883,11 +888,12 @@ if (isInertia) {
         if (rel === 'src/routeTree.gen.ts')                  return false
         if (rel === 'src/arkzen/generated/routeTree.ts')     return false
       }
-      // Vue: custom layouts (<tat>-<layout>.vue) and PWA composables (usePWA-<tat>.ts) are
-      // written per tatemono into arkzen/core. Keep only this tatemono's.
-      if (activeStack === 'vue') {
-        if (rel.startsWith('arkzen/core/layouts/custom/') && rel.endsWith('.vue')) {
-          return ownerOfPrefixed(path.basename(rel, '.vue')) === tatName
+      // Vue / Svelte: custom layouts (<tat>-<layout>.vue|.svelte) and PWA hooks (usePWA-<tat>.ts)
+      // are written per tatemono into arkzen/core. Keep only this tatemono's.
+      if (activeStack === 'vue' || activeStack === 'svelte') {
+        const layoutExt = activeStack === 'svelte' ? '.svelte' : '.vue'
+        if (rel.startsWith('arkzen/core/layouts/custom/') && rel.endsWith(layoutExt)) {
+          return ownerOfPrefixed(path.basename(rel, layoutExt)) === tatName
         }
         const pwaHook = rel.match(/^arkzen\/core\/hooks\/usePWA-(.+)\.ts$/)
         if (pwaHook) return pwaHook[1] === tatName
@@ -912,16 +918,16 @@ if (isInertia) {
   // The engine arkzen.json registers every tatemono — keep only this one
   scopeArkzenJson(path.join(PROJ_FRONT, 'arkzen.json'))
 
-  // Vue: the route registry has one route per line, each carrying tatemono: '<tat>'.
+  // Vue / Svelte: the route registry has one route per line, each carrying tatemono: '<tat>'.
   // Keep this tatemono's lines; the URL prefix rewrite (step 10) turns '/<tat>/x' into '/x'
-  // and '@/pages/<tat>/x.vue' into '@/pages/x.vue'.
-  if (activeStack === 'vue') {
+  // and '@/pages/<tat>/x.vue' (or .svelte) into '@/pages/x.vue'.
+  if (activeStack === 'vue' || activeStack === 'svelte') {
     const vueRoutesTs = path.join(PROJ_FRONT, 'src', 'arkzen', 'generated', 'routes.ts')
     if (fs.existsSync(vueRoutesTs)) {
       const kept = fs.readFileSync(vueRoutesTs, 'utf-8').split('\n')
         .filter(line => !/^\s*\{ path: '/.test(line) || line.includes(`tatemono: '${tatName}'`))
       fs.writeFileSync(vueRoutesTs, kept.join('\n'))
-      success(`vue routes.ts scoped to ${tatName}`)
+      success(`${activeStack} routes.ts scoped to ${tatName}`)
     }
   }
 
@@ -1017,7 +1023,7 @@ if (isInertia) {
   const projRoutesTs = path.join(PROJ_FRONT, 'src', 'arkzen', 'generated', 'routes.ts')
   // Astro's routes.ts has a different format ({ name, path, layout }, no // ROUTE: markers) and is
   // scoped above — regenerating it here produced an empty React-Router style file.
-  if (fs.existsSync(projRoutesTs) && activeStack !== 'astro' && activeStack !== 'vue') {
+  if (fs.existsSync(projRoutesTs) && activeStack !== 'astro' && activeStack !== 'vue' && activeStack !== 'svelte') {
     const routeSrc   = fs.readFileSync(projRoutesTs, 'utf-8')
 
     // Extract only ROUTE lines for this tatemono
@@ -1691,7 +1697,7 @@ function backendEnvPatch(src) {
   return helper + src.replace(re, 'target: BACKEND_URL')
 }
 
-// react-vite / desktop / vue: proxy port 8000 → 8001 (then BACKEND_URL), engine-only plugins removed.
+// react-vite / desktop / vue / svelte: proxy port 8000 → 8001 (then BACKEND_URL), engine-only plugins removed.
 function patchEngineViteConfig() {
   const vcPath = path.join(PROJ_FRONT, 'vite.config.ts')
   if (fs.existsSync(vcPath)) {
@@ -1937,6 +1943,124 @@ export const router = createRouter({
     success('.env (Reverb config)')
   }
 
+} else if (activeStack === 'svelte') {
+
+  const pkgPath = path.join(PROJ_FRONT, 'package.json')
+  if (fs.existsSync(pkgPath)) {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))
+    pkg.name    = tatName
+    pkg.scripts = {
+      dev:     'vite --port 3001',
+      check:   'svelte-check --tsconfig ./tsconfig.json',
+      build:   'svelte-check --tsconfig ./tsconfig.json && vite build',
+      preview: 'vite preview --port 3001',
+    }
+    // preact only renders the engine hub, which the export removes
+    if (pkg.dependencies) delete pkg.dependencies.preact
+    fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2))
+    success('package.json (name + scripts updated, hub-only preact removed)')
+    // Keep the lockfile in step, or "npm ci" (Dockerfile, CI) refuses to install
+    const lockPath = path.join(PROJ_FRONT, 'package-lock.json')
+    if (fs.existsSync(lockPath)) {
+      const lock = JSON.parse(fs.readFileSync(lockPath, 'utf-8'))
+      if (lock.name) lock.name = tatName
+      if (lock.packages?.['']) {
+        lock.packages[''].name = tatName
+        if (lock.packages[''].dependencies) delete lock.packages[''].dependencies.preact
+      }
+      if (lock.packages) delete lock.packages['node_modules/preact']
+      fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n')
+    }
+  }
+
+  patchEngineViteConfig()
+
+  // The engine hub is dev-only: src/api/arkzen/registry.ts reads arkzen.json, src/arkzen/hub.ts
+  // imports engine/shared/arkzen/hub and src/arkzen/Hub.svelte mounts it. None exist in an export.
+  const projApiDir = path.join(PROJ_FRONT, 'src', 'api', 'arkzen')
+  if (fs.existsSync(projApiDir)) {
+    fs.rmSync(projApiDir, { recursive: true, force: true })
+    const apiParent = path.join(PROJ_FRONT, 'src', 'api')
+    if (fs.existsSync(apiParent) && fs.readdirSync(apiParent).length === 0) fs.rmdirSync(apiParent)
+    success('src/api/arkzen removed (engine-only registry endpoint)')
+  }
+  for (const engineOnly of [['src', 'arkzen', 'hub.ts'], ['src', 'arkzen', 'Hub.svelte'], ['arkzen', 'sync.ts']]) {
+    fs.rmSync(path.join(PROJ_FRONT, ...engineOnly), { force: true })
+  }
+
+  // Standalone router: the tatemono's routes (already hoisted to "/" by step 10, its root
+  // redirect and '/*' 404 catch-all included) plus a fallback 404. No hub.
+  fs.writeFileSync(path.join(PROJ_FRONT, 'src', 'Router.svelte'), `<!--
+  ${tatName} — Router (standalone export, no engine hub)
+  Matches the current pathname against src/arkzen/generated/routes.ts:
+  exact page paths and redirects first, then '/*' catch-alls, else NotFoundScreen.
+  The old page finishes its exit transition before the new one enters.
+-->
+<script lang="ts">
+  import type { Component } from 'svelte'
+  import { ARKZEN_ROUTES, type ArkzenRoute } from '@/arkzen/generated/routes'
+  import { pathname, navigate, pageExitDuration } from '@/arkzen/core/adapters/router'
+  import NotFoundScreen from './NotFoundScreen.svelte'
+
+  function normalize(p: string): string {
+    return p.length > 1 ? p.replace(/\\/+$/, '') : p
+  }
+
+  function match(path: string): ArkzenRoute | null {
+    const p = normalize(path)
+    const exact = ARKZEN_ROUTES.find(r => !r.path.endsWith('/*') && r.path === p)
+    if (exact) return exact
+    return ARKZEN_ROUTES
+      .filter(r => r.path.endsWith('/*'))
+      .sort((a, b) => b.path.length - a.path.length)
+      .find(r => p.startsWith(r.path.slice(0, -1))) ?? null
+  }
+
+  let shown = $state<{ key: string; component: Component } | null>(null)
+  let token = 0
+
+  async function resolve(path: string): Promise<void> {
+    const id = ++token
+    const route = match(path)
+    if (route?.redirect) {
+      navigate(route.redirect, { replace: true })
+      return
+    }
+    const component = route ? (await route.component!()).default : NotFoundScreen as Component
+    if (id !== token) return
+
+    const key = normalize(path)
+    if (shown && shown.key === key) return
+    if (shown) {
+      const wait = pageExitDuration()
+      shown = null
+      await new Promise(r => setTimeout(r, wait))
+      if (id !== token) return
+    }
+    shown = { key, component }
+  }
+
+  $effect(() => { resolve($pathname) })
+</script>
+
+{#if shown}
+  {#key shown.key}
+    <shown.component />
+  {/key}
+{/if}
+`)
+  success('src/Router.svelte (standalone router, hub removed)')
+
+  if (hasRealtime) {
+    fs.writeFileSync(path.join(PROJ_FRONT, '.env'), [
+      'VITE_REVERB_HOST=localhost',
+      'VITE_REVERB_PORT=8081',
+      'VITE_REVERB_SCHEME=ws',
+      'VITE_REVERB_APP_KEY=arkzen-key',
+    ].join('\n'))
+    success('.env (Reverb config)')
+  }
+
 } else if (activeStack === 'astro') {
 
   const pkgPath = path.join(PROJ_FRONT, 'package.json')
@@ -2058,10 +2182,12 @@ if (hasBackend && !isInertia && !isNative) {
 
 if (!isInertia && !isNative) {
   const hookDir = path.join(PROJ_FRONT, 'arkzen', 'core', 'hooks')
-  const wsHook  = path.join(hookDir, 'useWebSocket.ts')
+  // Svelte hooks that use runes live in .svelte.ts modules (useWebSocket.ts / useQuery.ts re-export them)
+  const runeExt = activeStack === 'svelte' ? '.svelte.ts' : '.ts'
+  const wsHook  = path.join(hookDir, `useWebSocket${runeExt}`)
 
-  // The Vue hook already reads import.meta.env.VITE_REVERB_*; nothing to rewrite there.
-  if (activeStack !== 'nextjs' && activeStack !== 'vue') {
+  // The Vue and Svelte hooks already read import.meta.env.VITE_REVERB_*; nothing to rewrite there.
+  if (activeStack !== 'nextjs' && activeStack !== 'vue' && activeStack !== 'svelte') {
     const envPrefix = activeStack === 'astro' ? 'PUBLIC' : 'VITE'
     patchExportFile(
       wsHook,
@@ -2083,7 +2209,7 @@ if (!isInertia && !isNative) {
       'useWebSocket disabled (--backend=none, no socket / no 3s reconnect loop)'
     )
     patchExportFile(
-      path.join(hookDir, 'useQuery.ts'),
+      path.join(hookDir, `useQuery${runeExt}`),
       [
         [/(retry\s*=\s*)3,/, (_match, lead) => `${lead}0,`],
         [/(refetchOnFocus\s*=\s*)true,/, (_match, lead) => `${lead}false,`],
@@ -2240,7 +2366,7 @@ if (!isInertia && !isNative) {
     return results
   }
 
-  const frontendFiles = getAllFiles(PROJ_FRONT, ['.tsx', '.ts', '.js', '.jsx', '.vue'])
+  const frontendFiles = getAllFiles(PROJ_FRONT, ['.tsx', '.ts', '.js', '.jsx', '.vue', '.svelte'])
   let replacedCount = 0
 
   for (const file of frontendFiles) {

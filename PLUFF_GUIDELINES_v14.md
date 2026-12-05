@@ -2728,6 +2728,29 @@
 
   Installed in `engine/backend/laravel-inertia/package.json` (not the stack folder): `vue`, `@inertiajs/vue3`, `motion-v`, `@lucide/vue`, `@tiptap/vue-3`, `@tiptap/pm`, `@vueuse/core`, plus the shared `gsap`, `leaflet`, `@tiptap/starter-kit` and Tailwind. Vue Router is not available there; use the adapter.
 
+  **Svelte stack (`svelte`, blocks with the `svelte` token).** Svelte 5 with runes. Same import paths and names as React. The auth store is a `$state` object (read `auth.user` in markup); data hooks return Svelte stores, so destructure them and read with `$`:
+
+  ```ts
+  import { useAuthStore, arkzenFetch, arkzenGet } from '@/arkzen/core/stores/authStore'
+  import { useArkzenRouter, useArkzenPathname } from '@/arkzen/core/adapters/router'   // pathname is a store: $pathname
+  import { Link } from '@/arkzen/core/adapters/Link'                                    // <a> that accepts href or to, and replace
+  import { Modal, Drawer, Dialog, Tooltip, Breadcrumb, Table, Form, Field,
+    Pagination, Loading, PageTransition, Badge, Avatar, EmptyState,
+    Toast, ToastProvider, useToast, variantsIn, variantsOut, pose, animate,
+    fade, fly, scale, slide, blur, draw } from '@/arkzen/core/components'   // animate from motion, the rest from svelte/transition
+  import { Chart } from '@/arkzen/core/components/Chart'                    // also FileUpload, Map, RichTextEditor, SortableList
+  import type { TableColumn } from '@/arkzen/core/components/Table'         // also MapMarker (Map), BreadcrumbItem, UploadedFile
+  import { useArkzenConfig } from '@/arkzen/core/lib/config'               // { value }: the tatemono's web:config
+  ```
+
+  Installed in the `svelte` stack: `svelte`, `motion`, `@lucide/svelte`, `gsap`, `leaflet`, `@tiptap/core` with `@tiptap/starter-kit` and `@tiptap/extension-placeholder`, Tailwind. React and Vue packages are not available there.
+
+  Imports the Svelte generator adds by itself are the same as on the `vue` stack: component files and preamble names of `web:components:svelte:*`, built in components used as a PascalCase tag, and `styles` for a component whose name matches a `web:style:svelte:Name` block. Runes (`$state`, `$derived`, `$effect`) work in pages, components and the components preamble (it is written to `.svelte.ts` files); a preamble hook that gives a form object to a child component returns one `$state` object, so the page can write `bind:form={note.form}`.
+
+  Svelte equivalents of the React component API: `children` is the `children` snippet (write content between the tags); callbacks keep their React names as props (`onClose`, `onConfirm`, `onCancel`, `onSort`, `onPageChange`, `onChange`, ...); render props are snippets (`Modal` `header`/`footer` receive `{ onClose }`, `Table` `row`, `head`, `empty`, `toolbar` and `cells={{ key: snippet }}`, `SortableList` `item`); two-way props use `bind:` (`bind:open` on `Modal` and `Drawer`, `bind:value` on `RichTextEditor`, `bind:items` on `SortableList`). Snippets that share a prop's name are renamed: `Breadcrumb` `separatorSnippet`, `Field` `labelSnippet`/`errorSnippet`, `EmptyState` `titleSnippet`. `useToast()` returns `{ toast }`; the app renders the toasts.
+
+  **Svelte routing:** `useArkzenRouter()` (`push`, `replace`) drives the stack's small History API router. Write tatemono paths in full (`/svelte-notes/dashboard`): the export rewrites them like React paths.
+
   * * *
 
 ## SECTION 26B - FRONTEND DATA FETCHING
@@ -2763,6 +2786,23 @@
   ```
 
   `useWebSocket` reads `VITE_REVERB_HOST`, `_PORT`, `_SCHEME` and `_APP_KEY` and disconnects when the component unmounts. On `vue-inertia` it reads the Reverb settings Laravel shares in the `arkzen.reverb` prop first, then falls back to the `VITE_REVERB_*` variables. The data hooks and `arkzenFetch` are the same on both Vue stacks: Inertia handles pages, the API still goes through `/api/<tat>/...`. `useCRDT` returns a readonly reactive `state`, `update`, `merge`, `mergeMany` and a `clock` ref.
+
+  **Svelte (`svelte` stack).** `arkzenFetch` and `arkzenGet` are the same. `useQuery`, `useMutation`, `useWebSocket` and `useCRDT` take the same options as React. Results are Svelte stores (`$data`, `$isLoading`), so destructuring keeps them live. The URL, `params` and `enabled` accept a value, a getter or a store; a getter refetches when the state it reads changes. Call the hooks in the component's `<script>` (during init), not in an event handler:
+
+  ```ts
+  let page = $state(1)
+  const { data, isLoading, refetch } = useQuery<Paginated<Note>>('/api/svelte-notes/notes', { params: () => ({ page }) })
+  const notes = $derived($data?.data ?? [])
+  const save = useMutation<Note, NoteInput>({
+    method: 'POST',
+    invalidates: ['/api/svelte-notes/notes'],        // every mounted query on that prefix refetches
+    onSuccess: () => toast.success('Saved'),
+  })
+  const { isLoading: saving } = save                 // $saving in markup
+  await save.mutate('/api/svelte-notes/notes', { title, body, pinned })
+  ```
+
+  `useWebSocket` reads `VITE_REVERB_HOST`, `_PORT`, `_SCHEME` and `_APP_KEY`, returns `isConnected` and `isConnecting` stores, reconnects when the token changes and disconnects when the component is destroyed. `useCRDT` returns a `$state` `state` (read `doc.state.title`), `update`, `merge`, `mergeMany` and a `clock` store.
 
   * * *
 

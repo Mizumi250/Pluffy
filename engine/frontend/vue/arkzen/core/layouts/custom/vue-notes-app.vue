@@ -1,11 +1,8 @@
 <!--
   ARKZEN GENERATED — custom layout vue-notes/app [Vue+Vite]
   DO NOT EDIT — edit the tatemono instead
-  Generated: 2026-12-05T06:27:44.300Z
+  Generated: 2026-12-05T23:12:51.820Z
 -->
-/*
-parent: shell
-*/
 <script setup lang="ts">
 import { Link } from '@/arkzen/core/adapters/Link'
 import { useAuthStore } from '@/arkzen/core/stores/authStore'

@@ -240,8 +240,11 @@ interface PreambleSplit {
   types:     Map<string, string>
 }
 
+// Leading comments stay above the declaration; `export` goes on the declaration itself
 function withExport(text: string): string {
-  return /^\s*export\b/.test(text) ? text : `export ${text}`
+  const lead = text.match(/^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/)?.[0] ?? ''
+  const rest = text.slice(lead.length)
+  return /^export\b/.test(rest) ? text : `${lead}export ${rest}`
 }
 
 function splitPreamble(code: string): PreambleSplit {

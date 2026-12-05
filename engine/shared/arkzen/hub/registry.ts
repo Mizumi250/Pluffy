@@ -28,7 +28,10 @@ type HubRegistry = {
 const WEB_FRONTENDS = ['Next.js', 'React + Vite', 'React + Inertia', 'Astro', 'TanStack Start']
 // Non-React web stacks, keyed by the framework token in their blocks (web:page:vue:<name>).
 // One token can serve several stacks (vue → Vue + Vite and Vue + Inertia).
-const WEB_FRAMEWORK_FRONTENDS: Record<string, string[]> = { vue: ['Vue + Vite', 'Vue + Inertia'] }
+const WEB_FRAMEWORK_FRONTENDS: Record<string, string[]> = {
+  vue:    ['Vue + Vite', 'Vue + Inertia'],
+  svelte: ['Svelte + Vite'],
+}
 const WEB_FRAMEWORK_TOKENS = Object.keys(WEB_FRAMEWORK_FRONTENDS).join('|')
 const APP_FRONTENDS = ['Expo', 'React Native']
 const DESKTOP_FRONTENDS = ['Tauri', 'Electron']

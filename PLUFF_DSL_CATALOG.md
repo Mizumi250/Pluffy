@@ -138,6 +138,21 @@ Shared blocks used unchanged: `meta`, `meta:web` (title, icons, PWA, sitemap), `
 
 The same `vue` blocks also build on the `vue-inertia` stack (Laravel + Inertia, backend `laravel-inertia`). Output goes to `engine/backend/laravel-inertia/resources/js/vue/`: each page becomes `Pages/<Tat>/<Page>.vue` (a wrapper that sets the `<Head>` title, the PWA manifest link and the theme color) plus `Pages/<Tat>/<Page>Page.vue` (the body), and the routes go to `routes/modules/<tat>.pages.php` as `Inertia::render('<Tat>/<Page>')`. Pages receive Inertia props through `defineProps` (the shared `arkzen` prop holds `tatemono` and `reverb`), `useArkzenRouter()` uses `router.visit`, and `<Link href>` is the Inertia `Link`. The Vue app builds with `vite.vue.config.js` into `public/build-vue`, separate from the React Inertia app, so both can live in the same Laravel project. Layouts, `meta:web` (title, PWA, sitemap), `web:config`, `assets`, scripts and animations work as on the `vue` stack.
 
+### Svelte (`svelte` token, `svelte` stack)
+
+| Block | Body | Generated as |
+|---|---|---|
+| `web:page:svelte:name` | Svelte 5 component (`<script lang="ts">` with runes, markup, optional `<style>`) plus the inline `web:page:layout:` line | `src/pages/<tat>/<Pascal>Page.svelte` and a route wrapper `<page>.svelte`. Route `/<tat>/<page>`, root and root redirect as on the `vue` stack. |
+| `web:layout:svelte:name` | Component that renders `{@render children?.()}` (`let { children } = $props()`). Optional Shape B header `parent: <layout>` inside the opening marker comment | `arkzen/core/layouts/custom/<tat>-<name>.svelte`, nested outermost parent first |
+| `web:components:svelte:id` | Optional TypeScript preamble, then one `@@file X.svelte` section per component | `src/pages/<tat>/components/X.svelte`; the preamble is split into `constants.svelte.ts`, `hooks.svelte.ts`, `utils.svelte.ts` (runes allowed) and `types.ts` |
+| `web:style:svelte` / `web:style:svelte:Name` | CSS | `styles/global.css` (imported by every page) and `styles/Name.module.css` (`styles` in `Name.svelte`) |
+| `web:animation:svelte` | TypeScript. Optional `pageVariants` (`initial`, `animate`, `exit`, each with an optional `transition: { duration, delay, ease }`) and `<camelTat>Animations(pageRef)` | `src/arkzen/generated/<tat>.animations.ts`; the wrapper turns `pageVariants` into Svelte enter and exit transitions (the old page exits before the new one enters) and calls the function with `{ current: pageEl }` in an `$effect` (a returned function runs on cleanup) |
+| `web:script:svelte` / `web:script:svelte:name` | TypeScript | `src/arkzen/generated/<tat>.scripts.ts` / `<tat>.<name>.script.ts`; import as `./<tat>.scripts` or `./<tat>.<name>.script` |
+| `web:error:404:svelte` | Component | `not-found.svelte`, route `/<tat>/*` |
+| `web:error:500:svelte` | Component; `let { error, reset } = $props()` | `ServerErrorPage.svelte`, shown by a `<svelte:boundary>` around every page |
+
+Built-in components, guard layouts and local `@@file` components are imported automatically when a page uses them as a PascalCase tag, as on the `vue` stack. Two-way props use `bind:` (`<Modal bind:open={show}>`, `<RichTextEditor bind:value={html} />`, `<SortableList bind:items={list}>`); callbacks keep their React names (`onClose`, `onConfirm`, `onPageChange`, ...); children and render props are snippets. Data hooks return Svelte stores, so read them with `$` (`const { data } = useQuery(url)`, then `$data`); pass a getter to refetch when state changes (`params: () => ({ page })`). Shared blocks are used unchanged as on the `vue` stack. A tatemono with only `svelte` pages shows as "Svelte + Vite" in the hub. The same blocks are read by `sveltekit` when Phase 8 adds it.
+
 New frames (opt-in, same rules as the frames above):
 
 | DSL marker | Purpose |

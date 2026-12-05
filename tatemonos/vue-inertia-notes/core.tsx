@@ -115,8 +115,7 @@ const year = new Date().getFullYear()
 </template>
 /* @arkzen:web:layout:vue:shell:end */
 
-/* @arkzen:web:layout:vue:app */
-/*
+/* @arkzen:web:layout:vue:app
 parent: shell
 */
 <script setup lang="ts">

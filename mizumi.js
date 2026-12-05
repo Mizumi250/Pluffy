@@ -128,6 +128,7 @@ const WEB_STACKS = {
   'tanstack-start': 'engine/frontend/tanstack-start',
   'vue':            'engine/frontend/vue',
   'vue-inertia':    'engine/frontend/vue-inertia',
+  'svelte':         'engine/frontend/svelte',
 }
 // Laravel monolith web stacks: the backend is always laravel-inertia.
 const INERTIA_STACKS = ['react-inertia', 'vue-inertia']
@@ -148,6 +149,7 @@ const WEB_LABELS = {
   'tanstack-start': 'TanStack Start',
   'vue':            'Vue + Vite',
   'vue-inertia':    'Vue + Inertia (Laravel monolith)',
+  'svelte':         'Svelte + Vite',
 }
 const APP_LABELS = {
   'expo':         'Expo (SDK 58, Expo Go)',
