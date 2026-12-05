@@ -8,7 +8,9 @@
 // after a close, disconnects when the component unmounts.
 //   const { isConnected } = useWebSocket({ channel: 'notes', events: { 'note.created': refetch } })
 //
-// Reads VITE_REVERB_HOST / _PORT / _SCHEME / _APP_KEY.
+// Reads VITE_REVERB_HOST / _PORT / _SCHEME / _APP_KEY. On Inertia the
+// server sends them as shared props and app.ts puts them on
+// window.__ARKZEN_REVERB__, which wins over the build-time values.
 // Keep the `const REVERB_HOST` line and the
 // `if (wsRef.current?.readyState === WebSocket.OPEN) return` line as
 // they are: export.js patches them for --backend=none.
@@ -41,6 +43,20 @@ const REVERB_PORT   = env.VITE_REVERB_PORT    ?? '8080'
 const REVERB_SCHEME = env.VITE_REVERB_SCHEME  ?? 'ws'
 const APP_KEY       = env.VITE_REVERB_APP_KEY ?? 'arkzen'
 
+type ReverbRuntime = { host?: string; port?: string | number; scheme?: string; appKey?: string }
+
+function reverbConfig(): { host: string; port: string; scheme: string; appKey: string } {
+  const rt = (typeof window !== 'undefined'
+    ? (window as unknown as { __ARKZEN_REVERB__?: ReverbRuntime }).__ARKZEN_REVERB__
+    : undefined) ?? {}
+  return {
+    host:   rt.host ?? REVERB_HOST,
+    port:   rt.port !== undefined ? String(rt.port) : REVERB_PORT,
+    scheme: rt.scheme ?? REVERB_SCHEME,
+    appKey: rt.appKey ?? APP_KEY,
+  }
+}
+
 export function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
   const { channel, type = 'public', events = {}, onConnect, onDisconnect } = options
 
@@ -53,7 +69,8 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
   let alive = true
 
   function buildUrl(): string {
-    const base = `${REVERB_SCHEME}://${REVERB_HOST}:${REVERB_PORT}/app/${APP_KEY}`
+    const c = reverbConfig()
+    const base = `${c.scheme}://${c.host}:${c.port}/app/${c.appKey}`
     const params = new URLSearchParams({ protocol: 'pusher', client: 'js', version: '7.0' })
     if ((type === 'private' || type === 'presence') && auth.token) params.set('auth_key', auth.token)
     return `${base}?${params}`

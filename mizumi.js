@@ -127,7 +127,10 @@ const WEB_STACKS = {
   'astro':          'engine/frontend/astro',
   'tanstack-start': 'engine/frontend/tanstack-start',
   'vue':            'engine/frontend/vue',
+  'vue-inertia':    'engine/frontend/vue-inertia',
 }
+// Laravel monolith web stacks: the backend is always laravel-inertia.
+const INERTIA_STACKS = ['react-inertia', 'vue-inertia']
 const APP_STACKS = {
   'expo':         'engine/frontend/expo',
   'react-native': 'engine/frontend/react-native',
@@ -144,6 +147,7 @@ const WEB_LABELS = {
   'astro':          'Astro',
   'tanstack-start': 'TanStack Start',
   'vue':            'Vue + Vite',
+  'vue-inertia':    'Vue + Inertia (Laravel monolith)',
 }
 const APP_LABELS = {
   'expo':         'Expo (SDK 58, Expo Go)',
@@ -220,7 +224,7 @@ const BACKEND_STACKS = {
 }
 // Backends you can select as the active one (arkzen.json "activeBackend").
 // `variant` is the DSL block suffix the backend reads (names not final, see TEMP_PLUFF_FEATURE_PLAN.md).
-// laravel-inertia is not listed: it is forced whenever the web stack is react-inertia.
+// laravel-inertia is not listed: it is forced whenever the web stack is react-inertia or vue-inertia.
 const BACKEND_TARGETS = {
   'laravel':     { dir: 'engine/backend/laravel',     variant: 'php',  label: 'Laravel (PHP), reference backend' },
   'express':     { dir: 'engine/backend/express',     variant: 'ts',   label: 'Express (TypeScript)' },
@@ -237,7 +241,7 @@ const BACKEND_ALIASES = {
 }
 const BACKEND_LABELS = {
   'laravel':         'Laravel backend (API for web stacks)',
-  'laravel-inertia': 'Laravel + Inertia backend (react-inertia)',
+  'laravel-inertia': 'Laravel + Inertia backend (react-inertia, vue-inertia)',
   'express':         BACKEND_TARGETS['express'].label,
   'fastapi':         BACKEND_TARGETS['fastapi'].label,
   'spring-boot':     BACKEND_TARGETS['spring-boot'].label,
@@ -250,9 +254,9 @@ const DATABASES = {
   'pgsql':  'PostgreSQL (one database per tatemono)',
 }
 const DB_ALIASES = { sqlite: 'sqlite', pgsql: 'pgsql', postgres: 'pgsql', postgresql: 'pgsql', pg: 'pgsql' }
-// Effective backend: react-inertia forces laravel-inertia, otherwise arkzen.json "activeBackend" (default laravel).
+// Effective backend: the Inertia stacks force laravel-inertia, otherwise arkzen.json "activeBackend" (default laravel).
 const resolveBackend = config =>
-  (config.activeStack ?? 'nextjs') === 'react-inertia'
+  INERTIA_STACKS.includes(config.activeStack ?? 'nextjs')
     ? 'laravel-inertia'
     : (BACKEND_TARGETS[config.activeBackend] ? config.activeBackend : 'laravel')
 const backendVariant = name => name === 'laravel-inertia' ? 'php' : (BACKEND_TARGETS[name]?.variant ?? '?')
@@ -684,7 +688,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
   const gameStack = stack === 'godot' || stack === 'unity' || stack === 'unreal'
   const extensionStack = stack === 'wxt'   // no backend, docker or openapi (an extension is built on its own)
   const backendEligible = stack && !gameStack && !extensionStack && !APP_STACKS[stack] && stack !== 'expo' && stack !== 'react-native' && stack !== 'lynx' && stack !== 'native'
-  if (backendEligible && stack !== 'react-inertia') {
+  if (backendEligible && !INERTIA_STACKS.includes(stack)) {
     if (!backend) {
       divider()
       const currentBackend = config.activeBackend && BACKEND_TARGETS[config.activeBackend]
@@ -703,7 +707,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
       error(`Unknown export backend: ${backend} (use: ${Object.keys(BACKEND_TARGETS).join(', ')}, none)`)
       return
     }
-  } else if (stack === 'react-inertia') {
+  } else if (INERTIA_STACKS.includes(stack)) {
     backend = 'laravel-inertia'
   }
 
@@ -806,8 +810,8 @@ async function cmdSwitchWeb(stackArg) {
   config.activeStack = stack
   writeConfig(config)
   success(`Web スタック切替完了！ ${paint(c.yellow, prev)} → ${paint(c.cyan + c.bold, stack)}`)
-  if (stack === 'react-inertia' && (config.activeBackend ?? 'laravel') !== 'laravel') {
-    warn(`react-inertia is a Laravel monolith. Backend runs as laravel-inertia while this stack is active (saved backend: ${config.activeBackend}).`)
+  if (INERTIA_STACKS.includes(stack) && (config.activeBackend ?? 'laravel') !== 'laravel') {
+    warn(`${stack} is a Laravel monolith. Backend runs as laravel-inertia while this stack is active (saved backend: ${config.activeBackend}).`)
   }
   hintIfMissing(stack)
   info(`Restart: node mizumi.js start  (runs web + app together)`)
@@ -904,7 +908,7 @@ async function cmdSwitchBackend(backendArg) {
   if (backend && BACKEND_ALIASES[backend]) backend = BACKEND_ALIASES[backend]
 
   if (backend === 'laravel-inertia') {
-    error('laravel-inertia is picked automatically when the web stack is react-inertia')
+    error('laravel-inertia is picked automatically when the web stack is react-inertia or vue-inertia')
     return
   }
   if (backend && !BACKEND_TARGETS[backend]) {
@@ -924,8 +928,8 @@ async function cmdSwitchBackend(backendArg) {
   }
 
   const webStack = config.activeStack ?? 'nextjs'
-  if (webStack === 'react-inertia' && backend !== 'laravel') {
-    error('react-inertia is a Laravel monolith. Switch the web stack first: node mizumi.js web <stack>')
+  if (INERTIA_STACKS.includes(webStack) && backend !== 'laravel') {
+    error(`${webStack} is a Laravel monolith. Switch the web stack first: node mizumi.js web <stack>`)
     return
   }
   if (current === backend) { warn(`すでに ${backend} です — Already on backend: ${backend}`); return }
@@ -1486,10 +1490,10 @@ function printHelp() {
     console.log(`  ${paint(c.cyan, cmd.padEnd(30))} ${paint(c.gray, desc)}`)
   })
   console.log()
-  console.log(`  ${paint(c.gray, 'Web:')} nextjs, react-vite, react-inertia, astro, tanstack-start, vue`)
+  console.log(`  ${paint(c.gray, 'Web:')} nextjs, react-vite, react-inertia, astro, tanstack-start, vue, vue-inertia`)
   console.log(`  ${paint(c.gray, 'App:')} expo, react-native, lynx`)
   console.log(`  ${paint(c.gray, 'Desktop:')} tauri, electron`)
-  console.log(`  ${paint(c.gray, 'Backend:')} laravel, express, fastapi, spring-boot, aspnet, go, rust  (laravel-inertia is automatic with react-inertia)`)
+  console.log(`  ${paint(c.gray, 'Backend:')} laravel, express, fastapi, spring-boot, aspnet, go, rust  (laravel-inertia is automatic with react-inertia and vue-inertia)`)
   console.log()
 }
 

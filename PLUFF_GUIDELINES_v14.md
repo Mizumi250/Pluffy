@@ -2707,7 +2707,7 @@
   import { useArkzenConfig } from '@/arkzen/core/lib/config'               // the tatemono's web:config
   ```
 
-  Installed in the `vue` stack: `vue`, `vue-router`, `motion-v`, `lucide-vue-next`, `gsap`, `leaflet`, `@tiptap/vue-3` with `@tiptap/starter-kit`, Tailwind. React packages are not available there.
+  Installed in the `vue` stack: `vue`, `vue-router`, `motion-v`, `@lucide/vue`, `gsap`, `leaflet`, `@tiptap/vue-3` with `@tiptap/starter-kit`, Tailwind. React packages are not available there.
 
   Imports the Vue generator adds by itself (write them anyway if you prefer, a declared name is never imported twice):
   - every component file of the tatemono's `web:components:vue:*` blocks, and every name exported from a components preamble (constants, composables, utils, types);
@@ -2717,6 +2717,16 @@
   Vue equivalents of the React component API: `children` is the default slot; `onClose`/`onConfirm`/`onCancel`/`onSort`/`onSubmit` props are events (`@close`, `@confirm`, `@cancel`, `@sort`, `@submit`); render props are scoped slots (`Modal` `#header`/`#footer` receive `onClose`, `Table` `#cell-<key>` receives `value` and `row`, `#row`, `#empty`, `#toolbar`); `RichTextEditor` uses `v-model`. `useToast()` returns `{ toast }` with `toast.success/error/warning/info(message)`; the app renders the toasts, no provider is needed in a page.
 
   **Vue routing:** `useArkzenRouter()` wraps Vue Router (`push`, `replace`). Write tatemono paths in full (`/vue-notes/dashboard`): the export rewrites them like React paths.
+
+  **Vue + Inertia stack (`vue-inertia`).** The same `vue` blocks build here, with the same imports. The differences: `useArkzenRouter()` uses Inertia's `router.visit()` (`replace` adds `{ replace: true }`), `useArkzenPathname()` is computed from `usePage().url`, and `Link` is the Inertia `Link` (accepts `href` or `to`). Page props come from Laravel through `defineProps`; every page gets the shared `arkzen` prop:
+
+  ```ts
+  import { usePage, router, Head } from '@inertiajs/vue3'
+  const props = defineProps<{ arkzen?: { tatemono?: string } }>()
+  const page = usePage()                       // page.url, page.props
+  ```
+
+  Installed in `engine/backend/laravel-inertia/package.json` (not the stack folder): `vue`, `@inertiajs/vue3`, `motion-v`, `@lucide/vue`, `@tiptap/vue-3`, `@tiptap/pm`, `@vueuse/core`, plus the shared `gsap`, `leaflet`, `@tiptap/starter-kit` and Tailwind. Vue Router is not available there; use the adapter.
 
   * * *
 
@@ -2752,7 +2762,7 @@
   await mutate('/api/vue-notes/notes', { title, body, pinned })
   ```
 
-  `useWebSocket` reads `VITE_REVERB_HOST`, `_PORT`, `_SCHEME` and `_APP_KEY` and disconnects when the component unmounts. `useCRDT` returns a readonly reactive `state`, `update`, `merge`, `mergeMany` and a `clock` ref.
+  `useWebSocket` reads `VITE_REVERB_HOST`, `_PORT`, `_SCHEME` and `_APP_KEY` and disconnects when the component unmounts. On `vue-inertia` it reads the Reverb settings Laravel shares in the `arkzen.reverb` prop first, then falls back to the `VITE_REVERB_*` variables. The data hooks and `arkzenFetch` are the same on both Vue stacks: Inertia handles pages, the API still goes through `/api/<tat>/...`. `useCRDT` returns a readonly reactive `state`, `update`, `merge`, `mergeMany` and a `clock` ref.
 
   * * *
 

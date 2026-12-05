@@ -286,10 +286,11 @@ async function flushMutationQueue() {
     }
   }
   const clients = await self.clients.matchAll()
+  const pending = (await getPendingMutations('${tatName}')).length
   clients.forEach(c => c.postMessage({
     type:     'ARKZEN_SYNC_COMPLETE',
     tatemono: '${tatName}',
-    pending:  (await getPendingMutations('${tatName}')).length,
+    pending,
   }))
 }
 

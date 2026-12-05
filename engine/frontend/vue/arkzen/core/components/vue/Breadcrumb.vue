@@ -2,7 +2,7 @@
      separator default comes from web:config breadcrumb.separator. -->
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Home } from 'lucide-vue-next'
+import { Home } from '@lucide/vue'
 import { Link } from '../../adapters/Link'
 import { useArkzenConfig } from '../../lib/config'
 

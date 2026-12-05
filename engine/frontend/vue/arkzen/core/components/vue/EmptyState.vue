@@ -1,6 +1,6 @@
 <!-- ARKZEN ENGINE — EmptyState (Vue). Slots: icon, title, content, action (= React action prop). -->
 <script setup lang="ts">
-import { PackageOpen } from 'lucide-vue-next'
+import { PackageOpen } from '@lucide/vue'
 
 export interface EmptyStateProps {
   title:        string

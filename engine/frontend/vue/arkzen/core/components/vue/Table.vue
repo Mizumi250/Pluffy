@@ -10,7 +10,7 @@
 -->
 <script setup lang="ts" generic="T extends Record<string, any>">
 import { ref, computed, h, type VNodeChild } from 'vue'
-import { ChevronUp, ChevronDown, ChevronsUpDown, SlidersHorizontal, Search, X } from 'lucide-vue-next'
+import { ChevronUp, ChevronDown, ChevronsUpDown, SlidersHorizontal, Search, X } from '@lucide/vue'
 import { motion, AnimatePresence } from 'motion-v'
 import EmptyState from './EmptyState.vue'
 import { useArkzenConfig } from '../../lib/config'

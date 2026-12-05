@@ -66,7 +66,8 @@ export function resolveActiveBackend(startPath: string = process.cwd()): string 
         const json = JSON.parse(fs.readFileSync(file, 'utf-8'))
         // The root registry has activeStack; stack-local arkzen.json files do not.
         if (json && typeof json === 'object' && 'activeStack' in json) {
-          if (json.activeStack === 'react-inertia') return 'laravel-inertia'
+          // The Inertia stacks are Laravel monoliths: they always build into laravel-inertia.
+          if (json.activeStack === 'react-inertia' || json.activeStack === 'vue-inertia') return 'laravel-inertia'
           if (json.activeBackend === undefined) return 'laravel'
           if (typeof json.activeBackend !== 'string' || !BACKEND_VARIANTS[json.activeBackend]) {
             throw new Error(`[Arkzen] Unsupported activeBackend "${String(json.activeBackend)}" in ${file}`)

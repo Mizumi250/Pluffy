@@ -552,7 +552,7 @@ Done when: each unchecked item is read and its result is recorded in the progres
 Vite stack, section 6 core, router adapter, auth store, hooks, built in components, `BACKEND_URL`, `.env.production`, export.
 Done when: `vue-notes` runs against the Laravel and Express backends, exports with `.env.production`, and the build uses `BACKEND_URL`.
 
-### Phase 4: `vue-inertia`
+### Phase 4: `vue-inertia` (done 2026-12-05, Laravel run UNVERIFIED)
 Laravel monolith with the Vue adapter. `laravel-inertia` accepts it.
 Done when: `vue-inertia-notes` runs on `laravel-inertia` and exports.
 
@@ -587,6 +587,7 @@ Done when: `flutter-notes` builds for Android and for one desktop OS and fetches
 ### Phase 12: tooling and docs
 Scaffold templates, menus, VS Code grammars, guideline Part, catalog, README, run guide, `FUTURE_PLANS.md`, design guardrails, AI training data. (Each phase above also updates the docs it touches; this phase closes the gaps.)
 Done when: `node mizumi.js new` offers a template for every new stack and the guideline and catalog cover every new marker.
+Also: Inertia export prunes the other framework from the exported `package.json`. A `vue-inertia` export drops the React-only packages (`react`, `react-dom`, `@inertiajs/react`, `@vitejs/plugin-react`, `framer-motion`, `lucide-react`, `@tiptap/react` and the like), a `react-inertia` export drops the Vue-only ones (`vue`, `@inertiajs/vue3`, `@vitejs/plugin-vue`, `motion-v`, `@lucide/vue`, `@tiptap/vue-3`, `@vueuse/core`), and `npm install` plus the build still pass in both exports.
 
 ### Phase 13: `ios` and `macos`
 Swift emitter in `engine/shared/arkzen/native-swift`, generators, only when a Mac is available.
@@ -599,7 +600,7 @@ Add the Java, Kotlin and Swift layer to the OS plan using the `kt` and `swift` t
 
 ## 13. Risks and unverified items
 
-- Only Phase 3 (`vue`) has been built and run. Other framework versions are registry metadata from 2026-11-25.
+- Only Phases 3 (`vue`) and 4 (`vue-inertia`) have been built and run. Other framework versions are registry metadata from 2026-11-25.
 - `vue-notes` against Laravel is UNVERIFIED: the sandbox has PHP 8.3.6 (the lock needs 8.4.1 or newer) and Packagist is blocked. Express was verified.
 - `export.js` does not pass `--backend` to the engine build it triggers, so exporting with a backend other than `arkzen.json` `activeBackend` parses the wrong backend variant unless `PLUFF_BACKEND` is set (found 2026-12-04, pre-existing, same for React stacks, not fixed).
 - The React web stacks' sitemap lists every module's pages, Vue-only tatemonos included (pre-existing behavior of the shared sitemap).
@@ -612,7 +613,10 @@ Add the Java, Kotlin and Swift layer to the OS plan using the `kt` and `swift` t
 - `useCRDT` and the realtime client have no known library per framework and per native language. Validator warnings stand in until chosen.
 - `export-docker.js` knows only the 5 React web stacks (checked 2026-12-03, contract section 9). `export-openapi.js` works with any stack that has `node_modules/tsx` and the synced parser.
 - `export.js` `BUILDER_MAP` has no `lynx` entry, so a Lynx export runs the Next.js builder (found 2026-12-03, pre-existing, not fixed in Phase 2).
-- `vue-inertia` syncs into the same `laravel-inertia/resources/js/arkzen/core/` as `react-inertia`. The sync never deletes, so React files from an earlier `react-inertia` sync stay there. Phase 4 decides how that folder is cleaned or split.
+- Resolved in Phase 4: `vue-inertia` has its own app folder `laravel-inertia/resources/js/vue/` (own `arkzen/core`, `Pages`, `vite.vue.config.js`, build output `public/build-vue`), so it never shares a core folder with `react-inertia`.
+- Inertia exports still list the other framework's packages in `package.json` (files are already excluded). Harmless, extra install weight only. Fixed in Phase 12.
+- `vue-inertia-notes` on Laravel is UNVERIFIED (same PHP and Packagist limits). It was run against a Node stand-in for Laravel plus `inertia-laravel` v3 (renders the blade, answers X-Inertia requests, reads the generated `.pages.php` routes) with the API on Express.
+- The committed `react-inertia` core copies of `authStore` and `backend-bridge` in `laravel-inertia/resources/js/arkzen/core/` are stale against `web-core`; a `react-inertia` sync rewrites them (found 2026-12-05, pre-existing, not changed).
 - Angular has no CSS Module class mapping by default, so `web:style:angular:Name` cannot use the `.module.css` output of `dsl-style-emitter.ts` as is. Phase 6 decides.
 - Tauri and SSR: Tauri production needs static output. Whether Nuxt generate and the SvelteKit static adapter give a usable bundle for the wrapper is unverified.
 - Nuxt and Angular need Node `^22.22.3 || ^24.15.0 || >=26`. `setup.js` has no Node version check at all (checked 2026-12-03); Phases 6 and 7 add one.
@@ -641,7 +645,7 @@ NOT checked: native toolchain versions, Inertia Vue adapter details, Astro islan
 
 Paste into the new Claude session along with the repo URL:
 
-> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md` (sections 5, 6, 7.3, 7.6, phase 4 and the progress log) and `Documentation/Frontend-Stack-Contract.md` in full (section 6.6 is the Vue reference implementation). Then read `engine/frontend/vue/` (`arkzen/core/vue-router.ts`, `vue-builder.ts`, `stores/`, `hooks/`, `components/`, `layouts/`), `engine/frontend/react-inertia/`, `engine/backend/laravel-inertia/` and the `vue` and `react-inertia` parts of `export.js`. Phases 1 to 3 are done. Do Phase 4 only: `vue-inertia` on `laravel-inertia`, reusing the Vue runtime, plus a `vue-inertia-notes` tatemono. Existing stacks must generate exactly as before. Show complete files, not diffs.
+> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md` (sections 5, 6, 7.3, 7.6, phase 5 and the progress log) and `Documentation/Frontend-Stack-Contract.md` in full (section 6.6 is the Vue reference implementation, 6.7 the Inertia variant). Then read `engine/frontend/vue/` (`arkzen/core/vue-router.ts`, `vue-builder.ts`, `pwa-builder.ts`), `engine/shared/arkzen/vue-core/` (stores, hooks, components, layouts) and the `vue` parts of `export.js`, `export-docker.js`, `setup.js`, `mizumi.js` and the hub. Phases 1 to 4 are done. Do Phase 5 only: `svelte` on the Phase 3 model (its own `svelte-core` synced through `FRAMEWORK_CORES`), plus a `svelte-notes` tatemono that passes the same checks as `vue-notes`. Existing stacks must generate exactly as before. Show complete files, not diffs.
 
 Constraints Mizumi has stated for this work: direct and decisive answers instead of option lists, complete file outputs instead of snippets or diffs, no unsolicited feature suggestions, read the actual source files before suggesting fixes, no em dashes. Java stays backend only until the OS plan says otherwise.
 
@@ -649,7 +653,7 @@ Constraints Mizumi has stated for this work: direct and decisive answers instead
 
 ## 16. Progress log
 
-Phases 0 to 3 done. Phase 4 (`vue-inertia`) is next.
+Phases 0 to 4 done. Phase 5 (`svelte`) is next.
 
 - 2026-12-02: plan rewritten with the final stack list, phases and the full DSL plan. Placeholder folders for 11 stacks exist in `engine/frontend/` (local commit, unpushed).
 - 2026-12-03: Phase 1 done (DSL registration). Parser, validator, the 8 existing stack types files, all stack core copies, `scaffold.js` and the VS Code extension know the `vue|svelte|angular` and `dart|kt|swift` block families and the six new frames. New-family blocks are scanned first and masked out of the React parsers, so existing tatemonos are unaffected. Verified: parser output identical on all 90 tatemonos in 5 stacks (450/450), validator identical (270/270), scaffold lint identical (90/90), every new catalog block and frame lints with zero errors, no new TypeScript errors in any stack. NOT verified: the VS Code extension inside a live VS Code (syntax checked, grammar regexes tested, snippets not run in the editor).
@@ -666,9 +670,19 @@ Phases 0 to 3 done. Phase 4 (`vue-inertia`) is next.
   - `setup.js`: `FRONTEND_STACKS` lists 10 stacks; only checks that `node` exists, no version check.
 
 - 2026-12-04: Phase 3 done (`vue`), Laravel run UNVERIFIED.
-  - New stack `engine/frontend/vue/` (Vue 3.5, Vue Router, Vite 8, `vue-tsc`, `motion-v`, `lucide-vue-next`, `gsap`, `leaflet`, `@tiptap/vue-3`, Tailwind). Engine side: `vue-builder.ts`, `vue-watcher.ts`, `vue-router.ts` (generator), `registry.ts`, `pwa-builder.ts`. Runtime: auth store, router adapter and `Link`, cache, the four data hooks, `web:config` store, toast, all 15 barrel components plus the 5 heavy ones as SFCs, the 4 guard and base layouts, page transition with `motion-v`, error boundary, 404 and 500 pages, PWA, sitemap, robots, assets, `index.html` meta. Details in contract section 6.6.
+  - New stack `engine/frontend/vue/` (Vue 3.5, Vue Router, Vite 8, `vue-tsc`, `motion-v`, `@lucide/vue`, `gsap`, `leaflet`, `@tiptap/vue-3`, Tailwind). Engine side: `vue-builder.ts`, `vue-watcher.ts`, `vue-router.ts` (generator), `registry.ts`, `pwa-builder.ts`. Runtime: auth store, router adapter and `Link`, cache, the four data hooks, `web:config` store, toast, all 15 barrel components plus the 5 heavy ones as SFCs, the 4 guard and base layouts, page transition with `motion-v`, error boundary, 404 and 500 pages, PWA, sitemap, robots, assets, `index.html` meta. Details in contract section 6.6.
   - New conventions (documented in the catalog, guideline 26 and 26B, contract 6.6): built in components and local component files are auto-imported when used as a template tag; `styles` is auto-imported for a component whose name matches a `web:style:vue:Name` block; React `children` and render props map to slots, callbacks to events; data hook results are refs and `useQuery` accepts a getter.
   - Wiring: `export.js` (`BUILDER_MAP`, `ENGINE_ONLY_FRONTEND`, route and file scoping, `.vue` in the URL prefix rewrite, standalone router, hub removed, `patchEngineViteConfig()` shared with `react-vite`), `export-docker.js` (nginx static), `export-openapi.js` (fallback list), `setup.js`, `mizumi.js`, `start.js` (comment), hub (`Hub.js`, `filters.js`, `registry.ts`: Vue-only tatemonos show as "Vue + Vite" with their page names).
   - New fixture `tatemonos/vue-notes` (auth, paginated notes API, nested custom layouts, components with preamble, global and named styles, animation, global and named scripts, every heavy component, `useCRDT`, 404 and 500).
   - Verified: `vue-tsc --noEmit` clean and `vite build` passes on the engine stack and on the exported project; `vue-notes` built by the engine against the Express backend and passed a Playwright run with zero console errors (root redirect, login, notes fetched from Express, create, update, delete with refetch, Dialog, toasts, Table, Chart SVG, leaflet Map, tiptap editor, Drawer, `useCRDT`, tatemono 404, hub lists `vue-notes`, auth guard redirect). Export with `--backend=express --docker --openapi`: the exported frontend built, `vite preview` proxied `/api` to the exported Express backend through `BACKEND_URL`, and the same Playwright run passed on the exported app. `--backend=none` export: hook patches applied and the build passes. Regression: a `react-vite` export of `crud-test` from the old and new `export.js` is byte identical apart from timestamps; regenerating every React+Vite tatemono with the current engine changed nothing beyond timestamps, line endings and output that was already stale against its tatemono sources; hub registry output identical for all 93 tatemonos except `vue-notes`.
   - UNVERIFIED: `vue-notes` on Laravel (PHP 8.3.6 in the sandbox, lock needs 8.4.1 or newer, Packagist blocked); the 500 error boundary at runtime (compiled, not triggered); realtime `useWebSocket` against a running Reverb-compatible server (compiled, connection loop not exercised); the Docker image build (no Docker in the sandbox); PWA on a tatemono with `pwa` enabled (generator ported, `vue-notes` has PWA off).
+
+- 2026-12-05: Phase 4 done (`vue-inertia`), Laravel run UNVERIFIED.
+  - Vue runtime moved to `engine/shared/arkzen/vue-core/`. `shared-sync.ts` v4.1 adds `FRAMEWORK_CORES`, which syncs it into `vue`, `vue-inertia` and `nuxt`. Each stack keeps its own router adapter and `Link`. The `vue` stack output is unchanged apart from the icon package rename to `@lucide/vue`.
+  - New stack `engine/frontend/vue-inertia/` (builder, watcher, generator `vue-inertia-router.ts`, `registry.ts`, `pwa-builder.ts`, Inertia `router` and `Link` adapters). The app lives in `engine/backend/laravel-inertia/resources/js/vue/` (`app.ts`, `Pages/<Tat>/<Page>.vue` wrapper with `<Head>` title, manifest link and theme color, plus `<Page>Page.vue` body, `NotFound`, `ServerErrorPage`, `Offline`, hub page). Routes go to `routes/modules/<tat>.pages.php`. Vite config `vite.vue.config.js`, output `public/build-vue`, scripts `dev:vue` and `build:vue`. Packages added to `laravel-inertia`: `vue`, `@inertiajs/vue3`, `motion-v`, `@lucide/vue`, `@tiptap/vue-3`, `@tiptap/pm` (pinned to the existing 3.33.1 line), `@vueuse/core`, `@vitejs/plugin-vue`.
+  - `useWebSocket` reads the Reverb settings Laravel shares in the `arkzen.reverb` Inertia prop (through `window.__ARKZEN_REVERB__`), then falls back to `VITE_REVERB_*`.
+  - Wiring: `backends.ts` (both Inertia stacks resolve to `laravel-inertia`), `export.js` (`BUILDER_MAP`, monolith copy that ships only the Vue app and renames `vite.vue.config.js`, scoping, README), `export-docker.js` (assets stage copies `public/build-vue`), `export-openapi.js`, `setup.js`, `mizumi.js`, `start.js`, hub (`Hub.js`, `filters.js`, `registry.ts`: "Vue + Inertia" label, one framework token maps to several stacks), PHP `RegistryReader` (accepts `web:page:vue:` page names and labels the Vue stacks).
+  - Fixed, pre-existing on every web stack: the shared service worker template awaited inside a non-async `forEach`, so every generated `sw-*.js` failed to parse. The pending count is now read before the loop.
+  - New fixture `tatemonos/vue-inertia-notes` (the `vue-notes` features plus PWA and an `about` page that reads Inertia props and uses an Inertia `Link`).
+  - Verified: engine build of `vue-inertia-notes`, `vue-tsc` clean, `npm run build:vue` passes. Playwright run with zero console errors through a Node stand-in for Laravel plus `inertia-laravel` v3 with the API on Express: root redirect, login, notes fetched from Express, create, update, delete, Dialog, toasts, Table, Chart, Map, tiptap, Drawer, `useCRDT`, page props, Inertia client visit without reload, title, manifest and theme color, service worker registered, offline page, 404, hub lists the tatemono, auth guard. Export with `--stack=vue-inertia --docker`: only the Vue app ships, `npm run build` passes in the export, the same Playwright run passed on the exported project. Regression: a `react-inertia` export of `crud-test` from the old and new `export.js` is identical apart from timestamps, secrets and the absent Vue files; the `vue` stack still syncs, builds, type-checks and passes its full Playwright run after the vue-core move.
+  - UNVERIFIED: Laravel runtime (the `.pages.php` routes, `HandleInertiaRequests` shared props, `RegistryReader` under Laravel, Laravel backend generation for the fixture); the 500 boundary at runtime; Reverb live; the Docker image build.

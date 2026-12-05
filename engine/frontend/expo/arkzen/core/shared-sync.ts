@@ -57,6 +57,10 @@
 //
 // v3.0: Renamed core/ to web-core/. Split engine files into engine-core/.
 // v3.1: native-core components/layouts sync to expo only.
+// v4.1: Framework runtime cores. A framework-web stack whose syntax token has a
+//       shared runtime (vue: engine/shared/arkzen/vue-core) also gets that folder
+//       (stores, hooks, lib, components, layouts). Router adapters stay stack-owned.
+//       Every other stack syncs exactly as in v4.0.
 // v4.0: Per-stack sync sets. framework-web and toolkit-native added for the
 //       PLUFFY_FRONTEND_EXTEND_PLAN stacks. Existing stacks unchanged.
 // ============================================================
@@ -154,6 +158,15 @@ export const STACK_SYNC_SETS: Readonly<Record<string, SyncProfile>> = {
   'macos':           'toolkit-native',
 }
 
+// Framework runtime core per stack (folder under engine/shared/arkzen), copied after web-core.
+// The stack keeps its own adapters/ (router, Link), so the same runtime runs on Vue Router,
+// Inertia or Nuxt.
+export const FRAMEWORK_CORES: Readonly<Record<string, string>> = {
+  'vue':         'vue-core',
+  'vue-inertia': 'vue-core',
+  'nuxt':        'vue-core',
+}
+
 // Unlisted names get react-web: v3.1 treated every name outside the mobile list as a web stack.
 export function syncSetFor(stackName: string): SyncSet {
   return SYNC_SETS[STACK_SYNC_SETS[stackName] ?? 'react-web']
@@ -212,6 +225,18 @@ export function syncSharedCoreToDir(
     }
   }
 
+  // 2b. framework runtime core (vue-core for vue, vue-inertia, nuxt)
+  const frameworkCore = FRAMEWORK_CORES[stackName]
+  const frameworkCoreDir = frameworkCore ? path.join(sharedDir, frameworkCore) : null
+  if (frameworkCoreDir && fs.existsSync(frameworkCoreDir)) {
+    for (const entry of fs.readdirSync(frameworkCoreDir, { withFileTypes: true })) {
+      const src  = path.join(frameworkCoreDir, entry.name)
+      const dest = path.join(stackCoreDir, entry.name)
+      if (entry.isDirectory()) syncDirectoryIfChanged(src, dest)
+      else if (entry.isFile()) copyFileIfChanged(src, dest)
+    }
+  }
+
   // 3. native-core entries
   if (set.nativeCore && fs.existsSync(nativeCoreDir)) {
     const exclude = new Set(set.nativeCore.exclude)
@@ -224,11 +249,12 @@ export function syncSharedCoreToDir(
     }
   }
 
-  logSync(label, stackName, set, fs.existsSync(webCoreDir), fs.existsSync(nativeCoreDir))
+  logSync(label, stackName, set, fs.existsSync(webCoreDir), fs.existsSync(nativeCoreDir),
+    frameworkCoreDir && fs.existsSync(frameworkCoreDir) ? frameworkCore : undefined)
 }
 
 // The four existing sets print the v3.1 line (v4.0 only swaps the dash before "stack-owned" for a comma).
-function logSync(label: string, stackName: string, set: SyncSet, hasWebCore: boolean, hasNativeCore: boolean): void {
+function logSync(label: string, stackName: string, set: SyncSet, hasWebCore: boolean, hasNativeCore: boolean, frameworkCore?: string): void {
   if (set.nativeCore) {
     if (!hasNativeCore) return
     const exclude = new Set(set.nativeCore.exclude)
@@ -246,7 +272,7 @@ function logSync(label: string, stackName: string, set: SyncSet, hasWebCore: boo
     console.log(`[${label}] ✓ Synced shared core (${[...ENGINE_FILES, 'hooks', 'lib', 'stores', 'components', 'layouts', 'assets.ts', 'sitemap.ts', 'pwa-builder.shared.ts'].join(', ')})`)
     return
   }
-  const parts = [...ENGINE_FILES, ...set.webCoreFolders.map(f => `${f}/`), ...set.webCoreFiles, ...(set.pwaShared ? ['pwa-builder.shared.ts'] : [])]
+  const parts = [...ENGINE_FILES, ...set.webCoreFolders.map(f => `${f}/`), ...set.webCoreFiles, ...(set.pwaShared ? ['pwa-builder.shared.ts'] : []), ...(frameworkCore ? [`${frameworkCore}/*`] : [])]
   console.log(`[${label}] ✓ Synced shared core for ${stackName} [${set.profile}] (${parts.join(', ')})`)
 }
 

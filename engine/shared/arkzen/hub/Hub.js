@@ -52,6 +52,7 @@ const frontendLabels = {
   nextjs: 'Next.js',
   'react-vite': 'React + Vite',
   'react-inertia': 'React + Inertia',
+  'vue-inertia': 'Vue + Inertia',
   astro: 'Astro',
   'tanstack-start': 'TanStack Start',
   vue: 'Vue + Vite',

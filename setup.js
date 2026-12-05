@@ -81,10 +81,12 @@ const DESKTOP_STACKS = ['tauri', 'electron']
 const isDesktop = activeDesktopStack !== null && DESKTOP_STACKS.includes(activeDesktopStack)
 
 // Stack → backend mapping (setupBackend can retarget this via useBackend)
-const ACTIVE_BACKEND = activeStack === 'react-inertia' ? 'laravel-inertia' : 'laravel'
-// What the user selected in arkzen.json (node mizumi.js backend). react-inertia always forces laravel-inertia.
+// The Inertia stacks (react-inertia, vue-inertia) are Laravel monoliths.
+const INERTIA_STACKS = ['react-inertia', 'vue-inertia']
+const ACTIVE_BACKEND = INERTIA_STACKS.includes(activeStack) ? 'laravel-inertia' : 'laravel'
+// What the user selected in arkzen.json (node mizumi.js backend). The Inertia stacks always force laravel-inertia.
 // ACTIVE_BACKEND above stays the PHP flow's default; alternate engines install separately.
-const SELECTED_BACKEND = activeStack === 'react-inertia'
+const SELECTED_BACKEND = INERTIA_STACKS.includes(activeStack)
   ? 'laravel-inertia'
   : (['express', 'fastapi', 'aspnet', 'spring-boot', 'go', 'rust'].includes(activeBackendChoice) ? activeBackendChoice : 'laravel')
 let backendName = ACTIVE_BACKEND
@@ -137,6 +139,7 @@ const FRONTEND_STACKS = {
   'astro':          { category: 'web',     dir: path.join(FRONTEND_DIR, 'astro') },
   'tanstack-start': { category: 'web',     dir: path.join(FRONTEND_DIR, 'tanstack-start') },
   'vue':            { category: 'web',     dir: path.join(FRONTEND_DIR, 'vue') },
+  'vue-inertia':    { category: 'web',     dir: path.join(FRONTEND_DIR, 'vue-inertia') },
   'expo':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'expo') },
   'react-native':   { category: 'app',     dir: path.join(FRONTEND_DIR, 'react-native') },
   'lynx':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'lynx') },
@@ -175,7 +178,7 @@ function cacheDirsFor(stack) {
   if (!meta) return []
   const dirs = [path.join(meta.dir, 'node_modules')]
   if (stack === 'nextjs') dirs.push(path.join(meta.dir, '.next'))
-  if (stack === 'react-inertia') {
+  if (INERTIA_STACKS.includes(stack)) {
     dirs.push(path.join(BACKEND_DIR, 'laravel-inertia', 'node_modules'))
   }
   if (stack === 'tauri') dirs.push(path.join(meta.dir, 'src-tauri', 'target'))
@@ -613,7 +616,7 @@ function installBackend(name, { force = false } = {}) {
   checkRequirements()
   useBackend(name)
   setupBackend()
-  if (name === 'laravel-inertia' && activeStack === 'react-inertia') {
+  if (name === 'laravel-inertia' && INERTIA_STACKS.includes(activeStack)) {
     const nm = path.join(ACTIVE_BACKEND_DIR, 'node_modules')
     if (!fs.existsSync(nm) || force) installNpm(ACTIVE_BACKEND_DIR, 'laravel-inertia')
   }
@@ -636,7 +639,7 @@ function installStack(stack, { force = false } = {}) {
     if (!installNpm(meta.dir, stack)) return false
   }
 
-  if (stack === 'react-inertia') {
+  if (INERTIA_STACKS.includes(stack)) {
     const inertiaDir = path.join(BACKEND_DIR, 'laravel-inertia')
     if (fs.existsSync(path.join(inertiaDir, 'package.json'))) {
       const inertiaNm = path.join(inertiaDir, 'node_modules')
@@ -1242,6 +1245,7 @@ function initRegistry() {
         'astro':          'engine/frontend/astro',
         'tanstack-start': 'engine/frontend/tanstack-start',
         'vue':            'engine/frontend/vue',
+        'vue-inertia':    'engine/frontend/vue-inertia',
         'tauri':          'engine/frontend/tauri',
         'electron':       'engine/frontend/electron',
         'expo':           'engine/frontend/expo',
@@ -1273,6 +1277,7 @@ function printDone() {
     engine/frontend/astro/          ← Astro
     engine/frontend/tanstack-start/ ← TanStack Start
     engine/frontend/vue/            ← Vue + Vite
+    engine/frontend/vue-inertia/    ← Vue + Inertia builder/watcher (pages → laravel-inertia)
 
   Desktop:
     engine/frontend/tauri/          ← Tauri desktop shell

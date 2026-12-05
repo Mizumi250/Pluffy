@@ -1,6 +1,6 @@
 <!-- ARKZEN ENGINE — Loading (Vue). Slot "spinner" = renderSpinner. -->
 <script setup lang="ts">
-import { Loader2 } from 'lucide-vue-next'
+import { Loader2 } from '@lucide/vue'
 
 export interface LoadingProps {
   size?:     'sm' | 'md' | 'lg'

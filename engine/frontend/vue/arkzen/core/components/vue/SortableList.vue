@@ -9,7 +9,7 @@
 <script setup lang="ts" generic="T">
 import { ref } from 'vue'
 import { motion, AnimatePresence } from 'motion-v'
-import { GripVertical } from 'lucide-vue-next'
+import { GripVertical } from '@lucide/vue'
 
 const props = withDefaults(defineProps<{
   items:          T[]

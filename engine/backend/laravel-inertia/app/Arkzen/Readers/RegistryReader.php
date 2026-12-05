@@ -13,6 +13,12 @@ class RegistryReader
 {
     private const CODE_MARKERS = 'endpoint|handler|middleware|policy|listener|listeners|job|jobs|console|mail|notification|notifications';
 
+    // Non-React web stacks, keyed by the framework token in their blocks
+    // (web:page:vue:<name>). Mirrors engine/shared/arkzen/hub/registry.ts.
+    private const WEB_FRAMEWORK_FRONTENDS = [
+        'vue' => ['Vue + Vite', 'Vue + Inertia'],
+    ];
+
     private const BACKEND_LABELS = [
         'laravel' => 'Laravel',
         'laravel-inertia' => 'Laravel',
@@ -130,7 +136,8 @@ class RegistryReader
 
     private static function pageNames(string $source): array
     {
-        preg_match_all('/\\/\\* @arkzen:(?:web|native):page:(?!layout:)([a-zA-Z0-9_-]+)/', $source, $matches);
+        $tokens = implode('|', array_keys(self::WEB_FRAMEWORK_FRONTENDS));
+        preg_match_all('/\\/\\* @arkzen:(?:web:page:(?:(?:' . $tokens . '):)?|native:page:)(?!layout:)([a-zA-Z0-9_-]+)/', $source, $matches);
         return array_values(array_unique(array_filter($matches[1] ?? [], fn ($name) => $name !== 'end' && $name !== 'layout')));
     }
 
@@ -154,7 +161,17 @@ class RegistryReader
             $variants[] = self::BACKEND_LABELS[$activeBackend] ?? 'Laravel';
         }
 
-        $hasWeb = preg_match('/@arkzen:(?:web:|meta:web\\b)/', $source) === 1;
+        $hasAnyWeb = preg_match('/@arkzen:(?:web:|meta:web\\b)/', $source) === 1;
+        // Framework pages (web:page:vue:<name>) run only on that framework's stacks. The React
+        // web stacks apply when the tatemono has plain web:page blocks, or web blocks and no
+        // framework pages at all (same rule as the JS hub registry).
+        $webFrameworks = array_values(array_filter(
+            array_keys(self::WEB_FRAMEWORK_FRONTENDS),
+            fn (string $fw): bool => preg_match('/\\/\\* @arkzen:web:page:' . $fw . ':[a-zA-Z0-9_-]+/', $source) === 1,
+        ));
+        $hasWeb = $hasAnyWeb && (
+            preg_match('/\\/\\* @arkzen:web:page:(?!layout:)[a-zA-Z0-9_-]+(?:\\s|\\*\\/)/', $source) === 1 || !$webFrameworks
+        );
         $hasApp = preg_match('/@arkzen:(?:native:|meta:native\\b)/', $source) === 1;
         $frontend = [];
         $targetKinds = [];
@@ -165,6 +182,11 @@ class RegistryReader
             $targetKinds[] = 'desktop';
             $startModes[] = 'web';
             $startModes[] = 'desktop';
+        }
+        foreach ($webFrameworks as $fw) {
+            $frontend = array_merge($frontend, self::WEB_FRAMEWORK_FRONTENDS[$fw]);
+            $targetKinds[] = 'web';
+            $startModes[] = 'web';
         }
         if ($hasApp) {
             $frontend = array_merge($frontend, ['Expo', 'React Native', 'Lynx']);

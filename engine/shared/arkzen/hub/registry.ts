@@ -26,8 +26,9 @@ type HubRegistry = {
 }
 
 const WEB_FRONTENDS = ['Next.js', 'React + Vite', 'React + Inertia', 'Astro', 'TanStack Start']
-// Non-React web stacks, keyed by the framework token in their blocks (web:page:vue:<name>)
-const WEB_FRAMEWORK_FRONTENDS: Record<string, string> = { vue: 'Vue + Vite' }
+// Non-React web stacks, keyed by the framework token in their blocks (web:page:vue:<name>).
+// One token can serve several stacks (vue → Vue + Vite and Vue + Inertia).
+const WEB_FRAMEWORK_FRONTENDS: Record<string, string[]> = { vue: ['Vue + Vite', 'Vue + Inertia'] }
 const WEB_FRAMEWORK_TOKENS = Object.keys(WEB_FRAMEWORK_FRONTENDS).join('|')
 const APP_FRONTENDS = ['Expo', 'React Native']
 const DESKTOP_FRONTENDS = ['Tauri', 'Electron']
@@ -141,7 +142,7 @@ function moduleBackends(source: string, activeBackend: string): string[] {
 
 export function enrichHubRegistry(registry: HubRegistry, repoRoot: string): HubRegistry {
   const activeStack = registry.activeStack ?? 'nextjs'
-  const activeBackend = activeStack === 'react-inertia'
+  const activeBackend = activeStack === 'react-inertia' || activeStack === 'vue-inertia'
     ? 'laravel-inertia'
     : registry.activeBackend ?? 'laravel'
   const modulesByName = new Map<string, RegistryModule>()
@@ -176,7 +177,7 @@ export function enrichHubRegistry(registry: HubRegistry, repoRoot: string): HubR
       const hasDesktop = hasWeb || /@arkzen:desktop:|desktopConfig|@arkzen:meta:desktop/.test(source)
       const frontend = [
         ...(hasWeb ? WEB_FRONTENDS : []),
-        ...webFrameworks.map(fw => WEB_FRAMEWORK_FRONTENDS[fw]),
+        ...webFrameworks.flatMap(fw => WEB_FRAMEWORK_FRONTENDS[fw]),
         ...(hasApp ? APP_FRONTENDS : []),
         ...(hasLynx ? ['Lynx'] : []),
         ...(hasDesktop ? DESKTOP_FRONTENDS : []),

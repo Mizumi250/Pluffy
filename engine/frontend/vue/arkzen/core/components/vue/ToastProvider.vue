@@ -8,7 +8,7 @@
 <script setup lang="ts">
 import { computed, watchEffect, onBeforeUnmount } from 'vue'
 import { motion, AnimatePresence } from 'motion-v'
-import { CheckCircle, XCircle, AlertCircle, Info, X } from 'lucide-vue-next'
+import { CheckCircle, XCircle, AlertCircle, Info, X } from '@lucide/vue'
 import { toastState, dismissToast, registerToastHost, unregisterToastHost, type ToastPosition } from '../../lib/toast'
 import { useArkzenConfig } from '../../lib/config'
 

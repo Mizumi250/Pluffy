@@ -3,7 +3,9 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
-        "dev": "vite"
+        "dev": "vite",
+        "dev:vue": "vite --config vite.vue.config.js",
+        "build:vue": "vite build --config vite.vue.config.js"
     },
     "dependencies": {
         "@babylonjs/core": "^9.30.0",
@@ -11,6 +13,8 @@
         "@dimforge/rapier3d": "^0.21.0",
         "@heroicons/react": "^2.2.0",
         "@inertiajs/react": "^3.8.0",
+        "@inertiajs/vue3": "^3.11.0",
+        "@lucide/vue": "^1.87.0",
         "@playcanvas/react": "^0.11.7",
         "@react-three/drei": "^10.7.9",
         "@react-three/fiber": "^9.8.1",
@@ -19,9 +23,12 @@
         "@react-three/postprocessing": "^3.1.3",
         "@react-three/uikit": "^1.0.76",
         "@tiptap/extension-placeholder": "^3.31.4",
+        "@tiptap/pm": "^3.33.1",
         "@tiptap/react": "^3.31.4",
         "@tiptap/starter-kit": "^3.31.4",
+        "@tiptap/vue-3": "^3.33.1",
         "@tsparticles/react": "^4.4.0",
+        "@vueuse/core": "^14.4.0",
         "animejs": "^4.5.0",
         "barba.js": "^1.0.0",
         "canvas-confetti": "^1.9.4",
@@ -39,6 +46,7 @@
         "lucide-react": "^1.53.0",
         "maath": "^0.10.8",
         "matter-js": "^0.20.0",
+        "motion-v": "^2.13.0",
         "ogl": "^1.0.11",
         "p5": "^2.3.4",
         "phaser": "^4.2.1",
@@ -64,6 +72,7 @@
         "twgl.js": "^7.0.0",
         "typed.js": "^3.0.0",
         "vanilla-tilt": "^1.8.1",
+        "vue": "^3.5.47",
         "zustand": "^5.0.15"
     },
     "devDependencies": {
@@ -76,6 +85,7 @@
         "@types/react-dom": "^19.3.0",
         "@types/three": "^0.186.0",
         "@vitejs/plugin-react": "^6.1.2",
+        "@vitejs/plugin-vue": "^6.1.1",
         "@webgpu/types": "^0.1.74",
         "laravel-vite-plugin": "^3.2.0",
         "tailwindcss": "^4.3.3",

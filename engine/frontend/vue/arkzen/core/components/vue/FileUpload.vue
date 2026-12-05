@@ -9,7 +9,7 @@
 <script setup lang="ts">
 import { ref, onBeforeUnmount } from 'vue'
 import { motion, AnimatePresence } from 'motion-v'
-import { Upload, X, CheckCircle, AlertCircle, Image as ImageIcon, File as FileIcon } from 'lucide-vue-next'
+import { Upload, X, CheckCircle, AlertCircle, Image as ImageIcon, File as FileIcon } from '@lucide/vue'
 import { arkzenFetch } from '../../stores/authStore'
 
 export interface UploadedFile {

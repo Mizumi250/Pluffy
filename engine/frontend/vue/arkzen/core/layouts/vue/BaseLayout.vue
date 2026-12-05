@@ -4,13 +4,13 @@
     1. Default    — pass nothing
     2. Configured — brandName, brandLogo (slot), navItems, userName, userAvatar
     3. Custom     — slots: sidebar, topbar, mobile-drawer
-  NavItem.icon is a component (e.g. LayoutDashboard from lucide-vue-next).
+  NavItem.icon is a component (e.g. LayoutDashboard from @lucide/vue).
   auth: true checks the session and sends a signed-out user to /login.
 -->
 <script setup lang="ts">
 import { ref, watch, type Component } from 'vue'
 import { motion, AnimatePresence } from 'motion-v'
-import { LayoutDashboard, Settings, Menu, X, ChevronRight, Bell, Search } from 'lucide-vue-next'
+import { LayoutDashboard, Settings, Menu, X, ChevronRight, Bell, Search } from '@lucide/vue'
 import { Link } from '../../adapters/Link'
 import { useArkzenRouter, useArkzenPathname } from '../../adapters/router'
 import Avatar from '../../components/vue/Avatar.vue'

@@ -8,7 +8,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { motion, AnimatePresence } from 'motion-v'
-import { AlertTriangle, Trash2, Info, CheckCircle } from 'lucide-vue-next'
+import { AlertTriangle, Trash2, Info, CheckCircle } from '@lucide/vue'
 import { useArkzenConfig } from '../../lib/config'
 
 export interface DialogProps {

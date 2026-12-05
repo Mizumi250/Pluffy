@@ -65,12 +65,15 @@ if (!runWeb && !runApp && !runDesktop) {
   console.log('\n  ✗ Nothing to start — no selected platform is configured.\n')
   process.exit(1)
 }
-const WEB_DEV_URL = activeStack === 'react-inertia' ? 'http://localhost:5173' : 'http://localhost:3000'
+// Inertia stacks are Laravel monoliths: Vite runs from engine/backend/laravel-inertia.
+const INERTIA_STACKS = ['react-inertia', 'vue-inertia']
+const IS_INERTIA = INERTIA_STACKS.includes(activeStack)
+const WEB_DEV_URL = IS_INERTIA ? 'http://localhost:5173' : 'http://localhost:3000'
 
 // Backend dir — Inertia uses its own Laravel instance
 const INERTIA_BACKEND_DIR = path.join(ENGINE_DIR, 'backend', 'laravel-inertia')
-// Active backend (arkzen.json "activeBackend"). react-inertia always uses its own Laravel.
-const activeBackend = activeStack === 'react-inertia' ? 'laravel-inertia' : (arkzenJson.activeBackend ?? 'laravel')
+// Active backend (arkzen.json "activeBackend"). The Inertia stacks always use their own Laravel.
+const activeBackend = IS_INERTIA ? 'laravel-inertia' : (arkzenJson.activeBackend ?? 'laravel')
 const IS_EXPRESS = activeBackend === 'express'
 const IS_FASTAPI = activeBackend === 'fastapi'
 const IS_ASPNET = activeBackend === 'aspnet'
@@ -88,7 +91,7 @@ if (!IMPLEMENTED_BACKENDS.includes(activeBackend)) {
   console.log(`\n  ✗ Backend "${activeBackend}" is selected but not built yet. Run: node mizumi.js backend laravel\n`)
   process.exit(1)
 }
-const BACKEND_DIR = activeStack === 'react-inertia'
+const BACKEND_DIR = IS_INERTIA
   ? INERTIA_BACKEND_DIR
   : path.join(ENGINE_DIR, 'backend', activeBackend)
 
@@ -591,10 +594,12 @@ function startDesktopStack() {
 }
 
 function startWebStack() {
-  // ── REACT-INERTIA ─────────────────────────────────────────
-  if (activeStack === 'react-inertia') {
-    log('frontend', 'Starting Inertia Vite (laravel-inertia) on http://localhost:5173')
-    const vite = spawnCli('npm', ['run', 'dev'], {
+  // ── REACT-INERTIA / VUE-INERTIA ───────────────────────────
+  // Same Laravel app; the Vue entry has its own Vite config (npm run dev:vue).
+  if (IS_INERTIA) {
+    const viteScript = activeStack === 'vue-inertia' ? 'dev:vue' : 'dev'
+    log('frontend', `Starting Inertia Vite (laravel-inertia, ${activeStack}) on http://localhost:5173`)
+    const vite = spawnCli('npm', ['run', viteScript], {
       cwd: BACKEND_DIR,
       stdio: 'pipe',
       env: { ...process.env, FORCE_COLOR: '1' },

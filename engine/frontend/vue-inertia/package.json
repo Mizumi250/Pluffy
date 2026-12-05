@@ -1,0 +1,24 @@
+{
+  "name": "arkzen-vue-inertia-engine",
+  "version": "1.0.0",
+  "description": "Pluff — Vue 3 + Inertia stack. Builder/watcher only. Reads @arkzen:web:*:vue blocks; pages land in laravel-inertia/resources/js/vue/Pages/.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:shared": "tsx arkzen/sync.ts",
+    "arkzen": "tsx watch arkzen.ts",
+    "watch": "npm run sync:shared && npm run arkzen",
+    "typecheck": "vue-tsc --noEmit -p ../../backend/laravel-inertia/resources/js/vue/tsconfig.json"
+  },
+  "dependencies": {
+    "chokidar": "^5.0.0",
+    "js-yaml": "^5.4.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^26.6.4",
+    "vue-tsc": "^3.3.14"
+  }
+}

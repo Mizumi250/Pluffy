@@ -14,6 +14,7 @@
 //
 // Stack → backend mapping:
 //   react-inertia → engine/backend/laravel-inertia  (monolith — frontend LIVES inside Laravel)
+//   vue-inertia   → engine/backend/laravel-inertia  (same monolith, Vue entry in resources/js/vue/)
 //   all others    → arkzen.json activeBackend      (decoupled — separate frontend process)
 //
 // Inertia exports land in a SINGLE folder (backend IS the project).
@@ -71,12 +72,16 @@ if (wantsDocker && !supportsDocker(activeStack)) {
 }
 
 // Stack flags
-const isInertia = activeStack === 'react-inertia'
+// Inertia stacks share one Laravel monolith (engine/backend/laravel-inertia).
+// react-inertia: resources/js/ (app.tsx, Pages/*.tsx, vite.config.js)
+// vue-inertia:   resources/js/vue/ (app.ts, Pages/*.vue, vite.vue.config.js → build-vue)
+const isVueInertia = activeStack === 'vue-inertia'
+const isInertia = activeStack === 'react-inertia' || isVueInertia
 const isNative  = activeStack === 'native' || activeStack === 'expo' || activeStack === 'react-native' || activeStack === 'lynx'
 // --backend=none: frontend-only export. No backend is copied, installed, migrated or started.
 const noBackend = selectedBackend === 'none'
 if (noBackend && isInertia) {
-  console.error('\n  ✗ react-inertia is a Laravel monolith and cannot be exported without a backend. Pick another stack.\n')
+  console.error(`\n  ✗ ${activeStack} is a Laravel monolith and cannot be exported without a backend. Pick another stack.\n`)
   process.exit(1)
 }
 // 'none' keeps a real backend key ('laravel') internally so path and docker lookups stay valid.
@@ -605,6 +610,7 @@ const BUILDER_MAP = {
   'astro':         { file: './arkzen/core/astro-builder',  fn: 'buildAstroTatemono'   },
   'tanstack-start':{ file: './arkzen/core/tanstack-builder',fn:'buildTanstackTatemono'},
   'vue':           { file: './arkzen/core/vue-builder',    fn: 'buildVueTatemono'     },
+  'vue-inertia':   { file: './arkzen/core/vue-inertia-builder', fn: 'buildVueInertiaTatemono' },
   'expo':          { file: './arkzen/core/expo-builder',   fn: 'buildExpoTatemono'    },
   'react-native':  { file: './arkzen/core/native-builder', fn: 'buildNativeTatemono'  },
 }
@@ -696,6 +702,36 @@ if (isNative) {
     filter: (src) => {
       if (!BACKEND_EXCLUDE_FILTER(src)) return false
       const rel = path.relative(BACKEND_DIR, src).replace(/\\/g, '/')
+      // Each Inertia stack ships only its own frontend: react-inertia drops the Vue entry
+      // (resources/js/vue/, vite.vue.config.js), vue-inertia drops the React one
+      // (resources/js/app.tsx, Pages/, arkzen/, vite.config.js — replaced by the Vue config below).
+      // Vite build output is rebuilt by the exported project (npm run build)
+      if (rel === 'public/build-vue' || rel.startsWith('public/build-vue/')) return false
+      if (isVueInertia) {
+        if (rel === 'public/build' || rel.startsWith('public/build/')) return false
+        if (rel === 'resources/js/app.tsx' || rel === 'vite.config.js') return false
+        if (rel === 'resources/js/Pages' || rel.startsWith('resources/js/Pages/')) return false
+        if (rel === 'resources/js/arkzen' || rel.startsWith('resources/js/arkzen/')) return false
+        // Scope Vue pages to this tatemono (Pages/{TatPascal}/); the engine Hub is dropped.
+        if (rel.startsWith('resources/js/vue/Pages/') && rel !== 'resources/js/vue/Pages/') {
+          return normName(rel.split('/')[4].replace(/\.vue$/, '')) === normName(tatName)
+        }
+        if (rel === 'resources/js/vue/arkzen/hub.ts') return false
+        if (rel.startsWith('resources/js/vue/arkzen/generated/')) {
+          const generatedEntry = rel.split('/')[5]
+          if (generatedEntry && belongsToOtherTatemono(generatedEntry)) return false
+        }
+        // Other tatemonos' custom layouts and PWA composables in the synced core
+        if (rel.startsWith('resources/js/vue/arkzen/core/layouts/custom/')) {
+          const f = path.basename(rel)
+          if (f.endsWith('.vue') && !f.startsWith(`${tatName}-`)) return false
+        }
+        const pwaHook = rel.match(/^resources\/js\/vue\/arkzen\/core\/hooks\/usePWA-(.+)\.ts$/)
+        if (pwaHook && pwaHook[1] !== tatName) return false
+      } else {
+        if (rel === 'vite.vue.config.js') return false
+        if (rel === 'resources/js/vue' || rel.startsWith('resources/js/vue/')) return false
+      }
       // Scope Inertia pages to this tatemono only.
       // Page folders are PascalCase (Pages/CrudTest) while tatemono names are kebab-case
       // (crud-test), so compare normalized names. Pages/Hub.tsx (engine hub) is dropped too.
@@ -722,6 +758,12 @@ if (isNative) {
     }
   })
   success('laravel-inertia monolith copied to project root')
+  if (isVueInertia) {
+    // The Vue entry's Vite config becomes the project's only Vite config
+    const vueConfig = path.join(PROJECT_DIR, 'vite.vue.config.js')
+    if (fs.existsSync(vueConfig)) fs.renameSync(vueConfig, path.join(PROJECT_DIR, 'vite.config.js'))
+    success('vite.config.js (Vue + Inertia entry → public/build-vue)')
+  }
   scopeArkzenJson(path.join(PROJECT_DIR, 'arkzen.json'))
 } else if (hasBackend) {
   log(`Copying ${activeBackend} backend...`)
@@ -777,6 +819,10 @@ const ENGINE_ONLY_FRONTEND = new Set([
   'arkzen/core/vue-builder.ts',
   'arkzen/core/vue-watcher.ts',
   'arkzen/core/vue-router.ts',
+  // vue-inertia (frontend copy is skipped for Inertia; listed for completeness)
+  'arkzen/core/vue-inertia-builder.ts',
+  'arkzen/core/vue-inertia-watcher.ts',
+  'arkzen/core/vue-inertia-router.ts',
   // shared engine-only
   'arkzen/core/backend-bridge.ts',
   'arkzen/core/parser.ts',
@@ -787,7 +833,7 @@ const ENGINE_ONLY_FRONTEND = new Set([
 ])
 
 if (isInertia) {
-  skip('Frontend copy (Inertia — React pages already inside the monolith at resources/js/)')
+  skip(`Frontend copy (Inertia — ${isVueInertia ? 'Vue pages already inside the monolith at resources/js/vue/' : 'React pages already inside the monolith at resources/js/'})`)
 } else {
   log('Copying frontend base...')
 
@@ -1576,7 +1622,7 @@ log('Writing frontend glue files...')
 // ── auth-tatemonos.ts
 // Engine version lists every auth tatemono. Export version lists only this one.
 const genDir = isInertia
-  ? path.join(PROJECT_DIR, 'resources', 'js', 'arkzen', 'generated')
+  ? path.join(PROJECT_DIR, 'resources', 'js', ...(isVueInertia ? ['vue'] : []), 'arkzen', 'generated')
   : isNative
     ? path.join(PROJECT_DIR, 'arkzen', 'generated')
     : path.join(PROJ_FRONT, 'arkzen', 'generated')
@@ -2148,7 +2194,7 @@ if (!isInertia && !isNative) {
   }
 
   // React-Vite / others: hoist src/pages/<tatName>/* → src/pages/*
-  if (activeStack !== 'nextjs' && activeStack !== 'react-inertia') {
+  if (activeStack !== 'nextjs' && !isInertia) {
     const tatPagesDir  = path.join(PROJ_FRONT, 'src', 'pages', tatName)
     const rootPagesDir = path.join(PROJ_FRONT, 'src', 'pages')
     if (fs.existsSync(tatPagesDir)) {
@@ -2572,7 +2618,7 @@ ${routes.map(route => `  <url>
 // ─────────────────────────────────────────────
 
 const inertiaNote = isInertia
-  ? `\n> **Inertia stack:** This is a monolithic project. Laravel serves the app and Vite handles\n> the React frontend — both run from the same folder. There is no separate \`frontend/\` directory.\n`
+  ? `\n> **Inertia stack:** This is a monolithic project. Laravel serves the app and Vite handles\n> the ${isVueInertia ? 'Vue (resources/js/vue/)' : 'React'} frontend — both run from the same folder. There is no separate \`frontend/\` directory.\n`
   : ''
 
 const nativeNote = isNative

@@ -9,7 +9,7 @@
 <script setup lang="ts">
 import { computed, watch, onBeforeUnmount } from 'vue'
 import { motion, AnimatePresence } from 'motion-v'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import { useArkzenConfig } from '../../lib/config'
 
 export interface ModalProps {

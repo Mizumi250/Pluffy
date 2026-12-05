@@ -8,7 +8,7 @@ import { watch, onBeforeUnmount } from 'vue'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
-import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, Quote, Minus, Undo, Redo } from 'lucide-vue-next'
+import { Bold, Italic, Strikethrough, Code, Heading2, List, ListOrdered, Quote, Minus, Undo, Redo } from '@lucide/vue'
 
 const props = withDefaults(defineProps<{
   modelValue?:  string

@@ -18,7 +18,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 
-export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia', 'vue']
+export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia', 'vue', 'vue-inertia']
 export const MOBILE_STACKS = ['expo', 'react-native', 'lynx', 'native']
 export const DESKTOP_STACKS = ['tauri', 'electron']
 
@@ -58,17 +58,20 @@ const FRONTENDS = {
   'astro':          { label: 'Astro',           port: 3001, prefix: 'PUBLIC_' },
   'react-inertia':  { label: 'React + Inertia', port: null, prefix: 'VITE_' },
   'vue':            { label: 'Vue + Vite',      port: 3001, prefix: 'VITE_' },
+  'vue-inertia':    { label: 'Vue + Inertia',   port: null, prefix: 'VITE_' },
 }
 
 const q = s => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 
 function names(ctx) {
-  const inertia = ctx.stack === 'react-inertia'
+  // Both Inertia stacks are one Laravel image; only the Vite build folder differs
+  const inertia = ctx.stack === 'react-inertia' || ctx.stack === 'vue-inertia'
+  const assetsDir = ctx.stack === 'vue-inertia' ? 'build-vue' : 'build'
   const backend = BACKENDS[ctx.backend]
   const frontend = FRONTENDS[ctx.stack]
   const sqliteDir = ctx.backend === 'go' ? 'storage/databases' : 'database/arkzen'
   return {
-    inertia, backend, frontend,
+    inertia, assetsDir, backend, frontend,
     // folder holding the backend Dockerfile (Inertia: the project root IS the backend)
     backDir: inertia ? ctx.projectDir : ctx.projBack,
     backContext: inertia ? '.' : './backend',
@@ -231,7 +234,7 @@ CMD ${JSON.stringify(cmd)}
   switch (ctx.backend) {
     case 'laravel':
     case 'laravel-inertia': {
-      const assets = n.inertia ? `# ---- build the React/Inertia assets ----
+      const assets = n.inertia ? `# ---- build the ${ctx.stack === 'vue-inertia' ? 'Vue' : 'React'}/Inertia assets ----
 FROM ${NODE_IMAGE} AS assets
 WORKDIR /app
 COPY package*.json ./
@@ -247,7 +250,7 @@ RUN install-php-extensions pdo_pgsql pgsql pdo_sqlite pcntl bcmath zip intl gd e
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 WORKDIR /app
 COPY . .
-${n.inertia ? 'COPY --from=assets /app/public/build ./public/build\n' : ''}RUN rm -f bootstrap/cache/packages.php bootstrap/cache/services.php \
+${n.inertia ? `COPY --from=assets /app/public/${n.assetsDir} ./public/${n.assetsDir}\n` : ''}RUN rm -f bootstrap/cache/packages.php bootstrap/cache/services.php \
  && composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-scripts \
  && (php artisan package:discover --ansi || true)
 ENV PHP_CLI_SERVER_WORKERS=4 APP_DIR=/app
