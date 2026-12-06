@@ -303,12 +303,10 @@ const BASE_TARGETS = '/* @arkzen:os:target:x86_64\ntriple: x86_64-unknown-none\n
 
 test('declared but not generated features are listed as notes', () => {
   const src = kernel({
-    fs: '/* @arkzen:os:fs\ntype: ramfs\n*/\n',
-    assets: '/* @arkzen:os:assets\ninclude: ["x"]\n*/\n',
     drivers: '/* @arkzen:os:driver:kbd\nclass: disk\nbus: platform\n*/\n',
   })
   const notes = plan(src).notes.join('\n')
-  for (const word of ['os:fs', 'os:assets', 'os:driver:kbd']) assert.ok(notes.includes(word), word)
+  for (const word of ['os:driver:kbd']) assert.ok(notes.includes(word), word)
 })
 
 // ── generated files ──────────────────────────────────────
@@ -1111,4 +1109,177 @@ test('userland: a source named syscall or userland clashes only when generated',
   assert.ok(plan(osKernel(hello, { clash: named('userland') })).errors.some((e: string) => e.includes('the module "userland"')))
   assert.deepEqual(plan(kernel({ clash: named('syscall') })).errors, [])
   assert.deepEqual(plan(osKernel(hello, { clash: named('syscall_helpers') })).errors, [], 'similar names are fine')
+})
+
+// ── filesystem (step 4) ──────────────────────────────────
+// @ts-ignore: plain JavaScript module
+import { buildTar, collectAssets, planFilesystem } from '../rs/fs.js'
+import { spawnSync } from 'node:child_process'
+
+const HEAP = '/* @arkzen:os:memory\nphysical: bitmap\nheap:\n  initial_size: 1M\n*/\n'
+const fsBlock = (body: string) => `/* @arkzen:os:fs\n${body}*/\n`
+const fsKernel = (body: string, extra: Record<string, string | null> = {}) => kernel({ memory: HEAP, fs: fsBlock(body), ...extra })
+// Writes the tatemono and an assets folder next to it, then plans or generates with that folder.
+function withAssets(source: string, files: Record<string, string | Buffer> = {}) {
+  const { os, meta, file } = parseOs(source)
+  const dir = path.join(path.dirname(file), 'assets')
+  for (const [rel, data] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), data) }
+  return { os, meta, dir, plan: () => planRustKernel({ os, meta, project: os.projects[0], arch: 'x86_64', assetsDir: dir }), gen: () => generateRustKernel({ os, meta, project: os.projects[0], arch: 'x86_64', assetsDir: dir, year: 2026 }) }
+}
+
+test('tar: the archive is a valid USTAR file that the real tar program reads back exactly', () => {
+  const files = [{ path: 'etc/motd', data: Buffer.from('hello\n'), mode: 0o644 }, { path: 'bin/run', data: Buffer.from('#!/bin/sh\n'), mode: 0o755 }, { path: 'big.bin', data: Buffer.alloc(1300, 7), mode: 0o644 }, { path: 'empty', data: Buffer.alloc(0), mode: 0o644 }]
+  const tar = buildTar(files)
+  assert.equal(tar.length % 512, 0)
+  assert.ok(tar.subarray(tar.length - 1024).every((b: number) => b === 0), 'two empty blocks end the archive')
+  const dir = path.join(tmpRoot, 'tar-check')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'a.tar'), tar)
+  const list = spawnSync('tar', ['tvf', path.join(dir, 'a.tar')], { encoding: 'utf-8' })
+  if (list.error) return // tar is not installed: the header checks below still run
+  assert.equal(list.status, 0, list.stderr)
+  assert.match(list.stdout, /etc\/\n|etc\/$/m)
+  assert.match(list.stdout, /etc\/motd/)
+  assert.match(list.stdout, /-rwxr-xr-x[^\n]*bin\/run/)
+  const out = path.join(dir, 'out')
+  fs.mkdirSync(out, { recursive: true })
+  assert.equal(spawnSync('tar', ['xf', path.join(dir, 'a.tar'), '-C', out]).status, 0)
+  assert.equal(fs.readFileSync(path.join(out, 'etc/motd'), 'utf-8'), 'hello\n')
+  assert.equal(fs.readFileSync(path.join(out, 'big.bin')).length, 1300)
+  assert.ok(fs.readFileSync(path.join(out, 'big.bin')).every((b: number) => b === 7))
+  assert.equal(fs.readFileSync(path.join(out, 'empty')).length, 0)
+})
+
+test('tar: header fields, checksums, directories and order', () => {
+  const tar = buildTar([{ path: 'b/two', data: Buffer.from('2'), mode: 0o644 }, { path: 'a/one', data: Buffer.from('1'), mode: 0o755 }])
+  const blocks = (n: number) => tar.subarray(n * 512, n * 512 + 512)
+  const field = (b: Buffer, from: number, to: number) => b.subarray(from, to).toString('latin1').replace(/\0.*$/, '')
+  // A directory is one header block; a file is a header block and its data padded to 512 bytes.
+  const at = [0, 1, 2, 4]
+  assert.deepEqual(at.map(i => field(blocks(i), 0, 100)), ['a/', 'b/', 'a/one', 'b/two'])
+  for (const i of at) {
+    const h = Buffer.from(blocks(i))
+    const stored = parseInt(field(h, 148, 156).trim(), 8)
+    h.fill(0x20, 148, 156)
+    assert.equal(h.reduce((n: number, b: number) => n + b, 0), stored, `checksum of block ${i}`)
+    assert.equal(field(h, 257, 262), 'ustar')
+  }
+  assert.equal(field(blocks(0), 156, 157), '5')
+  assert.equal(field(blocks(2), 156, 157), '0')
+  assert.equal(parseInt(field(blocks(2), 100, 108), 8), 0o755)
+  assert.equal(parseInt(field(blocks(2), 124, 136), 8), 1)
+  assert.equal(parseInt(field(blocks(2), 136, 148), 8), 0, 'the time is zero so the archive is reproducible')
+  assert.equal(blocks(3).toString('latin1').replace(/\0+$/, ''), '1', 'the data follows its header')
+})
+
+test('tar: the same files always give the same bytes', () => {
+  const files = [{ path: 'x', data: Buffer.from('1'), mode: 0o644 }, { path: 'y/z', data: Buffer.from('2'), mode: 0o644 }]
+  assert.ok(buildTar(files).equals(buildTar([...files].reverse().sort((a, b) => (a.path < b.path ? -1 : 1)))))
+  assert.equal(buildTar([]).length, 1024)
+})
+
+test('assets: the root folder, include globs with dest, and every refusal', () => {
+  const dir = path.join(tmpRoot, 'assets-collect')
+  const put = (rel: string, data = 'x') => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), data) }
+  put('rootfs/etc/motd', 'hi'); put('rootfs/bin/tool'); put('extra/a.txt'); put('extra/deep/b.txt'); put('other/skip.txt')
+  assert.deepEqual(collectAssets(dir, { root: 'rootfs' }).files.map((f: any) => f.path), ['bin/tool', 'etc/motd'])
+  assert.deepEqual(collectAssets(dir, { include: ['extra/**'], dest: 'data' }).files.map((f: any) => f.path), ['data/extra/a.txt', 'data/extra/deep/b.txt'])
+  assert.deepEqual(collectAssets(dir, { include: ['assets/extra/*.txt'] }).files.map((f: any) => f.path), ['extra/a.txt'])
+  assert.deepEqual(collectAssets(dir, { root: 'rootfs', include: ['extra/**'] }).files.map((f: any) => f.path), ['bin/tool', 'etc/motd', 'extra/a.txt', 'extra/deep/b.txt'])
+  assert.ok(collectAssets(dir, { root: 'nowhere' }).errors.some((e: string) => /os:fs root "nowhere" does not exist/.test(e)))
+  assert.ok(collectAssets(dir, { include: ['nothing/**'] }).notes.some((n: string) => /matches no file/.test(n)))
+  assert.ok(collectAssets(undefined, { root: 'rootfs' }).notes.some((n: string) => /no assets folder/.test(n)))
+  put('rootfs/' + 'a'.repeat(120)); put('rootfs/caf\u00e9.txt')
+  const bad = collectAssets(dir, { root: 'rootfs' }).errors.join('\n')
+  assert.match(bad, /longer than 99 characters/)
+  assert.match(bad, /other than printable ASCII/)
+  assert.equal(collectAssets(dir, { root: 'rootfs' }).files.find((f: any) => f.path === 'bin/tool')!.mode, 0o644)
+})
+
+test('filesystem: what cannot be generated is refused', () => {
+  const cases: [string, string][] = [
+    [fsKernel('type: fat32\n'), 'type: fat32 is not generated yet'],
+    [fsKernel('type: ext2\n'), 'type: ext2 is not generated yet'],
+    [fsKernel('type: custom\n'), 'type: custom is not generated yet'],
+    [kernel({ fs: fsBlock('type: ramfs\n') }), 'ramfs lives in the kernel heap, so it needs an os:memory heap'],
+    [fsKernel('type: ramfs\nvfs: true\nmounts:\n  - {path: /, type: ramfs}\n  - {path: /d, type: fat32}\n'), 'mount "/d" type: fat32 is not generated yet'],
+    [fsKernel('type: tarfs\nvfs: true\nmounts:\n  - {path: /, type: tarfs, device: sda}\n'), 'device must be initramfs'],
+    [fsKernel('type: ramfs\nmounts:\n  - {path: /, type: ramfs}\n  - {path: /d, type: ramfs}\n'), 'several mounts, which needs vfs: true'],
+    [fsKernel('type: ramfs\nvfs: true\nmounts:\n  - {path: /a, type: ramfs}\n'), 'needs a mount at /'],
+    [fsKernel('type: ramfs\nvfs: true\nmounts:\n  - {path: /, type: ramfs}\n  - {path: /, type: ramfs}\n'), 'two mounts at "/"'],
+    [fsKernel('type: ramfs\nroot: nowhere\n'), 'os:fs root "nowhere" does not exist'],
+  ]
+  for (const [src, needle] of cases) {
+    const p = withAssets(src, { 'placeholder.txt': 'x' }).plan()
+    assert.ok(p.errors.some((e: string) => e.includes(needle)), `expected "${needle}", got ${JSON.stringify(p.errors)}`)
+  }
+})
+
+test('filesystem: notes for what is accepted but not applied', () => {
+  const n = withAssets(fsKernel('type: ramfs\n', { assets: '/* @arkzen:os:assets\nembed: false\ninclude: ["nothing/**"]\n*/\n', config: '/* @arkzen:os:config\nfeatures: [serial_log]\n*/\n' }), { 'a.txt': 'x' }).plan().notes.join('\n')
+  assert.match(n, /embed: false is ignored/)
+  assert.match(n, /matches no file/)
+  assert.match(n, /does not list filesystem/)
+  assert.ok(plan(kernel({ assets: '/* @arkzen:os:assets\ninclude: ["a"]\n*/\n' })).notes.some((x: string) => /no os:fs block/.test(x)))
+})
+
+test('filesystem: a ramfs root filled from assets generates fs.rs, the archive, and its boot step after the heap', () => {
+  const g = withAssets(fsKernel('type: ramfs\nroot: rootfs\n'), { 'rootfs/etc/motd': 'hello\n' }).gen()
+  assert.equal(g.ok, true, JSON.stringify(g.errors))
+  assert.ok(g.files.includes('src/fs.rs') && g.files.includes('initrd.tar'))
+  assert.ok(Buffer.isBuffer(g.contents.get('initrd.tar').text), 'the archive is binary')
+  assert.match(text(g, 'src/main.rs'), /mod fs;/)
+  const boot = text(g, 'src/boot.rs')
+  assert.ok(boot.indexOf('crate::heap::init') < boot.indexOf('crate::fs::init'))
+  const rs = text(g, 'src/fs.rs')
+  assert.match(rs, /include_bytes!\("\.\.\/initrd\.tar"\)/)
+  assert.match(rs, /static MOUNTS: \[Mount; 1\] = \[\n\s+Mount \{ path: "\/", kind: MountKind::Ram, slot: 0 \},/)
+  assert.match(rs, /pub fn write_file/)
+  assert.match(rs, /pub fn open\(path: &str, flags: u32\) -> i64/)
+  assert.match(rs, /ram_fill\(0, ""\);/)
+})
+
+test('filesystem: a tarfs needs no heap, no alloc and offers no writing', () => {
+  const g = withAssets(kernel({ fs: fsBlock('type: tarfs\nroot: rootfs\n') }), { 'rootfs/a': 'x' }).gen()
+  assert.equal(g.ok, true, JSON.stringify(g.errors))
+  const rs = text(g, 'src/fs.rs')
+  assert.ok(!/extern crate alloc/.test(rs))
+  assert.ok(!/pub fn write_file|pub fn mkdir|pub fn open\(/.test(rs))
+  assert.match(rs, /kind: MountKind::Tar/)
+  assert.match(rs, /Everything is read only/)
+  assert.ok(!/alloc/.test(text(g, 'src/main.rs')) && !/extern crate/.test(text(g, 'src/main.rs')))
+})
+
+test('filesystem: mounts become a table, ram slots count only the ram mounts, and the archive fills the right ones', () => {
+  const g = withAssets(fsKernel('type: ramfs\nroot: rootfs\nvfs: true\nmounts:\n  - {path: /, device: initramfs, type: ramfs}\n  - {path: /ro, device: initramfs, type: tarfs}\n  - {path: /tmp, device: memory, type: ramfs}\n  - {path: /data, device: initramfs, type: ramfs}\n'), { 'rootfs/a': 'x' }).gen()
+  const rs = text(g, 'src/fs.rs')
+  assert.match(rs, /Mount \{ path: "\/", kind: MountKind::Ram, slot: 0 \},\n\s+Mount \{ path: "\/ro", kind: MountKind::Tar, slot: 0 \},\n\s+Mount \{ path: "\/tmp", kind: MountKind::Ram, slot: 1 \},\n\s+Mount \{ path: "\/data", kind: MountKind::Ram, slot: 2 \},/)
+  assert.match(rs, /\[Option<Node>; 3\] = \[NO_TREE; 3\]/)
+  assert.match(rs, /ram_fill\(0, ""\);\n\s+tree\(1\);\n\s+ram_fill\(2, "data"\);/)
+})
+
+test('filesystem: descriptors are cleared when a user program starts, only when there are descriptors', () => {
+  const withFd = withAssets(kernel({ ...OS_BASE, memory: HEAP, fs: fsBlock('type: ramfs\n'), userland: ULAND('hello'), u_hello: USRC('hello') })).gen()
+  assert.match(text(withFd, 'src/userland.rs'), /crate::fs::reset_fds\(\);\n\s+core::ptr::write_bytes\(IMAGE_END/)
+  const without = withAssets(kernel({ ...OS_BASE, userland: ULAND('hello'), u_hello: USRC('hello') })).gen()
+  assert.ok(!/reset_fds/.test(text(without, 'src/userland.rs')))
+  const tarOnly = withAssets(kernel({ ...OS_BASE, fs: fsBlock('type: tarfs\n'), userland: ULAND('hello'), u_hello: USRC('hello') })).gen()
+  assert.ok(!/reset_fds/.test(text(tarOnly, 'src/userland.rs')), 'a tarfs has no descriptors')
+})
+
+test('filesystem: error numbers are the standard ones', () => {
+  const rs = text(withAssets(fsKernel('type: ramfs\n')).gen(), 'src/fs.rs')
+  for (const [name, n] of [['NotFound', -2], ['BadDescriptor', -9], ['NoSpace', -28], ['Exists', -17], ['NotADirectory', -20], ['IsADirectory', -21], ['Invalid', -22], ['ReadOnly', -30], ['NotEmpty', -39]] as [string, number][]) {
+    assert.match(rs, new RegExp(`FsError::${name} => ${n},`), name)
+  }
+  assert.match(rs, /pub const O_CREAT: u32 = 0x40;/)
+  assert.match(rs, /pub const O_TRUNC: u32 = 0x200;/)
+  assert.match(rs, /pub const O_APPEND: u32 = 0x400;/)
+})
+
+test('filesystem: a source named fs clashes only when the filesystem is generated, and nothing mentions Pluffy', () => {
+  const named = sourceBlock('rs', 'fs', 'part: lib\n', 'pub fn x() {}')
+  assert.ok(withAssets(fsKernel('type: ramfs\n', { clash: named })).plan().errors.some((e: string) => e.includes('the module "fs"')))
+  assert.deepEqual(plan(kernel({ clash: named })).errors, [])
+  for (const [rel, { text }] of withAssets(fsKernel('type: ramfs\n')).gen().contents as Map<string, { text: any }>) if (typeof text === 'string') assert.ok(!/pluffy|arkzen|mizumi/i.test(text), rel)
 })

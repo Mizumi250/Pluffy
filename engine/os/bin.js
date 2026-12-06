@@ -30,7 +30,7 @@ if (command === 'check') {
   let bad = 0
   for (const project of read.parsed.os.projects) {
     for (const arch of project.data?.arch ?? ['-']) {
-      const plan = planRustKernel({ os: read.parsed.os, meta: read.parsed.meta, project, arch })
+      const plan = planRustKernel({ os: read.parsed.os, meta: read.parsed.meta, project, arch, assetsDir: path.join(path.dirname(read.file), 'assets') })
       console.log(`${project.name ?? 'default'} / ${arch}: ${plan.errors.length ? 'cannot be generated yet' : 'can be generated'}`)
       plan.errors.forEach(e => console.log(`  ERROR ${e}`))
       plan.notes.forEach(n => console.log(`  note  ${n}`))

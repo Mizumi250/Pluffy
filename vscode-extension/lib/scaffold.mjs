@@ -965,9 +965,9 @@ add(OSB({ key: 'os:driver', sub: 'one driver: class, bus, ports or mmio, model (
     name === 'keyboard' ? `class: keyboard\nbus: platform\nports: [0x60, 0x64]\nirq: 1\nmodel: interrupt\nexposes: keyboard`
       : ['screen', 'console', 'framebuffer', 'display'].includes(name) ? `class: framebuffer\nbus: platform\nmmio:\n  base: 0xB8000\n  size: 0x1000\nexposes: console`
       : `class: serial\nbus: platform\nports: [0x3F8]\nmodel: polling\nexposes: ${name}`) }))
-add(OSB({ key: 'os:fs', sub: 'filesystem type, root folder under assets/ and mounts', name: null, once: true,
+add(OSB({ key: 'os:fs', sub: 'filesystem: tarfs (read only) or ramfs (needs a heap), root = a folder under assets/ (create assets/rootfs next to core.tsx)', name: null, once: true,
   tag: () => 'os:fs',
-  build: () => shapeA('os:fs', `type: tarfs\nroot: initrd\nvfs: true`) }))
+  build: () => shapeA('os:fs', `type: tarfs\nroot: rootfs`) }))
 add(OSB({ key: 'os:userland', sub: 'one userland program, run with userland::run(name) (add autostart: true to run it at boot)', name: { prompt: 'Program name', def: 'hello' },
   tag: n => `os:userland:${n}`,
   build: ({ name }) => shapeA(`os:userland:${name}`, `language: rs\nentry: main\nlibc: none`) }))

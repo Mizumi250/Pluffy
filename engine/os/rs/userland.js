@@ -380,6 +380,7 @@ pub fn run(name: &str) -> Result<i64, &'static str> {
             return Err("a user program is already running");
         }
         let entry = load(program.image)?;
+@@RESET_FDS@@
         core::ptr::write_bytes(IMAGE_END as *mut u8, 0, (USER_END - IMAGE_END) as usize);
         core::ptr::write(addr_of_mut!(BUSY), true);
         let code = enter_user(entry, STACK_TOP, addr_of_mut!(CONTEXT), crate::gdt::rsp0_ptr());
@@ -400,9 +401,9 @@ pub fn fault(frame: &crate::idt::ExceptionFrame) -> ! {
 }
 `
 
-export function userlandRs(u) {
+export function userlandRs(u, { fdApi = false } = {}) {
   const progs = u.programs.map(p => `    Program { name: ${JSON.stringify(p.name)}, image: include_bytes!("../userland/${p.name}.elf") },\n`).join('')
-  return fill(USERLAND_RS, { USER_BASE: `0x${USER_BASE.toString(16).toUpperCase()}`, COUNT: u.programs.length, PROGRAMS: progs })
+  return fill(USERLAND_RS, { RESET_FDS: fdApi ? '        crate::fs::reset_fds();\n' : '', USER_BASE: `0x${USER_BASE.toString(16).toUpperCase()}`, COUNT: u.programs.length, PROGRAMS: progs })
 }
 
 // ---------- user side: one Cargo crate per program ----------

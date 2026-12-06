@@ -35,11 +35,12 @@ function stagedWrite(outDir, write) {
   }
 }
 
-async function exportOne({ tatemono, os, meta, project, arch, root, opts }) {
+async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
   const id = project.name ?? 'default'
   const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
 
-  const plan = planRustKernel({ os, meta, project, arch })
+  const assetsDir = path.join(path.dirname(tatemonoFile), 'assets')
+  const plan = planRustKernel({ os, meta, project, arch, assetsDir })
   res.notes.push(...plan.notes)
   if (plan.errors.length) { res.errors.push(...plan.errors); return res }
 
@@ -50,7 +51,7 @@ async function exportOne({ tatemono, os, meta, project, arch, root, opts }) {
   fs.mkdirSync(cacheDir, { recursive: true })
 
   let generated
-  stagedWrite(outDir, dir => { generated = generateRustKernel({ os, meta, project, arch, outDir: dir, plan: plan.plan, year: opts.year }) })
+  stagedWrite(outDir, dir => { generated = generateRustKernel({ os, meta, project, arch, outDir: dir, plan: plan.plan, year: opts.year, assetsDir }) })
   res.dir = outDir
   res.files = generated.files
   res.notes.push(...generated.notes.filter(n => !res.notes.includes(n)))
@@ -142,7 +143,7 @@ export async function exportOs(target, opts = {}) {
     if (archs.length === 0) { report.projects.push({ id: project.name ?? 'default', arch: '-', status: 'UNSUPPORTED', notes: [], errors: [`kind: ${data.kind} has no arch and is not generated yet.`] }); continue }
     for (const arch of archs) {
       if (opts.arch && Array.isArray(data.arch) && !data.arch.includes(arch)) { report.errors.push(`${tatemono} project ${project.name ?? 'default'} does not list arch ${arch}`); continue }
-      report.projects.push(await exportOne({ tatemono, os, meta, project, arch, root, opts }))
+      report.projects.push(await exportOne({ tatemono, tatemonoFile: read.file, os, meta, project, arch, root, opts }))
     }
   }
   report.ok = report.errors.length === 0 && report.projects.length > 0 && report.projects.every(p => ['VERIFIED', 'BUILT', 'GENERATED'].includes(p.status))
@@ -163,7 +164,7 @@ export async function runOs(target, opts = {}) {
   const project = opts.id ? os.projects.find(p => (p.name ?? 'default') === opts.id) : os.projects[0]
   if (!project) return { ok: false, errors: [`no project "${opts.id}" in ${tatemono}`] }
   const arch = opts.arch ?? project.data?.arch?.[0]
-  const plan = planRustKernel({ os, meta, project, arch })
+  const plan = planRustKernel({ os, meta, project, arch, assetsDir: path.join(path.dirname(read.file), 'assets') })
   if (plan.errors.length) return { ok: false, errors: plan.errors }
   const root = opts.outRoot ?? DEFAULT_OUT
   const outDir = safeOutPath(root, tatemono, project.name ?? 'default', arch)

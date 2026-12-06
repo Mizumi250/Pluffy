@@ -32,6 +32,7 @@ const out = (name: string) => path.join(tmpRoot, `out-${name}`)
 const opts = (name: string, extra: object = {}) => ({ outRoot: out(name), targetDir, ...extra })
 const only = (report: any) => { assert.equal(report.projects.length, 1, JSON.stringify(report.errors)); return report.projects[0] }
 
+const HEAP_BLOCK = '/* @arkzen:os:memory\nphysical: bitmap\nheap:\n  initial_size: 1M\n*/\n'
 const body = (rust: string) => `use crate::platform::{exit_qemu, halt, QemuExit};\n\n#[no_mangle]\npub extern "C" fn kernel_main() -> ! {\n${rust}\n}`
 const withKernel = (code: string, test = '') => kernel({
   source: sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', body(code)),
@@ -772,3 +773,171 @@ for (const name of ['kernel', 'os']) {
     if (name === 'os') assert.match(p.tests[0].output, /hello from ring 3\nhello exited with 0/)
   })
 }
+
+// ── filesystem (step 4), end to end ──────────────────────
+test('os-fs: assets become a filesystem with several mounts, errors and descriptors', { skip, timeout: 600000 }, async () => {
+  const p = only(await exportOs(fixture('os-fs'), opts('fs')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  const tar = path.join(p.dir, 'initrd.tar')
+  assert.ok(fs.existsSync(tar), 'the archive is part of the exported project')
+  if (!spawnSync('tar', ['--version']).error) {
+    const list = spawnSync('tar', ['tf', tar], { encoding: 'utf-8' }).stdout
+    for (const name of ['etc/motd', 'docs/readme.txt', 'docs/notes/todo.txt', 'bin/tool']) assert.ok(list.includes(name), name)
+  }
+})
+
+test('a tarfs reads the embedded archive with no heap at all', { skip, timeout: 600000 }, async () => {
+  const src = kernel({
+    fs: '/* @arkzen:os:fs\ntype: tarfs\nroot: rootfs\n*/\n',
+    source: sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', `use crate::platform::{exit_qemu, halt, QemuExit};
+use crate::fs::Kind;
+
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    let mut buf = [0u8; 64];
+    let n = fs::read("/hello.txt", 0, &mut buf).unwrap();
+    kprintln!("hello: {}", core::str::from_utf8(&buf[..n]).unwrap().trim_end());
+    let n = fs::read("/deep/er/file.txt", 0, &mut buf).unwrap();
+    kprintln!("deep: {}", core::str::from_utf8(&buf[..n]).unwrap().trim_end());
+    fs::list("/", &mut |name, kind, size| kprintln!("entry {} {} {}", name, if kind == Kind::Dir { "dir" } else { "file" }, size)).unwrap();
+    kprintln!("implied dir: {:?}", fs::stat("/deep/er").map(|s| s.kind == Kind::Dir));
+    kprintln!("write: {:?}", fs::stat("/nope"));
+    kprintln!("past the end: {:?}", fs::read("/hello.txt", 1000, &mut buf));
+    exit_qemu(QemuExit::Success);
+    halt()
+}`),
+    test: bootTest('timeout: 20\nexpect: ["^hello: hello from the archive$", "^deep: nested$", "^entry deep dir 0$", "^entry hello.txt file 24$", "^implied dir: Ok\\\\(true\\\\)$", "^write: Err\\\\(NotFound\\\\)$", "^past the end: Ok\\\\(0\\\\)$"]\nforbid: ["exception:", "panic"]\nexit: isa-debug-exit\n'),
+  })
+  const t = writeTatemono(src)
+  fs.mkdirSync(path.join(t.dir, 'assets', 'rootfs', 'deep', 'er'), { recursive: true })
+  fs.writeFileSync(path.join(t.dir, 'assets', 'rootfs', 'hello.txt'), 'hello from the archive\n\n')
+  fs.writeFileSync(path.join(t.dir, 'assets', 'rootfs', 'deep', 'er', 'file.txt'), 'nested\n')
+  const p = only(await exportOs(t.dir, opts('tarfs')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.ok(!/alloc/.test(fs.readFileSync(path.join(p.dir, 'src', 'main.rs'), 'utf-8')), 'no heap, so no alloc')
+})
+
+test('a user program reads and writes files through descriptors, and starts each run with none open', { skip, timeout: 600000 }, async () => {
+  const sys = `/* @arkzen:os:syscall:open
+number: 10
+args:
+  - {name: path, type: ptr}
+  - {name: len, type: u64}
+  - {name: flags, type: u64}
+returns: i64
+handler: syscalls::sys_open
+*/
+/* @arkzen:os:syscall:read
+number: 11
+args:
+  - {name: fd, type: i64}
+  - {name: buf, type: ptr}
+  - {name: len, type: u64}
+returns: i64
+handler: syscalls::sys_read
+*/
+/* @arkzen:os:syscall:write
+number: 1
+args:
+  - {name: fd, type: i64}
+  - {name: buf, type: ptr}
+  - {name: len, type: u64}
+returns: i64
+handler: syscalls::sys_write
+*/
+/* @arkzen:os:syscall:close
+number: 12
+args:
+  - {name: fd, type: i64}
+returns: i64
+handler: syscalls::sys_close
+*/
+/* @arkzen:os:syscall:exit
+number: 2
+args:
+  - {name: code, type: i64}
+returns: never
+handler: syscalls::sys_exit
+*/
+`
+  const handlers = sourceBlock('rs', 'syscalls', 'part: kernel\n', `pub fn sys_open(path: usize, len: u64, flags: u64) -> i64 {
+    match crate::userland::user_slice(path, len as usize).ok().and_then(|b| core::str::from_utf8(b).ok()) {
+        Some(p) => crate::fs::open(p, flags as u32),
+        None => -14,
+    }
+}
+pub fn sys_read(fd: i64, buf: usize, len: u64) -> i64 {
+    match crate::userland::user_slice_mut(buf, len as usize) { Ok(b) => crate::fs::read_fd(fd, b), Err(()) => -14 }
+}
+pub fn sys_write(fd: i64, buf: usize, len: u64) -> i64 {
+    match crate::userland::user_slice(buf, len as usize) {
+        Ok(b) => {
+            if fd == 1 { for &c in b { crate::serial::write_byte(c); } len as i64 } else { crate::fs::write_fd(fd, b) }
+        }
+        Err(()) => -14,
+    }
+}
+pub fn sys_close(fd: i64) -> i64 { crate::fs::close_fd(fd) }
+pub fn sys_exit(code: i64) -> ! { crate::userland::finish(code) }`)
+  const user = `fn open(path: &str, flags: u64) -> i64 { sys::open(path.as_ptr(), path.len() as u64, flags) }
+fn say(text: &str) { sys::write(1, text.as_ptr(), text.len() as u64); }
+fn number(mut n: i64, out: &mut [u8; 20]) -> usize { let mut tmp = [0u8; 20]; let mut i = 0; if n == 0 { tmp[0] = b'0'; i = 1; } while n > 0 { tmp[i] = b'0' + (n % 10) as u8; n /= 10; i += 1; } for j in 0..i { out[j] = tmp[i - 1 - j]; } i }
+#[no_mangle]
+pub extern "C" fn main() -> i64 {
+    // The first descriptor handed out is 3, on every run: the kernel closes all of them when a program starts.
+    let input = open("/etc/motd", 0);
+    let mut digits = [0u8; 20];
+    let n = number(input, &mut digits);
+    say("input fd ");
+    sys::write(1, digits.as_ptr(), n as u64);
+    say("\\n");
+    let mut buf = [0u8; 64];
+    let got = sys::read(input, buf.as_ptr(), 64);
+    sys::write(1, buf.as_ptr(), got as u64);
+    // Leave this descriptor open on purpose.
+    let out = open("/result.txt", 0x40 | 1);
+    sys::write(out, b"written by ring 3".as_ptr(), 17);
+    sys::close(out);
+    // A kernel address is refused, a bad descriptor is refused.
+    if sys::read(input, 0x10_0000 as *const u8, 8) == -14 { say("kernel buffer refused\\n"); }
+    if sys::read(99, buf.as_ptr(), 8) == -9 { say("bad descriptor refused\\n"); }
+    if open("/ro/etc/motd", 1) == -30 { say("read only file refused\\n"); }
+    0
+}`
+  const src = kernel({
+    project: '/* @arkzen:os:project\nname: k\nkind: os\narch: [x86_64]\nlanguage: rs\nlicense: MIT\n*/\n',
+    memory: HEAP_BLOCK,
+    interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\ntimer:\n  hz: 100\n*/\n',
+    scheduler: '/* @arkzen:os:scheduler\npolicy: round_robin\ntick_hz: 100\n*/\n',
+    fs: '/* @arkzen:os:fs\ntype: ramfs\nroot: rootfs\nvfs: true\nmounts:\n  - {path: /, device: initramfs, type: ramfs}\n  - {path: /ro, device: initramfs, type: tarfs}\n*/\n',
+    syscalls: sys, ksys: handlers,
+    userland: '/* @arkzen:os:userland:files\nlanguage: rs\nlibc: none\n*/\n',
+    u_files: sourceBlock('rs', 'files', 'part: user\n', user),
+    source: sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', `use crate::platform::{exit_qemu, halt, QemuExit};
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    for run in 0..2 {
+        kprintln!("run {}: {:?}", run, userland::run("files"));
+    }
+    let mut buf = [0u8; 32];
+    let n = fs::read("/result.txt", 0, &mut buf).unwrap();
+    kprintln!("kernel reads: {}", core::str::from_utf8(&buf[..n]).unwrap());
+    exit_qemu(QemuExit::Success);
+    halt()
+}`),
+    test: bootTest('timeout: 30\nexpect: ["^input fd 3$", "^welcome to the ram disk$", "^kernel buffer refused$", "^bad descriptor refused$", "^read only file refused$", "^run 1: Ok\\\\(0\\\\)$", "^kernel reads: written by ring 3$"]\nforbid: ["exception:", "panic"]\nexit: isa-debug-exit\n'),
+  })
+  const t = writeTatemono(src)
+  fs.mkdirSync(path.join(t.dir, 'assets', 'rootfs', 'etc'), { recursive: true })
+  fs.writeFileSync(path.join(t.dir, 'assets', 'rootfs', 'etc', 'motd'), 'welcome to the ram disk\n')
+  const p = only(await exportOs(t.dir, opts('userfiles')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.equal((p.tests[0].output.match(/^input fd 3$/gm) ?? []).length, 2, 'the second run also gets descriptor 3 (the first run leaked one)')
+})
+
+test('a missing assets folder is refused before anything is built', { timeout: 120000 }, async () => {
+  const src = kernel({ memory: HEAP_BLOCK, fs: '/* @arkzen:os:fs\ntype: ramfs\nroot: rootfs\n*/\n' })
+  const p = only(await exportOs(writeTatemono(src).dir, { outRoot: out('noassets'), build: false }))
+  assert.equal(p.status, 'UNSUPPORTED')
+  assert.match(p.errors.join('\n'), /os:fs root "rootfs" does not exist/)
+})

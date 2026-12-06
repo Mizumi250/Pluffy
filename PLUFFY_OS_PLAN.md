@@ -816,7 +816,7 @@ Decisions and limits:
 - A preemptive scheduler requires a timer and a `tick_hz` that divides the timer rate. There are no task priorities, no blocking primitives (mutexes, semaphores, channels) and no task kill.
 - The scheduler and the heap lock by turning interrupts off, which is enough on one CPU.
 
-### Step 4, part 2 (done): syscalls and ring 3 userland. The filesystem and the shell are NOT done yet.
+### Step 4, part 2 (done): syscalls and ring 3 userland
 
 Built on GitHub `c75cc7819` (your push of step 4 part 1). `kind: os` is now generated like `kind: kernel`, plus the blocks below.
 
@@ -851,4 +851,34 @@ Limits (all deliberate and listed so nobody trusts more than is built):
 - `privilege` on a syscall is accepted and ignored. Syscall numbers are not checked for gaps.
 - The ELF loader handles static executables only: no relocations, no dynamic linking, no `PT_TLS`.
 
-Next: the filesystem (`os:fs`, ramfs and tarfs from `assets/`) and the shell, which finish step 4.
+### Step 4, part 3 (done): the filesystem. The shell is NOT done yet.
+
+Built on GitHub `91d8af7de` with step 4 part 2 applied from the zip (GitHub did not have part 2 when this part was built, so the next zip contains both).
+
+What exists (`engine/os/rs/fs.js`, plus changes in `generate.js`, `userland.js`, `export.js`, `bin.js`):
+- **Archive.** `collectAssets` reads `assets/<root>/` and the `os:assets` `include` globs (placed under `dest`) from the folder next to `core.tsx`. `buildTar` writes a USTAR archive: directory entries for every parent, files sorted, modes 0644 or 0755, owners and times zero so the same files always give the same bytes. It is written to `initrd.tar` in the exported project and compiled into the kernel with `include_bytes!`. Refused: names over 99 characters or not printable ASCII, more than 1000 files, more than 16 MiB, a `root` folder that does not exist.
+- **tarfs.** A read-only view over the archive: an iterator over the headers (name, size, type, bounds checked), directories that exist only because a file is below them, and `list` that reports each child once. No heap and no `alloc`.
+- **ramfs.** A tree of `BTreeMap` and `Vec` nodes in the heap, filled from the archive at boot (all of it, or only the part under a mount's path), with `write_file`, `append_file`, `write_at` (growing with zeros), `mkdir`, `remove` (a non empty directory is refused). Writes run with interrupts off.
+- **VFS.** `mounts` with `vfs: true`: longest prefix routing, mount points listed in their parent, a mount shadows what is under it, `..`, `.`, empty parts and relative paths are `Invalid`.
+- **Descriptors** (needs a heap): `open`, `read_fd`, `write_fd`, `close_fd`, `reset_fds`, 16 of them, first one 3, Linux flag values, a write open on a read only mount refused.
+- Fixture `os-fs` and the scaffold `os:fs` default (`type: tarfs`, `root: rootfs`).
+
+Verified by booting:
+- `os-fs`: ~40 whole line checks. The assets appear as files and directories, a nested path reads, writing into a missing directory is `NotFound`, `mkdir` twice is `Exists`, a non empty directory cannot be removed, an empty one can, `/ro` shows the same archive read only (write and remove give `ReadOnly`, reading a directory gives `IsADirectory`), `/srv` is a separate empty ramfs that does not appear in `/`'s files, bad paths give `Invalid`, `NotFound` or `NotADirectory`, a descriptor reads in 7 byte pieces and moves, a closed one gives `-9`, create, append and truncate work, 16 descriptors fill up and the 17th gives `-28`, `reset_fds` empties the table, 100000 bytes round trip, and a directory with 203 entries lists them all.
+- A tarfs with no heap at all (no `alloc` in the kernel) reads and lists the archive, including a directory that has no entry of its own.
+- A **user program** opens, reads, creates, writes and closes files through syscalls and descriptors, a kernel address as a buffer gives `-14`, a bad descriptor `-9`, a write open of a file on the read only mount `-30`, and the kernel then reads what the program wrote. The program leaves a descriptor open, and the second run of the same program still gets descriptor 3.
+- The archive is checked against the real `tar` program: it lists and extracts the files correctly (names, modes, a 1300 byte file, an empty file), and the checksum of every header is recomputed in a test.
+
+Findings from running it:
+- `buildTar` relied on its caller to sort files. It now sorts itself, so the promise that the same files give the same bytes does not depend on the caller.
+- Several of my own test expectations were wrong (a wrong size, mount points listed in mount order and not sorted, 203 entries and not 202). The fixture now uses whole line anchored matches, which is a stricter check than the substring matches I used before.
+
+Limits:
+- No block devices and no persistence: `fat32`, `ext2` and `custom` are refused, and a ramfs is lost at reboot.
+- The archive holds files only. An empty directory in `assets/` is not in it. There are no symlinks (they are skipped), no owners, permissions or times, and USTAR only (no long names, no pax or GNU extensions).
+- The archive is part of the kernel image, so its size counts against the first GiB that is mapped. 16 MiB is the limit set here.
+- Descriptors are one table for the whole kernel (there is one user program at a time), with no `dup`, no `seek` and no `fstat`. Reads are not locked, and only the ramfs writes disable interrupts.
+- A mount hides the files under its path. Mounts do not nest into each other's contents. A malformed entry while filling a ramfs is skipped silently.
+- `os:assets` `embed: false` is ignored: the files always go into the archive. Files from `include` appear under `dest` plus their path relative to `assets/`.
+
+Next: the shell (`os:shell`), which finishes step 4.
