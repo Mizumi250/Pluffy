@@ -18,6 +18,7 @@ class RegistryReader
     private const WEB_FRAMEWORK_FRONTENDS = [
         'vue' => ['Vue + Vite', 'Vue + Inertia'],
         'svelte' => ['Svelte + Vite'],
+        'angular' => ['Angular'],
     ];
 
     private const BACKEND_LABELS = [

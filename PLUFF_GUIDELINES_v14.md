@@ -2751,6 +2751,24 @@
 
   **Svelte routing:** `useArkzenRouter()` (`push`, `replace`) drives the stack's small History API router. Write tatemono paths in full (`/svelte-notes/dashboard`): the export rewrites them like React paths.
 
+
+  **Angular stack (`angular`, blocks with the `angular` token).** Angular 22, zoneless, signals, standalone components. You write complete `@Component` classes; the engine fixes the selector and fills `imports`. Same import paths and names as React:
+
+  ```ts
+  import { Component, signal, computed, ChangeDetectionStrategy } from '@angular/core'
+  import { useAuthStore, arkzenFetch, arkzenGet } from '@/arkzen/core/stores/authStore'   // auth.user, auth.token ... are signal backed
+  import { useArkzenRouter, useArkzenPathname } from '@/arkzen/core/adapters/router'      // pathname is a Signal: useArkzenPathname()()
+  import { useToast } from '@/arkzen/core/components/Toast'                               // also Modal, Drawer, Dialog, Table, Chart, Map (ArkMap), ...
+  import type { TableColumn } from '@/arkzen/core/components/Table'
+  import { useArkzenConfig } from '@/arkzen/core/lib/config'
+  ```
+
+  Installed in the `angular` stack: `@angular/*`, `@lucide/angular`, `motion`, `gsap`, `leaflet`, `@tiptap/core` with `@tiptap/starter-kit` and `@tiptap/extension-placeholder`, Tailwind. React and Vue packages are not available there. Use `ChangeDetectionStrategy.OnPush` and signals; the app is zoneless.
+
+  Templates use the built in components by tag (`<ark-modal [(open)]="show" title="New note">`, `<ark-table [columns]="columns" [data]="rows()" rowKey="id" (sortChange)="onSort($event)" />`); the generator adds them to `imports`. Named content is `<ng-template arkSlot="footer">`. Outputs: `(closed)`, `(confirmed)`, `(cancelled)`, `(pageChange)`, `(sortChange)`, `(submitted)`, `(saved)`, `(reorder)`, `(changed)`. `Link` is the attribute directive: `<a arkLink href="/angular-notes/dashboard">`. Modal and Drawer content is projected, so it is created with the parent, not when the overlay opens. `useToast()` returns `{ toast }`; the app renders the toasts.
+
+  **Angular routing:** `useArkzenRouter()` (`push`, `replace`) drives `@angular/router`. Write tatemono paths in full (`/angular-notes/dashboard`): the export rewrites them like React paths. A page class must be named `<Pascal>Page` for the page `<name>`; the 500 page declares `error` and `reset` as `input()`.
+
   * * *
 
 ## SECTION 26B - FRONTEND DATA FETCHING
@@ -2803,6 +2821,23 @@
   ```
 
   `useWebSocket` reads `VITE_REVERB_HOST`, `_PORT`, `_SCHEME` and `_APP_KEY`, returns `isConnected` and `isConnecting` stores, reconnects when the token changes and disconnects when the component is destroyed. `useCRDT` returns a `$state` `state` (read `doc.state.title`), `update`, `merge`, `mergeMany` and a `clock` store.
+
+
+  **Angular (`angular` stack).** `arkzenFetch` and `arkzenGet` are the same. `useQuery`, `useMutation`, `useWebSocket` and `useCRDT` take the same options as React and return signals. They must be called in an injection context: a field initializer or the constructor, not an event handler. The URL, `params` and `enabled` accept a value, a getter or a signal; a getter that reads a signal refetches when it changes:
+
+  ```ts
+  protected readonly page = signal(1)
+  protected readonly notes = useQuery<Paginated<Note>>('/api/angular-notes/notes', { params: () => ({ page: this.page() }) })
+  protected readonly rows = computed(() => this.notes.data()?.data ?? [])
+  protected readonly save = useMutation<Note, NoteInput>({
+    method: 'POST',
+    invalidates: ['/api/angular-notes/notes'],       // every mounted query on that prefix refetches
+    onSuccess: () => this.toast.success('Saved'),
+  })
+  await this.save.mutate('/api/angular-notes/notes', { title, body, pinned })
+  ```
+
+  In templates call the signals: `notes.isLoading()`, `save.isLoading()`. `useWebSocket` returns `isConnected` and `isConnecting` signals, reconnects when the token changes and disconnects when the component is destroyed; in an export the Reverb host, port, scheme and key are written into the hook (Angular does not read `VITE_*` values). `useCRDT` returns `state` (a signal), `update`, `merge`, `mergeMany` and a `clock` signal.
 
   * * *
 

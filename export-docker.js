@@ -18,7 +18,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 
-export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia', 'vue', 'vue-inertia', 'svelte']
+export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia', 'vue', 'vue-inertia', 'svelte', 'angular']
 export const MOBILE_STACKS = ['expo', 'react-native', 'lynx', 'native']
 export const DESKTOP_STACKS = ['tauri', 'electron']
 
@@ -60,6 +60,7 @@ const FRONTENDS = {
   'vue':            { label: 'Vue + Vite',      port: 3001, prefix: 'VITE_' },
   'vue-inertia':    { label: 'Vue + Inertia',   port: null, prefix: 'VITE_' },
   'svelte':         { label: 'Svelte + Vite',   port: 3001, prefix: 'VITE_' },
+  'angular':        { label: 'Angular',         port: 3001, prefix: 'NG_' },
 }
 
 const q = s => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
@@ -328,6 +329,11 @@ ARG REALTIME_SCHEME=ws
 ARG REVERB_APP_KEY=arkzen-key
 ENV ${f.prefix}REVERB_HOST=$REALTIME_HOST ${f.prefix}REVERB_PORT=$REALTIME_PORT ${f.prefix}REVERB_SCHEME=$REALTIME_SCHEME ${f.prefix}REVERB_APP_KEY=$REVERB_APP_KEY
 ` : ''
+  // Angular's builder injects no environment values, so the build arguments are written into the
+  // realtime hook (arkzen/core/hooks/useWebSocket.ts) before "ng build".
+  const angularRealtime = rt && ctx.stack === 'angular' ? `RUN for kv in REVERB_HOST:$REALTIME_HOST REVERB_PORT:$REALTIME_PORT REVERB_SCHEME:$REALTIME_SCHEME APP_KEY:$REVERB_APP_KEY; do \\
+      sed -i -E "s#(const \${kv%%:*}[[:space:]]*=[[:space:]]*)'[^']*'#\\1'\${kv#*:}'#" arkzen/core/hooks/useWebSocket.ts; done
+` : ''
   const install = `COPY package*.json ./
 RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 COPY . .
@@ -360,9 +366,10 @@ CMD ["npx", "vite", "preview", "--config", "vite.docker.config.ts", "--host", "0
     case 'react-vite':
     case 'vue':
     case 'svelte':
+    case 'angular':
       return `FROM ${NODE_IMAGE} AS build
 WORKDIR /app
-${install}${args}RUN npm run build
+${install}${args}${angularRealtime}RUN npm run build
 
 FROM nginx:1-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
@@ -608,7 +615,7 @@ export function writeDockerFiles(ctx) {
   if (!n.inertia) {
     w(path.join(ctx.projFront, 'Dockerfile'), frontendDockerfile(ctx))
     w(path.join(ctx.projFront, '.dockerignore'), dockerignore(ctx))
-    if (ctx.stack === 'react-vite' || ctx.stack === 'vue' || ctx.stack === 'svelte') w(path.join(ctx.projFront, 'nginx.conf'), NGINX_SPA(n.frontend.port))
+    if (ctx.stack === 'react-vite' || ctx.stack === 'vue' || ctx.stack === 'svelte' || ctx.stack === 'angular') w(path.join(ctx.projFront, 'nginx.conf'), NGINX_SPA(n.frontend.port))
     if (ctx.stack === 'tanstack-start') w(path.join(ctx.projFront, 'vite.docker.config.ts'), VITE_DOCKER_CONFIG)
     ctx.log.success(`frontend/Dockerfile (${n.frontend.label})`)
   }
@@ -650,6 +657,7 @@ const MANUAL_FRONTEND = {
   'react-vite': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22', staticDir: 'frontend/dist' },
   'vue': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22', staticDir: 'frontend/dist' },
   'svelte': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22', staticDir: 'frontend/dist' },
+  'angular': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22.22.3 or newer (24.15.0 or newer also works)', staticDir: 'frontend/dist' },
   'tanstack-start': { run: ['cd frontend', 'npm ci', 'npm run build', 'npm start        # listens on port 3001'], need: 'Node.js 22' },
   'astro': { run: ['cd frontend', 'npm ci', 'npm run build', 'HOST=0.0.0.0 PORT=3001 node dist/server/entry.mjs'], need: 'Node.js 22' },
 }

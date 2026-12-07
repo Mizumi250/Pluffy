@@ -31,6 +31,7 @@ const WEB_FRONTENDS = ['Next.js', 'React + Vite', 'React + Inertia', 'Astro', 'T
 const WEB_FRAMEWORK_FRONTENDS: Record<string, string[]> = {
   vue:    ['Vue + Vite', 'Vue + Inertia'],
   svelte: ['Svelte + Vite'],
+  angular: ['Angular'],
 }
 const WEB_FRAMEWORK_TOKENS = Object.keys(WEB_FRAMEWORK_FRONTENDS).join('|')
 const APP_FRONTENDS = ['Expo', 'React Native']

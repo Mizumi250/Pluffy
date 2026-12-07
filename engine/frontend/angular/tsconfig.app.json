@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "outDir": "./out-tsc/app", "types": [] },
+  "include": ["src/**/*.ts", "arkzen/core/adapters/**/*.ts", "arkzen/core/stores/**/*.ts", "arkzen/core/hooks/**/*.ts", "arkzen/core/lib/**/*.ts", "arkzen/core/components/**/*.ts", "arkzen/core/layouts/**/*.ts"],
+  "exclude": ["src/api/**", "arkzen/core/lib/dsl-style-emitter.ts"]
+}

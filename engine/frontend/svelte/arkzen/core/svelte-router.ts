@@ -128,7 +128,10 @@ function stripComments(code: string): string {
 
 function isDeclaredOrImported(code: string, name: string): boolean {
   const n = escapeRe(name)
-  return new RegExp(`\\bimport\\b[^;]*?\\b${n}\\b[^;]*?\\bfrom\\b`).test(code) ||
+  // The import clause may only hold identifiers, braces, commas and whitespace.
+  // Tatemonos are often written without semicolons, so a looser pattern would
+  // run from one import into later template text.
+  return new RegExp(`\\bimport\\s+(?:type\\s+)?[\\w$\\s,{}*]*?\\b${n}\\b[\\w$\\s,{}*]*?\\bfrom\\s*['"]`).test(code) ||
     new RegExp(`\\b(?:const|let|var|function|class|interface|type|enum)\\s+${n}\\b`).test(code)
 }
 

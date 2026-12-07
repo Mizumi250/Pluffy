@@ -153,6 +153,21 @@ The same `vue` blocks also build on the `vue-inertia` stack (Laravel + Inertia, 
 
 Built-in components, guard layouts and local `@@file` components are imported automatically when a page uses them as a PascalCase tag, as on the `vue` stack. Two-way props use `bind:` (`<Modal bind:open={show}>`, `<RichTextEditor bind:value={html} />`, `<SortableList bind:items={list}>`); callbacks keep their React names (`onClose`, `onConfirm`, `onPageChange`, ...); children and render props are snippets. Data hooks return Svelte stores, so read them with `$` (`const { data } = useQuery(url)`, then `$data`); pass a getter to refetch when state changes (`params: () => ({ page })`). Shared blocks are used unchanged as on the `vue` stack. A tatemono with only `svelte` pages shows as "Svelte + Vite" in the hub. The same blocks are read by `sveltekit` when Phase 8 adds it.
 
+### Angular (`angular` token, `angular` stack)
+
+| Block | Body | Generated as |
+|---|---|---|
+| `web:page:angular:name` | A complete standalone `@Component` class in TypeScript, named `<Pascal>Page`, with an inline template (or `templateUrl`) plus the inline `web:page:layout:` line | `src/pages/<tat>/<Pascal>Page.ts` and a route wrapper `<page>.route.ts`. The generator sets the selector (`ark-<tat>-<page>-page`) and the `imports` array. Route `/<tat>/<page>`, root and root redirect as on the `vue` stack. |
+| `web:layout:angular:name` | A `@Component` class that renders `<ng-content />`. Optional Shape B header `parent: <layout>` inside the opening marker comment | `arkzen/core/layouts/custom/<tat>-<name>.ts`, nested outermost parent first. The layout's `web:config` `className` arrives as a host `class` attribute. |
+| `web:components:angular:id` | Optional TypeScript preamble, then one `@@file X.ts` section per `@Component` | `src/pages/<tat>/components/X.ts`; the preamble is split into `constants.ts`, `hooks.ts`, `utils.ts`, `types.ts` |
+| `web:style:angular` / `web:style:angular:Name` | CSS | `src/arkzen/styles/<tat>.css` (imported by `src/styles.css`) and `styles/Name.css`, set as `styleUrl` on the component whose class is `Name` |
+| `web:animation:angular` | TypeScript. Optional `pageVariants` and `<camelTat>Animations(pageRef)` | `src/arkzen/generated/<tat>.animations.ts`; the exit variants play in the route's `canDeactivate` guard, the enter variants in the wrapper |
+| `web:script:angular` / `web:script:angular:name` | TypeScript | `src/arkzen/generated/<tat>.scripts.ts` / `<tat>.<name>.script.ts` |
+| `web:error:404:angular` | `@Component` class | `not-found.ts` (default export), route `/<tat>/*` |
+| `web:error:500:angular` | `@Component` class with `error` and `reset` inputs | `ServerErrorPage.ts`, shown by the tatemono's error boundary |
+
+Built-in components (`<ark-modal>`, `<ark-table>`, ...), guard layouts, the `a[arkLink]` directive and local `@@file` components are added to `imports` automatically when the template uses them. Named content is `<ng-template arkSlot="header">`; outputs keep short names (`closed`, `confirmed`, `pageChange`, `saved`, ...); two-way props use `[(open)]`, `[(value)]`, `[(items)]`. Data hooks (`useQuery`, `useMutation`, `useWebSocket`, `useCRDT`) return signals and run in an injection context (field initializers). Shared blocks are used unchanged as on the `vue` stack. A tatemono with only `angular` pages shows as "Angular" in the hub.
+
 New frames (opt-in, same rules as the frames above):
 
 | DSL marker | Purpose |

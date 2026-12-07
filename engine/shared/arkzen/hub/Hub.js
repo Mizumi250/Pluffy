@@ -57,6 +57,7 @@ const frontendLabels = {
   'tanstack-start': 'TanStack Start',
   vue: 'Vue + Vite',
   svelte: 'Svelte + Vite',
+  angular: 'Angular',
   expo: 'Expo',
   'react-native': 'React Native',
   lynx: 'Lynx',

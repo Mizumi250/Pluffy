@@ -141,6 +141,7 @@ const FRONTEND_STACKS = {
   'vue':            { category: 'web',     dir: path.join(FRONTEND_DIR, 'vue') },
   'vue-inertia':    { category: 'web',     dir: path.join(FRONTEND_DIR, 'vue-inertia') },
   'svelte':         { category: 'web',     dir: path.join(FRONTEND_DIR, 'svelte') },
+  'angular':        { category: 'web',     dir: path.join(FRONTEND_DIR, 'angular') },
   'expo':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'expo') },
   'react-native':   { category: 'app',     dir: path.join(FRONTEND_DIR, 'react-native') },
   'lynx':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'lynx') },
@@ -179,6 +180,7 @@ function cacheDirsFor(stack) {
   if (!meta) return []
   const dirs = [path.join(meta.dir, 'node_modules')]
   if (stack === 'nextjs') dirs.push(path.join(meta.dir, '.next'))
+  if (stack === 'angular') dirs.push(path.join(meta.dir, '.angular'), path.join(meta.dir, 'dist'))
   if (INERTIA_STACKS.includes(stack)) {
     dirs.push(path.join(BACKEND_DIR, 'laravel-inertia', 'node_modules'))
   }
@@ -848,6 +850,19 @@ function checkRequirements({ desktop = true } = {}) {
     }
   }
 
+  // Angular's build tools refuse older Node.js releases ("^22.22.3 || ^24.15.0 || >=26"), so check that
+  // now instead of letting "ng build" fail later with a long error.
+  if (allGood && activeStack === 'angular') {
+    const [maj, min, pat] = process.versions.node.split('.').map(Number)
+    const ok = (maj === 22 && (min > 22 || (min === 22 && pat >= 3))) ||
+               (maj === 24 && min >= 15) || maj >= 26
+    if (ok) success(`Node.js ${process.versions.node} meets the Angular requirement`)
+    else {
+      error(`Angular needs Node.js 22.22.3 or newer (or 24.15.0+ / 26+). You have ${process.versions.node}.`)
+      allGood = false
+    }
+  }
+
   if (!allGood) {
     console.log('\n  Setup cannot continue. Install missing requirements first.\n')
     process.exit(1)
@@ -1248,6 +1263,7 @@ function initRegistry() {
         'vue':            'engine/frontend/vue',
         'vue-inertia':    'engine/frontend/vue-inertia',
         'svelte':         'engine/frontend/svelte',
+        'angular':        'engine/frontend/angular',
         'tauri':          'engine/frontend/tauri',
         'electron':       'engine/frontend/electron',
         'expo':           'engine/frontend/expo',
@@ -1281,6 +1297,7 @@ function printDone() {
     engine/frontend/vue/            ← Vue + Vite
     engine/frontend/vue-inertia/    ← Vue + Inertia builder/watcher (pages → laravel-inertia)
     engine/frontend/svelte/         ← Svelte + Vite
+    engine/frontend/angular/        ← Angular
 
   Desktop:
     engine/frontend/tauri/          ← Tauri desktop shell
