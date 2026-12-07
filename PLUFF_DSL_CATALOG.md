@@ -138,6 +138,8 @@ Shared blocks used unchanged: `meta`, `meta:web` (title, icons, PWA, sitemap), `
 
 The same `vue` blocks also build on the `vue-inertia` stack (Laravel + Inertia, backend `laravel-inertia`). Output goes to `engine/backend/laravel-inertia/resources/js/vue/`: each page becomes `Pages/<Tat>/<Page>.vue` (a wrapper that sets the `<Head>` title, the PWA manifest link and the theme color) plus `Pages/<Tat>/<Page>Page.vue` (the body), and the routes go to `routes/modules/<tat>.pages.php` as `Inertia::render('<Tat>/<Page>')`. Pages receive Inertia props through `defineProps` (the shared `arkzen` prop holds `tatemono` and `reverb`), `useArkzenRouter()` uses `router.visit`, and `<Link href>` is the Inertia `Link`. The Vue app builds with `vite.vue.config.js` into `public/build-vue`, separate from the React Inertia app, so both can live in the same Laravel project. Layouts, `meta:web` (title, PWA, sitemap), `web:config`, `assets`, scripts and animations work as on the `vue` stack.
 
+The same `vue` blocks also build on the `nuxt` stack (Nuxt 4, server rendered, backend any). Page wrappers go to `app/pages/<tat>/`, the file routes to `app/routes/<tat>/`, and the page head and `web:config` to `app/arkzen/generated/<tat>.meta.ts`. Server rendering means browser only code belongs in `onMounted` or event handlers; `useQuery` fetches in the browser. A `web:*:vue` tatemono that imports `@inertiajs/*` is skipped on `nuxt`. `web:error:404:vue` also answers with HTTP status 404.
+
 ### Svelte (`svelte` token, `svelte` stack)
 
 | Block | Body | Generated as |

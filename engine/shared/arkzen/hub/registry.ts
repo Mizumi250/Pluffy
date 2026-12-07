@@ -29,7 +29,7 @@ const WEB_FRONTENDS = ['Next.js', 'React + Vite', 'React + Inertia', 'Astro', 'T
 // Non-React web stacks, keyed by the framework token in their blocks (web:page:vue:<name>).
 // One token can serve several stacks (vue → Vue + Vite and Vue + Inertia).
 const WEB_FRAMEWORK_FRONTENDS: Record<string, string[]> = {
-  vue:    ['Vue + Vite', 'Vue + Inertia'],
+  vue:    ['Vue + Vite', 'Nuxt', 'Vue + Inertia'],
   svelte: ['Svelte + Vite'],
   angular: ['Angular'],
 }

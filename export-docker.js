@@ -18,7 +18,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 
-export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia', 'vue', 'vue-inertia', 'svelte', 'angular']
+export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia', 'vue', 'vue-inertia', 'svelte', 'angular', 'nuxt']
 export const MOBILE_STACKS = ['expo', 'react-native', 'lynx', 'native']
 export const DESKTOP_STACKS = ['tauri', 'electron']
 
@@ -61,6 +61,7 @@ const FRONTENDS = {
   'vue-inertia':    { label: 'Vue + Inertia',   port: null, prefix: 'VITE_' },
   'svelte':         { label: 'Svelte + Vite',   port: 3001, prefix: 'VITE_' },
   'angular':        { label: 'Angular',         port: 3001, prefix: 'NG_' },
+  'nuxt':           { label: 'Nuxt',            port: 3001, prefix: 'VITE_' },
 }
 
 const q = s => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
@@ -222,6 +223,7 @@ function dockerignore(ctx) {
     '.git', '.env', '.env.*', '!.env.example', '*.log', '.DS_Store',
     'node_modules', 'vendor', '.venv', '__pycache__', '.next', 'dist', '.output', '.astro',
     'bin', 'obj', 'target', 'projects', 'docker-compose.yml', 'deploy.env',
+    ...(ctx.stack === 'nuxt' ? ['.nuxt'] : []),
   ].join('\n') + '\n'
 }
 
@@ -354,6 +356,16 @@ ${install}${args}RUN npm run build
 ENV HOST=0.0.0.0 PORT=${f.port}
 EXPOSE ${f.port}
 CMD ["node", "./dist/server/entry.mjs"]
+`
+    case 'nuxt':
+      // Server build: Nitro serves the pages (server rendered) and forwards /api and /storage to
+      // BACKEND_URL at runtime. Behind Caddy only the pages arrive here, but the setting still works.
+      return `FROM ${NODE_IMAGE}
+WORKDIR /app
+${install}${args}RUN npm run build
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=${f.port}
+EXPOSE ${f.port}
+CMD ["node", ".output/server/index.mjs"]
 `
     case 'tanstack-start':
       return `FROM ${NODE_IMAGE}
@@ -660,6 +672,7 @@ const MANUAL_FRONTEND = {
   'angular': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22.22.3 or newer (24.15.0 or newer also works)', staticDir: 'frontend/dist' },
   'tanstack-start': { run: ['cd frontend', 'npm ci', 'npm run build', 'npm start        # listens on port 3001'], need: 'Node.js 22' },
   'astro': { run: ['cd frontend', 'npm ci', 'npm run build', 'HOST=0.0.0.0 PORT=3001 node dist/server/entry.mjs'], need: 'Node.js 22' },
+  'nuxt': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/.output', 'PORT=3001 npm start   # server rendered; set BACKEND_URL to your backend address'], need: 'Node.js 22.22.3 or newer (24.15.0 or newer also works)' },
 }
 
 function guideHeader(ctx) {

@@ -2728,6 +2728,8 @@
 
   Installed in `engine/backend/laravel-inertia/package.json` (not the stack folder): `vue`, `@inertiajs/vue3`, `motion-v`, `@lucide/vue`, `@tiptap/vue-3`, `@tiptap/pm`, `@vueuse/core`, plus the shared `gsap`, `leaflet`, `@tiptap/starter-kit` and Tailwind. Vue Router is not available there; use the adapter.
 
+  **Nuxt stack (`nuxt`, the same `vue` blocks).** A tatemono with `web:*:vue` blocks builds on `nuxt` without changes: the same imports, the same refs, the same components. The difference is where it runs. Nuxt renders every page on the server first and then hydrates in the browser, so keep browser only code (`window`, `localStorage`, `document`, reading `useAuthStore().token`) inside `onMounted` or an event handler, and let `useQuery` fetch (it fetches in the browser; the server sends the page shell). A signed-out visitor to a protected page gets the shell and is redirected in the browser. The page `<title>`, description and Open Graph tags from `meta:web` are in the HTML the server sends. Pages that import `@inertiajs/*` belong to `vue-inertia` and are skipped on Nuxt. `/api` and `/storage` are proxied by the Nuxt server to the backend named by the `BACKEND_URL` environment variable (default `http://127.0.0.1:8000` in the engine); the exported project reads it again every time it starts, so you can change it without rebuilding. `npm run build` makes a Node server (`npm start`), `npm run generate` makes plain static files. A tatemono with only `vue` pages shows as "Vue + Vite", "Nuxt" and "Vue + Inertia" in the hub.
+
   **Svelte stack (`svelte`, blocks with the `svelte` token).** Svelte 5 with runes. Same import paths and names as React. The auth store is a `$state` object (read `auth.user` in markup); data hooks return Svelte stores, so destructure them and read with `$`:
 
   ```ts
@@ -2804,6 +2806,8 @@
   ```
 
   `useWebSocket` reads `VITE_REVERB_HOST`, `_PORT`, `_SCHEME` and `_APP_KEY` and disconnects when the component unmounts. On `vue-inertia` it reads the Reverb settings Laravel shares in the `arkzen.reverb` prop first, then falls back to the `VITE_REVERB_*` variables. The data hooks and `arkzenFetch` are the same on both Vue stacks: Inertia handles pages, the API still goes through `/api/<tat>/...`. `useCRDT` returns a readonly reactive `state`, `update`, `merge`, `mergeMany` and a `clock` ref.
+
+  **Nuxt (`nuxt` stack).** Same as `vue`. The hooks run in the browser: `useQuery` does not fetch during server rendering, so `data` is empty in the first server rendered HTML and `isLoading` is true; design the first paint for that (skeletons, `<EmptyState>`), not for data that is already there.
 
   **Svelte (`svelte` stack).** `arkzenFetch` and `arkzenGet` are the same. `useQuery`, `useMutation`, `useWebSocket` and `useCRDT` take the same options as React. Results are Svelte stores (`$data`, `$isLoading`), so destructuring keeps them live. The URL, `params` and `enabled` accept a value, a getter or a store; a getter refetches when the state it reads changes. Call the hooks in the component's `<script>` (during init), not in an event handler:
 

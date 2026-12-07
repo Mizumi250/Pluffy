@@ -13,7 +13,7 @@ export const TARGET_KIND_OPTIONS = [
 ]
 
 export const FRONTEND_TARGETS = {
-  web: ['Next.js', 'React + Vite', 'React + Inertia', 'Astro', 'TanStack Start', 'Vue + Vite', 'Vue + Inertia', 'Svelte + Vite', 'Angular'],
+  web: ['Next.js', 'React + Vite', 'React + Inertia', 'Astro', 'TanStack Start', 'Vue + Vite', 'Vue + Inertia', 'Svelte + Vite', 'Angular', 'Nuxt'],
   mobile: ['Expo', 'React Native', 'Lynx'],
   desktop: ['Tauri', 'Electron'],
 }

@@ -1,0 +1,45 @@
+{
+  "name": "arkzen-nuxt-engine",
+  "version": "1.0.0",
+  "description": "Pluff — Nuxt 4 stack. Reads @arkzen:web:*:vue blocks, server-rendered Vue 3.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:shared": "tsx arkzen/sync.ts",
+    "arkzen": "tsx watch arkzen.ts",
+    "dev": "npm run sync:shared && concurrently \"npm run arkzen\" \"nuxt dev --port 3000 --host 0.0.0.0\"",
+    "build": "npm run sync:shared && nuxt build",
+    "generate": "npm run sync:shared && nuxt generate",
+    "start": "node .output/server/index.mjs",
+    "preview": "nuxt preview",
+    "typecheck": "nuxt typecheck",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.87.0",
+    "@tiptap/extension-placeholder": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "@tiptap/vue-3": "^3.35.1",
+    "@vueuse/core": "^14.0.0",
+    "chokidar": "^5.0.0",
+    "gsap": "^3.15.0",
+    "js-yaml": "^5.4.3",
+    "leaflet": "^1.9.4",
+    "motion-v": "^2.13.0",
+    "nuxt": "^4.7.0",
+    "vue": "^3.5.47",
+    "vue-router": "^5.6.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/js-yaml": "^4.0.9",
+    "@types/leaflet": "^1.9.22",
+    "@types/node": "^26.6.4",
+    "concurrently": "^10.0.6",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vue-tsc": "^3.3.14"
+  }
+}

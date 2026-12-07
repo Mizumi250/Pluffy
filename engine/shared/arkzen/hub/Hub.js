@@ -58,6 +58,7 @@ const frontendLabels = {
   vue: 'Vue + Vite',
   svelte: 'Svelte + Vite',
   angular: 'Angular',
+  nuxt: 'Nuxt',
   expo: 'Expo',
   'react-native': 'React Native',
   lynx: 'Lynx',

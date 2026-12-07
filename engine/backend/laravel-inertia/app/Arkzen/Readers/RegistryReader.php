@@ -16,7 +16,7 @@ class RegistryReader
     // Non-React web stacks, keyed by the framework token in their blocks
     // (web:page:vue:<name>). Mirrors engine/shared/arkzen/hub/registry.ts.
     private const WEB_FRAMEWORK_FRONTENDS = [
-        'vue' => ['Vue + Vite', 'Vue + Inertia'],
+        'vue' => ['Vue + Vite', 'Nuxt', 'Vue + Inertia'],
         'svelte' => ['Svelte + Vite'],
         'angular' => ['Angular'],
     ];
