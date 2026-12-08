@@ -228,6 +228,27 @@ Game blocks are separate export targets; they are not web or native UI blocks.
 | `@arkzen:unreal:environment` | Configures optional Unreal ambient light and fog. |
 | `@arkzen:unreal:export` | Declares Unreal packaging targets (Windows, Linux, macOS). |
 
+## Browser extensions
+
+Extension blocks build a Chrome and Firefox extension (Manifest V3). A tatemono with `@arkzen:ext` blocks needs no web, native or Lynx page. It may also hold `database` and `api` blocks, which the extension calls. Details: `PLUFF_GUIDELINES_v14.md`, Part J.
+
+| DSL marker | Purpose |
+|---|---|
+| `@arkzen:ext:project` | Extension name, permissions, icons, Firefox settings, API base URL and realtime settings. Required, once. |
+| `@arkzen:ext:popup` | Toolbar popup, a React component. Header: `width`, `height`, `title`. |
+| `@arkzen:ext:sidepanel` | Side panel (Chrome) or sidebar (Firefox), a React component. Header: `title`, `open_on_action_click`. |
+| `@arkzen:ext:page:<name>` | A full-tab page. Header `role`: `standalone`, `options`, `newtab`, `history`, `bookmarks`, `devtools`, `devtools-panel`, `sandbox`, `offscreen`. |
+| `@arkzen:ext:content:<name>` | A content script. Header `matches` and `mode`: `ui` (a React component in a shadow root or the page) or `script` (plain code). |
+| `@arkzen:ext:background` | Service worker code. Handlers for commands, menus, alarms and the address bar go here. |
+| `@arkzen:ext:script:<name>` | A shared TypeScript module, imported as `@ext/<name>`. |
+| `@arkzen:ext:commands` | Keyboard shortcuts, a YAML list. |
+| `@arkzen:ext:menus` | Context menu items, a YAML list. |
+| `@arkzen:ext:rules` | Network rules (declarativeNetRequest) in named rule sets. |
+| `@arkzen:ext:locale:<code>` | Translations for one language. Needs `default_locale` in `ext:project`. |
+| `@arkzen:ext:export` | Browsers to build (`chrome`, `firefox`), zip and sources zip options. |
+
+In extension code, `ext.api`, `ext.auth`, `ext.storage`, `ext.messages`, `ext.commands`, `ext.menus`, `ext.alarms` and `ext.omnibox` are available without an import.
+
 ## Free files (any stack, or none)
 
 | DSL marker | Purpose |

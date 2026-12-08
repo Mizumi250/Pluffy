@@ -10,6 +10,7 @@ Pluffy has four kinds of targets plus a backend and a database:
 | App (mobile) | expo, react-native, lynx |
 | Desktop | tauri, electron |
 | Game | godot, unity, unreal |
+| Browser extension | wxt (builds for Chrome and Firefox) |
 | Backend | laravel, express, fastapi, spring-boot, aspnet, go, rust |
 | Database | sqlite, postgresql |
 
@@ -397,6 +398,38 @@ Games are isolated exports. They do not use the active web, app or backend stack
 5. To package a build, set `UE_ROOT` to your engine folder and run a script from the project's `Scripts/` folder.
 6. Generation does not need Unreal installed. Pluff has not compiled the generated C++ against your engine version, so report any compile error with the file and line it names.
 
+## 6B. Browser extension target
+
+Extensions are isolated exports like games. They use `engine/frontend/wxt` and do not use the active web, app or desktop stack. They need Node 22 or newer.
+
+```bash
+node mizumi.js new my-ext --template=extension
+node mizumi.js check my-ext
+node mizumi.js export my-ext extension
+node mizumi.js export my-ext extension --api-url=https://api.example.com
+```
+
+The first export runs `npm install` in `engine/frontend/wxt`. Output is `projects/extension/<name>/`: `chrome-mv3/` and `firefox-mv3/` unpacked extensions, store-ready ZIP files, an optional sources ZIP (set `sources_zip: true` in `@arkzen:ext:export`), and `INSTALL.md`.
+
+**Load it in Chrome:** open `chrome://extensions`, turn on Developer mode, choose Load unpacked, and pick `chrome-mv3`.
+
+**Load it in Firefox:** open `about:debugging#/runtime/this-firefox`, choose Load Temporary Add-on, and pick `manifest.json` inside `firefox-mv3`. It is removed when Firefox closes.
+
+**With a backend.** An extension tatemono can include `database` and `api` blocks. Start the backend with `node start.js`, then export the extension. Without `api.base_url` or `--api-url`, it calls `http://localhost:8000` and warns you. Set a public URL before publishing. From `engine/frontend/wxt`, the backend and realtime checks and the extension tests are:
+
+```bash
+npm run check:backend -- http://localhost:8000
+npm run check:realtime -- ws://localhost:8080 <app-key>
+npm test
+npm run typecheck
+```
+
+**Firefox publishing.** Set `firefox.id` and `firefox.data_collection_permissions` in `@arkzen:ext:project`. Use `required: [none]` if the extension collects no data.
+
+Examples: `ext-tab-notes`, `ext-page-overlay`, `ext-side-journal`, and `ext-focus-guard`. The DSL is documented in `PLUFF_GUIDELINES_v14.md`, Part J.
+
+Not available yet: social sign-in in extensions, Edge and Safari builds, and `mizumi deps install wxt`. The first export installs WXT.
+
 ---
 
 ## 7. Export a finished tatemono
@@ -407,6 +440,7 @@ node mizumi.js export <name> <stack>                   # direct
 node mizumi.js export <name> <stack> --backend=<name>  # pick the backend
 node mizumi.js export <name> <stack> --backend=none    # frontend only
 node mizumi.js export <name> <stack> --docker          # add Dockerfile and compose (web stacks only)
+node mizumi.js export <name> extension                 # browser extension, see Section 6B
 node mizumi.js publish <name>                          # push projects/<name> to GitHub
 ```
 
@@ -445,6 +479,8 @@ See PLUFF_GUIDELINES_v14.md, Part I.
 | `App stack packages not installed` | `node setup.js` |
 | `Laravel packages missing (vendor/autoload.php)` | `node mizumi.js deps install laravel` |
 | `Cargo was not found` | Install Rust from rustup.rs and reopen your terminal. |
+| `firefox.id is not set` or `data_collection_permissions is not set` | Add them under `firefox:` in `@arkzen:ext:project` before publishing to Firefox. |
+| `This build talks to a local backend` | Set `api.base_url` in `@arkzen:ext:project`, or export with `--api-url=<public url>`. |
 | `Unknown platform` | Use only `web`, `app` or `desktop` in `--only` and `--skip`. |
 | `--only=app requested but no app stack is set` | `node mizumi.js app expo` (or react-native, lynx). |
 | Expo QR opens but the app cannot reach the backend | Same Wi-Fi for both, allow Node through the firewall, check that the backend is on port 8000. |

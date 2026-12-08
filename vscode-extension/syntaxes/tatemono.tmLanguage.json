@@ -37,6 +37,9 @@
     { "include": "#frame-js-block" },
     { "include": "#frame-rs-block" },
     { "include": "#game-yaml-block" },
+    { "include": "#ext-yaml-block" },
+    { "include": "#ext-code-b" },
+    { "include": "#ext-code-c" },
     { "include": "#yaml-block" },
     { "include": "#web-css-block" },
     { "include": "#native-css-block" },
@@ -528,6 +531,53 @@
       "endCaptures": { "0": { "name": "comment.block.tatemono" } },
       "contentName": "meta.embedded.block.yaml",
       "patterns": [{ "include": "source.yaml" }]
+    },
+    "ext-yaml-block": {
+      "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:ext:(?:project|commands|menus|rules|export|locale:[A-Za-z0-9_]+))[ \\t]*$",
+      "beginCaptures": {
+        "0": { "name": "comment.block.tatemono" },
+        "1": { "name": "entity.name.tag.tatemono.extension" }
+      },
+      "end": "^[ \\t]*\\*/[ \\t]*$",
+      "endCaptures": { "0": { "name": "comment.block.tatemono" } },
+      "contentName": "meta.embedded.block.yaml",
+      "patterns": [{ "include": "source.yaml" }]
+    },
+    "ext-code-b": {
+      "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:ext:(?:popup|sidepanel|background|page:[A-Za-z0-9_-]+|content:[A-Za-z0-9_-]+))[ \\t]*$",
+      "beginCaptures": {
+        "0": { "name": "comment.block.tatemono" },
+        "1": { "name": "entity.name.tag.tatemono.extension" }
+      },
+      "end": "^[ \\t]*/\\*[ \\t]*((?:\\1):end)[ \\t]*\\*/[ \\t]*$",
+      "endCaptures": {
+        "0": { "name": "comment.block.tatemono" },
+        "1": { "name": "entity.name.tag.tatemono.extension" }
+      },
+      "patterns": [
+        { "include": "#yaml-content" },
+        {
+          "begin": "^[ \\t]*\\*/[ \\t]*$",
+          "beginCaptures": { "0": { "name": "comment.block.tatemono" } },
+          "end": "(?=^[ \\t]*/\\*[ \\t]*@arkzen:ext:(?:popup|sidepanel|background|page:[A-Za-z0-9_-]+|content:[A-Za-z0-9_-]+):end[ \\t]*\\*/[ \\t]*$)",
+          "contentName": "meta.embedded.block.tsx",
+          "patterns": [{ "include": "#dsl-tags" }, { "include": "source.tsx" }]
+        }
+      ]
+    },
+    "ext-code-c": {
+      "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:ext:(?:popup|sidepanel|background|page:[A-Za-z0-9_-]+|content:[A-Za-z0-9_-]+|script:[A-Za-z0-9_-]+))[ \\t]*\\*/[ \\t]*$",
+      "beginCaptures": {
+        "0": { "name": "comment.block.tatemono" },
+        "1": { "name": "entity.name.tag.tatemono.extension" }
+      },
+      "end": "^[ \\t]*/\\*[ \\t]*((?:\\1):end)[ \\t]*\\*/[ \\t]*$",
+      "endCaptures": {
+        "0": { "name": "comment.block.tatemono" },
+        "1": { "name": "entity.name.tag.tatemono.extension" }
+      },
+      "contentName": "meta.embedded.block.tsx",
+      "patterns": [{ "include": "#dsl-tags" }, { "include": "source.tsx" }]
     },
     "game-yaml-block": {
       "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:(?:godot:(?:project|world|input|assets|scene:[A-Za-z0-9_-]+|behavior:(?:player|camera)|multiplayer|export)|unity:(?:project|game|visuals|controls|scene:[A-Za-z0-9_-]+|environment|assets|export)|unreal:(?:project|scene:[A-Za-z0-9_-]+|environment|export)))[ \\t]*$",

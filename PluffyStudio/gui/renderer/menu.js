@@ -12,11 +12,12 @@
   const DESKTOP = ['tauri', 'electron']
   const BACKEND = ['laravel', 'express', 'fastapi', 'spring-boot', 'aspnet', 'go', 'rust']
   const DB = ['sqlite', 'postgresql']
-  const TEMPLATES = ['web', 'crud', 'routes', 'auth', 'native', 'multi', 'lynx', 'files', 'godot', 'unity', 'unreal', 'package']
+  const TEMPLATES = ['web', 'crud', 'routes', 'auth', 'native', 'multi', 'lynx', 'files', 'godot', 'unity', 'unreal', 'extension', 'package']
   const VARIANTS = [['php', 'Laravel (PHP)'], ['ts', 'Express (TypeScript)'], ['py', 'FastAPI (Python)'], ['java', 'Spring Boot (Java)'], ['cs', 'ASP.NET Core (C#)'], ['go', 'Go'], ['rs', 'Rust']]
   const EXPORT_TARGETS = [
     ...WEB.map((s) => ({ v: s, l: `${s}  (web)` })), ...APP.map((s) => ({ v: s, l: `${s}  (app)` })),
     ...DESKTOP.map((s) => ({ v: s, l: `${s}  (desktop)` })), { v: 'godot', l: 'godot  (game)' }, { v: 'unity', l: 'unity  (game)' }, { v: 'unreal', l: 'unreal  (game)' },
+    { v: 'extension', l: 'extension  (browser)' },
   ]
 
   const keep = { v: '', l: '(keep current)' }
@@ -112,14 +113,15 @@
 
     // ---- take
     {
-      id: 'export', group: 'take', icon: 'upload', title: 'Export project', desc: 'Write a standalone web, app, desktop, Godot, Unity or Unreal project.', cli: 'mizumi export <name> <stack>',
+      id: 'export', group: 'take', icon: 'upload', title: 'Export project', desc: 'Write a standalone web, app, desktop, Godot, Unity or Unreal project, or build a browser extension for Chrome and Firefox.', cli: 'mizumi export <name> <stack>',
       form: {
         fields: [
           tatemono(), { id: 'target', type: 'select', label: 'Target', required: true, options: EXPORT_TARGETS, value: 'react-vite' },
           { id: 'backend', type: 'select', label: 'Backend', optional: true, optionalLabel: '(default)', options: BACKEND },
           { id: 'docker', type: 'check', label: 'Add Dockerfile + docker-compose (web only)' }, { id: 'openapi', type: 'check', label: 'Add OpenAPI docs' },
+          { id: 'apiurl', type: 'text', label: 'API URL (optional)', placeholder: 'https://api.example.com', hint: 'The backend a browser extension talks to, or the server URL for OpenAPI docs' },
         ],
-        build: (v) => ['export', v.t, v.target, ...(v.backend ? ['--backend=' + v.backend] : []), ...(v.docker ? ['--docker'] : []), ...(v.openapi ? ['--openapi'] : [])],
+        build: (v) => ['export', v.t, v.target, ...(v.backend ? ['--backend=' + v.backend] : []), ...(v.docker ? ['--docker'] : []), ...(v.openapi ? ['--openapi'] : []), ...(v.apiurl ? ['--api-url=' + v.apiurl] : [])],
       },
     },
     {

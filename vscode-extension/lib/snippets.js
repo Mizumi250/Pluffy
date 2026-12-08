@@ -287,6 +287,65 @@ function backendItems() {
   return items
 }
 
+// Browser extension blocks use YAML-only markers or code blocks with optional YAML headers.
+const EXT_YAML = {
+  project: 'name: ${1:My Extension}\npermissions: [${2:storage}]\ntargets: [chrome, firefox]',
+  commands: '- id: ${1:_execute_action}\n  key: ${2:Ctrl+Shift+Y}\n  description: ${3:Open the extension}',
+  menus: '- id: ${1:my-item}\n  title: ${2:My item}\n  contexts: [${3:page}]',
+  rules: 'rulesets:\n  - id: ${1:main}\n    enabled: true\n    rules: []',
+  export: 'browsers: [chrome, firefox]\nzip: true',
+  locale: 'messages:\n  ${1:appName}:\n    message: ${2:My extension}',
+}
+
+const EXT_HEADERS = {
+  popup: 'width: ${1:360}\nheight: ${2:480}',
+  sidepanel: 'title: ${1:Side panel}',
+  page: 'role: ${1|standalone,options,newtab,history,bookmarks,devtools,devtools-panel,sandbox,offscreen|}',
+  content: 'matches: ["${1:https://*/*}"]\nmode: ${2|ui,script|}',
+  background: 'type: module',
+}
+
+function extYamlSnippet(label, tag, body) {
+  return {
+    label,
+    detail: 'Browser extension YAML block (closed by a bare */ line, no :end)',
+    insertText: new vscode.SnippetString(`/* @arkzen:${tag}\n${body}\n*/`),
+  }
+}
+
+function extCodeSnippet(label, tag, header, body = '${9:}') {
+  return {
+    label,
+    detail: 'Browser extension code block with its YAML header and closing tag',
+    insertText: new vscode.SnippetString(`/* @arkzen:${tag}\n${header}\n*/\n${body}\n/* @arkzen:${tag}:end */`),
+  }
+}
+
+function extensionItems() {
+  return [
+    extYamlSnippet('ext:project', 'ext:project', EXT_YAML.project),
+    extYamlSnippet('ext:commands', 'ext:commands', EXT_YAML.commands),
+    extYamlSnippet('ext:menus', 'ext:menus', EXT_YAML.menus),
+    extYamlSnippet('ext:rules', 'ext:rules', EXT_YAML.rules),
+    extYamlSnippet('ext:locale:<code>', 'ext:locale:${4:en}', EXT_YAML.locale),
+    extYamlSnippet('ext:export', 'ext:export', EXT_YAML.export),
+    extCodeSnippet('ext:popup', 'ext:popup', EXT_HEADERS.popup),
+    extCodeSnippet('ext:sidepanel', 'ext:sidepanel', EXT_HEADERS.sidepanel),
+    extCodeSnippet('ext:page:<n>', 'ext:page:${3:settings}', EXT_HEADERS.page),
+    extCodeSnippet('ext:content:<n>', 'ext:content:${3:overlay}', EXT_HEADERS.content),
+    extCodeSnippet('ext:background', 'ext:background', EXT_HEADERS.background),
+    codeSnippet('ext:script:<n>', 'ext:script:${1:helpers}', 'export const ${2:example} = 1'),
+  ]
+}
+
+function extClosingSuffix(tag, hasInlineClose) {
+  const kind = tag.split(':')[1]
+  if (EXT_YAML[kind]) return `\n${EXT_YAML[kind]}\n*/`
+  if (kind === 'script') return `${hasInlineClose ? '' : ' */'}\n\${1:}\n/* @arkzen:${tag}:end */`
+  if (hasInlineClose) return `\n\${1:}\n/* @arkzen:${tag}:end */`
+  return `\n${EXT_HEADERS[kind] || ''}\n*/\n\${9:}\n/* @arkzen:${tag}:end */`
+}
+
 function gameItems() {
   return [
     gameYamlSnippet('Godot', 'godot:project', 'godot:project', 'godot_version: "4.x"\nname: \${1:My Godot Game}\nmain_scene: res://scenes/main.tscn\nrenderer: forward_plus'),
@@ -357,7 +416,7 @@ function layoutDeclarationItems(document, position, typed, before) {
 }
 
 function completionProvider() {
-  const items = [...frontendItems(), ...backendItems(), ...gameItems(), ...packageItems()]
+  const items = [...frontendItems(), ...backendItems(), ...gameItems(), ...extensionItems(), ...packageItems()]
   return {
     provideCompletionItems(document, position) {
       const line = document.lineAt(position.line).text
@@ -383,6 +442,7 @@ function completionProvider() {
 
       function closingSuffix(tag, hasInlineClose) {
         const marker = tag.split(':')[0]
+        if (marker === 'ext') return extClosingSuffix(tag, hasInlineClose)
         if (marker === 'godot' || marker === 'unity') {
           return `\n\${1:}\n*/\n/* @arkzen:${tag}:end */`
         }
@@ -414,7 +474,7 @@ function completionProvider() {
       }
 
       function isClosableTag(tag) {
-        return /^(?:(?:endpoint|handler|middleware|policy|listener|jobs|console|notifications|mail):(?:(?:php|ts|py|java|cs|go|rs):)?[A-Za-z0-9_-]+|module:rs|(?:web:(?:components|layout|page):[A-Za-z0-9_-]+|web:error:(?:404|500)|web:(?:animation|script|style)(?::[A-Za-z0-9_-]+)?)|(?:native:(?:components|layout|page):(?:(?:expo|rn|lynx):)?[A-Za-z0-9_-]+|native:error:(?:404|500)(?::(?:expo|rn|lynx))?|native:(?:animation|script):(?:expo|rn|lynx)(?::[A-Za-z0-9_-]+)?|native:style(?::(?:lynx:)?[A-Za-z0-9_-]+)?)|(?:godot:(?:project|world|input|assets|scene:[A-Za-z0-9_-]+|behavior:(?:player|camera)|multiplayer|export)|unity:(?:project|game|visuals|controls|scene:[A-Za-z0-9_-]+|environment|assets|export))|import:(?:expo|rn)|native:frame:(?:expo|rn|lynx)|desktop:frame:(?:electron|tauri)|file:[A-Za-z0-9_-]+|pkg:(?:source|test):[A-Za-z0-9_-]+:[A-Za-z0-9_-]+|pkg:readme(?::[A-Za-z0-9_-]+)?)$/.test(tag)
+        return /^(?:(?:endpoint|handler|middleware|policy|listener|jobs|console|notifications|mail):(?:(?:php|ts|py|java|cs|go|rs):)?[A-Za-z0-9_-]+|module:rs|(?:web:(?:components|layout|page):[A-Za-z0-9_-]+|web:error:(?:404|500)|web:(?:animation|script|style)(?::[A-Za-z0-9_-]+)?)|(?:native:(?:components|layout|page):(?:(?:expo|rn|lynx):)?[A-Za-z0-9_-]+|native:error:(?:404|500)(?::(?:expo|rn|lynx))?|native:(?:animation|script):(?:expo|rn|lynx)(?::[A-Za-z0-9_-]+)?|native:style(?::(?:lynx:)?[A-Za-z0-9_-]+)?)|(?:godot:(?:project|world|input|assets|scene:[A-Za-z0-9_-]+|behavior:(?:player|camera)|multiplayer|export)|unity:(?:project|game|visuals|controls|scene:[A-Za-z0-9_-]+|environment|assets|export))|import:(?:expo|rn)|native:frame:(?:expo|rn|lynx)|desktop:frame:(?:electron|tauri)|file:[A-Za-z0-9_-]+|pkg:(?:source|test):[A-Za-z0-9_-]+:[A-Za-z0-9_-]+|pkg:readme(?::[A-Za-z0-9_-]+)?|ext:(?:project|commands|menus|rules|export|locale:[A-Za-z0-9_]+|popup|sidepanel|background|(?:page|content|script):[A-Za-z0-9_-]+))$/.test(tag)
       }
 
       const markerStart = before.lastIndexOf('/* @arkzen:')

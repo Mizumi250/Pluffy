@@ -31,7 +31,7 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 - **Games:** Godot 4, Unity and Unreal Engine 5 projects generated from dedicated game DSLs
 - **Backend:** Laravel (PHP), Express (TypeScript), FastAPI (Python), Spring Boot (Java), ASP.NET Core (C#), Go, or Rust
 - **Database:** SQLite (a file per tatemono) or PostgreSQL (a database per tatemono)
-- **BrowserExtension:** in progress...phase 7
+- **Browser extensions:** Chrome and Firefox (Manifest V3) extensions generated from `@arkzen:ext` blocks: popup, side panel, pages, content scripts, background, commands, menus, network rules and translations, with an optional backend
 - **TUI/CLI:** in progress...phase 4.5
 - **Packages:** JavaScript/TypeScript (npm, GitHub Packages, JSR), Python (PyPI), Rust (crates.io), Go modules, Java (Maven), C#/.NET (NuGet) and PHP (Packagist); outputs include libraries, CLIs, components, configs, assets, templates, plugins, SDKs, types, validators and OpenAPI specs
 - **OS:** in progress...phase 4 part 3
@@ -46,7 +46,8 @@ Login, real-time updates, notifications, email, background jobs, scheduling, upl
 
 When a tatemono is ready, export it as a standalone project and take it anywhere.
 You can also export a dedicated Godot 4, Unity or Unreal Engine game Tatemono as an
-isolated game project.
+isolated game project, or build a browser extension Tatemono into unpacked folders and
+store-ready zip files for Chrome and Firefox.
 
 ---
 
@@ -133,8 +134,8 @@ Almost everything Pluffy can do is in that menu, and each item also works as a d
 - **Screenshot** takes a screenshot of a tatemono's web page.
 
 **Write it**
-- **New tatemono** creates a `core.tsx` from a template: web, crud, routes, auth, native, multi, lynx, files, godot, unity, unreal or package.
-- **Add DSL block** adds a block to a tatemono. You pick the tatemono, the kind of block (data, backend code, web, native, Lynx, frames, files, Godot, Unity, Unreal), the block, and the backend language if it needs one. Pluffy writes the starting block with the right tags, and you fill in the rest.
+- **New tatemono** creates a `core.tsx` from a template: web, crud, routes, auth, native, multi, lynx, files, godot, unity, unreal, extension or package.
+- **Add DSL block** adds a block to a tatemono. You pick the tatemono, the kind of block (data, backend code, web, native, Lynx, frames, files, Godot, Unity, Unreal, browser extension), the block, and the backend language if it needs one. Pluffy writes the starting block with the right tags, and you fill in the rest.
 - **List modules** shows every tatemono Pluffy knows about.
 
 **Package it**
@@ -147,7 +148,7 @@ Almost everything Pluffy can do is in that menu, and each item also works as a d
 - Install or remove the packages for each stack, and see which stacks are active.
 
 **Take it with you**
-- **Export project** turns a tatemono into a standalone web, app, desktop, Godot, Unity or Unreal project. You can add Docker files and OpenAPI docs while you export.
+- **Export project** turns a tatemono into a standalone web, app, desktop, Godot, Unity or Unreal project, or builds a browser extension for Chrome and Firefox. You can add Docker files and OpenAPI docs while you export.
 - **OpenAPI docs** writes `openapi.json` and a Swagger page for a tatemono, so tools like Postman can import it.
 - **Publish to GitHub** pushes an exported project using the Git login you already have.
 

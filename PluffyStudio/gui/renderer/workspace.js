@@ -16,6 +16,7 @@ const WSK = (rel) => `${WS.name}/${rel}`
 const FAM = {
   web: ['#c2415b', 'Web'], native: ['#2d7a58', 'App'], backend: ['#6a4fb0', 'Backend'],
   shared: ['#b0642f', 'Shared'], desktop: ['#1f7a8c', 'Desktop'], game: ['#a65f00', 'Game'], file: ['#7d706c', 'File'],
+  extension: ['#2f6fb0', 'Extension'],
 }
 const BACKEND_HEADS = new Set(['endpoint', 'handler', 'middleware', 'policy', 'listener', 'jobs', 'console', 'notifications', 'mail', 'module', 'events', 'realtime'])
 function familyOf(tag) {
@@ -25,6 +26,7 @@ function familyOf(tag) {
   if (BACKEND_HEADS.has(head)) return 'backend'
   if (head === 'desktop') return 'desktop'
   if (['godot', 'unity', 'unreal'].includes(head)) return 'game'
+  if (head === 'ext') return 'extension'
   if (head === 'file') return 'file'
   return 'shared'
 }
@@ -72,6 +74,8 @@ function parseMeta(text) {
   if (m) for (const line of m[1].split(/\r?\n/)) { const k = /^\s*(name|version|description):\s*(.*?)\s*$/.exec(line); if (k) meta[k[1]] = k[2].replace(/^["']|["']$/g, '') }
   return meta
 }
+// An extension-only tatemono exports as an extension. Mixed web and extension tatemonos retain both targets.
+const extensionOnly = (text) => /@arkzen:ext:project/.test(text) && !/@arkzen:web:page/.test(text)
 const gameKindOf = (text) => (/@arkzen:godot:project/.test(text) ? 'godot' : /@arkzen:unity:project/.test(text) ? 'unity' : /@arkzen:unreal:project/.test(text) ? 'unreal' : null)
 const isCore = (rel) => rel === 'core.tsx'
 
@@ -250,11 +254,11 @@ function renderHead() {
   const key = WSK('core.tsx')
   const text = WS.ed && WS.ed.has(key) ? WS.ed.value(key) : ''
   const meta = parseMeta(text)
-  const game = gameKindOf(text)
+  const game = gameKindOf(text) || (extensionOnly(text) ? 'extension' : null)
   const sub = [meta.version && `v${meta.version}`, meta.description].filter(Boolean).join('  ·  ')
   const run = (fn) => async () => { if (await saveAll()) fn() }
   head.replaceChildren(
-    el('div', { class: 'ws-title' }, el('h2', {}, WS.name), el('p', { title: sub }, sub || (game ? `${game} game tatemono` : 'tatemono'))),
+    el('div', { class: 'ws-title' }, el('h2', {}, WS.name), el('p', { title: sub }, sub || (game === 'extension' ? 'browser extension tatemono' : game ? `${game} game tatemono` : 'tatemono'))),
     el('div', { class: 'ws-actions' },
       el('button', { class: 'btn', onclick: run(() => runCli(`Check ${WS.name}`, [['check', WS.name]])) }, icon('square-check', 15), 'Check'),
       el('button', { class: 'btn', onclick: run(() => openForm(byId('export'), { t: WS.name, ...(game ? { target: game } : {}) })) }, icon('upload', 15), 'Export'),

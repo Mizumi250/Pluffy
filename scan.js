@@ -53,7 +53,8 @@ const BODY_SEPARATOR_TAGS = new Set(['endpoint', 'handler', 'middleware', 'polic
 function isYamlOnlyTag(tag) {
   return (
     YAML_ONLY_TAGS.has(tag) ||
-    /^(database|api|realtime|events|notifications|mail):/.test(tag)
+    /^(database|api|realtime|events|notifications|mail):/.test(tag) ||
+    /^ext:(project|commands|menus|rules|export|locale:[A-Za-z0-9_]+)$/.test(tag)
   )
 }
 

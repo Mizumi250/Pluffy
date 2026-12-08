@@ -670,6 +670,66 @@
     "lines": 611,
     "estimated_tokens": 6876
   },
+  "ext-focus-guard": {
+    "description": "A browser extension for focus sessions. A popup starts and stops a 25 minute timer with a countdown, typing fg and a number in the address bar starts a session of that length, and the toolbar icon shows the session length. The text is in English and Spanish, and network rules block a distracting test site. It builds for Chrome and Firefox.",
+    "meta_description": "A focus timer with an address bar shortcut",
+    "blocks": [
+      "meta",
+      "ext:project",
+      "ext:locale:en",
+      "ext:locale:es",
+      "ext:rules",
+      "ext:popup",
+      "ext:background",
+      "ext:export"
+    ],
+    "lines": 182,
+    "estimated_tokens": 1664
+  },
+  "ext-page-overlay": {
+    "description": "A browser extension that shows a small word count badge in the bottom right corner of every web page. A keyboard shortcut or a right-click menu item hides and shows it, a Recount button updates the number, and a side panel explains how to use it. It builds for Chrome and Firefox.",
+    "meta_description": "Word count overlay for any page",
+    "blocks": [
+      "meta",
+      "ext:project",
+      "ext:content:overlay",
+      "ext:script:words",
+      "ext:commands",
+      "ext:menus",
+      "ext:sidepanel",
+      "ext:background",
+      "ext:export"
+    ],
+    "lines": 121,
+    "estimated_tokens": 1173
+  },
+  "ext-side-journal": {
+    "description": "A browser extension with a side panel notebook that is backed by a server. People create an account or sign in, add entries with a title and text, see the list of entries and delete them. Everyone who signs in shares the same notebook. It includes the database table and the API with sign-in protection, and the extension builds for Chrome and Firefox.",
+    "meta_description": "A shared notebook in the browser side panel",
+    "blocks": [
+      "meta",
+      "database:entries",
+      "api:entries",
+      "ext:project",
+      "ext:sidepanel",
+      "ext:export"
+    ],
+    "lines": 208,
+    "estimated_tokens": 2486
+  },
+  "ext-tab-notes": {
+    "description": "A browser extension with a toolbar popup that holds one note. The note is saved in the browser's extension storage, so it is still there after the popup is closed and opened again, and a dot appears on the toolbar icon while a note exists. It builds for Chrome and Firefox.",
+    "meta_description": "Notes in the toolbar popup",
+    "blocks": [
+      "meta",
+      "ext:project",
+      "ext:popup",
+      "ext:background",
+      "ext:export"
+    ],
+    "lines": 85,
+    "estimated_tokens": 737
+  },
   "fastapi-test": {
     "description": "Exercises the FastAPI backend (:py variants) end to end: auth, CRUD, policy, middleware, custom endpoint, custom route, job, event/listener, console command, mail, notification and realtime.",
     "meta_description": "Exercises the FastAPI backend (:py variants) end to end: auth, CRUD, policy, middleware, custom endpoint, custom route, job, event/listener, console command, mail, notification and realtime.",

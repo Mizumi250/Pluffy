@@ -139,6 +139,7 @@ const FEATURE_LABELS = {
   godot: 'Godot game',
   unity: 'Unity game',
   unreal: 'Unreal Engine game',
+  ext: 'Browser extension (Chrome and Firefox)',
 }
 
 function featureTable(items) {

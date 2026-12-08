@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New: browser extension blocks (`ext:project`, `ext:popup`, `ext:sidepanel`, `ext:page:<name>`, `ext:content:<name>`, `ext:background`, `ext:script:<name>`, `ext:commands`, `ext:menus`, `ext:rules`, `ext:locale:<code>`, `ext:export`): snippets, auto-close with the right shape (YAML-only blocks close with `*/`, code blocks get their YAML header and `:end`), grammar with embedded YAML and TSX, outline and Add Block. A header such as `matches: ["https://*/*"]` no longer ends the header comment early in the linter. Bundled `scaffold.mjs` re-synced.
 - New: Unreal Engine blocks (`unreal:project`, `unreal:scene:<name>`, `unreal:environment`, `unreal:export`): snippets, grammar, outline and Add Block. Bundled `scaffold.mjs` re-synced.
 
 ## 0.3.0

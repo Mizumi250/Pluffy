@@ -12,7 +12,7 @@ A GUI skin over the Pluffy CLI. The CLI is still the engine: every card builds a
   - a block timeline (click to jump), an **Add block** dialog that uses the same rules as `mizumi block`
   - tabs for the other files in the folder, Save / Auto-save, a warning before unsaved edits are dropped,
     and live reload when the CLI, an AI or VS Code changes the file on disk
-  - Check, Export, Screenshot and OpenAPI for that tatemono; Export pre-selects Godot/Unity/Unreal for game tatemonos
+  - Check, Export, Screenshot and OpenAPI for that tatemono; Export pre-selects Godot/Unity/Unreal for game tatemonos and Extension for browser extension tatemonos
 - **Terminal dock**: real shell (node-pty + xterm.js), one tab per command
 - **Extensions**: the bundled `pluff-tatemono` .vsix installs into your VS Code; import any other .vsix
 - **Engine**: bundled Pluffy snapshot, unpacked to Documents/Pluffy; one-click update from GitHub

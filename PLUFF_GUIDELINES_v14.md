@@ -39,6 +39,7 @@
   | Imports and calling the API from the frontend | [26](#section-26--available-imports), [26B](#section-26b--frontend-data-fetching) |
   | Mobile app (Expo / React Native) | [23B](#section-23b--expo--bare-rn-arkzenimportexpo--arkzenimportrn), [19B](#section-19b--arkzennativelayoutname-expo--bare-rn), [20B](#section-20b--native-styles), [21B](#section-21b--arkzennativepagename-expo--bare-rn), [22B](#section-22b--arkzennativeerror404--500-expo--bare-rn), [24B](#section-24b--native-animation-stack-split), [24E](#section-24e--native-scripts-stack-split) |
   | Lynx | [25L](#section-25l--lynx-blocks) |
+  | Browser extension (Chrome, Firefox): popup, side panel, pages, content scripts, background, commands, menus, rules, locales | [33](#section-33---extension-tatemonos-overview-commands-verified-status), [33B](#section-33b---the-arkzenext-blocks), [33C](#section-33c---the-ext-runtime-and-the-backend), [33D](#section-33d---what-is-checked-and-gotchas) |
   | Lost, or need correct DSL boilerplate fast (optional, needs a shell) | [1H](#section-1h--optional-scaffold-commands-mizumi-new--mizumi-block) |
   | Desktop window (Electron / Tauri) | [1D](#section-1d--desktop-window-configuration) |
   | Navigator, header, tab bar, status bar, desktop menu / tray (frames) | [19C](#section-19c--frames-native-and-desktop) |
@@ -135,6 +136,11 @@
     - [SECTION 32D - WHAT IS CHECKED, AND GOTCHAS](#section-32d---what-is-checked-and-gotchas)
     - [SECTION 32E - FREE FILES IN A PACKAGE (@arkzen:file)](#section-32e---free-files-in-a-package-arkzenfile)
     - [SECTION 32F - crates.io, GO, MAVEN CENTRAL, NUGET AND PACKAGIST](#section-32f---cratesio-go-maven-central-nuget-and-packagist)
+  - **[PART J - BROWSER EXTENSIONS - @arkzen:ext (Chrome and Firefox)](#part-j---browser-extensions---arkzenext-chrome-and-firefox)**
+    - [SECTION 33 - EXTENSION TATEMONOS: OVERVIEW, COMMANDS, VERIFIED STATUS](#section-33---extension-tatemonos-overview-commands-verified-status)
+    - [SECTION 33B - THE @arkzen:ext BLOCKS](#section-33b---the-arkzenext-blocks)
+    - [SECTION 33C - THE ext RUNTIME AND THE BACKEND](#section-33c---the-ext-runtime-and-the-backend)
+    - [SECTION 33D - WHAT IS CHECKED, AND GOTCHAS](#section-33d---what-is-checked-and-gotchas)
   - **[PART H - ONLINE TATEMONO INDEX (GENERATED)](#part-h--online-tatemono-index-generated)**
     - [SECTION 31 - ONLINE TATEMONO INDEX (FETCH REAL EXAMPLES)](#section-31--online-tatemono-index-fetch-real-examples)
 
@@ -360,6 +366,7 @@
   | Godot | `godot:project`, `godot:input`, `godot:assets`, `godot:world`, `godot:scene`, `godot:behavior:player`, `godot:behavior:camera`, `godot:multiplayer`, `godot:export` |
   | Unity | `unity:project`, `unity:game`, `unity:visuals`, `unity:controls`, `unity:scene`, `unity:environment`, `unity:assets`, `unity:export` |
   | Unreal | `unreal:project`, `unreal:scene`, `unreal:environment`, `unreal:export` |
+  | Browser extension | `ext:project`, `ext:popup`, `ext:sidepanel`, `ext:page:<name>`, `ext:content:<name>`, `ext:background`, `ext:script:<name>`, `ext:commands`, `ext:menus`, `ext:rules`, `ext:locale:<code>`, `ext:export` |
 
   A Lynx key writes the real tag, for example `lynx:page` writes `@arkzen:native:page:lynx:<n>`.
 
@@ -997,6 +1004,15 @@
   @arkzen:unreal:scene:<name>       (REPEAT; scene graph, must close with :end)
   @arkzen:unreal:environment        (optional ambient light/fog settings)
   @arkzen:unreal:export             (optional packaging targets)
+  --- Browser extension (Chrome and Firefox, Manifest V3; see Part J) ---
+  @arkzen:ext:project               (once; required for an extension tatemono)
+  @arkzen:ext:popup / :sidepanel    (once each; React)
+  @arkzen:ext:page:<n>              (REPEAT; role in the header)
+  @arkzen:ext:content:<n>           (REPEAT; matches and mode in the header)
+  @arkzen:ext:background            (once; service worker code)
+  @arkzen:ext:script:<n>            (REPEAT; shared module, import as @ext/<n>)
+  @arkzen:ext:commands / :menus / :rules / :export   (once each; YAML only)
+  @arkzen:ext:locale:<code>         (REPEAT; YAML only)
   --- Package (npm / GitHub Packages / JSR / PyPI; see Part I) ---
   @arkzen:pkg:project[:id]          (once per package; required for a package tatemono)
   @arkzen:pkg:target:<registry>     (one per registry in targets)
@@ -4516,6 +4532,79 @@
   - **Only when the language's tool is installed** (`cargo`, `go`, `mvn`, `dotnet`, `php` with `composer`): build, test, pack, and a throwaway project that depends on the result. Without the tool the step is reported `UNVERIFIED`. The code for those toolchain steps was written without these tools available to the author, so treat the first run on a machine that has them as the real test, and report anything that fails.
   - Pluffy never tags, pushes, signs or uploads. Go and Packagist publish from a git tag, Maven Central needs a signed release (the generated `pom.xml` has a `release` profile for it) and your credentials, NuGet needs `dotnet nuget push` with your key, crates.io needs `cargo publish` with your token.
   - `verify.import` can name symbols per registry or language, because the names differ (Go exports `Greet`, Java has the class `Greeter`): `import: { default: [greet], go: [Greet], java: [Greeter] }`. A registry key wins over a language key, which wins over `default`.
+
+## PART J - BROWSER EXTENSIONS - @arkzen:ext (Chrome and Firefox)
+
+  A tatemono can describe a browser extension (Manifest V3) for Chrome and Firefox. It is built with WXT in `engine/frontend/wxt`. An extension tatemono needs no web, native or Lynx page. It can also hold `database` and `api` blocks: the extension then talks to that backend at an absolute URL (Section 33C).
+
+## SECTION 33 - EXTENSION TATEMONOS: OVERVIEW, COMMANDS, VERIFIED STATUS
+
+  **Build.** `node mizumi.js export <tatemono> extension` (or `node export.js <tatemono> --stack=wxt`). It writes `projects/extension/<tatemono>/` with `chrome-mv3/` and `firefox-mv3/` (the unpacked extensions), `<name>-<version>-chrome.zip`, `<name>-<version>-firefox.zip`, optionally `<name>-<version>-sources.zip`, and `INSTALL.md` (how to load and publish). The first export runs `npm install` in `engine/frontend/wxt`. `--api-url=<url>` sets the backend the extension talks to (it overrides `api.base_url`). The web or backend stack and `arkzen.json` are not used.
+
+  **Scaffold and check.** `node mizumi.js new <name> --template=extension` creates meta, `ext:project`, `ext:popup` and `ext:export`. `node mizumi.js block <name> ext:<block>` adds one block. `node mizumi.js check <name>` lints it. Adding `ext:locale` is refused until `ext:project` has `default_locale`.
+
+  **Tools** (run inside `engine/frontend/wxt`): `npm test` (emitter and runtime tests), `npm run typecheck` (it uses the types of the last emitted extension, so a wrong `browser.i18n.getMessage('...')` name is a compile error), `npm run check:backend -- <url>` (checks a running backend against what the runtime needs: register, login, token, create, list, delete, validation, revoked token), `npm run check:realtime -- <ws-url> <app key>` (checks a running realtime server speaks what `useWebSocket` expects).
+
+  **What is verified, and how.** Builds for both browsers, Mozilla's add-on linter (0 errors), the unit tests, behavior tests of the built code against a mocked browser API, and the runtime against live Express and FastAPI backends. Loading an extension in a real browser was done by the owner for the reference extension behind `ext-tab-notes`. For the other examples, loading in a real browser is not yet confirmed. The Laravel backend has not been tested with the extension.
+
+  **Not implemented. Do not generate these, the build rejects or ignores them:** social sign-in (OAuth) in extensions, the `{extension}` file prefix, `isolate: iframe` for content UI, a notifications channel, jobs turned into alarms, Edge and Safari builds, `web:components` inside extension surfaces (only the data hooks are shared), `identity` as a project key (use `oauth2`).
+
+## SECTION 33B - THE @arkzen:ext BLOCKS
+
+  YAML-only blocks use Shape A (a bare `*/` line closes the comment, no `:end`). Code blocks need `:end`. They use Shape B when a YAML header is needed (the header sits between the tag line and a `*/` line, the code follows) and Shape C when it is not (`*/` on the tag line). `ext:script` is always Shape C. A header line may contain `*/` inside a string such as `"https://*/*"`: the header ends at a `*/` that starts its own line.
+
+  | Block | Shape | Header keys and rules |
+  |---|---|---|
+  | `@arkzen:ext:project` | A, once, required | `name` (required). `version` (default `meta.version`, 1 to 4 dot-separated integers), `description` (default `meta.description`), `short_name`, `author`, `homepage_url`, `minimum_chrome_version`, `default_locale`, `omnibox_keyword`, `permissions`, `optional_permissions`, `host_permissions`, `optional_host_permissions` (match patterns), `content_security_policy` (string, becomes `extension_pages`, or a mapping), `web_accessible_resources`, `externally_connectable`, `icons` (size to a file under `tatemonos/<name>/assets/`), `action` (`default_title`, `default_icon`), `targets` (`chrome`, `firefox`), `firefox` (`id`, `strict_min_version`, `data_collection_permissions`), `api` (`base_url`, `dev_base_url`, `realtime`), `oauth2` (`client_id`, `scopes`), `manifest_extra` (deep-merged last, can override anything). |
+  | `@arkzen:ext:popup` | B or C, once | `width`, `height` (pixels), `title`. Body: a React component with `export default`. |
+  | `@arkzen:ext:sidepanel` | B or C, once | `title`, `open_on_action_click` (Chrome only; ignored when there is also a popup). Body: a default-exported component. Becomes `sidebar_action` in Firefox. |
+  | `@arkzen:ext:page:<name>` | B or C | `role`: `standalone` (default), `options`, `newtab`, `history`, `bookmarks`, `devtools`, `devtools-panel`, `sandbox`, `offscreen`. `title`, `open_in_tab` (options), `panel_title` and `panel_icon` (devtools-panel), `reasons` and `justification` (offscreen, both required). One page per role for options, newtab, history, bookmarks, devtools. Body: a default-exported component. |
+  | `@arkzen:ext:content:<name>` | B | `matches` (required) and `mode` (required: `ui` or `script`). `exclude_matches`, `run_at` (`document_start`, `document_end`, `document_idle`), `all_frames`, `match_about_blank`, `world` (`ISOLATED`, `MAIN`). Mode `ui`: body is a default-exported component and `ui:` takes `position` (`inline` default, `overlay`, `modal`), `anchor` (CSS selector, default body), `append` (`first`, `last`, `before`, `after`, `replace`), `isolate` (`shadow` default, or `none`), `z_index` (overlay and modal only), and `style` names a `web:style:<Name>` block. Mode `script`: body is plain statements that run inside `main(ctx)`. |
+  | `@arkzen:ext:background` | B or C, once | `type: module`. Body: plain statements, no `export`. `import` lines are moved to the top of the file. Register handlers at the top level. |
+  | `@arkzen:ext:script:<name>` | C | A shared TypeScript module. Import it as `@ext/<name>` from any other ext block. |
+  | `@arkzen:ext:commands` | A, once | A YAML list: `id`, `key`, `windows`, `mac`, `linux`, `chromeos` (per platform), `description` (required unless the id starts with `_execute_`), `global`. |
+  | `@arkzen:ext:menus` | A, once | A YAML list: `id`, `title` (not for a separator), `contexts`, `parent` (an id in this block), `type` (`normal`, `checkbox`, `radio`, `separator`), `document_url_patterns`. Created when the extension is installed or updated. |
+  | `@arkzen:ext:rules` | A, once | `rulesets`: a list of `id`, `enabled` (default true), `rules`. A rule has `id` (whole number from 1, unique in its rule set), optional `priority`, `action.type` (`block`, `redirect`, `allow`, `upgradeScheme`, `modifyHeaders`, `allowAllRequests`) and a `condition`. Each rule set is written to `rules/<id>.json`. Redirect and modifyHeaders rules only apply to sites with a host permission. |
+  | `@arkzen:ext:locale:<code>` | A, repeat | `messages`: key to `{ message, description, placeholders }`. Keys use letters, digits, `_` and `@` (quote a key that starts with `@`). `ext:project` needs `default_locale` when any locale exists. Use `name: __MSG_extName__` in `ext:project` to localize the name. |
+  | `@arkzen:ext:export` | A, once | `browsers` (`chrome`, `firefox`), `manifest_version` (a mapping of browser to 3), `zip` (default true), `sources_zip` (default false; Firefox reviewers ask for the source of a bundled extension), `name_suffix` (added to the zip names only). |
+
+  Names (`<name>`) are lowercase kebab-case. `popup`, `sidepanel` and `background` cannot be page or content names. A page whose name is a WXT entry name (`options`, `newtab`, `history`, `bookmarks`, `devtools`, `sandbox`, `content`) is rejected unless its role already decides the folder.
+
+## SECTION 33C - THE ext RUNTIME AND THE BACKEND
+
+  In any ext block, `ext` is available without an import (it is added when the code uses `ext.`).
+
+  | Part | What it does |
+  |---|---|
+  | `ext.commands.on(id, fn)` | Runs `fn(tab)` when a command from `ext:commands` is used. |
+  | `ext.menus.on(id, fn)` | Runs `fn(info, tab)` when a menu item from `ext:menus` is clicked. |
+  | `ext.alarms.on(name, fn)`, `.create(name, info)`, `.clear(name)`, `.get(name)` | Alarms. They survive the service worker being stopped. |
+  | `ext.omnibox.on('started' \| 'changed' \| 'entered' \| 'cancelled', fn)` | The address bar keyword set with `omnibox_keyword`. |
+  | `ext.api.get/post/put/patch/delete(path, body?)`, `ext.api.fetch`, `ext.api.url` | Calls the backend. Relative paths (`/api/<slug>/...`) go to the build's API base URL with the user's token. Returns parsed JSON, throws `ApiError` (`status`, `data`) on a non-2xx answer. |
+  | `ext.auth` | The auth store (`ext.auth(s => s.user)` in a component, `ext.auth.getState().login(email, password)` anywhere). The token is kept in `chrome.storage.local` and followed by every part of the extension. |
+  | `ext.storage.get/set/remove/watch`, `.sync`, `.session` | Typed extension storage. |
+  | `ext.messages.send/on/define` | Messages between popup, side panel, pages, background and content scripts. `define<{ 'name': { req: A; res: B } }>()` types them. |
+
+  **Registering.** `ext.commands.on`, `ext.menus.on`, `ext.alarms.on` and `ext.omnibox.on` go at the top level of `ext:background`, because a Manifest V3 service worker only wakes for listeners that exist when it starts.
+
+  **Permissions are added for you:** `storage` (when the code uses `ext.auth`, `ext.storage`, `ext.api`, `useQuery`, `useMutation`, `arkzenFetch`, when `meta.auth` is true, or when there is an API base), `contextMenus` (menus), `alarms` (`ext.alarms` or `browser.alarms`), `declarativeNetRequest` (rules), `identity` (`oauth2`), `offscreen` (an offscreen page), and the host permission for the API origin. Add any other permission yourself in `ext:project`.
+
+  **Backend.** The extension reaches the backend at an absolute URL. Order: `--api-url`, `api.base_url`, `api.dev_base_url`, then `http://localhost:8000` when the tatemono has `database` or `api` blocks but no `api` settings. A build that points at localhost warns: set `api.base_url` before publishing. Routes are `/api/<tatemono name>/...`, sign-in is `POST /api/<name>/auth/login`, `/register`, `/logout`, `GET /auth/me`, all with `Authorization: Bearer <token>`. The backend builds the database and api blocks as for any tatemono. CORS needs no change: an extension page with the host permission skips CORS in Chrome, and Express and FastAPI also accept extension origins.
+
+  **Shared data hooks.** `import { useQuery } from '@/arkzen/core/hooks/useQuery'`, `useMutation` and `useWebSocket` work in extension surfaces, and so do `useAuthStore`, `useAuthStoreHydrated` and `arkzenFetch` from `@/arkzen/core/stores/authStore`. `useQuery` does not watch the cache: call its `refetch()` after a mutation. `useWebSocket` needs the realtime settings: `api.realtime: { host, port, scheme, key }` (defaults: the API host, port 8080, `ws` or `wss` by the API scheme, key `arkzen`; set `key` to the backend's `REVERB_APP_KEY`). Use it in a popup, side panel or page, not in the background (a service worker is stopped when idle).
+
+## SECTION 33D - WHAT IS CHECKED, AND GOTCHAS
+
+  - `ext:project` is required once any other ext block exists, and needs `name`. An extension needs at least one of popup, sidepanel, page, content or background.
+  - A content block needs `mode`. `ui` with `world: MAIN` and the default shadow isolation is rejected (the stylesheet loads through the extension API). `z_index` with `position: inline` is rejected.
+  - Firefox: set `firefox.id` and `firefox.data_collection_permissions` before publishing. `required` accepts `none` or `authenticationInfo`, `bookmarksInfo`, `browsingActivity`, `financialAndPaymentInfo`, `healthInfo`, `locationInfo`, `personalCommunications`, `personallyIdentifyingInfo`, `searchTerms`, `websiteActivity`, `websiteContent`. `optional` accepts those without `none`, plus `technicalAndInteraction`. Anything else (for example `contactInfo`) is rejected.
+  - Popup and side panel titles stay `__MSG_key__` in the manifest so the browser localizes them. Page titles are resolved to the default locale text.
+  - `ext:menus` and `ext:commands` without an `ext:background` to handle them give a warning.
+  - Chrome builds Manifest V3 only, and Firefox builds `--mv3`. `manifest_version: 2` is rejected.
+  - In `ext:background`, `export` is rejected and top-level `await` is not supported (the code runs inside `main()`).
+  - The Tailwind CSS of a surface only scans that surface's own folder (and `ext-scripts/`). Do not rely on classes defined in another surface.
+
+  **Examples.** `ext-tab-notes` (popup, background and storage, no backend), `ext-page-overlay` (content UI overlay, command, menu, side panel, shared script), `ext-side-journal` (side panel, database, api, sign-in), `ext-focus-guard` (locales, rules, alarms, omnibox). `notes-suite` (a web page and an extension in one tatemono sharing one login) is not written yet.
 
 ## PART H - ONLINE TATEMONO INDEX (GENERATED)
 
