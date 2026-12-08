@@ -28,6 +28,7 @@ function build(text, opts = {}) {
 }
 const cleanup = r => fs.rmSync(r.dir, { recursive: true, force: true })
 const status = (report, name) => report.steps.find(s => s.name === name)?.status
+const detail = (report, name) => report.steps.find(s => s.name === name)?.detail
 
 test('plan: version and description default to meta, entries default to the only source', () => {
   const plan = planNpmPackage({ tatemono: META, pkg: pkgOf(BASE + SRC('index', 'export const a = 1')) })
@@ -43,6 +44,26 @@ test('plan errors say what to change', () => {
   assert.throws(() => planNpmPackage({ tatemono: META, pkg: pkgOf(lib + '/* @arkzen:pkg:exports\nentries:\n  ".": nope\n*/\n') }), /points at source "nope"/)
   assert.throws(() => planNpmPackage({ tatemono: META, pkg: pkgOf(lib + '/* @arkzen:pkg:exports\nformats: [dts]\n*/\n') }), /needs esm or cjs/)
   assert.throws(() => planNpmPackage({ tatemono: META, pkg: pkgOf(lib + SRC('two', 'export const b = 2')) }), /mark one with entry: true/)
+})
+
+test('plan validates test dependencies and optional peers', () => {
+  const lib = BASE + SRC('index', 'export const a = 1')
+  assert.throws(
+    () => planNpmPackage({ tatemono: META, pkg: pkgOf(BASE.replace('name: "@t/demo"', 'name: "@t/demo"\ntest_dependencies: 3') + SRC('index', 'export const a = 1')) }),
+    /test_dependencies must be a mapping/,
+  )
+  assert.throws(
+    () => planNpmPackage({ tatemono: META, pkg: pkgOf(lib.replace('name: "@t/demo"', 'name: "@t/demo"\noptional_peers: [react]')) }),
+    /optional_peers must also appear in peer_dependencies/,
+  )
+  const github = BASE
+    .replace('targets: [npm]', 'targets: [github]')
+    .replace('@arkzen:pkg:target:npm', '@arkzen:pkg:target:github')
+    .replace('name: "@t/demo"', 'owner: t\nname: demo\ntest_dependencies: 3')
+  assert.throws(
+    () => planNpmPackage({ tatemono: META, pkg: pkgOf(github + SRC('index', 'export const a = 1')), registry: 'github' }),
+    /@arkzen:pkg:target:github test_dependencies must be a mapping/,
+  )
 })
 
 test('full run: builds, packs, installs the archive and imports it (ESM, CJS, types)', slow, () => {
@@ -141,4 +162,44 @@ test('node types are only available when the package asks for @types/node', slow
   try { assert.equal(status(without.report, 'type check sources'), 'failed') } finally { cleanup(without) }
   const withTypes = build(BASE.replace('name: "@t/demo"', 'name: "@t/demo"\ndev_dependencies:\n  "@types/node": "^22.0.0"') + usesFs, { verify: false })
   try { assert.equal(status(withTypes.report, 'type check sources'), 'passed', JSON.stringify(withTypes.report.steps, null, 1)) } finally { cleanup(withTypes) }
+})
+
+test('optional_peers: written as peerDependenciesMeta, the peer is installed for the checks, React sources type-check', slow, () => {
+  const react = BASE.replace('name: "@t/demo"', 'name: "@t/demo"\npeer_dependencies:\n  react: ">=18"\noptional_peers: [react]') +
+    SRC('index', 'import { useState } from "react"\nexport function useFlag(): boolean {\n  const [on] = useState(false)\n  return on\n}') + '/* @arkzen:pkg:verify\nimport: [useFlag]\n*/\n'
+  const r = build(react)
+  try {
+    assert.equal(r.report.verified, 'passed', JSON.stringify(r.report.steps, null, 1))
+    const pm = JSON.parse(fs.readFileSync(path.join(r.out, 'package.json'), 'utf8'))
+    assert.deepEqual(pm.peerDependencies, { react: '>=18' })
+    assert.deepEqual(pm.peerDependenciesMeta, { react: { optional: true } })
+    assert.ok(pm.devDependencies['@types/react'])
+  } finally { cleanup(r) }
+})
+
+test('test_dependencies: installed while package tests run, listed in devDependencies, never shipped', slow, () => {
+  const test1 = '/* @arkzen:pkg:test:ts:index\npath: src/index.test.ts\n*/\nimport test from "node:test"\nimport assert from "node:assert/strict"\nimport ms from "ms"\ntest("ms is there", () => assert.equal(ms("1s"), 1000))\n/* @arkzen:pkg:test:ts:index:end */\n'
+  const withDeps = BASE.replace('name: "@t/demo"', 'name: "@t/demo"\ntest_dependencies:\n  ms: "^2.1.3"') + SRC('index', 'export const a = 1') + test1
+  const r = build(withDeps)
+  try {
+    assert.equal(status(r.report, 'tests'), 'passed', JSON.stringify(r.report.steps, null, 1))
+    const pm = JSON.parse(fs.readFileSync(path.join(r.out, 'package.json'), 'utf8'))
+    assert.equal(pm.devDependencies.ms, '^2.1.3')
+    assert.equal(fs.existsSync(path.join(r.out, 'node_modules')), false)
+    assert.ok(!r.report.steps.find(s => s.name === 'pack contents').detail.includes('node_modules'))
+  } finally { cleanup(r) }
+  const without = build(BASE + SRC('index', 'export const a = 1') + test1)
+  try {
+    assert.equal(status(without.report, 'tests'), 'failed', 'the same test fails when its dependency is not declared')
+    assert.match(detail(without.report, 'tests'), /ms|Cannot find/i)
+  } finally { cleanup(without) }
+})
+
+test('a failing test names itself in the report', slow, () => {
+  const bad = '/* @arkzen:pkg:test:ts:index\npath: src/index.test.ts\n*/\nimport test from "node:test"\nimport assert from "node:assert/strict"\ntest("the named failure", () => assert.equal(1, 2))\n/* @arkzen:pkg:test:ts:index:end */\n'
+  const r = build(BASE + SRC('index', 'export const a = 1') + bad)
+  try {
+    assert.equal(status(r.report, 'tests'), 'failed')
+    assert.match(detail(r.report, 'tests'), /not ok .*the named failure/)
+  } finally { cleanup(r) }
 })

@@ -70,7 +70,13 @@ async function build() {
     console.error('[pkg] The package tools are not installed yet. Run: node mizumi.js deps install package')
     return 2
   }
-  const tatemono = readTatemono(file)
+  let tatemono
+  try {
+    tatemono = readTatemono(file)
+  } catch (error) {
+    console.error(`\n  ${paint(31, 'ERROR')} ${name}: ${error.message}`)
+    return 2
+  }
   const wantedId = flag('id')
   const wantedTarget = flag('target')
   let packages = tatemono.packages

@@ -43,6 +43,20 @@ export function planNpmPackage({ tatemono, pkg, derived, registry = 'npm' }) {
   const target = pkg.targets[registry]
   if (!target) fail(`Package "${pkg.id}" has no @arkzen:pkg:target:${registry} block`)
   if (!SUPPORTED_KINDS.includes(project.kind)) fail(`kind: ${project.kind} on npm is not implemented yet (supported now: ${SUPPORTED_KINDS.join(', ')})`)
+  if (registry === 'npm' || registry === 'github') {
+    const targetTag = `@arkzen:pkg:target:${registry}`
+    const testDependencies = target.test_dependencies
+    const validDependencies = value => Array.isArray(value)
+      ? value.every(name => typeof name === 'string' && name.trim())
+      : isMap(value) && Object.entries(value).every(([name, range]) => name.trim() && typeof range === 'string' && range.trim())
+    if (testDependencies !== undefined && !validDependencies(testDependencies)) fail(`${targetTag} test_dependencies must be a mapping (name: range) or a list of names`)
+    if (target.optional_peers !== undefined) {
+      if (!Array.isArray(target.optional_peers) || !target.optional_peers.every(name => typeof name === 'string' && name.trim())) fail(`${targetTag} optional_peers must be a list of peer names`)
+      const peerNames = peerNamesOf(target)
+      const missing = target.optional_peers.filter(name => !peerNames.includes(name))
+      if (missing.length) fail(`${targetTag} optional_peers must also appear in peer_dependencies: ${missing.join(', ')}`)
+    }
+  }
   if (registry === 'github') {
     if (typeof target.owner !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(target.owner)) fail('@arkzen:pkg:target:github needs owner: the GitHub user or organization (letters, digits, hyphens)')
   } else if (typeof target.name !== 'string' || !target.name) fail('@arkzen:pkg:target:npm needs name:')
@@ -246,6 +260,14 @@ function findOutputs(dir, plan) {
 
 const dot = f => `./${f}`
 
+// Test-only packages are installed beside sources for the test run, never shipped.
+function testDeps(target) {
+  const value = target.test_dependencies
+  if (Array.isArray(value)) return Object.fromEntries(value.map(name => [String(name), '*']))
+  return isMap(value) ? Object.fromEntries(Object.entries(value).map(([name, range]) => [name, String(range)])) : {}
+}
+const peerNamesOf = target => (Array.isArray(target.peer_dependencies) ? target.peer_dependencies.map(String) : isMap(target.peer_dependencies) ? Object.keys(target.peer_dependencies) : [])
+
 function manifest(plan, outputs) {
   const { project, target } = plan
   const staticMode = plan.mode === 'static'
@@ -297,6 +319,8 @@ function manifest(plan, outputs) {
   const deps = value => (Array.isArray(value) ? Object.fromEntries(value.map(n => [n, '*'])) : isMap(value) ? value : undefined)
   const peers = { ...(deps(extras.pmExtra?.peerDependencies) ?? {}), ...(deps(target.peer_dependencies) ?? {}) }
   if (Object.keys(peers).length) pm.peerDependencies = peers
+  const optionalPeers = Array.isArray(target.optional_peers) ? target.optional_peers.map(String) : []
+  if (optionalPeers.length) pm.peerDependenciesMeta = Object.fromEntries(optionalPeers.map(name => [name, { optional: true }]))
   for (const [key, source] of [['dependencies', target.dependencies], ['optionalDependencies', target.optional_dependencies]]) {
     const v = deps(source)
     if (v && Object.keys(v).length) pm[key] = v
@@ -306,7 +330,8 @@ function manifest(plan, outputs) {
     if (toolVersion('tsdown')) dev.tsdown ??= `^${toolVersion('tsdown')}`
     if (toolVersion('typescript')) dev.typescript ??= `^${toolVersion('typescript')}`
     if (plan.tests.length && toolVersion('tsx')) dev.tsx ??= `^${toolVersion('tsx')}`
-    if (plan.jsx && toolVersion('@types/react')) dev['@types/react'] ??= `^${toolVersion('@types/react')}`
+    if ((plan.jsx || plan.usesReact) && toolVersion('@types/react')) dev['@types/react'] ??= `^${toolVersion('@types/react')}`
+    for (const [name, range] of Object.entries(testDeps(target))) dev[name] ??= range
     if (project.kind === 'cli' && toolVersion('@types/node')) dev['@types/node'] ??= `^${toolVersion('@types/node')}`
     pm.devDependencies = dev
     pm.scripts = { build: 'tsdown', prepublishOnly: 'npm run build' }
@@ -358,7 +383,10 @@ function verifyArchive({ plan, pm, archive, packedFiles, steps, log }) {
   try {
     fs.writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'consumer', version: '1.0.0', private: true, type: 'module' }, null, 2))
     // component packages are checked next to the React they declare as a peer
-    const installs = [archive, ...(plan.derived?.consumerInstall ?? [])]
+    const peerInstalls = plan.derived?.consumerInstall ?? (isMap(plan.target.peer_dependencies)
+      ? [...Object.entries(plan.target.peer_dependencies).map(([name, range]) => `${name}@${range}`), ...(plan.usesReact ? ['@types/react'] : [])]
+      : peerNamesOf(plan.target).concat(plan.usesReact ? ['@types/react'] : []))
+    const installs = [archive, ...peerInstalls]
     const install = npm(['install', ...installs, '--no-audit', '--no-fund', '--ignore-scripts', '--prefer-offline', '--loglevel=error'], { cwd: consumer })
     if (step(steps, 'install archive', install.ok ? 'passed' : 'failed', install.ok ? 'installed into a fresh project' : tail(install.stderr || install.stdout)) !== 'passed') return
 
@@ -428,6 +456,14 @@ function verifyArchive({ plan, pm, archive, packedFiles, steps, log }) {
   }
 }
 
+const testFailures = text => {
+  const lines = String(text).split('\n')
+  const picked = []
+  for (let i = 0; i < lines.length && picked.length < 14; i++) {
+    if (/^\s*not ok\b/.test(lines[i]) || /^\s*(error|expected|actual|message):/.test(lines[i]) || /^\s*(AssertionError|Error|SyntaxError|TypeError|ReferenceError)\b/.test(lines[i]) || /Cannot find (package|module)|ERR_MODULE_NOT_FOUND/.test(lines[i])) picked.push(lines[i].trim().slice(0, 200))
+  }
+  return picked.length ? picked.join('\n') : tail(text)
+}
 const tail = text => {
   const lines = String(text).trim().split('\n')
   // Show the error message itself (not just the stack below it) when there is one.
@@ -445,6 +481,7 @@ function parseSize(text) {
 export function buildNpmPackage({ tatemono, pkg, outDir, verify = true, log = () => {}, derived, registry = 'npm' }) {
   const plan = planNpmPackage({ tatemono, pkg, derived, registry })
   plan.free = planFreeFiles(tatemono, pkg, registry)   // @arkzen:file blocks of the tatemono: validated before anything is written
+  plan.usesReact = peerNamesOf(plan.target).includes('react')
   const steps = []
   const staging = `${outDir}.building-${process.pid}`
   fs.rmSync(staging, { recursive: true, force: true })
@@ -463,7 +500,7 @@ export function buildNpmPackage({ tatemono, pkg, outDir, verify = true, log = ()
     if (!staticMode) {
       write(staging, 'tsconfig.json', JSON.stringify(tsconfig(plan), null, 2))
       write(staging, 'tsdown.config.mjs', tsdownConfig(plan))
-      const reactCheck = plan.jsx ? reactCheckConfig() : null
+      const reactCheck = plan.jsx || plan.usesReact ? reactCheckConfig() : null
       if (reactCheck) write(staging, 'tsconfig.check.json', JSON.stringify(reactCheck, null, 2))
     }
     write(staging, 'README.md', plan.readme ?? defaultReadme(plan))
@@ -519,8 +556,24 @@ export function buildNpmPackage({ tatemono, pkg, outDir, verify = true, log = ()
       if (!tsx) step(steps, 'tests', 'unverified', 'tsx is not installed (node mizumi.js deps install package)')
       else {
         const files = plan.tests.map(t => t.file)
-        const r = run(process.execPath, [tsx, '--test', ...files], { cwd: staging })
-        step(steps, 'tests', r.ok ? 'passed' : 'failed', r.ok ? `${files.length} test file(s)` : tail(r.stdout + r.stderr))
+        const wanted = Object.entries(testDeps(plan.target)).map(([name, range]) => (range === '*' ? name : `${name}@${range}`))
+        let installed = { ok: true }
+        const manifestPath = path.join(staging, 'package.json')
+        const manifestText = fs.readFileSync(manifestPath, 'utf8')
+        if (wanted.length) {
+          fs.writeFileSync(manifestPath, JSON.stringify({ name: 'pluffy-test-run', version: '0.0.0', private: true, type: 'module' }))
+          installed = npm(['install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error', ...wanted], { cwd: staging })
+          if (!installed.ok) step(steps, 'test dependencies', 'failed', tail(installed.stderr || installed.stdout))
+        }
+        if (installed.ok) {
+          const r = run(process.execPath, [tsx, '--test', ...files], { cwd: staging })
+          step(steps, 'tests', r.ok ? 'passed' : 'failed', r.ok ? `${files.length} test file(s)${wanted.length ? `, with ${wanted.join(', ')}` : ''}` : testFailures(r.stdout + r.stderr))
+        }
+        if (wanted.length) {
+          fs.writeFileSync(manifestPath, manifestText)
+          fs.rmSync(path.join(staging, 'node_modules'), { recursive: true, force: true })
+          fs.rmSync(path.join(staging, 'package-lock.json'), { force: true })
+        }
       }
     }
 

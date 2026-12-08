@@ -4439,8 +4439,8 @@
   | `@arkzen:pkg:readme[:id]` | C | README markdown. A minimal one is generated when omitted. |
 
   Registry fields (`pkg:target`):
-  - `npm`: `name` (`@scope/name`), `access`, `tag`, `provenance`, `engines`, `side_effects`, `dependencies`, `peer_dependencies`, `optional_dependencies`, `dev_dependencies`.
-  - `github` (GitHub Packages, an npm package scoped to its owner): `owner` (required), `name`; the package is published as `@owner/name` to `npm.pkg.github.com`. Set `repository` in `pkg:project`.
+  - `npm`: `name` (`@scope/name`), `access`, `tag`, `provenance`, `engines`, `side_effects`, `dependencies`, `peer_dependencies`, `optional_peers`, `optional_dependencies`, `dev_dependencies`, `test_dependencies`.
+  - `github` (GitHub Packages, an npm package scoped to its owner): `owner` (required), `name`; the package is published as `@owner/name` to `npm.pkg.github.com`. It also supports npm dependency fields, `optional_peers`, and `test_dependencies`. Set `repository` in `pkg:project`.
   - `jsr`: `name` must be `@scope/name`. TypeScript is shipped as written plus a `jsr.json`.
   - `pypi`: `name`, `requires_python`, `import_name` (default: the normalised name with `_`), `typed` (adds `py.typed`), `classifiers`, `dependencies` (map `name: ">=1"` or a list of requirement strings), `extras`, `entry_points`.
   - `crates` (crates.io): `name`, `edition`, `rust_version`, `dependencies`, `dev_dependencies`, `features`, `categories`. Section 32F.
@@ -4487,10 +4487,12 @@
   - Semver becomes PEP 440 for PyPI (`1.2.3-beta.1` is `1.2.3b1`); build metadata (`+x`) is dropped because PyPI rejects it.
   - Template folders store `.gitignore` as `_gitignore` inside the package (npm never packs `.gitignore`) and rename it on copy. Files matching `ignore` are not shipped.
   - Node APIs in an npm package need `"@types/node"` in `dev_dependencies`; `cli` packages get it automatically.
+  - `test_dependencies` are installed only while `pkg:test` runs and are also listed in the published manifest's `devDependencies`; they are not shipped as installed files.
+  - `optional_peers` must name entries in `peer_dependencies`; those peers are marked optional in `peerDependenciesMeta` and installed only for package verification.
   - `include: [notes, auth]`: `auth` selects the generated auth routes when `meta.auth` is true.
   - Licenses with full text bundled: MIT, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Unlicense. Any other SPDX id gets a placeholder LICENSE and a warning.
 
-  **Real examples** live in `engine/package/fixtures/`: `greet-kit` (library), `greet-py`, `greet-both` (npm and PyPI from one file), `demo-cli`, `demo-py-cli`, `ui-kit` (components), `eslint-config-kit` (config), `brand-assets` (assets), `create-demo-app` (template), `vite-plugin-demo` (plugin), `greet-github`, `greet-jsr`, `notes-sdk`, `notes-types`, `notes-validators`, `notes-openapi`. Copy one folder into `tatemonos/` (same folder name) to try it, and delete the copy afterwards.
+  **Real examples** live in `engine/package/fixtures/`: `greet-kit` (library), `greet-py`, `greet-both` (npm and PyPI from one file), `demo-cli`, `demo-py-cli`, `ui-kit` (components), `eslint-config-kit` (config), `brand-assets` (assets), `create-demo-app` (template), `vite-plugin-demo` (plugin), `greet-github`, `greet-jsr`, `notes-sdk`, `notes-types`, `notes-validators`, `notes-openapi`. `tatemonos/ibento` is a full package example with an optional React peer and declared test dependencies.
 
 ## SECTION 32E - FREE FILES IN A PACKAGE (@arkzen:file)
 
