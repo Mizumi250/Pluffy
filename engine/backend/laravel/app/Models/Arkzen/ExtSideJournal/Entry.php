@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Entry
 // Tatemono: ext-side-journal
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:03.816859Z
+// Generated: 2026-12-08T03:14:29.247627Z
 // ============================================================
 
 namespace App\Models\Arkzen\ExtSideJournal;

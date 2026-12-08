@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Skeleton
 // Source: @arkzen:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:58.767Z
+// Generated: 2026-12-08T03:14:20.223Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

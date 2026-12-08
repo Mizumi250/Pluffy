@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — CommandRun
 // Tatemono: scheduler-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:31.041989Z
+// Generated: 2026-12-08T03:15:04.418845Z
 // ============================================================
 
 namespace App\Models\Arkzen\SchedulerTest;

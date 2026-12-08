@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Chip
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:39.569Z
+// Generated: 2026-12-08T03:14:58.129Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

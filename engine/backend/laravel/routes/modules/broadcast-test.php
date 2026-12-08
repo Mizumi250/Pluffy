@@ -67,7 +67,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/broadcast-test/auth')->
 // ============================================================
 // ARKZEN GENERATED ROUTES — broadcast-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:57.097844Z
+// Generated: 2026-12-08T03:14:17.158740Z
 // Resources: Message
 // Custom controllers: 
 // ============================================================

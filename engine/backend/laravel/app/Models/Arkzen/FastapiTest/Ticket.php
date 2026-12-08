@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Ticket
 // Tatemono: fastapi-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:04.537384Z
+// Generated: 2026-12-08T03:14:30.559084Z
 // ============================================================
 
 namespace App\Models\Arkzen\FastapiTest;

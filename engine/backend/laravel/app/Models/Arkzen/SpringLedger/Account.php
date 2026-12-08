@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Account
 // Tatemono: spring-ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:31.867444Z
+// Generated: 2026-12-08T03:15:05.895743Z
 // ============================================================
 
 namespace App\Models\Arkzen\SpringLedger;

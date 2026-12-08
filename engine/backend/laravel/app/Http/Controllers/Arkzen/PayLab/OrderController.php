@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — OrderController
 // Tatemono: pay-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:26.694650Z
+// Generated: 2026-12-08T03:14:57.736159Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\PayLab;

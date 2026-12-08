@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — FramerVariantsSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:51.878Z
+// Generated: 2026-12-08T03:14:09.556Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

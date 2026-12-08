@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteUpdateRequest
 // Tatemono: rust-backend-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:30.651109Z
+// Generated: 2026-12-08T03:15:03.490127Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\RustBackendTest;

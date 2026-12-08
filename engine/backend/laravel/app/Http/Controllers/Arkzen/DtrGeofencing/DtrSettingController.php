@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — DtrSettingController
 // Tatemono: dtr-geofencing
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:59.082752Z
+// Generated: 2026-12-08T03:14:21.227371Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\DtrGeofencing;

@@ -5,7 +5,7 @@
 // Tatemono: kotoba
 // Type: Custom Route Controller (no model/resource)
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:routes block in the tatemono instead.
-// Generated: 2026-12-03T08:58:12.419072Z
+// Generated: 2026-12-08T03:14:43.121968Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

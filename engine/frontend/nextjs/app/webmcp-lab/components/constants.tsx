@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — webmcp-lab
 // Source: @arkzen:components (webmcp-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:38.140Z
+// Generated: 2026-12-08T03:15:16.253Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

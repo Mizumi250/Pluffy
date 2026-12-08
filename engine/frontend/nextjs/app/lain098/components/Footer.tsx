@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Footer
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:14.701Z
+// Generated: 2026-12-08T03:14:44.976Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

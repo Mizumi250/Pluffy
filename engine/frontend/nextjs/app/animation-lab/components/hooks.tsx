@@ -3,7 +3,7 @@
 // ARKZEN GENERATED HOOKS — animation-lab
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:51.843Z
+// Generated: 2026-12-08T03:14:09.517Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

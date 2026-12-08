@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/notification-test/auth'
 // ============================================================
 // ARKZEN GENERATED ROUTES — notification-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:20.216880Z
+// Generated: 2026-12-08T03:14:49.473895Z
 // Resources: Notification
 // Custom controllers: 
 // ============================================================

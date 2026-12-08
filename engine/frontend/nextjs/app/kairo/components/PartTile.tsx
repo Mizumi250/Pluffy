@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — PartTile
 // Source: @arkzen:components (kairo)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:09.998Z
+// Generated: 2026-12-08T03:14:38.290Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

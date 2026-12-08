@@ -4,7 +4,7 @@
 // ARKZEN GENERATED EVENT — TicketCreated
 // Tatemono: fastapi-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:04.801121Z
+// Generated: 2026-12-08T03:14:30.902344Z
 // ============================================================
 
 namespace App\Events\Arkzen\FastapiTest;

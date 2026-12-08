@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — BurgerMenu
 // Source: @arkzen:components (shan-shan)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:31.427Z
+// Generated: 2026-12-08T03:15:04.860Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

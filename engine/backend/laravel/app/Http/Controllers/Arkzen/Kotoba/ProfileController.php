@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — ProfileController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T08:58:12.286778Z
+// Generated: 2026-12-08T03:14:43.011551Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

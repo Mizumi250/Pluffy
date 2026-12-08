@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NotificationStoreRequest
 // Tatemono: notification-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:20.200883Z
+// Generated: 2026-12-08T03:14:49.457321Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\NotificationTest;

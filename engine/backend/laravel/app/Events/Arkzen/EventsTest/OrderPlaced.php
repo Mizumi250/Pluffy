@@ -4,7 +4,7 @@
 // ARKZEN GENERATED EVENT — OrderPlaced
 // Tatemono: events-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:00.936620Z
+// Generated: 2026-12-08T03:14:23.883236Z
 // ============================================================
 
 namespace App\Events\Arkzen\EventsTest;

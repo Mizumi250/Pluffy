@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — VocabCardController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T08:58:12.357657Z
+// Generated: 2026-12-08T03:14:43.054516Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

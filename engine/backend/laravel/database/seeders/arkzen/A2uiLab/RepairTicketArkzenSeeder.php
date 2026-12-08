@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — RepairTicketArkzenSeeder
 // Tatemono: a2ui-lab  |  Connection: a2ui_lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:51.182095Z
+// Generated: 2026-12-08T03:14:07.567648Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\A2uiLab;

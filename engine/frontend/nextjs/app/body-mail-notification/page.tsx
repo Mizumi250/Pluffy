@@ -2,7 +2,7 @@
 // ARKZEN GENERATED ROOT REDIRECT — body-mail-notification
 // Visiting /body-mail-notification redirects to /body-mail-notification/login
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:55.787Z
+// Generated: 2026-12-08T03:14:14.982Z
 // ============================================================
 
 import { redirect } from 'next/navigation'

@@ -1,5 +1,5 @@
 // ============================================================
-// ARKZEN ENGINE — SHARED CORE SYNC v4.0
+// ARKZEN ENGINE — SHARED CORE SYNC v4.3
 //
 // Copies shared engine files into each stack's arkzen/core/ so every stack
 // runs identical shared logic. What a stack receives is decided by its
@@ -62,6 +62,7 @@
 //       (stores, hooks, lib, components, layouts). Router adapters stay stack-owned.
 //       Every other stack syncs exactly as in v4.0.
 // v4.2: svelte and sveltekit get engine/shared/arkzen/svelte-core the same way.
+// v4.3: angular gets engine/shared/arkzen/angular-core the same way.
 // v4.0: Per-stack sync sets. framework-web and toolkit-native added for the
 //       PLUFFY_FRONTEND_EXTEND_PLAN stacks. Existing stacks unchanged.
 // ============================================================
@@ -168,6 +169,7 @@ export const FRAMEWORK_CORES: Readonly<Record<string, string>> = {
   'nuxt':        'vue-core',
   'svelte':      'svelte-core',
   'sveltekit':   'svelte-core',
+  'angular':     'angular-core',
 }
 
 // Unlisted names get react-web: v3.1 treated every name outside the mobile list as a web stack.
@@ -228,7 +230,7 @@ export function syncSharedCoreToDir(
     }
   }
 
-  // 2b. framework runtime core (vue-core for vue, vue-inertia, nuxt; svelte-core for svelte, sveltekit)
+  // 2b. framework runtime core (vue-core for vue, vue-inertia, nuxt; svelte-core for svelte, sveltekit; angular-core for angular)
   const frameworkCore = FRAMEWORK_CORES[stackName]
   const frameworkCoreDir = frameworkCore ? path.join(sharedDir, frameworkCore) : null
   if (frameworkCoreDir && fs.existsSync(frameworkCoreDir)) {

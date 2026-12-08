@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — AccountTransferRequest
 // Tatemono: spring-ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:31.872751Z
+// Generated: 2026-12-08T03:15:05.902712Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\SpringLedger;

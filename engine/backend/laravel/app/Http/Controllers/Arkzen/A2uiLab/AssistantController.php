@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — AssistantController
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:50.056339Z
+// Generated: 2026-12-08T03:14:07.445728Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\A2uiLab;

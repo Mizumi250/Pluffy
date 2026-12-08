@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — BigTicketDisplay
 // Source: @arkzen:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:28.147Z
+// Generated: 2026-12-08T03:14:59.108Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — KindBadge
 // Source: @arkzen:components (body-mail-notification)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:55.778Z
+// Generated: 2026-12-08T03:14:14.973Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

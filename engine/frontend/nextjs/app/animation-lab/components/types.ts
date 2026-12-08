@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — animation-lab
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:51:51.847Z
+// Generated: 2026-12-08T03:14:09.521Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

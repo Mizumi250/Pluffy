@@ -17,5 +17,11 @@ export const AUTH_TATEMONOS: string[] = [
   "notification-test",
   "roles-test",
   "oauth-test",
-  "ext-side-journal"
+  "ext-side-journal",
+  "angular-notes",
+  "decode",
+  "nuxt-notes",
+  "svelte-notes",
+  "vue-inertia-notes",
+  "vue-notes"
 ];

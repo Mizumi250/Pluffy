@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — CircleMember
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T08:58:12.237552Z
+// Generated: 2026-12-08T03:14:42.984279Z
 // ============================================================
 
 namespace App\Models\Arkzen\Kotoba;

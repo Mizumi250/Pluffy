@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — AssistantController
 // Tatemono: ollama-studio
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:23.332190Z
+// Generated: 2026-12-08T03:14:52.544052Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\OllamaStudio;

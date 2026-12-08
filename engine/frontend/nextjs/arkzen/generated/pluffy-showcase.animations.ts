@@ -1,7 +1,7 @@
 // ============================================================
 // ARKZEN GENERATED ANIMATIONS — pluffy-showcase
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:39.503Z
+// Generated: 2026-12-08T03:14:58.088Z
 // ============================================================
 
 import { gsap } from 'gsap'
@@ -13,7 +13,8 @@ gsap.registerPlugin(ScrollTrigger)
 const PROMPT = 'A warung site with a menu page and a table booking form'
 
 export const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement | null>) => {
-    const root = pageRef.current
+  
+  const root = pageRef.current
   if (!root) return () => {}
 
   // Each Studio window is drawn at 1120 by 690 and scaled to its stage, so its layout never reflows.

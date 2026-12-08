@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — GalleryStrip
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:14.671Z
+// Generated: 2026-12-08T03:14:44.951Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

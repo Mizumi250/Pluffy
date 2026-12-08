@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — TicketController
 // Tatemono: queue-flow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:28.398848Z
+// Generated: 2026-12-08T03:14:59.820965Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\QueueFlow;

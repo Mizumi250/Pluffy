@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — ethereane/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:00.471Z
+// Generated: 2026-12-08T03:14:22.830Z
 // ============================================================
 
 import React, { useEffect, useRef } from 'react'

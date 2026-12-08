@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — scheduler-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-03T06:52:31.052508Z
+// Generated: 2026-12-08T03:15:04.429860Z
 // Resources: CommandRun
 // Custom controllers: 
 // ============================================================
