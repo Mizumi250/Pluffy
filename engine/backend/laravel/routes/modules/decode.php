@@ -66,13 +66,16 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/decode/auth')->group(fu
 // ============================================================
 // ARKZEN GENERATED ROUTES — decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T05:05:01.313946Z
-// Resources: Project, Feedback
+// Generated: 2026-12-08T14:22:51.343412Z
+// Resources: Project, Workspace, WorkspaceMember, WorkspaceInvite, Feedback
 // Custom controllers: DecodePublicController
 // ============================================================
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Arkzen\Decode\ProjectController;
+use App\Http\Controllers\Arkzen\Decode\WorkspaceController;
+use App\Http\Controllers\Arkzen\Decode\WorkspaceMemberModelController;
+use App\Http\Controllers\Arkzen\Decode\WorkspaceInviteModelController;
 use App\Http\Controllers\Arkzen\Decode\FeedbackController;
 use App\Http\Controllers\Arkzen\Decode\DecodePublicController;
 
@@ -109,6 +112,74 @@ Route::middleware(['api', 'auth:sanctum'])
         // Delete a project owned by the signed-in user
         Route::delete('/projects/{project}', [ProjectController::class, 'destroy']);
 
+        // Move a project into a workspace or back to personal projects
+        Route::put('/projects/{project}/workspace', [ProjectController::class, 'moveWorkspace']);
+
+        // Send a cursor or presence update to project collaborators
+        Route::post('/projects/{project}/collaboration', [ProjectController::class, 'collaboration']);
+
+    });
+
+// ── Workspace ─────────────────────────────
+Route::middleware(['api', 'auth:sanctum'])
+    ->prefix('/api/decode/workspaces')
+    ->group(function () {
+
+        // List workspaces the signed-in user can access
+        Route::get('/', [WorkspaceController::class, 'listWorkspaces']);
+
+        // Create a workspace owned by the signed-in user
+        Route::post('/', [WorkspaceController::class, 'createWorkspace']);
+
+        // Read a workspace the signed-in user can access
+        Route::get('/{workspace}', [WorkspaceController::class, 'getWorkspace']);
+
+        // Read a versioned workspace canvas
+        Route::get('/{workspace}/canvas', [WorkspaceController::class, 'getCanvas']);
+
+        // Save workspace canvas data with optimistic concurrency
+        Route::put('/{workspace}/canvas', [WorkspaceController::class, 'saveCanvas']);
+
+        // Update a workspace owned by the signed-in user
+        Route::put('/{workspace}', [WorkspaceController::class, 'editWorkspace']);
+
+        // Delete a workspace owned by the signed-in user
+        Route::delete('/{workspace}', [WorkspaceController::class, 'deleteWorkspace']);
+
+        // List members of a workspace
+        Route::get('/{workspace}/members', [WorkspaceController::class, 'members']);
+
+        // List active workspace invitations
+        Route::get('/{workspace}/invites', [WorkspaceController::class, 'invites']);
+
+        // Create a time-limited invitation link for an email address
+        Route::post('/{workspace}/invites', [WorkspaceController::class, 'invite']);
+
+        // Change a workspace member's role
+        Route::patch('/{workspace}/members/{userId}/role', [WorkspaceController::class, 'updateMemberRole']);
+
+        // Remove a member from a workspace
+        Route::delete('/{workspace}/members/{userId}', [WorkspaceController::class, 'removeMember']);
+
+        // Revoke a pending workspace invitation
+        Route::delete('/{workspace}/invites/{inviteId}', [WorkspaceController::class, 'revokeInvite']);
+
+    });
+
+// ── WorkspaceMember ─────────────────────────────
+Route::middleware(['api', 'auth:sanctum'])
+    ->prefix('/api/decode/internal/workspace-members')
+    ->group(function () {
+
+
+    });
+
+// ── WorkspaceInvite ─────────────────────────────
+Route::middleware(['api', 'auth:sanctum'])
+    ->prefix('/api/decode/internal/workspace-invites')
+    ->group(function () {
+
+
     });
 
 // ── Feedback ─────────────────────────────
@@ -128,4 +199,5 @@ Route::middleware(['api', 'auth:sanctum'])
 Route::middleware(['api'])
     ->group(function () {
         Route::get('api/decode/public/{projectId}', [DecodePublicController::class, 'publicProject']);
+        Route::post('api/decode/invites/{token}/accept', [DecodePublicController::class, 'acceptInvite']);
     });

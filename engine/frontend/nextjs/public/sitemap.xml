@@ -521,6 +521,11 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>http://localhost:3000/decode/canvas</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>http://localhost:3000/decode/activity</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
@@ -547,6 +552,16 @@
   </url>
   <url>
     <loc>http://localhost:3000/decode/register</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>http://localhost:3000/decode/invite</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>http://localhost:3000/decode/share</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>

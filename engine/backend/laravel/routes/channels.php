@@ -78,3 +78,8 @@ Broadcast::channel('queue-flow.{queueId}', function () {
     return true;
 });
 
+
+// Module: decode
+Broadcast::channel('decode.{id}', function ($user, $id = null) {
+    return $user !== null;
+});

@@ -11,7 +11,7 @@
         "index"
       ],
       "registered": "2026-05-13T10:51:31.044Z",
-      "lastUpdated": "2026-12-08T03:14:09.746Z",
+      "lastUpdated": "2026-12-08T12:53:31.472Z",
       "auth": false
     },
     {
@@ -23,7 +23,7 @@
         "index"
       ],
       "registered": "2026-11-02T13:33:08.955Z",
-      "lastUpdated": "2026-12-08T03:14:10.704Z",
+      "lastUpdated": "2026-12-08T12:53:32.267Z",
       "auth": false
     },
     {
@@ -35,7 +35,7 @@
         "index"
       ],
       "registered": "2026-11-02T13:33:09.280Z",
-      "lastUpdated": "2026-12-08T03:14:12.365Z",
+      "lastUpdated": "2026-12-08T12:53:33.862Z",
       "auth": true
     },
     {
@@ -47,7 +47,7 @@
         "index"
       ],
       "registered": "2026-05-14T16:18:56.852Z",
-      "lastUpdated": "2026-12-08T03:14:12.715Z",
+      "lastUpdated": "2026-12-08T12:53:35.935Z",
       "auth": false
     },
     {
@@ -61,7 +61,7 @@
         "dashboard"
       ],
       "registered": "2026-05-01T09:26:51.656Z",
-      "lastUpdated": "2026-12-08T03:14:13.251Z",
+      "lastUpdated": "2026-12-08T12:53:36.510Z",
       "auth": true
     },
     {
@@ -73,7 +73,7 @@
         "index"
       ],
       "registered": "2026-05-01T09:26:52.276Z",
-      "lastUpdated": "2026-12-08T03:14:14.393Z",
+      "lastUpdated": "2026-12-08T12:53:37.649Z",
       "auth": false
     },
     {
@@ -87,7 +87,7 @@
         "dashboard"
       ],
       "registered": "2026-05-01T09:26:52.924Z",
-      "lastUpdated": "2026-12-08T03:14:16.369Z",
+      "lastUpdated": "2026-12-08T12:53:39.118Z",
       "auth": true
     },
     {
@@ -101,7 +101,7 @@
         "dashboard"
       ],
       "registered": "2026-05-01T09:26:53.210Z",
-      "lastUpdated": "2026-12-08T03:14:17.337Z",
+      "lastUpdated": "2026-12-08T12:53:39.764Z",
       "auth": true
     },
     {
@@ -113,7 +113,7 @@
         "index"
       ],
       "registered": "2026-06-19T13:19:27.642Z",
-      "lastUpdated": "2026-12-08T03:14:17.788Z",
+      "lastUpdated": "2026-12-08T12:53:40.158Z",
       "auth": false
     },
     {
@@ -125,7 +125,7 @@
         "index"
       ],
       "registered": "2026-05-01T09:26:53.480Z",
-      "lastUpdated": "2026-12-08T03:14:18.883Z",
+      "lastUpdated": "2026-12-08T12:53:41.063Z",
       "auth": false
     },
     {
@@ -138,7 +138,7 @@
         "admin"
       ],
       "registered": "2026-05-01T09:26:53.848Z",
-      "lastUpdated": "2026-12-08T03:14:21.351Z",
+      "lastUpdated": "2026-12-08T12:53:48.016Z",
       "auth": false
     },
     {
@@ -150,7 +150,7 @@
         "index"
       ],
       "registered": "2026-05-01T09:26:54.054Z",
-      "lastUpdated": "2026-12-08T03:14:21.921Z",
+      "lastUpdated": "2026-12-08T12:53:48.449Z",
       "auth": false
     },
     {
@@ -162,7 +162,7 @@
         "index"
       ],
       "registered": "2026-06-19T13:19:30.434Z",
-      "lastUpdated": "2026-12-08T03:14:22.357Z",
+      "lastUpdated": "2026-12-08T12:53:48.812Z",
       "auth": false
     },
     {
@@ -174,7 +174,7 @@
         "index"
       ],
       "registered": "2026-06-19T13:19:30.750Z",
-      "lastUpdated": "2026-12-08T03:14:22.900Z",
+      "lastUpdated": "2026-12-08T12:53:49.302Z",
       "auth": false
     },
     {
@@ -186,7 +186,7 @@
         "index"
       ],
       "registered": "2026-05-01T09:26:54.306Z",
-      "lastUpdated": "2026-12-08T03:14:23.999Z",
+      "lastUpdated": "2026-12-08T12:53:49.851Z",
       "auth": false
     },
     {
@@ -198,7 +198,7 @@
         "index"
       ],
       "registered": "2026-10-31T12:45:13.398Z",
-      "lastUpdated": "2026-12-08T03:14:25.318Z",
+      "lastUpdated": "2026-12-08T12:53:50.917Z",
       "auth": true
     },
     {
@@ -210,7 +210,7 @@
         "index"
       ],
       "registered": "2026-11-01T01:25:40.704Z",
-      "lastUpdated": "2026-12-08T03:14:27.829Z",
+      "lastUpdated": "2026-12-08T12:53:52.017Z",
       "auth": true
     },
     {
@@ -222,7 +222,7 @@
         "index"
       ],
       "registered": "2026-11-01T03:47:30.828Z",
-      "lastUpdated": "2026-12-08T03:14:30.936Z",
+      "lastUpdated": "2026-12-08T12:53:54.241Z",
       "auth": true
     },
     {
@@ -234,7 +234,7 @@
         "index"
       ],
       "registered": "2026-11-03T09:21:15.619Z",
-      "lastUpdated": "2026-12-08T03:14:32.292Z",
+      "lastUpdated": "2026-12-08T12:53:55.280Z",
       "auth": false
     },
     {
@@ -246,7 +246,7 @@
         "index"
       ],
       "registered": "2026-11-03T10:18:48.920Z",
-      "lastUpdated": "2026-12-08T03:14:32.977Z",
+      "lastUpdated": "2026-12-08T12:53:55.750Z",
       "auth": false
     },
     {
@@ -266,7 +266,7 @@
       "filePath": "tatemonos/hello-native/core.tsx",
       "pages": [],
       "registered": "2026-05-29T11:51:25.727Z",
-      "lastUpdated": "2026-12-08T03:14:34.312Z",
+      "lastUpdated": "2026-12-08T12:53:56.955Z",
       "auth": false
     },
     {
@@ -278,7 +278,7 @@
         "index"
       ],
       "registered": "2026-06-19T13:19:31.891Z",
-      "lastUpdated": "2026-12-08T03:14:34.658Z",
+      "lastUpdated": "2026-12-08T12:53:57.284Z",
       "auth": false
     },
     {
@@ -290,7 +290,7 @@
         "index"
       ],
       "registered": "2026-05-01T09:26:54.554Z",
-      "lastUpdated": "2026-12-08T03:14:35.593Z",
+      "lastUpdated": "2026-12-08T12:53:58.211Z",
       "auth": false
     },
     {
@@ -308,7 +308,7 @@
         "payslip"
       ],
       "registered": "2026-05-01T09:26:54.808Z",
-      "lastUpdated": "2026-12-08T03:14:37.024Z",
+      "lastUpdated": "2026-12-08T12:53:59.785Z",
       "auth": false
     },
     {
@@ -320,7 +320,7 @@
         "dashboard"
       ],
       "registered": "2026-05-01T09:26:55.121Z",
-      "lastUpdated": "2026-12-08T03:14:37.838Z",
+      "lastUpdated": "2026-12-08T12:54:00.364Z",
       "auth": false
     },
     {
@@ -343,7 +343,7 @@
         "profile"
       ],
       "registered": "2026-10-27T08:12:55.386Z",
-      "lastUpdated": "2026-12-08T03:14:44.578Z",
+      "lastUpdated": "2026-12-08T12:54:07.104Z",
       "auth": true,
       "desktopConfig": {
         "window": {
@@ -366,7 +366,7 @@
         "index"
       ],
       "registered": "2026-10-09T13:26:12.241Z",
-      "lastUpdated": "2026-12-08T03:14:45.057Z",
+      "lastUpdated": "2026-12-08T12:54:07.616Z",
       "auth": false
     },
     {
@@ -384,7 +384,7 @@
         "chain-guest"
       ],
       "registered": "2026-06-19T13:19:34.412Z",
-      "lastUpdated": "2026-12-08T03:14:45.425Z",
+      "lastUpdated": "2026-12-08T12:54:07.937Z",
       "auth": false
     },
     {
@@ -398,7 +398,7 @@
         "dashboard"
       ],
       "registered": "2026-05-01T09:26:55.397Z",
-      "lastUpdated": "2026-12-08T03:14:46.819Z",
+      "lastUpdated": "2026-12-08T12:54:08.882Z",
       "auth": true
     },
     {
@@ -410,7 +410,7 @@
         "index"
       ],
       "registered": "2026-05-01T09:26:55.644Z",
-      "lastUpdated": "2026-12-08T03:14:47.515Z",
+      "lastUpdated": "2026-12-08T12:54:09.453Z",
       "auth": false
     },
     {
@@ -420,7 +420,7 @@
       "filePath": "tatemonos/mobile-sdui/core.tsx",
       "pages": [],
       "registered": "2026-11-04T02:14:03.254Z",
-      "lastUpdated": "2026-12-08T03:14:48.634Z",
+      "lastUpdated": "2026-12-08T12:54:10.615Z",
       "auth": false
     },
     {
@@ -434,7 +434,7 @@
         "features"
       ],
       "registered": "2026-05-01T09:26:55.808Z",
-      "lastUpdated": "2026-12-08T03:14:48.974Z",
+      "lastUpdated": "2026-12-08T12:54:10.942Z",
       "auth": false
     },
     {
@@ -448,7 +448,7 @@
         "dashboard"
       ],
       "registered": "2026-05-01T09:26:56.063Z",
-      "lastUpdated": "2026-12-08T03:14:49.677Z",
+      "lastUpdated": "2026-12-08T12:54:11.567Z",
       "auth": true
     },
     {
@@ -460,7 +460,7 @@
         "index"
       ],
       "registered": "2026-11-01T11:17:42.101Z",
-      "lastUpdated": "2026-12-08T03:14:52.583Z",
+      "lastUpdated": "2026-12-08T12:54:13.868Z",
       "auth": false
     },
     {
@@ -472,7 +472,7 @@
         "index"
       ],
       "registered": "2026-05-01T09:26:56.225Z",
-      "lastUpdated": "2026-12-08T03:14:58.674Z",
+      "lastUpdated": "2026-12-08T12:54:19.251Z",
       "auth": false
     },
     {
@@ -486,7 +486,7 @@
         "admin"
       ],
       "registered": "2026-05-03T02:23:38.494Z",
-      "lastUpdated": "2026-12-08T03:14:59.979Z",
+      "lastUpdated": "2026-12-08T12:54:20.238Z",
       "auth": false
     },
     {
@@ -500,7 +500,7 @@
         "dashboard"
       ],
       "registered": "2026-05-01T09:26:57.192Z",
-      "lastUpdated": "2026-12-08T03:15:01.749Z",
+      "lastUpdated": "2026-12-08T12:54:21.463Z",
       "auth": true
     },
     {
@@ -512,7 +512,7 @@
         "index"
       ],
       "registered": "2026-11-03T09:21:23.738Z",
-      "lastUpdated": "2026-12-08T03:15:03.540Z",
+      "lastUpdated": "2026-12-08T12:54:22.485Z",
       "auth": false
     },
     {
@@ -524,7 +524,7 @@
         "dashboard"
       ],
       "registered": "2026-05-01T09:26:57.499Z",
-      "lastUpdated": "2026-12-08T03:15:04.500Z",
+      "lastUpdated": "2026-12-08T12:54:23.020Z",
       "auth": false
     },
     {
@@ -536,7 +536,7 @@
         "index"
       ],
       "registered": "2026-05-29T04:43:14.326Z",
-      "lastUpdated": "2026-12-08T03:15:04.975Z",
+      "lastUpdated": "2026-12-08T12:54:23.652Z",
       "auth": false
     },
     {
@@ -548,7 +548,7 @@
         "index"
       ],
       "registered": "2026-11-02T04:53:51.000Z",
-      "lastUpdated": "2026-12-08T03:15:06.027Z",
+      "lastUpdated": "2026-12-08T12:54:24.489Z",
       "auth": false
     },
     {
@@ -560,7 +560,7 @@
         "index"
       ],
       "registered": "2026-11-02T04:18:12.313Z",
-      "lastUpdated": "2026-12-08T03:15:06.813Z",
+      "lastUpdated": "2026-12-08T12:54:29.483Z",
       "auth": false
     },
     {
@@ -572,7 +572,7 @@
         "dashboard"
       ],
       "registered": "2026-05-01T09:26:57.754Z",
-      "lastUpdated": "2026-12-08T03:15:13.222Z",
+      "lastUpdated": "2026-12-08T12:54:41.837Z",
       "auth": false
     },
     {
@@ -584,7 +584,7 @@
         "index"
       ],
       "registered": "2026-05-23T08:36:31.379Z",
-      "lastUpdated": "2026-12-08T03:15:13.956Z",
+      "lastUpdated": "2026-12-08T12:54:44.551Z",
       "auth": false
     },
     {
@@ -596,7 +596,7 @@
         "index"
       ],
       "registered": "2026-11-11T07:26:35.530Z",
-      "lastUpdated": "2026-12-08T03:14:31.206Z",
+      "lastUpdated": "2026-12-08T12:53:54.529Z",
       "auth": false
     },
     {
@@ -606,7 +606,7 @@
       "filePath": "tatemonos/free-demo/core.tsx",
       "pages": [],
       "registered": "2026-11-11T07:26:36.172Z",
-      "lastUpdated": "2026-12-08T03:14:31.498Z",
+      "lastUpdated": "2026-12-08T12:53:54.851Z",
       "auth": false
     },
     {
@@ -618,7 +618,7 @@
         "index"
       ],
       "registered": "2026-11-23T12:27:18.753Z",
-      "lastUpdated": "2026-12-08T03:14:07.622Z",
+      "lastUpdated": "2026-12-08T12:53:25.961Z",
       "auth": false
     },
     {
@@ -630,7 +630,7 @@
         "index"
       ],
       "registered": "2026-11-23T12:27:44.245Z",
-      "lastUpdated": "2026-12-08T03:14:39.012Z",
+      "lastUpdated": "2026-12-08T12:54:01.309Z",
       "auth": false
     },
     {
@@ -645,7 +645,7 @@
         "dashboard"
       ],
       "registered": "2026-11-23T12:27:54.589Z",
-      "lastUpdated": "2026-12-08T03:14:52.093Z",
+      "lastUpdated": "2026-12-08T12:54:13.430Z",
       "auth": true,
       "desktopConfig": {
         "window": {
@@ -668,7 +668,7 @@
         "thanks"
       ],
       "registered": "2026-11-23T12:27:56.146Z",
-      "lastUpdated": "2026-12-08T03:14:57.795Z",
+      "lastUpdated": "2026-12-08T12:54:18.384Z",
       "auth": false
     },
     {
@@ -680,7 +680,7 @@
         "index"
       ],
       "registered": "2026-11-23T12:27:59.499Z",
-      "lastUpdated": "2026-12-08T03:15:02.529Z",
+      "lastUpdated": "2026-12-08T12:54:22.095Z",
       "auth": false
     },
     {
@@ -692,7 +692,7 @@
         "index"
       ],
       "registered": "2026-11-23T12:28:16.302Z",
-      "lastUpdated": "2026-12-08T03:15:17.086Z",
+      "lastUpdated": "2026-12-08T12:54:51.351Z",
       "auth": false
     },
     {
@@ -702,7 +702,7 @@
       "filePath": "tatemonos/ext-tab-notes/core.tsx",
       "pages": [],
       "registered": "2026-11-26T03:48:35.779Z",
-      "lastUpdated": "2026-12-08T03:14:29.679Z",
+      "lastUpdated": "2026-12-08T12:53:53.227Z",
       "auth": false
     },
     {
@@ -714,7 +714,7 @@
         "index"
       ],
       "registered": "2026-11-26T03:48:52.489Z",
-      "lastUpdated": "2026-12-08T03:14:58.368Z",
+      "lastUpdated": "2026-12-08T12:54:18.994Z",
       "auth": false
     },
     {
@@ -724,7 +724,7 @@
       "filePath": "tatemonos/ext-page-overlay/core.tsx",
       "pages": [],
       "registered": "2026-11-27T03:17:30.560Z",
-      "lastUpdated": "2026-12-08T03:14:28.348Z",
+      "lastUpdated": "2026-12-08T12:53:52.485Z",
       "auth": false
     },
     {
@@ -738,7 +738,7 @@
         "projects"
       ],
       "registered": "2026-11-27T06:51:41.913Z",
-      "lastUpdated": "2026-12-08T03:14:47.783Z",
+      "lastUpdated": "2026-12-08T12:54:09.745Z",
       "auth": false
     },
     {
@@ -748,7 +748,7 @@
       "filePath": "tatemonos/term-create-site/core.tsx",
       "pages": [],
       "registered": "2026-11-27T09:00:23.758Z",
-      "lastUpdated": "2026-12-08T03:15:08.861Z",
+      "lastUpdated": "2026-12-08T12:54:36.524Z",
       "auth": false
     },
     {
@@ -758,7 +758,7 @@
       "filePath": "tatemonos/term-shelf/core.tsx",
       "pages": [],
       "registered": "2026-11-27T09:00:24.087Z",
-      "lastUpdated": "2026-12-08T03:15:09.390Z",
+      "lastUpdated": "2026-12-08T12:54:37.233Z",
       "auth": false
     },
     {
@@ -768,7 +768,7 @@
       "filePath": "tatemonos/term-snake/core.tsx",
       "pages": [],
       "registered": "2026-11-27T09:00:24.449Z",
-      "lastUpdated": "2026-12-08T03:15:09.654Z",
+      "lastUpdated": "2026-12-08T12:54:37.604Z",
       "auth": false
     },
     {
@@ -778,7 +778,7 @@
       "filePath": "tatemonos/term-todo-cli/core.tsx",
       "pages": [],
       "registered": "2026-11-27T09:00:24.789Z",
-      "lastUpdated": "2026-12-08T03:15:09.919Z",
+      "lastUpdated": "2026-12-08T12:54:37.918Z",
       "auth": false
     },
     {
@@ -788,7 +788,7 @@
       "filePath": "tatemonos/term-cli-features/core.tsx",
       "pages": [],
       "registered": "2026-11-28T05:54:08.644Z",
-      "lastUpdated": "2026-12-08T03:15:08.326Z",
+      "lastUpdated": "2026-12-08T12:54:35.793Z",
       "auth": false
     },
     {
@@ -798,7 +798,7 @@
       "filePath": "tatemonos/os-blinker-firmware/core.tsx",
       "pages": [],
       "registered": "2026-11-28T10:35:27.800Z",
-      "lastUpdated": "2026-12-08T03:14:52.861Z",
+      "lastUpdated": "2026-12-08T12:54:14.127Z",
       "auth": false
     },
     {
@@ -808,7 +808,7 @@
       "filePath": "tatemonos/os-hello-module/core.tsx",
       "pages": [],
       "registered": "2026-11-28T10:35:28.018Z",
-      "lastUpdated": "2026-12-08T03:14:53.888Z",
+      "lastUpdated": "2026-12-08T12:54:14.940Z",
       "auth": false
     },
     {
@@ -818,7 +818,7 @@
       "filePath": "tatemonos/os-kernel-features/core.tsx",
       "pages": [],
       "registered": "2026-11-28T10:35:28.284Z",
-      "lastUpdated": "2026-12-08T03:14:54.477Z",
+      "lastUpdated": "2026-12-08T12:54:15.548Z",
       "auth": false
     },
     {
@@ -828,7 +828,7 @@
       "filePath": "tatemonos/os-kiosk-distro/core.tsx",
       "pages": [],
       "registered": "2026-11-28T10:35:28.545Z",
-      "lastUpdated": "2026-12-08T03:14:55.076Z",
+      "lastUpdated": "2026-12-08T12:54:16.090Z",
       "auth": false
     },
     {
@@ -838,7 +838,7 @@
       "filePath": "tatemonos/os-tiny-kernel/core.tsx",
       "pages": [],
       "registered": "2026-11-28T10:35:28.795Z",
-      "lastUpdated": "2026-12-08T03:14:56.193Z",
+      "lastUpdated": "2026-12-08T12:54:17.246Z",
       "auth": false
     },
     {
@@ -848,7 +848,7 @@
       "filePath": "tatemonos/term-cli-prompts/core.tsx",
       "pages": [],
       "registered": "2026-11-28T10:35:36.724Z",
-      "lastUpdated": "2026-12-08T03:15:08.600Z",
+      "lastUpdated": "2026-12-08T12:54:36.198Z",
       "auth": false
     },
     {
@@ -858,7 +858,7 @@
       "filePath": "tatemonos/os-tiny-iso/core.tsx",
       "pages": [],
       "registered": "2026-11-29T07:39:43.407Z",
-      "lastUpdated": "2026-12-08T03:14:55.919Z",
+      "lastUpdated": "2026-12-08T12:54:17.002Z",
       "auth": false
     },
     {
@@ -868,7 +868,7 @@
       "filePath": "tatemonos/ext-side-journal/core.tsx",
       "pages": [],
       "registered": "2026-11-29T12:02:50.600Z",
-      "lastUpdated": "2026-12-08T03:14:29.405Z",
+      "lastUpdated": "2026-12-08T12:53:52.965Z",
       "auth": true
     },
     {
@@ -878,7 +878,7 @@
       "filePath": "tatemonos/os-console/core.tsx",
       "pages": [],
       "registered": "2026-11-30T04:21:45.876Z",
-      "lastUpdated": "2026-12-08T03:14:53.334Z",
+      "lastUpdated": "2026-12-08T12:54:14.383Z",
       "auth": false
     },
     {
@@ -888,7 +888,7 @@
       "filePath": "tatemonos/os-interrupts/core.tsx",
       "pages": [],
       "registered": "2026-11-30T04:21:46.396Z",
-      "lastUpdated": "2026-12-08T03:14:54.184Z",
+      "lastUpdated": "2026-12-08T12:54:15.200Z",
       "auth": false
     },
     {
@@ -898,7 +898,7 @@
       "filePath": "tatemonos/os-keyboard/core.tsx",
       "pages": [],
       "registered": "2026-11-30T04:21:46.912Z",
-      "lastUpdated": "2026-12-08T03:14:54.787Z",
+      "lastUpdated": "2026-12-08T12:54:15.815Z",
       "auth": false
     },
     {
@@ -908,7 +908,7 @@
       "filePath": "tatemonos/os-memory/core.tsx",
       "pages": [],
       "registered": "2026-11-30T04:21:47.439Z",
-      "lastUpdated": "2026-12-08T03:14:55.362Z",
+      "lastUpdated": "2026-12-08T12:54:16.334Z",
       "auth": false
     },
     {
@@ -918,7 +918,7 @@
       "filePath": "tatemonos/term-cli-data/core.tsx",
       "pages": [],
       "registered": "2026-11-30T04:21:53.044Z",
-      "lastUpdated": "2026-12-08T03:15:08.045Z",
+      "lastUpdated": "2026-12-08T12:54:35.469Z",
       "auth": false
     },
     {
@@ -928,7 +928,7 @@
       "filePath": "tatemonos/term-tui-notes/core.tsx",
       "pages": [],
       "registered": "2026-11-30T04:21:54.829Z",
-      "lastUpdated": "2026-12-08T03:15:10.212Z",
+      "lastUpdated": "2026-12-08T12:54:38.221Z",
       "auth": false
     },
     {
@@ -938,7 +938,7 @@
       "filePath": "tatemonos/os-scheduler/core.tsx",
       "pages": [],
       "registered": "2026-12-02T05:41:58.629Z",
-      "lastUpdated": "2026-12-08T03:14:55.656Z",
+      "lastUpdated": "2026-12-08T12:54:16.736Z",
       "auth": false
     },
     {
@@ -948,7 +948,7 @@
       "filePath": "tatemonos/ext-focus-guard/core.tsx",
       "pages": [],
       "registered": "2026-12-02T05:50:52.317Z",
-      "lastUpdated": "2026-12-08T03:14:28.099Z",
+      "lastUpdated": "2026-12-08T12:53:52.237Z",
       "auth": false
     },
     {
@@ -958,7 +958,7 @@
       "filePath": "tatemonos/angular-notes/core.tsx",
       "pages": [],
       "registered": "2026-12-08T03:14:08.816Z",
-      "lastUpdated": "2026-12-08T03:14:08.816Z",
+      "lastUpdated": "2026-12-08T12:53:27.285Z",
       "auth": true
     },
     {
@@ -973,15 +973,18 @@
         "templates",
         "assets",
         "workspaces",
+        "canvas",
         "activity",
         "feedback",
         "settings",
         "profile",
         "login",
-        "register"
+        "register",
+        "invite",
+        "share"
       ],
       "registered": "2026-12-08T03:14:19.275Z",
-      "lastUpdated": "2026-12-08T05:05:01.436Z",
+      "lastUpdated": "2026-12-08T14:22:51.562Z",
       "auth": true
     },
     {
@@ -991,7 +994,7 @@
       "filePath": "tatemonos/nuxt-notes/core.tsx",
       "pages": [],
       "registered": "2026-12-08T03:14:50.618Z",
-      "lastUpdated": "2026-12-08T03:14:50.618Z",
+      "lastUpdated": "2026-12-08T12:54:12.208Z",
       "auth": true
     },
     {
@@ -1001,7 +1004,7 @@
       "filePath": "tatemonos/os-fs/core.tsx",
       "pages": [],
       "registered": "2026-12-08T03:14:53.622Z",
-      "lastUpdated": "2026-12-08T03:14:53.622Z",
+      "lastUpdated": "2026-12-08T12:54:14.684Z",
       "auth": false
     },
     {
@@ -1011,7 +1014,7 @@
       "filePath": "tatemonos/os-userland/core.tsx",
       "pages": [],
       "registered": "2026-12-08T03:14:56.460Z",
-      "lastUpdated": "2026-12-08T03:14:56.460Z",
+      "lastUpdated": "2026-12-08T12:54:17.495Z",
       "auth": false
     },
     {
@@ -1021,7 +1024,7 @@
       "filePath": "tatemonos/svelte-notes/core.tsx",
       "pages": [],
       "registered": "2026-12-08T03:15:07.758Z",
-      "lastUpdated": "2026-12-08T03:15:07.758Z",
+      "lastUpdated": "2026-12-08T12:54:32.518Z",
       "auth": true
     },
     {
@@ -1031,7 +1034,7 @@
       "filePath": "tatemonos/term-hybrid-shelf/core.tsx",
       "pages": [],
       "registered": "2026-12-08T03:15:09.126Z",
-      "lastUpdated": "2026-12-08T03:15:09.126Z",
+      "lastUpdated": "2026-12-08T12:54:36.869Z",
       "auth": false
     },
     {
@@ -1041,7 +1044,7 @@
       "filePath": "tatemonos/text-slug/core.tsx",
       "pages": [],
       "registered": "2026-12-08T03:15:10.478Z",
-      "lastUpdated": "2026-12-08T03:15:10.478Z",
+      "lastUpdated": "2026-12-08T12:54:38.540Z",
       "auth": false
     },
     {
@@ -1051,7 +1054,7 @@
       "filePath": "tatemonos/vue-inertia-notes/core.tsx",
       "pages": [],
       "registered": "2026-12-08T03:15:14.954Z",
-      "lastUpdated": "2026-12-08T03:15:14.954Z",
+      "lastUpdated": "2026-12-08T12:54:47.585Z",
       "auth": true
     },
     {
@@ -1061,7 +1064,27 @@
       "filePath": "tatemonos/vue-notes/core.tsx",
       "pages": [],
       "registered": "2026-12-08T03:15:15.923Z",
-      "lastUpdated": "2026-12-08T03:15:15.923Z",
+      "lastUpdated": "2026-12-08T12:54:49.842Z",
+      "auth": true
+    },
+    {
+      "name": "ibento",
+      "version": "0.1.0",
+      "status": "active",
+      "filePath": "tatemonos/ibento/core.tsx",
+      "pages": [],
+      "registered": "2026-12-08T12:53:57.565Z",
+      "lastUpdated": "2026-12-08T12:53:57.565Z",
+      "auth": false
+    },
+    {
+      "name": "sveltekit-notes",
+      "version": "1.0.0",
+      "status": "active",
+      "filePath": "tatemonos/sveltekit-notes/core.tsx",
+      "pages": [],
+      "registered": "2026-12-08T12:54:35.061Z",
+      "lastUpdated": "2026-12-08T12:54:35.061Z",
       "auth": true
     }
   ]

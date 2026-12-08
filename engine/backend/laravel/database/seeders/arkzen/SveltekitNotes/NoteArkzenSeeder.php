@@ -1,0 +1,40 @@
+<?php
+
+// ============================================================
+// ARKZEN GENERATED SEEDER — NoteArkzenSeeder
+// Tatemono: sveltekit-notes  |  Connection: sveltekit_notes
+// DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
+// Generated: 2026-12-08T12:54:34.909817Z
+// ============================================================
+
+namespace Database\Seeders\Arkzen\SveltekitNotes;
+
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+
+class NoteArkzenSeeder extends Seeder
+{
+    public function run(): void
+    {
+        DB::connection('sveltekit_notes')->table('sveltekit_notes_notes')->truncate();
+
+        DB::connection('sveltekit_notes')->table('sveltekit_notes_notes')->insert([
+            [
+                'id' => 1,
+                'title' => 'SvelteKit stack ready',
+                'body' => 'This note comes from the shared notes table, rendered by a SvelteKit page.',
+                'pinned' => true,
+                'created_at' => now(),
+                'updated_at' => now()
+            ],
+            [
+                'id' => 2,
+                'title' => 'Second note',
+                'body' => 'Edit or delete me from the dashboard.',
+                'pinned' => false,
+                'created_at' => now(),
+                'updated_at' => now()
+            ]
+        ]);
+    }
+}

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — decode/settings
 // Layout: +auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T05:04:58.213Z
+// Generated: 2026-12-08T14:22:48.314Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -13,10 +13,11 @@ import { CanvasSectionView } from '../components/CanvasSectionView'
 import { DecodeAuthFrame } from '../components/DecodeAuthFrame'
 import { ProjectCard } from '../components/ProjectCard'
 import { TemplateCard } from '../components/TemplateCard'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, SectionKind, SitePage, TemplateDefinition, TextAlign, Viewport } from '../components/types'
-import { getEditorPreferences, saveEditorPreferences } from '../components/utils'
+import { EDITOR_THEMES } from '../components/constants'
+import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from '../components/types'
+import { getEditorPreferences, isHexColor, saveEditorPreferences } from '../components/utils'
 import { AuthLayout } from '@/arkzen/core/layouts/AuthLayout'
-import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Code2, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, LogOut, Monitor, MoreHorizontal, MousePointer2, Plus, Search, Settings, Share2, ShieldCheck, Smartphone, Star, Tablet, Trash, Trash2, Type, Upload, Users, X } from 'lucide-react'
+import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, List, LockKeyhole, LogOut, Minus, Monitor, Moon, MoreHorizontal, MousePointer2, Palette, Plus, Quote, Redo2, Search, Settings, Share2, ShieldCheck, Smartphone, Square, Star, Sun, Tablet, Trash, Trash2, Type, Undo2, UnlockKeyhole, Upload, Users, Video, X } from 'lucide-react'
 import Link from 'next/link'
 
 // Page component code (from @arkzen:page:settings)
@@ -63,6 +64,29 @@ const DecodeSettingsPage = () => {
             </select>
           </label>
           <p className="dc-form-hint">Switch between design and source code from the editor toolbar.</p>
+        </div>
+        <div className="dc-preference-row">
+          <label htmlFor="decode-theme-mode">Editor appearance
+            <select id="decode-theme-mode" value={preferences.themeMode} onChange={event => {
+              const value = event.target.value
+              if (value === 'light' || value === 'dark') setPreferences(current => ({ ...current, themeMode: value }))
+            }}>
+              <option value="light">Light</option><option value="dark">Dark</option>
+            </select>
+          </label>
+          <label htmlFor="decode-accent-theme">Accent theme
+            <select id="decode-accent-theme" value={preferences.accentColor} onChange={event => {
+              if (isHexColor(event.target.value)) setPreferences(current => ({ ...current, accentColor: event.target.value }))
+            }}>
+              {EDITOR_THEMES.map(theme => <option key={theme.name} value={theme.color}>{theme.name}</option>)}
+              {!EDITOR_THEMES.some(theme => theme.color === preferences.accentColor) && <option value={preferences.accentColor}>Custom</option>}
+            </select>
+          </label>
+          <label htmlFor="decode-accent-color">Custom accent
+            <input id="decode-accent-color" type="color" value={preferences.accentColor} onChange={event => {
+              if (isHexColor(event.target.value)) setPreferences(current => ({ ...current, accentColor: event.target.value }))
+            }} />
+          </label>
         </div>
         <div><button className="dc-primary-button" type="submit">Save preferences</button></div>
       </form>

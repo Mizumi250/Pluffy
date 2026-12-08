@@ -1,5 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="18" fill="#2858D8"/>
-  <path d="M22 16h10c11 0 18 6 18 16S43 48 32 48H22V16Zm10 25c6 0 10-3 10-9s-4-9-10-9h-3v18h3Z" fill="#fff"/>
-  <path d="M13 18v28" stroke="#AFC6FF" stroke-width="3" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="disk" x1="7" y1="18" x2="57" y2="47" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B9D2FF"/>
+      <stop offset=".48" stop-color="#fff"/>
+      <stop offset="1" stop-color="#70A1FF"/>
+    </linearGradient>
+    <radialGradient id="core" cx="0" cy="0" r="1" gradientTransform="matrix(0 13 -13 0 32 32)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#050918"/>
+      <stop offset="1" stop-color="#101A36"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="32" cy="32" rx="24" ry="9" stroke="url(#disk)" stroke-width="3.5" transform="rotate(-24 32 32)"/>
+  <ellipse cx="32" cy="32" rx="24" ry="9" stroke="url(#disk)" stroke-opacity=".72" stroke-width="2.5" transform="rotate(24 32 32)"/>
+  <circle cx="32" cy="32" r="12" fill="url(#core)" stroke="#DBE8FF" stroke-width="2"/>
+  <circle cx="32" cy="32" r="5" fill="#02040C"/>
+  <circle cx="14" cy="17" r="1.5" fill="#fff"/>
+  <circle cx="51" cy="47" r="1.25" fill="#D9E7FF"/>
 </svg>

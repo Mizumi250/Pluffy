@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — ProjectResource
 // Tatemono: decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T05:05:01.305090Z
+// Generated: 2026-12-08T14:22:51.156353Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\Decode;
@@ -22,6 +22,7 @@ class ProjectResource extends JsonResource
             'name' => $this->name,
             'description' => $this->description,
             'workspace' => $this->workspace,
+            'workspace_id' => $this->workspace_id,
             'data' => $this->data,
             'is_public' => $this->is_public,
             'created_at' => $this->created_at?->toISOString(),

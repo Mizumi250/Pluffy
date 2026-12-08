@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Project
 // Tatemono: decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T05:05:01.255180Z
+// Generated: 2026-12-08T14:22:50.791598Z
 // ============================================================
 
 namespace App\Models\Arkzen\Decode;
@@ -25,12 +25,14 @@ class Project extends Model
         'name',
         'description',
         'workspace',
+        'workspace_id',
         'data',
         'is_public'
     ];
 
     protected $casts = [
         'id' => 'integer',
+        'workspace_id' => 'integer',
         'is_public' => 'boolean'
     ];
 

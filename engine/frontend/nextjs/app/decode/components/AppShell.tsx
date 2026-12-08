@@ -3,15 +3,16 @@
 // ARKZEN GENERATED COMPONENT — AppShell
 // Source: @arkzen:components (decode)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T05:04:57.653Z
+// Generated: 2026-12-08T14:22:45.704Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
-import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Code2, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, LogOut, Monitor, MoreHorizontal, MousePointer2, Plus, Search, Settings, Share2, ShieldCheck, Smartphone, Star, Tablet, Trash, Trash2, Type, Upload, Users, X } from 'lucide-react'
+import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, List, LockKeyhole, LogOut, Minus, Monitor, Moon, MoreHorizontal, MousePointer2, Palette, Plus, Quote, Redo2, Search, Settings, Share2, ShieldCheck, Smartphone, Square, Star, Sun, Tablet, Trash, Trash2, Type, Undo2, UnlockKeyhole, Upload, Users, Video, X } from 'lucide-react'
 import Link from 'next/link'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, SectionKind, SitePage, TemplateDefinition, TextAlign, Viewport } from './types'
+import { loadDecodeWorkspaces } from './utils'
+import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from './types'
 
 export function AppShell({
   active,
@@ -27,15 +28,49 @@ export function AppShell({
   children: React.ReactNode
 }) {
   const { user } = useAuthStore()
+  const [workspaces, setWorkspaces] = useState<DecodeWorkspace[]>([])
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null)
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(() => {
+    if (typeof window === 'undefined') return 'all'
+    return new URLSearchParams(window.location.search).get('workspace')
+      ?? window.localStorage.getItem('decode:workspace')
+      ?? 'all'
+  })
   const navigation = [
     { key: 'projects', label: 'Projects', href: '/decode/projects', icon: Home },
     { key: 'templates', label: 'Templates', href: '/decode/templates', icon: LayoutTemplate },
     { key: 'assets', label: 'Assets', href: '/decode/assets', icon: Image },
+    { key: 'canvas', label: 'Canvas', href: '/decode/canvas', icon: Grid2X2 },
     { key: 'workspaces', label: 'Workspaces', href: '/decode/workspaces', icon: Users },
     { key: 'activity', label: 'Activity', href: '/decode/activity', icon: Bell },
     { key: 'feedback', label: 'Feedback', href: '/decode/feedback', icon: BookOpen },
     { key: 'settings', label: 'Settings', href: '/decode/settings', icon: Settings },
   ]
+
+  useEffect(() => {
+    let active = true
+    loadDecodeWorkspaces()
+      .then(rows => {
+        if (!active) return
+        setWorkspaces(rows)
+        const selected = selectedWorkspaceId
+        if (selected && /^\d+$/.test(selected) && !rows.some(workspace => String(workspace.id) === selected)) {
+          setSelectedWorkspaceId('all')
+          window.localStorage.setItem('decode:workspace', 'all')
+        }
+      })
+      .catch(cause => {
+        if (active) setWorkspaceError(cause instanceof Error ? cause.message : 'Workspaces could not be loaded.')
+      })
+    return () => { active = false }
+  }, [])
+
+  const changeWorkspace = (value: string) => {
+    setSelectedWorkspaceId(value)
+    window.localStorage.setItem('decode:workspace', value)
+    const query = value === 'all' ? '' : `?workspace=${encodeURIComponent(value)}`
+    window.location.assign(`/decode/projects${query}`)
+  }
 
   return (
     <div className="dc-shell">
@@ -44,11 +79,21 @@ export function AppShell({
           <img src="/tatemonos/decode/assets/images/decode-mark.svg" alt="" />
           <span>DeCode</span>
         </Link>
-        <div className="dc-workspace-label">
-          <span className="dc-workspace-dot" />
-          <span>My workspace</span>
-          <ChevronDown size={14} />
-        </div>
+        <label className="dc-workspace-label">
+          <span className="dc-workspace-dot" aria-hidden="true" />
+          <select
+            className="dc-workspace-select"
+            aria-label="Select workspace"
+            value={selectedWorkspaceId}
+            onChange={event => changeWorkspace(event.target.value)}
+          >
+            <option value="all">All projects</option>
+            <option value="personal">Personal workspace</option>
+            {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+          </select>
+          <ChevronDown size={14} aria-hidden="true" />
+        </label>
+        {workspaceError && <p className="dc-sidebar-error" role="alert">{workspaceError}</p>}
         <nav className="dc-nav" aria-label="Main navigation">
           <p className="dc-nav-caption">Workspace</p>
           {navigation.map(item => {

@@ -103,6 +103,12 @@ columns:
     type: string
     length: 7
     default: "#2858d8"
+  canvas_data:
+    type: longText
+    nullable: true
+  canvas_version:
+    type: integer
+    default: 0
 */
 
 /* @arkzen:database:workspace_members
@@ -209,6 +215,12 @@ endpoints:
       workspace_id: nullable|integer
     response:
       type: single
+  collaboration:
+    method: POST
+    route: /projects/{project}/collaboration
+    description: Send a cursor or presence update to project collaborators
+    response:
+      type: single
 */
 
 /* @arkzen:api:workspaces
@@ -239,6 +251,21 @@ endpoints:
     method: GET
     route: /{workspace}
     description: Read a workspace the signed-in user can access
+    response:
+      type: single
+  getCanvas:
+    method: GET
+    route: /{workspace}/canvas
+    description: Read a versioned workspace canvas
+    response:
+      type: single
+  saveCanvas:
+    method: PUT
+    route: /{workspace}/canvas
+    description: Save workspace canvas data with optimistic concurrency
+    validation:
+      canvas_data: required|string|max:5000000
+      version: required|integer|min:0
     response:
       type: single
   editWorkspace:
@@ -301,6 +328,39 @@ endpoints:
     response:
       type: message
       value: Invitation revoked
+*/
+
+/* @arkzen:realtime:decode.{id}
+type: private
+*/
+/* @arkzen:realtime:decode.{id}:end */
+
+/* @arkzen:realtime:project-collaboration
+channel: decode.{id}
+type: private
+*/
+/* @arkzen:realtime:project-collaboration:end */
+
+/* @arkzen:api:workspaceMemberModel
+model: WorkspaceMember
+controller: WorkspaceMemberModelController
+prefix: /api/decode/internal/workspace-members
+middleware: [auth:sanctum]
+resource: false
+policy: false
+factory: false
+endpoints: {}
+*/
+
+/* @arkzen:api:workspaceInviteModel
+model: WorkspaceInvite
+controller: WorkspaceInviteModelController
+prefix: /api/decode/internal/workspace-invites
+middleware: [auth:sanctum]
+resource: false
+policy: false
+factory: false
+endpoints: {}
 */
 
 /* @arkzen:api:feedback
@@ -432,26 +492,149 @@ $validated = $request->validate([
     'workspace' => 'nullable|string|max:80',
     'workspace_id' => 'sometimes|nullable|integer',
     'data' => 'sometimes|required|string',
+    'expected_revision' => 'sometimes|integer|min:0',
     'is_public' => 'sometimes|boolean',
 ]);
+$hasDesignData = array_key_exists('data', $validated);
+$expectedRevision = $validated['expected_revision'] ?? null;
+unset($validated['expected_revision']);
 if (array_key_exists('workspace_id', $validated)) {
     $workspaceId = $validated['workspace_id'];
+    if ((int) $workspaceId !== (int) $project->workspace_id) {
+        return response()->json(['message' => 'Move projects through the workspace action.'], 422);
+    }
     if ($workspaceId === null) {
         $validated['workspace'] = null;
     } else {
         $workspace = \App\Models\Arkzen\Decode\Workspace::find($workspaceId);
-        $targetMembership = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
-            ->where('user_id', $userId)
-            ->first();
-        if (!$workspace || !$targetMembership || !in_array($targetMembership->role, ['owner', 'editor'], true)) {
-            return response()->json(['message' => 'You cannot move this project to that workspace.'], 403);
+        if (!$workspace) {
+            return response()->json(['message' => 'The project workspace no longer exists.'], 409);
         }
         $validated['workspace'] = $workspace->name;
     }
 }
-$project->update($validated);
+$saveResult = \Illuminate\Support\Facades\DB::transaction(function () use ($project, $validated, $expectedRevision, $hasDesignData, $userId) {
+    $lockedProject = \App\Models\Arkzen\Decode\Project::whereKey($project->id)->lockForUpdate()->first();
+    if (!$lockedProject) {
+        return ['status' => 404, 'message' => 'Project not found.'];
+    }
+    $membership = $lockedProject->workspace_id
+        ? \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $lockedProject->workspace_id)
+            ->where('user_id', $userId)
+            ->first()
+        : null;
+    $canEdit = (int) $lockedProject->user_id === (int) $userId
+        || ($membership && in_array($membership->role, ['owner', 'editor'], true));
+    if (!$canEdit) {
+        return ['status' => 404, 'message' => 'Project not found.'];
+    }
+    if ($hasDesignData) {
+        $currentDocument = json_decode((string) $lockedProject->data, true);
+        $currentRevision = is_array($currentDocument) ? ($currentDocument['revision'] ?? 0) : null;
+        if (!is_int($currentRevision) || $expectedRevision === null || (int) $expectedRevision !== $currentRevision) {
+            return ['status' => 409, 'message' => 'This project changed in another session. Load the latest version before saving.'];
+        }
+        $incomingDocument = json_decode($validated['data'], true);
+        if (!is_array($incomingDocument) || !is_array($incomingDocument['pages'] ?? null)) {
+            return ['status' => 422, 'message' => 'The submitted project document is invalid.'];
+        }
+        $incomingDocument['revision'] = $currentRevision + 1;
+        $encodedDocument = json_encode($incomingDocument, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if ($encodedDocument === false) {
+            return ['status' => 422, 'message' => 'The submitted project document could not be encoded.'];
+        }
+        $validated['data'] = $encodedDocument;
+    }
+    $lockedProject->update($validated);
+    return ['status' => 200, 'project' => $lockedProject->fresh()];
+});
+if ($saveResult['status'] !== 200) {
+    return response()->json(['message' => $saveResult['message']], $saveResult['status']);
+}
+$project = $saveResult['project'];
+if ($hasDesignData) {
+    $recipientIds = collect([(int) $project->user_id]);
+    if ($project->workspace_id) {
+        $recipientIds = $recipientIds->merge(
+            \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $project->workspace_id)->pluck('user_id')
+        );
+    }
+    $savedDocument = json_decode((string) $project->data, true);
+    $eventData = [
+        'project_id' => (int) $project->id,
+        'kind' => 'document',
+        'sender_id' => (int) $userId,
+        'sender_name' => $request->user()->name ?? $request->user()->email ?? 'Collaborator',
+        'revision' => (int) ($savedDocument['revision'] ?? 0),
+        'updated_at' => $project->updated_at?->toISOString(),
+    ];
+    foreach ($recipientIds->unique() as $recipientId) {
+        if ((int) $recipientId === (int) $userId) continue;
+        broadcast(new \App\Events\Arkzen\Decode\Broadcast\ProjectCollaboration((int) $recipientId, $eventData));
+    }
+}
 return response()->json(array_merge($project->toArray(), ['can_edit' => true]));
 /* @arkzen:endpoint:php:update:end */
+
+/* @arkzen:endpoint:php:collaboration
+*/
+$user = $request->user('sanctum');
+$projectId = filter_var($request->route('project'), FILTER_VALIDATE_INT);
+if (!$user || !$projectId) {
+    return response()->json(['message' => 'Project collaboration is unavailable.'], 404);
+}
+$project = \App\Models\Arkzen\Decode\Project::find($projectId);
+if (!$project) {
+    return response()->json(['message' => 'Project not found.'], 404);
+}
+$membership = $project->workspace_id
+    ? \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $project->workspace_id)
+        ->where('user_id', $user->id)
+        ->first()
+    : null;
+if ((int) $project->user_id !== (int) $user->id && !$membership) {
+    return response()->json(['message' => 'Project not found.'], 404);
+}
+$validated = $request->validate([
+    'kind' => 'required|in:cursor,join,leave,presence',
+    'x' => 'required_if:kind,cursor|numeric|min:0|max:1',
+    'y' => 'required_if:kind,cursor|numeric|min:0|max:1',
+    'section_id' => 'nullable|string|max:100',
+    'page_id' => 'nullable|string|max:100',
+    'target_user_id' => 'nullable|integer|min:1',
+]);
+$recipientIds = collect([(int) $project->user_id]);
+if ($project->workspace_id) {
+    $recipientIds = $recipientIds->merge(
+        \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $project->workspace_id)->pluck('user_id')
+    );
+}
+$recipientIds = $recipientIds->unique()->values();
+if (isset($validated['target_user_id'])) {
+    $targetUserId = (int) $validated['target_user_id'];
+    if (!$recipientIds->contains(fn ($recipientId) => (int) $recipientId === $targetUserId)) {
+        return response()->json(['message' => 'That collaborator cannot access this project.'], 403);
+    }
+    $recipientIds = collect([$targetUserId]);
+}
+$eventData = [
+    'project_id' => (int) $project->id,
+    'kind' => $validated['kind'],
+    'sender_id' => (int) $user->id,
+    'sender_name' => $user->name ?? $user->email ?? 'Collaborator',
+    'x' => isset($validated['x']) ? (float) $validated['x'] : null,
+    'y' => isset($validated['y']) ? (float) $validated['y'] : null,
+    'section_id' => $validated['section_id'] ?? null,
+    'page_id' => $validated['page_id'] ?? null,
+];
+$sent = 0;
+foreach ($recipientIds as $recipientId) {
+    if ((int) $recipientId === (int) $user->id) continue;
+    broadcast(new \App\Events\Arkzen\Decode\Broadcast\ProjectCollaboration((int) $recipientId, $eventData));
+    $sent++;
+}
+return response()->json(['sent' => $sent]);
+/* @arkzen:endpoint:php:collaboration:end */
 
 /* @arkzen:endpoint:php:destroy
 */
@@ -462,7 +645,31 @@ $workspaceOwnerId = $project->workspace_id
 if ((int) $project->user_id !== (int) $userId && (int) $workspaceOwnerId !== (int) $userId) {
     return response()->json(['message' => 'Project not found.'], 404);
 }
-$project->delete();
+\Illuminate\Support\Facades\DB::transaction(function () use ($project) {
+    if ($project->workspace_id) {
+        $workspace = \App\Models\Arkzen\Decode\Workspace::where('id', $project->workspace_id)
+            ->lockForUpdate()
+            ->first();
+        if ($workspace && $workspace->canvas_data) {
+            $canvas = json_decode($workspace->canvas_data, true);
+            if (is_array($canvas) && isset($canvas['items']) && is_array($canvas['items'])) {
+                $items = array_values(array_filter($canvas['items'], function ($item) use ($project) {
+                    return !is_array($item)
+                        || ($item['kind'] ?? null) !== 'project'
+                        || (int) ($item['projectId'] ?? 0) !== (int) $project->id;
+                }));
+                if (count($items) !== count($canvas['items'])) {
+                    $canvas['items'] = $items;
+                    $workspace->update([
+                        'canvas_data' => json_encode($canvas),
+                        'canvas_version' => (int) $workspace->canvas_version + 1,
+                    ]);
+                }
+            }
+        }
+    }
+    $project->delete();
+});
 return response()->json(['message' => 'Project deleted.']);
 /* @arkzen:endpoint:php:destroy:end */
 
@@ -488,8 +695,34 @@ if ($workspaceId !== null) {
     }
     $workspaceName = $workspace->name;
 }
-$project->update(['workspace_id' => $workspaceId, 'workspace' => $workspaceName]);
-return response()->json($project);
+$currentWorkspaceId = $project->workspace_id;
+$updatedProject = \Illuminate\Support\Facades\DB::transaction(function () use ($project, $currentWorkspaceId, $workspaceId, $workspaceName) {
+    if ($currentWorkspaceId && (int) $currentWorkspaceId !== (int) $workspaceId) {
+        $oldWorkspace = \App\Models\Arkzen\Decode\Workspace::where('id', $currentWorkspaceId)
+            ->lockForUpdate()
+            ->first();
+        if ($oldWorkspace && $oldWorkspace->canvas_data) {
+            $canvas = json_decode($oldWorkspace->canvas_data, true);
+            if (is_array($canvas) && isset($canvas['items']) && is_array($canvas['items'])) {
+                $items = array_values(array_filter($canvas['items'], function ($item) use ($project) {
+                    return !is_array($item)
+                        || ($item['kind'] ?? null) !== 'project'
+                        || (int) ($item['projectId'] ?? 0) !== (int) $project->id;
+                }));
+                if (count($items) !== count($canvas['items'])) {
+                    $canvas['items'] = $items;
+                    $oldWorkspace->update([
+                        'canvas_data' => json_encode($canvas),
+                        'canvas_version' => (int) $oldWorkspace->canvas_version + 1,
+                    ]);
+                }
+            }
+        }
+    }
+    $project->update(['workspace_id' => $workspaceId, 'workspace' => $workspaceName]);
+    return $project;
+});
+return response()->json(array_merge($updatedProject->toArray(), ['can_edit' => true]));
 /* @arkzen:endpoint:php:moveWorkspace:end */
 
 /* @arkzen:endpoint:php:listWorkspaces
@@ -538,11 +771,144 @@ $userId = $request->user()->id;
 $membership = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspace->id)
     ->where('user_id', $userId)
     ->first();
-if ($workspace->owner_id !== $userId && !$membership) {
+if ((int) $workspace->owner_id !== (int) $userId && !$membership) {
     return response()->json(['message' => 'Workspace not found.'], 404);
 }
 return response()->json($workspace);
 /* @arkzen:endpoint:php:getWorkspace:end */
+
+/* @arkzen:endpoint:php:getCanvas
+*/
+$workspaceId = $request->route('workspace');
+$workspace = \App\Models\Arkzen\Decode\Workspace::find($workspaceId);
+$membership = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+    ->where('user_id', $request->user()->id)
+    ->first();
+if (!$workspace || ((int) $workspace->owner_id !== (int) $request->user()->id && !$membership)) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+return response()->json([
+    'canvas_data' => $workspace->canvas_data,
+    'version' => (int) $workspace->canvas_version,
+]);
+/* @arkzen:endpoint:php:getCanvas:end */
+
+/* @arkzen:endpoint:php:saveCanvas
+*/
+$workspaceId = $request->route('workspace');
+$workspace = \App\Models\Arkzen\Decode\Workspace::find($workspaceId);
+$membership = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+    ->where('user_id', $request->user()->id)
+    ->first();
+if (!$workspace || ((int) $workspace->owner_id !== (int) $request->user()->id && !$membership)) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+if ((int) $workspace->owner_id !== (int) $request->user()->id && (!$membership || !in_array($membership->role, ['owner', 'editor'], true))) {
+    return response()->json(['message' => 'You do not have edit access to this workspace canvas.'], 403);
+}
+$validated = $request->validate([
+    'canvas_data' => 'required|string|max:5000000',
+    'version' => 'required|integer|min:0',
+]);
+$canvas = json_decode($validated['canvas_data'], true);
+if (json_last_error() !== JSON_ERROR_NONE || !is_array($canvas)) {
+    return response()->json(['message' => 'The canvas data must be valid JSON.'], 422);
+}
+$canvasValidation = \Illuminate\Support\Facades\Validator::make($canvas, [
+    'items' => 'required|array|max:150',
+    'items.*.id' => 'required|string|max:80',
+    'items.*.kind' => 'required|in:note,frame,project',
+    'items.*.title' => 'required|string|max:100',
+    'items.*.body' => 'required|string|max:1000',
+    'items.*.x' => 'required|numeric|min:0|max:5000',
+    'items.*.y' => 'required|numeric|min:0|max:5000',
+    'items.*.color' => ['required', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+    'items.*.projectId' => 'nullable|integer|min:1',
+    'items.*.assigneeId' => 'nullable|integer|min:1',
+    'comments' => 'required|array|max:500',
+    'comments.*.id' => 'required|string|max:80',
+    'comments.*.author' => 'required|string|max:120',
+    'comments.*.authorId' => 'nullable|integer|min:1',
+    'comments.*.body' => 'required|string|max:1000',
+    'comments.*.createdAt' => 'required|string|max:40',
+]);
+if ($canvasValidation->fails()) {
+    return response()->json(['message' => 'The canvas contains invalid items or comments.', 'errors' => $canvasValidation->errors()], 422);
+}
+$storedCanvas = $workspace->canvas_data ? json_decode($workspace->canvas_data, true) : [];
+$storedComments = is_array($storedCanvas) && isset($storedCanvas['comments']) && is_array($storedCanvas['comments'])
+    ? $storedCanvas['comments']
+    : [];
+$storedById = [];
+foreach ($storedComments as $storedComment) {
+    if (is_array($storedComment) && isset($storedComment['id'])) {
+        $storedById[$storedComment['id']] = $storedComment;
+    }
+}
+$incomingById = [];
+$userId = (int) $request->user()->id;
+$allowedAuthors = array_filter([$request->user()->name, $request->user()->email]);
+foreach ($canvas['comments'] as $comment) {
+    $incomingById[$comment['id']] = $comment;
+    if (isset($storedById[$comment['id']])) {
+        $storedComment = $storedById[$comment['id']];
+        $isAuthor = isset($storedComment['authorId']) && (int) $storedComment['authorId'] === $userId;
+        if (!$isAuthor) {
+            foreach (['author', 'authorId', 'body', 'createdAt'] as $field) {
+                if (($storedComment[$field] ?? null) !== ($comment[$field] ?? null)) {
+                    return response()->json(['message' => 'You cannot change another member’s canvas comment.'], 403);
+                }
+            }
+        } elseif (!isset($comment['authorId']) || (int) $comment['authorId'] !== $userId || !in_array($comment['author'], $allowedAuthors, true)) {
+            return response()->json(['message' => 'Canvas comment authorship cannot be changed.'], 403);
+        }
+    } elseif (!isset($comment['authorId']) || (int) $comment['authorId'] !== $userId || !in_array($comment['author'], $allowedAuthors, true)) {
+        return response()->json(['message' => 'New canvas comments must use your account identity.'], 403);
+    }
+}
+foreach ($storedComments as $storedComment) {
+    if (!is_array($storedComment) || !isset($storedComment['id'])) {
+        continue;
+    }
+    $isAuthor = isset($storedComment['authorId']) && (int) $storedComment['authorId'] === $userId;
+    if (!$isAuthor && !isset($incomingById[$storedComment['id']])) {
+        return response()->json(['message' => 'You cannot remove another member’s canvas comment.'], 403);
+    }
+}
+$memberIds = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspace->id)
+    ->pluck('user_id')
+    ->map(function ($id) { return (int) $id; })
+    ->all();
+$projectIds = \App\Models\Arkzen\Decode\Project::where('workspace_id', $workspace->id)
+    ->pluck('id')
+    ->map(function ($id) { return (int) $id; })
+    ->all();
+foreach ($canvas['items'] as $item) {
+    if ($item['kind'] === 'project' && (!isset($item['projectId']) || !in_array((int) $item['projectId'], $projectIds, true))) {
+        return response()->json(['message' => 'Canvas project cards must reference a project in this workspace.'], 422);
+    }
+    if ($item['kind'] !== 'project' && isset($item['projectId'])) {
+        return response()->json(['message' => 'Only project cards may reference a project.'], 422);
+    }
+    if (isset($item['assigneeId']) && !in_array((int) $item['assigneeId'], $memberIds, true)) {
+        return response()->json(['message' => 'Canvas assignments must reference a workspace member.'], 422);
+    }
+}
+$expectedVersion = (int) $validated['version'];
+$updated = \App\Models\Arkzen\Decode\Workspace::where('id', $workspace->id)
+    ->where('canvas_version', $expectedVersion)
+    ->update([
+        'canvas_data' => $validated['canvas_data'],
+        'canvas_version' => $expectedVersion + 1,
+    ]);
+if (!$updated) {
+    return response()->json(['message' => 'This canvas changed elsewhere. Refresh it before saving more changes.'], 409);
+}
+return response()->json([
+    'canvas_data' => $validated['canvas_data'],
+    'version' => $expectedVersion + 1,
+]);
+/* @arkzen:endpoint:php:saveCanvas:end */
 
 /* @arkzen:endpoint:php:editWorkspace
 */
@@ -550,7 +916,7 @@ $workspace = \App\Models\Arkzen\Decode\Workspace::find($request->route('workspac
 if (!$workspace) {
     return response()->json(['message' => 'Workspace not found.'], 404);
 }
-if ($workspace->owner_id !== $request->user()->id) {
+if ((int) $workspace->owner_id !== (int) $request->user()->id) {
     return response()->json(['message' => 'Workspace not found.'], 404);
 }
 $validated = $request->validate([
@@ -570,7 +936,7 @@ $workspace = \App\Models\Arkzen\Decode\Workspace::find($request->route('workspac
 if (!$workspace) {
     return response()->json(['message' => 'Workspace not found.'], 404);
 }
-if ($workspace->owner_id !== $request->user()->id) {
+if ((int) $workspace->owner_id !== (int) $request->user()->id) {
     return response()->json(['message' => 'Workspace not found.'], 404);
 }
 \Illuminate\Support\Facades\DB::transaction(function () use ($workspace) {
@@ -591,7 +957,7 @@ $workspace = \App\Models\Arkzen\Decode\Workspace::find($workspaceId);
 $access = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
     ->where('user_id', $userId)
     ->exists();
-if (!$workspace || ($workspace->owner_id !== $userId && !$access)) {
+if (!$workspace || ((int) $workspace->owner_id !== (int) $userId && !$access)) {
     return response()->json(['message' => 'Workspace not found.'], 404);
 }
 $members = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
@@ -736,12 +1102,22 @@ $project = \App\Models\Arkzen\Decode\Project::where('id', $request->route('proje
 if (!$project) {
     return response()->json(['message' => 'This project is not public or no longer exists.'], 404);
 }
-return response()->json($project);
+$document = json_decode($project->data, true);
+if (!is_array($document) || !isset($document['pages']) || !is_array($document['pages'])) {
+    return response()->json(['message' => 'This project contains unreadable design data.'], 500);
+}
+$document['comments'] = [];
+$document['revisions'] = [];
+return response()->json([
+    'id' => (int) $project->id,
+    'name' => $project->name,
+    'data' => json_encode($document),
+]);
 /* @arkzen:handler:php:publicProject:end */
 
 /* @arkzen:handler:php:acceptInvite
 */
-$token = $params[0] ?? '';
+$token = $request->route('token');
 $invite = \App\Models\Arkzen\Decode\WorkspaceInvite::where('token', $token)->first();
 if (!$invite || $invite->accepted_at || \Illuminate\Support\Carbon::parse($invite->expires_at)->isPast()) {
     return response()->json(['message' => 'This invitation has expired or was already used.'], 404);
@@ -796,35 +1172,50 @@ import {
   Image,
   LayoutTemplate,
   Layers3,
+  List,
   LogOut,
+  LockKeyhole,
   Monitor,
+  Minus,
+  Moon,
   MoreHorizontal,
   MousePointer2,
+  Palette,
   Plus,
+  Quote,
+  Redo2,
   Search,
   Settings,
   Share2,
   ShieldCheck,
   Smartphone,
+  Square,
   Star,
+  Sun,
   Trash,
   Tablet,
   Trash2,
   Type,
   Upload,
+  UnlockKeyhole,
   Users,
+  Video,
   X,
+  Undo2,
 } from 'lucide-react'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
 
-export type SectionKind = 'nav' | 'hero' | 'story' | 'gallery' | 'cta'
-export type TextAlign = 'left' | 'center'
+export type SectionKind = 'nav' | 'hero' | 'story' | 'gallery' | 'cta' | 'button' | 'image' | 'card' | 'quote' | 'divider' | 'list' | 'form' | 'video' | 'container'
+export type TextAlign = 'left' | 'center' | 'right' | 'justify'
 type CodeTab = 'jsx' | 'css' | 'html'
 export type Viewport = 'desktop' | 'tablet' | 'mobile'
+type ResponsiveSectionSettings = { fontSize?: number; padding?: number; columns?: number; hidden?: boolean }
+type ResponsiveSectionOverrides = Partial<Record<Viewport, ResponsiveSectionSettings>>
 
 export type CanvasSection = {
   id: string
   kind: SectionKind
+  variant?: string
   label: string
   title: string
   body: string
@@ -833,8 +1224,25 @@ export type CanvasSection = {
   fontSize: number
   align: TextAlign
   visible: boolean
+  locked?: boolean
+  padding?: number
+  maxWidth?: number
+  columns?: number
+  gap?: number
+  radius?: number
+  fontFamily?: 'sans' | 'serif' | 'mono'
+  fontWeight?: number
+  lineHeight?: number
+  letterSpacing?: number
+  opacity?: number
+  shadow?: boolean
+  animation?: 'none' | 'fade' | 'rise' | 'scale'
+  href?: string
+  videoUrl?: string
+  responsive?: ResponsiveSectionOverrides
   imageUrl?: string
   imageAlt?: string
+  children?: CanvasSection[]
 }
 
 export type SitePage = {
@@ -848,6 +1256,7 @@ export type ProjectRevision = { id: string; title: string; createdAt: string; pa
 export type ProjectComment = { id: string; author: string; authorId?: number; body: string; createdAt: string }
 export type ProjectDocument = {
   version: 1
+  revision: number
   pages: SitePage[]
   assets: ProjectAsset[]
   revisions: ProjectRevision[]
@@ -892,8 +1301,32 @@ export type DecodeWorkspaceInvite = {
   expires_at: string
   created_at: string
 }
+export type WorkspaceCanvasItem = {
+  id: string
+  kind: 'note' | 'frame' | 'project'
+  title: string
+  body: string
+  x: number
+  y: number
+  color: string
+  projectId?: number
+  assigneeId?: number | null
+}
+export type WorkspaceCanvasComment = {
+  id: string
+  author: string
+  authorId?: number
+  body: string
+  createdAt: string
+}
+export type WorkspaceCanvas = { items: WorkspaceCanvasItem[]; comments: WorkspaceCanvasComment[] }
 export type DecodeFeedback = { id: number; category: string; message: string; status: string; created_at: string }
-export type EditorPreferences = { viewport: Viewport; mode: 'design' | 'code' }
+export type EditorPreferences = {
+  viewport: Viewport
+  mode: 'design' | 'code'
+  themeMode: 'light' | 'dark'
+  accentColor: string
+}
 export type TemplateDefinition = {
   id: string
   name: string
@@ -907,7 +1340,139 @@ export type TemplateDefinition = {
 
 if (typeof window !== 'undefined') setActiveTatemono('decode')
 
-const SECTION_KINDS: SectionKind[] = ['nav', 'hero', 'story', 'gallery', 'cta']
+const SECTION_KINDS: SectionKind[] = ['nav', 'hero', 'story', 'gallery', 'cta', 'button', 'image', 'card', 'quote', 'divider', 'list', 'form', 'video', 'container']
+const SECTION_VARIANTS: Partial<Record<SectionKind, { value: string; label: string }[]>> = {
+  nav: [{ value: 'standard', label: 'Standard' }, { value: 'centered', label: 'Centered' }],
+  hero: [{ value: 'split', label: 'Split' }, { value: 'centered', label: 'Centered' }],
+  gallery: [{ value: 'grid', label: 'Grid' }, { value: 'featured', label: 'Featured' }],
+  button: [
+    { value: 'primary', label: 'Primary' }, { value: 'secondary', label: 'Secondary' },
+    { value: 'success', label: 'Success' }, { value: 'warning', label: 'Warning' },
+    { value: 'danger', label: 'Danger' }, { value: 'ghost', label: 'Ghost' },
+  ],
+  card: [{ value: 'standard', label: 'Standard' }, { value: 'outlined', label: 'Outlined' }, { value: 'elevated', label: 'Elevated' }],
+  container: [{ value: 'stack', label: 'Stack' }, { value: 'row', label: 'Row' }, { value: 'grid', label: 'Grid' }],
+}
+const EDITOR_THEMES = [
+  { name: 'DeCode', color: '#2858d8' }, { name: 'Mint', color: '#7dd3fc' },
+  { name: 'Sunset', color: '#f97316' }, { name: 'Lavender', color: '#a855f7' },
+  { name: 'Forest', color: '#059669' }, { name: 'Rose', color: '#ec4899' },
+  { name: 'Ocean', color: '#1e40af' }, { name: 'Amber', color: '#d97706' },
+  { name: 'Sage', color: '#10b981' }, { name: 'Purple', color: '#7c3aed' },
+  { name: 'Teal', color: '#0f766e' }, { name: 'Crimson', color: '#dc2626' },
+  { name: 'Indigo', color: '#4f46e5' }, { name: 'Emerald', color: '#16a34a' },
+  { name: 'Pink', color: '#db2777' }, { name: 'Cyan', color: '#0891b2' },
+  { name: 'Violet', color: '#6d28d9' }, { name: 'Lime', color: '#4d7c0f' },
+  { name: 'Fuchsia', color: '#c026d3' }, { name: 'Sky', color: '#0284c7' },
+  { name: 'Orange', color: '#ea580c' }, { name: 'Slate', color: '#475569' },
+]
+
+function isSectionKind(value: string): value is SectionKind {
+  return SECTION_KINDS.some(kind => kind === value)
+}
+
+function canContainChildren(kind: SectionKind): boolean {
+  return kind === 'container' || kind === 'card'
+}
+
+type SectionTreeItem = { section: CanvasSection; depth: number; parentId: string | null }
+
+function flattenSectionTree(sections: CanvasSection[], depth = 0, parentId: string | null = null): SectionTreeItem[] {
+  return sections.flatMap(section => [
+    { section, depth, parentId },
+    ...(section.children ? flattenSectionTree(section.children, depth + 1, section.id) : []),
+  ])
+}
+
+function findSectionInTree(sections: CanvasSection[], id: string): CanvasSection | undefined {
+  for (const section of sections) {
+    if (section.id === id) return section
+    const child = section.children ? findSectionInTree(section.children, id) : undefined
+    if (child) return child
+  }
+  return undefined
+}
+
+function updateSectionInTree(
+  sections: CanvasSection[],
+  id: string,
+  update: (section: CanvasSection) => CanvasSection,
+): CanvasSection[] {
+  return sections.map(section => {
+    if (section.id === id) return update(section)
+    if (!section.children) return section
+    return { ...section, children: updateSectionInTree(section.children, id, update) }
+  })
+}
+
+function removeSectionFromTree(sections: CanvasSection[], id: string): CanvasSection[] {
+  return sections
+    .filter(section => section.id !== id)
+    .map(section => section.children
+      ? { ...section, children: removeSectionFromTree(section.children, id) }
+      : section)
+}
+
+function insertAfterSection(sections: CanvasSection[], targetId: string, inserted: CanvasSection): CanvasSection[] {
+  const index = sections.findIndex(section => section.id === targetId)
+  if (index >= 0) return [...sections.slice(0, index + 1), inserted, ...sections.slice(index + 1)]
+  let didInsert = false
+  const next = sections.map(section => {
+    if (didInsert || !section.children) return section
+    const children = insertAfterSection(section.children, targetId, inserted)
+    if (children !== section.children) {
+      didInsert = true
+      return { ...section, children }
+    }
+    return section
+  })
+  return didInsert ? next : sections
+}
+
+function insertBeforeSection(sections: CanvasSection[], targetId: string, inserted: CanvasSection): CanvasSection[] {
+  const index = sections.findIndex(section => section.id === targetId)
+  if (index >= 0) return [...sections.slice(0, index), inserted, ...sections.slice(index)]
+  let didInsert = false
+  const next = sections.map(section => {
+    if (didInsert || !section.children) return section
+    const children = insertBeforeSection(section.children, targetId, inserted)
+    if (children !== section.children) {
+      didInsert = true
+      return { ...section, children }
+    }
+    return section
+  })
+  return didInsert ? next : sections
+}
+
+function sectionContainsId(section: CanvasSection, id: string): boolean {
+  return section.id === id || Boolean(section.children?.some(child => sectionContainsId(child, id)))
+}
+
+function reorderSiblingsInTree(sections: CanvasSection[], sourceId: string, targetId: string): CanvasSection[] {
+  const sourceIndex = sections.findIndex(section => section.id === sourceId)
+  const targetIndex = sections.findIndex(section => section.id === targetId)
+  if (sourceIndex >= 0 && targetIndex >= 0) {
+    const next = [...sections]
+    const [source] = next.splice(sourceIndex, 1)
+    next.splice(targetIndex, 0, source)
+    return next
+  }
+  return sections.map(section => section.children
+    ? { ...section, children: reorderSiblingsInTree(section.children, sourceId, targetId) }
+    : section)
+}
+
+function cloneSectionTree(section: CanvasSection, isRoot = true, regenerateIds = true): CanvasSection {
+  return {
+    ...section,
+    id: regenerateIds ? `section-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` : section.id,
+    label: isRoot ? `${section.label} copy` : section.label,
+    locked: false,
+    responsive: section.responsive ? { ...section.responsive } : undefined,
+    children: section.children?.map(child => cloneSectionTree(child, false, regenerateIds)),
+  }
+}
 const TEMPLATES: TemplateDefinition[] = [
   {
     id: 'studio',
@@ -982,21 +1547,31 @@ const INITIAL_SECTIONS: CanvasSection[] = [
   },
 ]
 
-const SECTION_OPTIONS: { kind: SectionKind; label: string; icon: typeof Type }[] = [
-  { kind: 'nav', label: 'Navigation', icon: Columns3 },
-  { kind: 'hero', label: 'Hero', icon: Columns3 },
-  { kind: 'story', label: 'Text block', icon: Type },
-  { kind: 'gallery', label: 'Collection', icon: Image },
-  { kind: 'cta', label: 'Call to action', icon: MousePointer2 },
+const SECTION_OPTIONS: { kind: SectionKind; label: string; category: string; icon: typeof Type }[] = [
+  { kind: 'nav', label: 'Navigation', category: 'Structure', icon: Columns3 },
+  { kind: 'container', label: 'Container', category: 'Structure', icon: Square },
+  { kind: 'hero', label: 'Hero section', category: 'Structure', icon: LayoutTemplate },
+  { kind: 'story', label: 'Text block', category: 'Content', icon: Type },
+  { kind: 'quote', label: 'Quote', category: 'Content', icon: Quote },
+  { kind: 'list', label: 'List', category: 'Content', icon: List },
+  { kind: 'card', label: 'Card', category: 'Content', icon: Square },
+  { kind: 'gallery', label: 'Gallery', category: 'Media', icon: Image },
+  { kind: 'image', label: 'Image', category: 'Media', icon: FileImage },
+  { kind: 'video', label: 'Video', category: 'Media', icon: Video },
+  { kind: 'divider', label: 'Divider', category: 'Structure', icon: Minus },
+  { kind: 'button', label: 'Button', category: 'Actions', icon: MousePointer2 },
+  { kind: 'cta', label: 'Call to action', category: 'Actions', icon: CheckCircle2 },
+  { kind: 'form', label: 'Contact form', category: 'Actions', icon: Folder },
 ]
 
-function isCanvasSection(value: unknown): value is CanvasSection {
+function isCanvasSection(value: unknown, depth = 0): value is CanvasSection {
   if (typeof value !== 'object' || value === null) return false
   const section = value as Record<string, unknown>
   return (
+    depth <= 12 &&
     typeof section.id === 'string' &&
     typeof section.kind === 'string' &&
-    SECTION_KINDS.some(kind => kind === section.kind) &&
+    isSectionKind(section.kind) &&
     typeof section.label === 'string' &&
     typeof section.title === 'string' &&
     typeof section.body === 'string' &&
@@ -1005,10 +1580,31 @@ function isCanvasSection(value: unknown): value is CanvasSection {
     typeof section.fontSize === 'number' &&
     section.fontSize >= 10 &&
     section.fontSize <= 100 &&
-    (section.align === 'left' || section.align === 'center') &&
+    (section.align === 'left' || section.align === 'center' || section.align === 'right' || section.align === 'justify') &&
     typeof section.visible === 'boolean' &&
+    (section.locked === undefined || typeof section.locked === 'boolean') &&
+    (section.padding === undefined || (typeof section.padding === 'number' && section.padding >= 0 && section.padding <= 200)) &&
+    (section.maxWidth === undefined || (typeof section.maxWidth === 'number' && section.maxWidth >= 240 && section.maxWidth <= 1600)) &&
+    (section.columns === undefined || (typeof section.columns === 'number' && Number.isInteger(section.columns) && section.columns >= 1 && section.columns <= 4)) &&
+    (section.gap === undefined || (typeof section.gap === 'number' && section.gap >= 0 && section.gap <= 64)) &&
+    (section.radius === undefined || (typeof section.radius === 'number' && section.radius >= 0 && section.radius <= 64)) &&
+    (section.fontFamily === undefined || section.fontFamily === 'sans' || section.fontFamily === 'serif' || section.fontFamily === 'mono') &&
+    (section.fontWeight === undefined || (typeof section.fontWeight === 'number' && section.fontWeight >= 300 && section.fontWeight <= 900)) &&
+    (section.lineHeight === undefined || (typeof section.lineHeight === 'number' && section.lineHeight >= 0.8 && section.lineHeight <= 2.5)) &&
+    (section.letterSpacing === undefined || (typeof section.letterSpacing === 'number' && section.letterSpacing >= -5 && section.letterSpacing <= 20)) &&
+    (section.opacity === undefined || (typeof section.opacity === 'number' && section.opacity >= 0.1 && section.opacity <= 1)) &&
+    (section.shadow === undefined || typeof section.shadow === 'boolean') &&
+    (section.animation === undefined || section.animation === 'none' || section.animation === 'fade' || section.animation === 'rise' || section.animation === 'scale') &&
+    (section.href === undefined || (typeof section.href === 'string' && section.href.length <= 2048 && isSafeLinkUrl(section.href))) &&
+    (section.videoUrl === undefined || (typeof section.videoUrl === 'string' && section.videoUrl.length <= 2048 && isSafeLinkUrl(section.videoUrl))) &&
+    (section.responsive === undefined || isResponsiveSectionOverrides(section.responsive)) &&
     (section.imageUrl === undefined || (typeof section.imageUrl === 'string' && isSafeImageUrl(section.imageUrl))) &&
-    (section.imageAlt === undefined || (typeof section.imageAlt === 'string' && section.imageAlt.length <= 160))
+    (section.imageAlt === undefined || (typeof section.imageAlt === 'string' && section.imageAlt.length <= 160)) &&
+    (section.variant === undefined || (typeof section.variant === 'string' &&
+      SECTION_VARIANTS[section.kind]?.some(variant => variant.value === section.variant) === true)) &&
+    (section.children === undefined || (canContainChildren(section.kind) &&
+      Array.isArray(section.children) && section.children.length <= 100 &&
+      section.children.every(child => isCanvasSection(child, depth + 1))))
   )
 }
 
@@ -1018,6 +1614,25 @@ function isHexColor(value: unknown): value is string {
 
 function isSafeImageUrl(value: string): boolean {
   return /^https?:\/\//i.test(value) || /^data:image\/(?:png|jpeg|webp|gif|avif);base64,/i.test(value)
+}
+
+function isSafeLinkUrl(value: string): boolean {
+  return value === '' || value.startsWith('#') || value.startsWith('/') && !value.startsWith('//') ||
+    /^(https?:|mailto:|tel:)/i.test(value)
+}
+
+function isResponsiveSectionOverrides(value: unknown): value is ResponsiveSectionOverrides {
+  if (!isRecord(value)) return false
+  return Object.entries(value).every(([viewport, settings]) => {
+    if (viewport !== 'desktop' && viewport !== 'tablet' && viewport !== 'mobile') return false
+    if (!isRecord(settings)) return false
+    return (
+      (settings.fontSize === undefined || typeof settings.fontSize === 'number' && settings.fontSize >= 10 && settings.fontSize <= 100) &&
+      (settings.padding === undefined || typeof settings.padding === 'number' && settings.padding >= 0 && settings.padding <= 200) &&
+      (settings.columns === undefined || typeof settings.columns === 'number' && Number.isInteger(settings.columns) && settings.columns >= 1 && settings.columns <= 4) &&
+      (settings.hidden === undefined || typeof settings.hidden === 'boolean')
+    )
+  })
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1030,7 +1645,7 @@ function isSitePage(value: unknown): value is SitePage {
     typeof value.name === 'string' &&
     Array.isArray(value.sections) &&
     value.sections.length > 0 &&
-    value.sections.every(isCanvasSection)
+    value.sections.every(section => isCanvasSection(section))
 }
 
 function isProjectAsset(value: unknown): value is ProjectAsset {
@@ -1075,7 +1690,9 @@ export function parseProjectDocument(raw: string): ProjectDocument {
   const assets = parsed.assets === undefined ? [] : parsed.assets
   const revisions = parsed.revisions === undefined ? [] : parsed.revisions
   const comments = parsed.comments === undefined ? [] : parsed.comments
+  const revision = parsed.revision === undefined ? 0 : parsed.revision
   if (
+    typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 ||
     !Array.isArray(assets) || !assets.every(isProjectAsset) ||
     !Array.isArray(revisions) || !revisions.every(isProjectRevision) ||
     !Array.isArray(comments) || !comments.every(isProjectComment)
@@ -1084,6 +1701,7 @@ export function parseProjectDocument(raw: string): ProjectDocument {
   }
   return {
     version: 1,
+    revision,
     pages: parsed.pages,
     assets,
     revisions,
@@ -1099,6 +1717,7 @@ function createDefaultDocument(templateId = 'studio'): ProjectDocument {
     : { ...section, accent: template.accent })
   return {
     version: 1,
+    revision: 0,
     pages: [{ id: 'home', name: 'Home', sections }],
     assets: [],
     revisions: [],
@@ -1172,6 +1791,54 @@ function isDecodeWorkspaceInvite(value: unknown): value is DecodeWorkspaceInvite
     typeof value.created_at === 'string'
 }
 
+function isWorkspaceCanvasItem(value: unknown): value is WorkspaceCanvasItem {
+  return isRecord(value) &&
+    typeof value.id === 'string' &&
+    (value.kind === 'note' || value.kind === 'frame' || value.kind === 'project') &&
+    typeof value.title === 'string' &&
+    value.title.length <= 100 &&
+    typeof value.body === 'string' &&
+    value.body.length <= 1000 &&
+    typeof value.x === 'number' &&
+    Number.isFinite(value.x) &&
+    value.x >= 0 &&
+    value.x <= 5000 &&
+    typeof value.y === 'number' &&
+    Number.isFinite(value.y) &&
+    value.y >= 0 &&
+    value.y <= 5000 &&
+    isHexColor(value.color) &&
+    (value.projectId === undefined || (typeof value.projectId === 'number' && Number.isSafeInteger(value.projectId))) &&
+    (value.assigneeId === undefined || value.assigneeId === null || (typeof value.assigneeId === 'number' && Number.isSafeInteger(value.assigneeId)))
+}
+
+function isWorkspaceCanvasComment(value: unknown): value is WorkspaceCanvasComment {
+  return isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.author === 'string' &&
+    (value.authorId === undefined || typeof value.authorId === 'number') &&
+    typeof value.body === 'string' &&
+    value.body.length <= 1000 &&
+    typeof value.createdAt === 'string'
+}
+
+function parseWorkspaceCanvas(raw: unknown): WorkspaceCanvas {
+  if (raw === null || raw === '') return { items: [], comments: [] }
+  if (typeof raw !== 'string') throw new Error('The server returned invalid canvas data.')
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('This workspace canvas contains unreadable data.')
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed.items) || parsed.items.length > 150
+    || !parsed.items.every(isWorkspaceCanvasItem) || !Array.isArray(parsed.comments)
+    || parsed.comments.length > 500 || !parsed.comments.every(isWorkspaceCanvasComment)) {
+    throw new Error('This workspace canvas contains unsupported data.')
+  }
+  return { items: parsed.items, comments: parsed.comments }
+}
+
 function getProjectFromPayload(payload: unknown): DecodeProject {
   const candidate = isRecord(payload) && !('id' in payload) ? payload.data : payload
   if (!isDecodeProject(candidate)) throw new Error('The server returned an invalid project record.')
@@ -1215,6 +1882,29 @@ export async function loadDecodeWorkspaceInvites(id: number): Promise<DecodeWork
     throw new Error('The server returned an invalid workspace invitation list.')
   }
   return rows
+}
+
+export async function loadDecodeWorkspaceCanvas(id: number): Promise<{ canvas: WorkspaceCanvas; version: number }> {
+  const payload = await decodeApi(`/workspaces/${id}/canvas`)
+  if (!isRecord(payload) || typeof payload.version !== 'number' || !Number.isSafeInteger(payload.version) || payload.version < 0) {
+    throw new Error('The server returned an invalid workspace canvas version.')
+  }
+  return { canvas: parseWorkspaceCanvas(payload.canvas_data), version: payload.version }
+}
+
+export async function saveDecodeWorkspaceCanvas(
+  id: number,
+  canvas: WorkspaceCanvas,
+  version: number,
+): Promise<number> {
+  const payload = await decodeApi(`/workspaces/${id}/canvas`, {
+    method: 'PUT',
+    body: JSON.stringify({ canvas_data: JSON.stringify(canvas), version }),
+  })
+  if (!isRecord(payload) || typeof payload.version !== 'number' || !Number.isSafeInteger(payload.version)) {
+    throw new Error('The server returned an invalid workspace canvas version.')
+  }
+  return payload.version
 }
 
 export async function updateDecodeProject(
@@ -1279,7 +1969,7 @@ export async function createDecodeWorkspaceInvite(
 }
 
 export function getEditorPreferences(): EditorPreferences {
-  const defaults: EditorPreferences = { viewport: 'desktop', mode: 'design' }
+  const defaults: EditorPreferences = { viewport: 'desktop', mode: 'design', themeMode: 'light', accentColor: '#2858d8' }
   if (typeof window === 'undefined') return defaults
   try {
     const raw = window.localStorage.getItem('decode:editor-preferences')
@@ -1289,7 +1979,12 @@ export function getEditorPreferences(): EditorPreferences {
       isRecord(value) &&
       (value.viewport === 'desktop' || value.viewport === 'tablet' || value.viewport === 'mobile') &&
       (value.mode === 'design' || value.mode === 'code')
-    ) return { viewport: value.viewport, mode: value.mode }
+    ) return {
+      viewport: value.viewport,
+      mode: value.mode,
+      themeMode: value.themeMode === 'dark' ? 'dark' : 'light',
+      accentColor: isHexColor(value.accentColor) ? value.accentColor : defaults.accentColor,
+    }
     window.localStorage.removeItem('decode:editor-preferences')
   } catch {
     return defaults
@@ -1332,6 +2027,34 @@ function escapeHtml(value: string): string {
   }[character] ?? character))
 }
 
+function highlightGeneratedCode(source: string): React.ReactNode[] {
+  const tokenPattern = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|<\/?[A-Za-z][\w.-]*|#[\da-f]{3,8}\b|\b(?:import|from|export|default|function|return|const|let|var|interface|type|as|className|style|aria-label|href|src|alt|rel|display|grid|flex|color|background|padding|margin|border|font-size|width|height)\b|\b\d+(?:\.\d+)?(?:px|rem|em|%)?\b/gi
+  const output: React.ReactNode[] = []
+  let cursor = 0
+  let match: RegExpExecArray | null
+  let index = 0
+  while ((match = tokenPattern.exec(source)) !== null) {
+    if (match.index > cursor) output.push(source.slice(cursor, match.index))
+    const token = match[0]
+    const className = token.startsWith('//') || token.startsWith('/*') || token.startsWith('<!--')
+      ? 'decode-token-comment'
+      : token.startsWith('"') || token.startsWith("'") || token.startsWith('`')
+        ? 'decode-token-string'
+        : token.startsWith('<')
+          ? 'decode-token-tag'
+          : token.startsWith('#')
+            ? 'decode-token-color'
+            : /^\d/.test(token)
+              ? 'decode-token-number'
+              : 'decode-token-keyword'
+    output.push(<span className={className} key={`code-token-${index}`}>{token}</span>)
+    cursor = match.index + token.length
+    index += 1
+  }
+  if (cursor < source.length) output.push(source.slice(cursor))
+  return output
+}
+
 function downloadText(filename: string, content: string, mimeType: string): void {
   const url = window.URL.createObjectURL(new Blob([content], { type: mimeType }))
   const link = window.document.createElement('a')
@@ -1341,62 +2064,140 @@ function downloadText(filename: string, content: string, mimeType: string): void
   window.setTimeout(() => window.URL.revokeObjectURL(url), 1000)
 }
 
+function getSectionResponsiveSettings(section: CanvasSection, viewport: Viewport): ResponsiveSectionSettings {
+  return viewport === 'desktop' ? {} : section.responsive?.[viewport] ?? {}
+}
+
+function getSectionRuntimeStyle(section: CanvasSection, viewport: Viewport = 'desktop'): React.CSSProperties {
+  const responsive = getSectionResponsiveSettings(section, viewport)
+  const fontFamily = section.fontFamily === 'serif'
+    ? 'Georgia, "Times New Roman", serif'
+    : section.fontFamily === 'mono'
+      ? 'ui-monospace, SFMono-Regular, Consolas, monospace'
+      : '"Segoe UI Variable", "Avenir Next", "Trebuchet MS", sans-serif'
+  return {
+    backgroundColor: section.background,
+    '--section-accent': section.accent,
+    '--section-heading-font': section.fontFamily === undefined ? 'Georgia, "Times New Roman", serif' : fontFamily,
+    '--section-heading-weight': section.fontWeight ?? 400,
+    '--section-heading-line-height': section.lineHeight ?? 1.04,
+    '--section-heading-letter-spacing': section.letterSpacing === undefined ? '-.055em' : `${section.letterSpacing}px`,
+    '--section-opacity': section.opacity ?? 1,
+    '--heading-size': `${responsive.fontSize ?? section.fontSize}px`,
+    '--section-padding': `${responsive.padding ?? section.padding ?? (section.kind === 'nav' ? 20 : 56)}px`,
+    '--section-columns': responsive.columns ?? section.columns ?? 3,
+    '--section-gap': `${section.gap ?? 16}px`,
+    borderRadius: `${section.radius ?? 0}px`,
+    fontFamily,
+    fontWeight: section.fontWeight ?? 600,
+    lineHeight: section.lineHeight ?? 1.45,
+    letterSpacing: `${section.letterSpacing ?? 0}px`,
+    opacity: section.opacity ?? 1,
+    boxShadow: section.shadow ? '0 12px 30px rgba(27, 40, 67, .12)' : 'none',
+    textAlign: section.align,
+    maxWidth: `${section.maxWidth ?? 1120}px`,
+    marginInline: 'auto',
+  } as React.CSSProperties
+}
+
+function sectionStyleAttribute(section: CanvasSection): string {
+  return Object.entries(getSectionRuntimeStyle(section)).map(([key, value]) => {
+    const property = key.startsWith('--') ? key : key.replace(/[A-Z]/g, character => `-${character.toLowerCase()}`)
+    return `${property}:${String(value)}`
+  }).join(';')
+}
+
 function makeSection(kind: SectionKind): CanvasSection {
-  const presets: Record<Exclude<SectionKind, 'nav'>, Omit<CanvasSection, 'id' | 'kind' | 'visible'>> = {
-    hero: {
-      label: 'Hero section',
-      title: 'A good place to begin.',
-      body: 'Introduce the idea behind your page in a few clear words.',
-      accent: '#2858d8',
-      background: '#edf2ff',
-      fontSize: 52,
-      align: 'left',
-    },
-    story: {
-      label: 'Text block',
-      title: 'Made with intention.',
-      body: 'Share the details that make this work meaningful.',
-      accent: '#2858d8',
-      background: '#ffffff',
-      fontSize: 40,
-      align: 'left',
-    },
-    gallery: {
-      label: 'Collection',
-      title: 'A few favorites.',
-      body: 'A considered selection, with room for each piece to speak.',
-      accent: '#2858d8',
-      background: '#ffffff',
-      fontSize: 38,
-      align: 'left',
-    },
-    cta: {
-      label: 'Call to action',
-      title: 'Make it yours.',
-      body: 'Give visitors one clear next step.',
-      accent: '#2858d8',
-      background: '#e6edff',
-      fontSize: 42,
-      align: 'center',
-    },
+  const presets: Record<SectionKind, Omit<CanvasSection, 'id' | 'kind' | 'visible'>> = {
+    nav: { label: 'Navigation', title: 'northline', body: 'Collection · Our story · Contact', accent: '#2858d8', background: '#ffffff', fontSize: 20, align: 'left' },
+    hero: { label: 'Hero section', title: 'A good place to begin.', body: 'Introduce the idea behind your page in a few clear words.', accent: '#2858d8', background: '#edf2ff', fontSize: 52, align: 'left' },
+    story: { label: 'Text block', title: 'Made with intention.', body: 'Share the details that make this work meaningful.', accent: '#2858d8', background: '#ffffff', fontSize: 40, align: 'left' },
+    gallery: { label: 'Gallery', title: 'A few favorites.', body: 'A considered selection, with room for each piece to speak.', accent: '#2858d8', background: '#ffffff', fontSize: 38, align: 'left' },
+    cta: { label: 'Call to action', title: 'Make it yours.', body: 'Give visitors one clear next step.', accent: '#2858d8', background: '#e6edff', fontSize: 42, align: 'center' },
+    button: { label: 'Button', title: 'Get started', body: 'A clear next step for your visitors.', accent: '#2858d8', background: '#edf2ff', fontSize: 18, align: 'center', href: '#contact' },
+    image: { label: 'Image', title: 'Describe this image', body: 'Add an image from project assets.', accent: '#2858d8', background: '#eef1f6', fontSize: 28, align: 'center' },
+    card: { label: 'Card', title: 'A thoughtful detail.', body: 'Use a card to group related content and actions.', accent: '#2858d8', background: '#f7f8fb', fontSize: 26, align: 'left' },
+    quote: { label: 'Quote', title: '“Make it simple, but significant.”', body: 'A note worth remembering.', accent: '#2858d8', background: '#f5f2ec', fontSize: 34, align: 'center' },
+    divider: { label: 'Divider', title: '', body: '', accent: '#2858d8', background: '#ffffff', fontSize: 16, align: 'left' },
+    list: { label: 'List', title: 'A few details', body: 'First idea\\nSecond idea\\nThird idea', accent: '#2858d8', background: '#ffffff', fontSize: 28, align: 'left' },
+    form: { label: 'Contact form', title: 'Start a conversation.', body: 'Tell us a little about what you are making.', accent: '#2858d8', background: '#f7f8fb', fontSize: 34, align: 'left' },
+    video: { label: 'Video', title: 'A closer look.', body: 'Add a video link in the inspector.', accent: '#2858d8', background: '#eef1f6', fontSize: 32, align: 'center' },
+    container: { label: 'Container', title: 'Group your content.', body: 'Use this section to introduce a group of related blocks.', accent: '#2858d8', background: '#ffffff', fontSize: 30, align: 'left' },
   }
-  const preset = kind === 'nav' ? presets.story : presets[kind]
-  return { ...preset, id: `section-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, kind, visible: true }
+  const preset = presets[kind]
+  const defaultVariants: Partial<Record<SectionKind, string>> = {
+    nav: 'standard',
+    hero: 'split',
+    gallery: 'grid',
+    button: 'primary',
+    card: 'standard',
+    container: 'stack',
+  }
+  return {
+    ...preset,
+    id: `section-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    kind,
+    variant: defaultVariants[kind],
+    visible: true,
+    locked: false,
+    padding: kind === 'nav' || kind === 'divider' ? 20 : 56,
+    maxWidth: 1120,
+    columns: kind === 'gallery' ? 3 : 1,
+    gap: 16,
+    radius: kind === 'button' ? 999 : 12,
+    fontFamily: 'sans',
+    fontWeight: 600,
+    lineHeight: 1.45,
+    letterSpacing: 0,
+    opacity: 1,
+    shadow: kind === 'card',
+    animation: 'none',
+  }
 }
 
 function makeJsx(sections: CanvasSection[]): string {
-  const blocks = sections.filter(section => section.visible).map(section => {
+  const renderSection = (section: CanvasSection): string => {
     const title = JSON.stringify(section.title)
     const body = JSON.stringify(section.body)
-    const background = JSON.stringify(section.background)
-    const accent = JSON.stringify(section.accent)
+    const style = `${JSON.stringify(getSectionRuntimeStyle(section))} as React.CSSProperties`
+    const href = JSON.stringify(isSafeLinkUrl(section.href ?? '') ? section.href ?? '#' : '#')
+    const variantClass = section.variant ? ` site-variant--${section.variant}` : ''
 
     if (section.kind === 'nav') {
-      return `      <header className="site-nav" style={{ backgroundColor: ${background}, '--accent': ${accent}, '--heading-size': ${JSON.stringify(`${section.fontSize}px`)} } as React.CSSProperties}>
+      return `      <header className="site-nav${variantClass}" style={${style}}>
         <a className="site-logo" href="/">{${title}}</a>
         <nav aria-label="Main navigation"><a href="#collection">Collection</a><a href="#story">Our story</a></nav>
         <a className="site-link" href="#collection">Explore <span aria-hidden="true">↗</span></a>
       </header>`
+    }
+
+    if (section.kind === 'divider') return `      <hr className="site-divider${variantClass}" style={${style}} />`
+    if (section.kind === 'button') {
+      return `      <section className="site-component site-component--button${variantClass}" style={${style}}><a className="action-link" href={${href}}>{${title}}</a></section>`
+    }
+    if (section.kind === 'image') {
+      const image = section.imageUrl && isSafeImageUrl(section.imageUrl)
+        ? `<img src={${JSON.stringify(section.imageUrl)}} alt={${JSON.stringify(section.imageAlt ?? section.title)}} />`
+        : `<div className="image-placeholder">Choose an image in the editor</div>`
+      return `      <figure className="site-component site-component--image${variantClass}" style={${style}}>${image}<figcaption>{${body}}</figcaption></figure>`
+    }
+    if (section.kind === 'quote') {
+      return `      <blockquote className="site-component site-component--quote${variantClass}" style={${style}}><p>{${title}}</p><cite>{${body}}</cite></blockquote>`
+    }
+    if (section.kind === 'list') {
+      const rows = section.body.split(/\r?\n/).map(row => `          <li>{${JSON.stringify(row)}}</li>`).join('\n')
+      return `      <section className="site-component site-component--list${variantClass}" style={${style}}><h2>{${title}}</h2><ul>\n${rows}\n        </ul></section>`
+    }
+    if (section.kind === 'form') {
+      return `      <section className="site-component site-component--form${variantClass}" style={${style}}><h2>{${title}}</h2><p>{${body}}</p><form><label>Email address<input type="email" placeholder="you@example.com" /></label><button type="button">Send inquiry</button></form></section>`
+    }
+    if (section.kind === 'video') {
+      const videoUrl = JSON.stringify(isSafeLinkUrl(section.videoUrl ?? '') ? section.videoUrl ?? '#' : '#')
+      return `      <section className="site-component site-component--video${variantClass}" style={${style}}><h2>{${title}}</h2><p>{${body}}</p><a href={${videoUrl}} rel="noreferrer">Open video ↗</a></section>`
+    }
+    if (section.kind === 'card' || section.kind === 'container') {
+      const children = section.children?.filter(child => child.visible).map(renderSection).join('\n') ?? ''
+      return `      <section className="site-component site-component--${section.kind}${variantClass}" style={${style}}><h2>{${title}}</h2><p>{${body}}</p><div className="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n        </div></section>`
     }
 
     const tag = section.kind === 'hero' ? 'hero' : section.kind === 'gallery' ? 'collection' : section.kind
@@ -1424,12 +2225,13 @@ function makeJsx(sections: CanvasSection[]): string {
           : ''
     const eyebrow = JSON.stringify(section.kind === 'hero' ? 'A quieter kind of form' : section.label)
 
-    return `      <section id="${tag}" className="site-section site-section--${tag}" style={{ backgroundColor: ${background}, '--accent': ${accent}, '--heading-size': ${JSON.stringify(`${section.fontSize}px`)}, textAlign: ${JSON.stringify(section.align)} } as React.CSSProperties}>
+    return `      <section id="${tag}" className="site-section site-section--${tag}${variantClass}" style={${style}}>
         <p className="section-label">{${eyebrow}}</p>
         <${headingTag}>{${title}}</${headingTag}>
         <p className="section-copy">{${body}}</p>${extra}
       </section>`
-  })
+  }
+  const blocks = sections.filter(section => section.visible).map(renderSection)
 
   const generatedCssImport = ['import', "'./page.css'"].join(' ')
 
@@ -1660,22 +2462,69 @@ function makeCss(): string {
 .site-section--cta h2,
 .site-section--cta .section-copy { margin-left: auto; margin-right: auto; }
 
+.site-component { margin: 0 auto; padding: 48px; }
+.site-component--button { text-align: center; }
+.site-component--card { border: 1px solid #e4e8ef; }
+.site-component--image img { display: block; height: auto; max-height: 520px; object-fit: cover; width: 100%; }
+.site-component--image figcaption { color: #707784; font-size: 13px; margin-top: 10px; }
+.site-component--quote { border-left: 4px solid var(--accent, #2858d8); font-size: var(--heading-size, 30px); }
+.site-component--quote cite { color: #767d88; display: block; font-size: 13px; font-style: normal; margin-top: 16px; }
+.site-component--list ul { line-height: 1.8; margin: 18px 0 0; padding-left: 22px; }
+.site-component--form form { display: grid; gap: 12px; margin-top: 22px; max-width: 440px; }
+.site-component--form label { display: grid; font-size: 12px; gap: 7px; }
+.site-component--form input { border: 1px solid #dfe4ec; border-radius: 6px; font: inherit; padding: 12px; }
+.site-component--form button { background: var(--accent, #2858d8); border: 0; border-radius: 6px; color: white; cursor: pointer; padding: 12px 18px; }
+.site-component--video { text-align: center; }
+.site-component--video a { color: var(--accent, #2858d8); }
+.site-divider { border: 0; border-top: 1px solid #dfe4ec; margin: 0 auto; width: min(100% - 40px, 1120px); }
+.image-placeholder { align-items: center; background: #e8ebf1; color: #778191; display: flex; justify-content: center; min-height: 220px; }
+
 @media (max-width: 640px) {
   .site-nav nav { display: none; }
   .site-section--hero { min-height: 360px; padding-right: 43%; }
-  .collection-grid { gap: 8px; }
+  .collection-grid { gap: 8px; grid-template-columns: repeat(min(var(--section-columns, 3), 2), minmax(0, 1fr)); }
 }`
 }
 
 function makeHtml(sections: CanvasSection[]): string {
-  const markup = sections.filter(section => section.visible).map(section => {
-    const tag = section.kind === 'nav' ? 'header' : 'section'
+  const renderSection = (section: CanvasSection): string => {
+    const style = escapeHtml(sectionStyleAttribute(section))
+    const variantClass = section.variant ? ` site-variant--${escapeHtml(section.variant)}` : ''
     if (section.kind === 'nav') {
-      return `<header class="site-nav" style="background-color:${section.background};--accent:${section.accent}">
+      return `<header class="site-nav${variantClass}" style="${style}">
   <a class="site-logo" href="#">${escapeHtml(section.title)}</a>
   <nav aria-label="Main navigation"><a href="#collection">Collection</a><a href="#story">Our story</a></nav>
   <a class="site-link" href="#collection">Explore <span aria-hidden="true">↗</span></a>
 </header>`
+    }
+    if (section.kind === 'divider') return `<hr class="site-divider${variantClass}" style="${style}">`
+    if (section.kind === 'button') {
+      const href = isSafeLinkUrl(section.href ?? '') ? section.href ?? '#' : '#'
+      return `<section class="site-component site-component--button${variantClass}" style="${style}"><a class="action-link" href="${escapeHtml(href)}">${escapeHtml(section.title)}</a></section>`
+    }
+    if (section.kind === 'image') {
+      const image = section.imageUrl && isSafeImageUrl(section.imageUrl)
+        ? `<img src="${escapeHtml(section.imageUrl)}" alt="${escapeHtml(section.imageAlt ?? section.title)}">`
+        : '<div class="image-placeholder">Choose an image in the editor</div>'
+      return `<figure class="site-component site-component--image${variantClass}" style="${style}">${image}<figcaption>${escapeHtml(section.body)}</figcaption></figure>`
+    }
+    if (section.kind === 'quote') {
+      return `<blockquote class="site-component site-component--quote${variantClass}" style="${style}"><p>${escapeHtml(section.title)}</p><cite>${escapeHtml(section.body)}</cite></blockquote>`
+    }
+    if (section.kind === 'list') {
+      const rows = section.body.split(/\r?\n/).map(row => `<li>${escapeHtml(row)}</li>`).join('')
+      return `<section class="site-component site-component--list${variantClass}" style="${style}"><h2>${escapeHtml(section.title)}</h2><ul>${rows}</ul></section>`
+    }
+    if (section.kind === 'form') {
+      return `<section class="site-component site-component--form${variantClass}" style="${style}"><h2>${escapeHtml(section.title)}</h2><p>${escapeHtml(section.body)}</p><form><label>Email address<input type="email" placeholder="you@example.com"></label><button type="button">Send inquiry</button></form></section>`
+    }
+    if (section.kind === 'video') {
+      const videoUrl = isSafeLinkUrl(section.videoUrl ?? '') ? section.videoUrl ?? '#' : '#'
+      return `<section class="site-component site-component--video${variantClass}" style="${style}"><h2>${escapeHtml(section.title)}</h2><p>${escapeHtml(section.body)}</p><a href="${escapeHtml(videoUrl)}" rel="noreferrer">Open video ↗</a></section>`
+    }
+    if (section.kind === 'card' || section.kind === 'container') {
+      const children = section.children?.filter(child => child.visible).map(renderSection).join('\n') ?? ''
+      return `<section class="site-component site-component--${section.kind}${variantClass}" style="${style}"><h2>${escapeHtml(section.title)}</h2><p>${escapeHtml(section.body)}</p><div class="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n  </div></section>`
     }
     const id = section.kind === 'gallery' ? 'collection' : section.kind
     const heading = section.kind === 'hero' ? 'h1' : 'h2'
@@ -1689,7 +2538,7 @@ function makeHtml(sections: CanvasSection[]): string {
     const action = section.kind === 'hero' || section.kind === 'cta'
       ? '<a class="action-link" href="#collection">Explore the work <span aria-hidden="true">→</span></a>'
       : ''
-    return `<section id="${id}" class="site-section site-section--${section.kind}" style="background-color:${section.background};--accent:${section.accent};--heading-size:${section.fontSize}px;text-align:${section.align}">
+    return `<section id="${id}" class="site-section site-section--${section.kind}${variantClass}" style="${style}">
   <p class="section-label">${escapeHtml(section.label)}</p>
   <${heading}>${escapeHtml(section.title)}</${heading}>
   <p class="section-copy">${escapeHtml(section.body)}</p>
@@ -1697,7 +2546,8 @@ function makeHtml(sections: CanvasSection[]): string {
   ${gallery}
   ${action}
 </section>`
-  })
+  }
+  const markup = sections.filter(section => section.visible).map(renderSection)
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -1747,6 +2597,7 @@ function AppShell({
     { key: 'projects', label: 'Projects', href: '/decode/projects', icon: Home },
     { key: 'templates', label: 'Templates', href: '/decode/templates', icon: LayoutTemplate },
     { key: 'assets', label: 'Assets', href: '/decode/assets', icon: Image },
+    { key: 'canvas', label: 'Canvas', href: '/decode/canvas', icon: Grid2X2 },
     { key: 'workspaces', label: 'Workspaces', href: '/decode/workspaces', icon: Users },
     { key: 'activity', label: 'Activity', href: '/decode/activity', icon: Bell },
     { key: 'feedback', label: 'Feedback', href: '/decode/feedback', icon: BookOpen },
@@ -1856,13 +2707,20 @@ function ProjectCard({
   project,
   onDelete,
   onOpen,
+  onDuplicate,
+  onToggleShare,
+  onExport,
 }: {
   project: DecodeProject
   onDelete: (project: DecodeProject) => void
   onOpen: (project: DecodeProject) => void
+  onDuplicate: (project: DecodeProject) => void
+  onToggleShare: (project: DecodeProject) => void
+  onExport: (project: DecodeProject) => void
 }) {
   const { user } = useAuthStore()
   const canDelete = project.user_id === user?.id
+  const canEdit = project.can_edit !== false
   let pageCount = 0
   try {
     const parsed: unknown = JSON.parse(project.data)
@@ -1890,7 +2748,12 @@ function ProjectCard({
       </button>
       <div className="dc-project-card-foot">
         <span>Edited {formatDate(project.updated_at)}</span>
+        <div className="dc-project-actions">
+          <button type="button" className="dc-icon-action" disabled={!canEdit} onClick={() => onDuplicate(project)} aria-label={`Duplicate ${project.name}`} title="Duplicate"><Copy size={14} /></button>
+          <button type="button" className="dc-icon-action" disabled={!canEdit} onClick={() => onToggleShare(project)} aria-label={`${project.is_public ? 'Make private' : 'Share'} ${project.name}`} title={project.is_public ? 'Make private' : 'Share'}><Share2 size={14} /></button>
+          <button type="button" className="dc-icon-action" onClick={() => onExport(project)} aria-label={`Export ${project.name}`} title="Export"><Download size={14} /></button>
         {canDelete && <button type="button" className="dc-icon-action" onClick={() => onDelete(project)} aria-label={`Delete ${project.name}`}><Trash2 size={15} /></button>}
+        </div>
       </div>
     </article>
   )
@@ -1943,18 +2806,57 @@ function CanvasSectionView({
   section,
   selected,
   onSelect,
+  interactive = true,
+  viewport = 'desktop',
+  selectedId,
+  onSelectSection,
+  onSectionDragStart,
+  onSectionDragOver,
+  onSectionDrop,
+  canEdit = true,
 }: {
   section: CanvasSection
   selected: boolean
   onSelect: () => void
+  interactive?: boolean
+  viewport?: Viewport
+  selectedId?: string
+  onSelectSection?: (id: string) => void
+  onSectionDragStart?: (event: React.DragEvent<HTMLElement>, section: CanvasSection) => void
+  onSectionDragOver?: (event: React.DragEvent<HTMLElement>) => void
+  onSectionDrop?: (event: React.DragEvent<HTMLElement>, targetId: string) => void
+  canEdit?: boolean
 }) {
-  const className = `decode-canvas-section decode-canvas-section--${section.kind}${selected ? ' is-selected' : ''}`
-  const style = {
-    backgroundColor: section.background,
-    '--section-accent': section.accent,
-    '--heading-size': `${section.fontSize}px`,
-    '--text-align': section.align,
-  } as React.CSSProperties
+  const animationClass = section.animation && section.animation !== 'none' ? ` decode-animate-${section.animation}` : ''
+  const variantClass = section.variant ? ` decode-variant-${section.variant}` : ''
+  const className = `decode-canvas-section decode-canvas-section--${section.kind}${variantClass}${selected ? ' is-selected' : ''}${animationClass}`
+  const style = getSectionRuntimeStyle(section, viewport)
+  const nestedChildren = section.children?.filter(child =>
+    child.visible && !getSectionResponsiveSettings(child, viewport).hidden
+  ).map(child => (
+    <div
+      className="decode-drag-layer decode-nested-layer"
+      key={child.id}
+      draggable={interactive && canEdit && !child.locked}
+      onDragStart={event => onSectionDragStart?.(event, child)}
+      onDragOver={onSectionDragOver}
+      onDrop={event => onSectionDrop?.(event, child.id)}
+    >
+      <CanvasSectionView
+        section={child}
+        selected={child.id === selectedId}
+        onSelect={() => onSelectSection?.(child.id)}
+        interactive={interactive}
+        viewport={viewport}
+        selectedId={selectedId}
+        onSelectSection={onSelectSection}
+        onSectionDragStart={onSectionDragStart}
+        onSectionDragOver={onSectionDragOver}
+        onSectionDrop={onSectionDrop}
+        canEdit={canEdit}
+      />
+    </div>
+  ))
 
   if (section.kind === 'nav') {
     return (
@@ -1964,8 +2866,91 @@ function CanvasSectionView({
           <nav aria-label="Preview navigation"><span>Collection</span><span>Our story</span></nav>
           <span className="preview-nav-action">Explore <ArrowRight size={13} /></span>
         </div>
-        <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
       </header>
+    )
+  }
+
+  if (section.kind === 'divider') {
+    return (
+      <div className={className} style={style}>
+        <hr className="decode-divider-line" />
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </div>
+    )
+  }
+  if (section.kind === 'button') {
+    const href = isSafeLinkUrl(section.href ?? '') ? section.href ?? '#' : '#'
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--component">
+          <a className="preview-action" href={href}>{section.title}</a>
+          <p className="preview-copy">{section.body}</p>
+        </div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
+  if (section.kind === 'image') {
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--component">
+          {section.imageUrl && isSafeImageUrl(section.imageUrl)
+            ? <img className="decode-content-image" src={section.imageUrl} alt={section.imageAlt ?? section.title} />
+            : <div className="decode-image-placeholder"><Image size={20} /><span>Choose an image in the inspector</span></div>}
+          {section.body && <p className="preview-copy">{section.body}</p>}
+        </div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
+  if (section.kind === 'quote') {
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--component"><blockquote>{section.title}<cite>{section.body}</cite></blockquote></div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
+  if (section.kind === 'list') {
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--component preview-content--list">
+          <h2>{section.title}</h2><ul>{section.body.split(/\r?\n/).filter(Boolean).map((item, index) => <li key={`${section.id}-item-${index}`}>{item}</li>)}</ul>
+        </div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
+  if (section.kind === 'form') {
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--component">
+          <h2>{section.title}</h2><p className="preview-copy">{section.body}</p>
+          <form className="decode-preview-form" onSubmit={event => event.preventDefault()}><label>Email address<input type="email" placeholder="you@example.com" /></label><button type="button">Send inquiry</button></form>
+        </div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
+  if (section.kind === 'video') {
+    const videoUrl = isSafeLinkUrl(section.videoUrl ?? '') ? section.videoUrl ?? '#' : '#'
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--component"><h2>{section.title}</h2><p className="preview-copy">{section.body}</p><a className="decode-video-link" href={videoUrl} target="_blank" rel="noreferrer">Open video <ExternalLink size={12} /></a></div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
+  if (section.kind === 'card' || section.kind === 'container') {
+    return (
+      <section className={className} style={style}>
+        <div className={`preview-content preview-content--component preview-content--${section.kind}`}>
+          <h2>{section.title}</h2><p className="preview-copy">{section.body}</p>
+          {nestedChildren?.length ? <div className={`decode-node-children decode-node-children--${section.variant ?? 'stack'}`}>{nestedChildren}</div> : interactive ? <div className="decode-node-empty">Add components to this {section.kind}.</div> : null}
+        </div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
     )
   }
 
@@ -1997,7 +2982,7 @@ function CanvasSectionView({
         )}
         {section.kind === 'cta' && <span className="preview-action">Find your piece <ArrowRight size={14} /></span>}
       </div>
-      <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />
+      {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
     </section>
   )
 }
@@ -2131,6 +3116,36 @@ export const DecodeAuthFrame = ({
 .dc-member-role:focus-visible { border-color: #5272ce; outline: 3px solid #2858d822; }
 .dc-form-panel input[type="color"] { min-height: 38px; padding: 3px; width: 66px; }
 .dc-success-message { background: #edf8f1; border: 1px solid #d6ebdd; border-radius: 7px; color: #287044; font-size: 11px; margin: 0 0 14px; padding: 10px 12px; }
+.dc-canvas-toolbar { align-items: end; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; margin: 18px 0 12px; }
+.dc-canvas-toolbar > label { color: #475264; display: grid; flex: 0 0 220px; font-size: 10px; font-weight: 650; gap: 6px; }
+.dc-canvas-toolbar select { background: #fff; border: 1px solid #dfe4ec; border-radius: 6px; color: #303b4b; font: inherit; font-size: 11px; min-height: 36px; padding: 8px; }
+.dc-canvas-actions { align-items: center; display: flex; flex: 1; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
+.dc-board-layout { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) 250px; min-height: 660px; }
+.dc-board-viewport { background: #f9fafc; border: 1px solid #e3e7ed; border-radius: 9px; min-height: 660px; overflow: auto; }
+.dc-board-surface { background-color: #f9fafc; background-image: radial-gradient(#cfd6e2 1px, transparent 1px); background-size: 22px 22px; height: 1100px; min-height: 100%; min-width: 1500px; position: relative; width: 1800px; }
+.dc-board-item { background: var(--board-item-color, #fff); border: 1px solid #dfe4ec; border-radius: 9px; box-shadow: 0 4px 18px #29375012; display: grid; gap: 8px; padding: 10px; position: absolute; width: 250px; }
+.dc-board-item--frame { border-style: dashed; min-height: 180px; width: 350px; }
+.dc-board-item--project { min-height: 170px; width: 285px; }
+.dc-board-item-header { align-items: center; display: flex; gap: 5px; }
+.dc-board-item-header[draggable="true"] { cursor: grab; }
+.dc-board-item-header input { background: transparent; border: 0; color: #394353; flex: 1; font-size: 11px; font-weight: 700; min-width: 0; outline: none; }
+.dc-board-item textarea { background: #ffffffb8; border: 1px solid #e7eaf0; border-radius: 5px; color: #596575; font: inherit; font-size: 10px; line-height: 1.5; min-height: 67px; padding: 7px; resize: vertical; }
+.dc-board-item textarea:disabled { background: transparent; border-color: transparent; }
+.dc-board-open-link { align-items: center; color: #2858d8; display: inline-flex; font-size: 10px; gap: 5px; text-decoration: none; }
+.dc-board-assignee { color: #7d8794; display: grid; font-size: 9px; gap: 4px; }
+.dc-board-assignee select { background: #fff; border: 1px solid #e2e6ed; border-radius: 5px; font: inherit; font-size: 9px; min-height: 27px; padding: 4px 6px; }
+.dc-board-empty { align-items: center; color: #8490a0; display: flex; flex-direction: column; font-size: 10px; gap: 8px; left: 50%; position: absolute; text-align: center; top: 50%; transform: translate(-50%, -50%); }
+.dc-board-empty strong { color: #556171; font-size: 12px; }
+.dc-board-discussion { background: #fff; border: 1px solid #e3e7ed; border-radius: 9px; display: flex; flex-direction: column; max-height: 660px; min-width: 0; padding: 14px; }
+.dc-board-discussion h2 { color: #394353; font-size: 13px; margin: 0; }
+.dc-board-discussion > div:first-child p { color: #8993a0; font-size: 10px; margin: 4px 0 12px; }
+.dc-comment-form { display: grid; gap: 8px; }
+.dc-comment-form textarea { border: 1px solid #dfe4ec; border-radius: 6px; font: inherit; font-size: 10px; min-height: 72px; padding: 8px; resize: vertical; }
+.dc-board-comments { flex: 1; margin-top: 12px; min-height: 0; overflow: auto; }
+.dc-board-comment { border-bottom: 1px solid #edf0f4; padding: 10px 0; }
+.dc-board-comment strong { color: #465161; font-size: 10px; }
+.dc-board-comment time { color: #939ca8; display: block; font-size: 9px; margin-top: 3px; }
+.dc-board-comment p { color: #647080; font-size: 10px; line-height: 1.5; margin: 6px 0 0; overflow-wrap: anywhere; }
 .dc-section-heading { align-items: center; display: flex; justify-content: space-between; margin: 30px 0 14px; }
 .dc-section-heading h2 { color: #394353; font-size: 13px; margin: 0; }
 .dc-section-heading p { color: #939ba7; font-size: 10px; margin: 4px 0 0; }
@@ -2160,6 +3175,10 @@ export const DecodeAuthFrame = ({
 .dc-project-visibility { align-items: center; color: #798391; display: flex; font-size: 9px; gap: 4px; }
 .dc-project-visibility.is-public { color: #4265c7; }
 .dc-project-card-foot { align-items: center; border-top: 1px solid #f0f2f5; color: #929aa6; display: flex; font-size: 9px; justify-content: space-between; padding: 8px 14px; }
+.dc-project-actions { align-items: center; display: flex; gap: 2px; }
+.dc-project-actions .dc-icon-action { height: 26px; width: 26px; }
+.dc-file-import { cursor: pointer; overflow: hidden; position: relative; }
+.dc-file-import input { cursor: pointer; display: none; }
 .dc-icon-action { background: transparent; border: 0; color: #929aa6; cursor: pointer; padding: 4px; }
 .dc-icon-action:hover { color: #a63e48; }
 .dc-template-cover { background: #eef2fa; display: block; height: 175px; object-fit: cover; width: 100%; }
@@ -2205,6 +3224,10 @@ export const DecodeAuthFrame = ({
 .dc-empty p { line-height: 1.6; margin: 0; max-width: 340px; }
 .dc-loading { align-items: center; color: #7d8794; display: flex; font-size: 11px; gap: 8px; min-height: 180px; }
 .dc-search { background: #fff; border: 1px solid #e5e9f0; border-radius: 7px; color: #8a929e; font-size: 11px; height: 36px; margin-bottom: 17px; max-width: 320px; padding: 0 11px; width: 100%; }
+.dc-project-filters { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.dc-project-filters .dc-search { flex: 1 1 230px; margin: 0; }
+.dc-project-filters label { align-items: center; color: #7d8794; display: flex; font-size: 10px; gap: 6px; }
+.dc-project-filters select { background: #fff; border: 1px solid #e5e9f0; border-radius: 6px; color: #536071; font: inherit; font-size: 10px; min-height: 34px; padding: 6px 8px; }
 .dc-landing { background: #fff; color: #202838; font-family: "Segoe UI Variable", "Avenir Next", "Trebuchet MS", sans-serif; min-height: 100vh; }
 .dc-landing-header { align-items: center; border-bottom: 1px solid #edf0f5; display: flex; gap: 24px; justify-content: space-between; margin: 0 auto; max-width: 1320px; padding: 16px clamp(20px, 5vw, 72px); }
 .dc-landing-header nav { display: flex; gap: 24px; margin-left: auto; }
@@ -2230,6 +3253,15 @@ export const DecodeAuthFrame = ({
   .dc-topbar-right .dc-status { display: none; }
   .dc-content { padding: 25px 16px 40px; }
   .dc-preference-row { grid-template-columns: 1fr; }
+  .dc-workspace-columns { grid-template-columns: 1fr; }
+  .dc-project-filters { align-items: stretch; }
+  .dc-project-filters .dc-search { flex-basis: 100%; }
+  .dc-canvas-toolbar { align-items: stretch; flex-direction: column; }
+  .dc-canvas-toolbar > label { flex-basis: auto; }
+  .dc-canvas-actions { justify-content: flex-start; }
+  .dc-board-layout { grid-template-columns: minmax(0, 1fr); }
+  .dc-board-viewport { min-height: 480px; }
+  .dc-board-discussion { max-height: 420px; }
   .dc-data-row { align-items: flex-start; }
   .dc-page-heading { align-items: flex-start; flex-direction: column; }
   .dc-landing-header { gap: 12px; padding: 14px 16px; }
@@ -2241,7 +3273,7 @@ export const DecodeAuthFrame = ({
 }
 .decode-app {
   --decode-blue: #2858d8;
-  --decode-blue-dark: #1d43ab;
+  --decode-blue-dark: color-mix(in srgb, var(--decode-blue), #000 20%);
   --decode-ink: #1e2430;
   --decode-muted: #78808d;
   --decode-line: #e7eaf0;
@@ -2256,8 +3288,114 @@ export const DecodeAuthFrame = ({
   overflow: hidden;
 }
 
+.decode-app[data-theme="dark"] {
+  --decode-ink: #e7edf7;
+  --decode-muted: #9aa8bd;
+  --decode-line: #303b4e;
+  --decode-panel: #1b2432;
+  background: #101722;
+  color: var(--decode-ink);
+}
+.decode-theme-picker { align-items: center; color: #748196; display: inline-flex; gap: 4px; padding: 0 3px; }
+.decode-theme-picker select { appearance: none; background: transparent; border: 0; color: inherit; cursor: pointer; font-size: 10px; max-width: 70px; outline: 0; }
+.decode-custom-accent { background: transparent; border: 0; border-radius: 6px; cursor: pointer; height: 23px; padding: 2px; width: 25px; }
+.decode-app[data-theme="dark"] .decode-topbar,
+.decode-app[data-theme="dark"] .decode-modebar,
+.decode-app[data-theme="dark"] .decode-sidebar,
+.decode-app[data-theme="dark"] .decode-code-card,
+.decode-app[data-theme="dark"] .decode-code-header,
+.decode-app[data-theme="dark"] .decode-panel-heading,
+.decode-app[data-theme="dark"] .decode-inspector-section,
+.decode-app[data-theme="dark"] .decode-inspector-tabs,
+.decode-app[data-theme="dark"] .decode-layer-row,
+.decode-app[data-theme="dark"] .decode-history-card,
+.decode-app[data-theme="dark"] .decode-asset-card,
+.decode-app[data-theme="dark"] .decode-comment-card,
+.decode-app[data-theme="dark"] .decode-code-tab,
+.decode-app[data-theme="dark"] .decode-page-controls,
+.decode-app[data-theme="dark"] .decode-canvas-toolbar {
+  background-color: #182231;
+  border-color: var(--decode-line);
+  color: var(--decode-ink);
+}
+.decode-app[data-theme="dark"] .decode-layer-row.is-selected,
+.decode-app[data-theme="dark"] .decode-code-tab.is-active { background: #24334b; }
+.decode-app[data-theme="dark"] .decode-viewport-group,
+.decode-app[data-theme="dark"] .decode-align-control { background: #202c3d; }
+.decode-app[data-theme="dark"] .decode-viewport-button,
+.decode-app[data-theme="dark"] .decode-side-tab,
+.decode-app[data-theme="dark"] .decode-inspector-tab,
+.decode-app[data-theme="dark"] .decode-mode-tab { color: #aab8ca; }
+.decode-app[data-theme="dark"] .decode-viewport-button.is-active,
+.decode-app[data-theme="dark"] .decode-align-control button.is-active {
+  background: #35445a;
+  color: #f3f6fb;
+}
+.decode-app[data-theme="dark"] .decode-side-tab.is-active,
+.decode-app[data-theme="dark"] .decode-inspector-tab.is-active,
+.decode-app[data-theme="dark"] .decode-mode-tab.is-active { color: #a9c2ff; }
+.decode-app[data-theme="dark"] .decode-side-tab:hover,
+.decode-app[data-theme="dark"] .decode-inspector-tab:hover,
+.decode-app[data-theme="dark"] .decode-mode-tab:hover,
+.decode-app[data-theme="dark"] .decode-viewport-button:hover,
+.decode-app[data-theme="dark"] .decode-subtle-icon:hover,
+.decode-app[data-theme="dark"] .decode-layer-row:hover,
+.decode-app[data-theme="dark"] .decode-code-tab:hover,
+.decode-app[data-theme="dark"] .decode-outline-button:hover {
+  background-color: #263449;
+  border-color: #3b4b62;
+  color: #f3f6fb;
+}
+.decode-app[data-theme="dark"] .decode-side-tab.is-active:hover,
+.decode-app[data-theme="dark"] .decode-inspector-tab.is-active:hover { color: #d3e0ff; }
+.decode-app[data-theme="dark"] .decode-search,
+.decode-app[data-theme="dark"] .decode-page-controls { background: #182231; border-color: var(--decode-line); color: #c4cfdd; }
+.decode-app[data-theme="dark"] .decode-mode-tab,
+.decode-app[data-theme="dark"] .decode-toolbar-icon,
+.decode-app[data-theme="dark"] .decode-icon-button,
+.decode-app[data-theme="dark"] .decode-text-button,
+.decode-app[data-theme="dark"] .decode-panel-heading-content p,
+.decode-app[data-theme="dark"] .decode-inspector-label,
+.decode-app[data-theme="dark"] .decode-field-label,
+.decode-app[data-theme="dark"] .decode-layer-name,
+.decode-app[data-theme="dark"] .decode-history-card p,
+.decode-app[data-theme="dark"] .decode-code-filename,
+.decode-app[data-theme="dark"] .decode-code-tab { color: #aab8ca; }
+.decode-app[data-theme="dark"] .decode-mode-tab.is-active,
+.decode-app[data-theme="dark"] .decode-mode-tab:hover,
+.decode-app[data-theme="dark"] .decode-toolbar-icon:hover,
+.decode-app[data-theme="dark"] .decode-icon-button:hover,
+.decode-app[data-theme="dark"] .decode-text-button:hover { color: #fff; }
+.decode-app[data-theme="dark"] .decode-input,
+.decode-app[data-theme="dark"] .decode-textarea,
+.decode-app[data-theme="dark"] .decode-select,
+.decode-app[data-theme="dark"] .decode-page-select,
+.decode-app[data-theme="dark"] .decode-code-block,
+.decode-app[data-theme="dark"] .decode-asset-select {
+  background: #111a27;
+  border-color: #354256;
+  color: #e7edf7;
+}
+.decode-app[data-theme="dark"] .decode-canvas-scroll,
+.decode-app[data-theme="dark"] .decode-canvas-stage,
+.decode-app[data-theme="dark"] .decode-code-block { background-color: #101722; }
+.decode-app[data-theme="dark"] input:not([type="checkbox"]):not([type="range"]):not([type="color"]),
+.decode-app[data-theme="dark"] textarea,
+.decode-app[data-theme="dark"] select {
+  background-color: #111a27;
+  border-color: #354256;
+  color: #e7edf7;
+}
+.decode-app[data-theme="dark"] select option { background: #111a27; color: #e7edf7; }
+.decode-app[data-theme="dark"] .decode-token-keyword { color: #c4a4ff; }
+.decode-app[data-theme="dark"] .decode-token-string { color: #b6dc92; }
+.decode-app[data-theme="dark"] .decode-token-comment { color: #7f91a8; }
+.decode-app[data-theme="dark"] .decode-token-tag { color: #7cc9ff; }
+.decode-app[data-theme="dark"] .decode-token-number,
+.decode-app[data-theme="dark"] .decode-token-color { color: #ffbe78; }
+.decode-app[data-theme="dark"] .decode-theme-picker { color: #c4cfdd; }
 .decode-app * { box-sizing: border-box; }
-.decode-app button, .decode-app input, .decode-app textarea, .decode-app select { font: inherit; }
+.decode-app button, .decode-app input, .decode-app textarea, .decode-app select { font-family: inherit; }
 .decode-app button { color: inherit; }
 .decode-readonly-note { background: #fff8e9; border-bottom: 1px solid #f0dfb8; color: #795b1e; font-size: 11px; padding: 9px 16px; text-align: center; }
 .decode-editor.is-readonly button, .decode-editor.is-readonly input, .decode-editor.is-readonly textarea, .decode-editor.is-readonly select { opacity: .58; pointer-events: none; }
@@ -2282,22 +3420,17 @@ export const DecodeAuthFrame = ({
 }
 
 .decode-brand-mark {
-  align-items: center;
-  background: var(--decode-blue);
+  display: block;
   border-radius: 8px;
-  color: #fff;
-  display: flex;
-  font-size: 16px;
-  font-weight: 750;
   height: 29px;
-  justify-content: center;
-  letter-spacing: -0.08em;
+  object-fit: cover;
   width: 29px;
 }
 
 .decode-brand-name { font-size: 14px; font-weight: 720; letter-spacing: -0.035em; }
 .decode-top-divider { background: var(--decode-line); height: 22px; width: 1px; }
 .decode-project-name { border: 0; border-radius: 6px; color: #333a47; font-size: 12px; font-weight: 600; outline: 0; padding: 6px; width: 150px; }
+.decode-public-title { color: #394353; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .decode-project-name:focus { box-shadow: 0 0 0 2px #dce5ff; }
 .decode-project-name-wrap { align-items: center; display: flex; gap: 5px; min-width: 0; }
 .decode-workspace-name { color: #929aa6; font-size: 10px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2369,6 +3502,9 @@ export const DecodeAuthFrame = ({
 }
 .decode-mode-tab.is-active { border-bottom-color: var(--decode-blue); color: var(--decode-blue); font-weight: 650; }
 .decode-mode-right { align-items: center; display: flex; gap: 8px; }
+.decode-toolbar-icon { align-items: center; background: transparent; border: 0; border-radius: 5px; color: #788392; cursor: pointer; display: inline-flex; height: 27px; justify-content: center; width: 27px; }
+.decode-toolbar-icon:hover:not(:disabled) { background: #f2f4f8; color: #3e4b5d; }
+.decode-toolbar-icon:disabled { cursor: not-allowed; opacity: .4; }
 .decode-shortcut { color: #89919d; font-size: 10px; }
 .decode-shortcut kbd { background: #f4f5f8; border: 1px solid #e5e8ee; border-radius: 4px; color: #687281; font: inherit; margin: 0 2px; padding: 2px 4px; }
 .decode-mobile-tool { display: none !important; }
@@ -2379,6 +3515,11 @@ export const DecodeAuthFrame = ({
   grid-template-columns: 248px minmax(0, 1fr) 286px;
   min-height: 0;
 }
+.decode-editor.is-left-collapsed { grid-template-columns: 0 minmax(0, 1fr) 286px; }
+.decode-editor.is-right-collapsed { grid-template-columns: 248px minmax(0, 1fr) 0; }
+.decode-editor.is-left-collapsed.is-right-collapsed { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.decode-editor.is-left-collapsed .decode-left-panel,
+.decode-editor.is-right-collapsed .decode-right-panel { display: none; }
 .decode-sidebar {
   background: var(--decode-panel);
   display: flex;
@@ -2394,7 +3535,16 @@ export const DecodeAuthFrame = ({
 .decode-subtle-icon { align-items: center; background: transparent; border: 0; border-radius: 6px; color: #88919e; cursor: pointer; display: flex; height: 29px; justify-content: center; width: 29px; }
 .decode-subtle-icon:hover { background: #f2f4f8; color: #343c49; }
 .decode-subtle-icon:disabled { cursor: not-allowed; opacity: .4; }
-.decode-side-tabs { border-bottom: 1px solid #eef0f4; display: flex; gap: 13px; overflow-x: auto; padding: 0 10px; scrollbar-width: none; }
+.decode-side-tabs { border-bottom: 1px solid #eef0f4; display: flex; gap: 13px; overflow-x: auto; padding: 0 18px 0 10px; position: relative; scrollbar-width: none; }
+.decode-side-tabs::after, .decode-inspector-tabs::after {
+  background: linear-gradient(90deg, transparent, var(--decode-panel));
+  content: "";
+  inset: 0 0 0 auto;
+  pointer-events: none;
+  position: absolute;
+  width: 20px;
+  z-index: 2;
+}
 .decode-side-tabs::-webkit-scrollbar { display: none; }
 .decode-side-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; color: #858d99; cursor: pointer; flex: 0 0 auto; font-size: 10px; padding: 10px 0 9px; white-space: nowrap; }
 .decode-side-tab.is-active { border-bottom-color: var(--decode-blue); color: var(--decode-blue); font-weight: 650; }
@@ -2439,11 +3589,26 @@ export const DecodeAuthFrame = ({
 .decode-layer-row.is-selected { background: #edf2ff; border-color: #e2eaff; color: #244eb8; }
 .decode-layer-row svg { color: #9099a7; flex: 0 0 auto; }
 .decode-layer-row.is-selected svg { color: var(--decode-blue); }
+.decode-layer-select { align-items: center; background: transparent; border: 0; color: inherit; cursor: pointer; display: flex; flex: 1; gap: 9px; min-width: 0; padding: 0; text-align: left; }
+.decode-layer-select:disabled { cursor: default; }
+.decode-layer-actions { align-items: center; display: flex; gap: 1px; opacity: 0; }
+.decode-layer-row:hover .decode-layer-actions, .decode-layer-row.is-selected .decode-layer-actions, .decode-layer-row:focus-within .decode-layer-actions { opacity: 1; }
+.decode-layer-rename { background: #fff; border: 1px solid #9db4f2; border-radius: 4px; color: #46505e; flex: 1; font-size: 10px; min-width: 0; padding: 5px; }
 .decode-layer-name { flex: 1; font-size: 11px; text-align: left; }
 .decode-layer-index { color: #a3aab4; font-size: 9px; font-variant-numeric: tabular-nums; }
 .decode-layer-hidden { opacity: .45; }
 .decode-empty-search { color: #9199a5; font-size: 11px; line-height: 1.6; padding: 15px 9px; }
 .decode-insert-list { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; padding: 14px 12px; }
+.decode-component-category h3 { color: #89929f; font-size: 9px; font-weight: 700; letter-spacing: .08em; margin: 15px 12px 0; text-transform: uppercase; }
+.decode-component-category:first-child h3 { margin-top: 5px; }
+.decode-component-library { flex: 1; min-height: 0; overflow-y: auto; }
+.decode-asset-library { display: grid; gap: 9px; }
+.decode-asset-card { align-items: center; background: #fff; border: 1px solid #edf0f4; border-radius: 7px; display: grid; gap: 9px; grid-template-columns: 48px minmax(0, 1fr) auto; padding: 7px; }
+.decode-asset-card img { background: #f3f5f8; border-radius: 4px; height: 42px; object-fit: cover; width: 48px; }
+.decode-asset-card div { display: grid; gap: 3px; min-width: 0; }
+.decode-asset-card strong, .decode-asset-card span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.decode-asset-card strong { color: #536071; font-size: 10px; }
+.decode-asset-card span { color: #929aa6; font-size: 9px; }
 .decode-insert-button { align-items: center; background: #fff; border: 1px solid #e9ecf1; border-radius: 7px; color: #545e6d; cursor: pointer; display: flex; flex-direction: column; font-size: 10px; gap: 9px; justify-content: center; min-height: 75px; transition: border .15s, background .15s, color .15s; }
 .decode-insert-button svg { color: #6a7daa; }
 .decode-insert-button:hover { background: #f5f8ff; border-color: #cbd9ff; color: var(--decode-blue); }
@@ -2492,20 +3657,37 @@ export const DecodeAuthFrame = ({
   transform-origin: top center;
 }
 .decode-page-frame > * { position: relative; }
+.decode-drag-layer { position: relative; }
 .decode-page-frame .decode-canvas-section { border-bottom: 1px solid #f0efeb; position: relative; }
 .decode-page-frame .decode-canvas-section.is-selected { outline: 2px solid #4d79ef; outline-offset: -2px; }
 .decode-select-target { background: transparent; border: 0; cursor: pointer; inset: 0; position: absolute; width: 100%; z-index: 2; }
 .decode-select-target:focus-visible { outline: 2px solid #2858d8; outline-offset: -3px; }
+.decode-select-target { z-index: 1; }
 .preview-nav { align-items: center; color: #33352f; display: flex; height: 67px; justify-content: space-between; padding: 0 6.5%; }
-.preview-nav > strong { color: #27354f; font-size: var(--heading-size, 20px); letter-spacing: -.07em; }
+.preview-nav > strong { color: #27354f; font-size: var(--heading-size, 20px); letter-spacing: var(--section-heading-letter-spacing, -.07em); }
 .preview-nav nav { color: #777a75; display: flex; font-size: 10px; gap: 22px; }
 .preview-nav-action { align-items: center; color: #3d4d70; display: flex; font-size: 10px; gap: 6px; }
 .decode-canvas-section--hero { min-height: 340px; }
-.preview-content { padding: 60px 8%; position: relative; text-align: var(--text-align, left); }
+.preview-content { line-height: var(--section-heading-line-height, 1.45); padding: var(--section-padding, 60px) 8%; position: relative; text-align: var(--text-align, left); }
+.decode-node-children { display: grid; gap: var(--section-gap, 16px); margin-top: 20px; position: relative; z-index: 2; }
+.decode-node-children--row { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+.decode-node-children--grid { grid-template-columns: repeat(var(--section-columns, 2), minmax(0, 1fr)); }
+.decode-nested-layer { min-width: 0; }
+.decode-node-empty { border: 1px dashed #c9d2e0; border-radius: 6px; color: #8a94a3; font-size: 10px; margin-top: 18px; padding: 18px; text-align: center; }
+.decode-variant-centered .preview-content--hero { padding-right: 8%; text-align: center; }
+.decode-canvas-section--nav.decode-variant-centered .preview-nav { justify-content: center; gap: 30px; }
+.decode-canvas-section--button.decode-variant-secondary .preview-action { background: transparent; border: 1px solid var(--section-accent); color: var(--section-accent); }
+.decode-canvas-section--button.decode-variant-success .preview-action { background: #16835d; }
+.decode-canvas-section--button.decode-variant-warning .preview-action { background: #d97706; }
+.decode-canvas-section--button.decode-variant-danger .preview-action { background: #c2414b; }
+.decode-canvas-section--button.decode-variant-ghost .preview-action { background: transparent; color: var(--section-accent); }
+.decode-canvas-section--card.decode-variant-outlined { border: 1px solid #dfe4ec; }
+.decode-canvas-section--card.decode-variant-elevated { box-shadow: 0 16px 42px #1f2b421a; }
 .preview-content--hero { min-height: 340px; padding-right: 42%; }
 .preview-eyebrow { color: var(--section-accent, #2858d8); font-size: 9px; font-weight: 700; letter-spacing: .13em; margin: 0 0 14px; text-transform: uppercase; }
-.preview-content h2 { color: #2b2d28; font-family: Georgia, "Times New Roman", serif; font-size: var(--heading-size, 40px); font-weight: 400; letter-spacing: -.055em; line-height: 1.04; margin: 0; max-width: 510px; }
-.preview-copy { color: #75766f; font-size: 11px; line-height: 1.75; margin: 14px 0 0; max-width: 340px; }
+.preview-content h2 { color: #2b2d28; font-family: var(--section-heading-font, Georgia, "Times New Roman", serif); font-size: var(--heading-size, 40px); font-weight: var(--section-heading-weight, 400); letter-spacing: var(--section-heading-letter-spacing, -.055em); line-height: var(--section-heading-line-height, 1.04); margin: 0; max-width: 510px; }
+.preview-copy { color: #75766f; font-size: 11px; line-height: var(--section-heading-line-height, 1.75); margin: 14px 0 0; max-width: 340px; }
+.preview-content--list ul { display: grid; gap: var(--section-gap, 16px); grid-template-columns: repeat(var(--section-columns, 1), minmax(0, 1fr)); }
 .preview-action { align-items: center; background: var(--section-accent, #2858d8); border-radius: 4px; color: #fff; display: inline-flex; font-size: 10px; gap: 14px; margin-top: 22px; padding: 11px 14px; }
 .hero-art { align-items: center; background: #dfe6f3; bottom: 23px; display: flex; justify-content: center; overflow: hidden; position: absolute; right: 7%; top: 23px; width: 32%; }
 .hero-image { height: 100%; inset: 0; object-fit: cover; position: absolute; width: 100%; }
@@ -2517,8 +3699,8 @@ export const DecodeAuthFrame = ({
 .hero-vase span { background: #ffffff24; border-radius: 50%; height: 57%; left: 18%; position: absolute; top: 22%; width: 8%; }
 .hero-art-caption { bottom: 12px; color: #5d6b82; display: flex; font-size: 7px; justify-content: space-between; left: 12px; letter-spacing: .1em; position: absolute; right: 12px; }
 .hero-art-caption span { color: #78869d; }
-.decode-canvas-section--gallery .preview-content { padding-bottom: 35px; }
-.preview-products { display: grid; gap: 11px; grid-template-columns: repeat(3, 1fr); margin-top: 26px; }
+.decode-canvas-section--gallery .preview-content { padding-bottom: var(--section-padding, 35px); }
+.preview-products { display: grid; gap: var(--section-gap, 11px); grid-template-columns: repeat(var(--section-columns, 3), minmax(0, 1fr)); margin-top: 26px; }
 .preview-product { color: #5c605b; display: flex; flex-direction: column; font-size: 9px; gap: 8px; }
 .product-shape { align-items: center; background: #e9e5db; display: flex; height: 92px; justify-content: center; overflow: hidden; position: relative; }
 .product-shape::before { background: linear-gradient(115deg, #b9a995, #d6c9b8 60%, #ad9c87); content: ""; height: 46px; position: absolute; width: 42px; }
@@ -2528,12 +3710,27 @@ export const DecodeAuthFrame = ({
 .product-shape--2::before { background: linear-gradient(105deg, #778ba9, #a5b2c3 58%, #687b99); border-radius: 30% 30% 16% 16% / 16% 16% 8% 8%; height: 55px; width: 38px; }
 .product-shape--3 { background: #edf0e9; }
 .product-shape--3::before { background: linear-gradient(115deg, #9aab96, #bdc5b4 60%, #879483); border-radius: 50% 50% 42% 42%; height: 33px; width: 58px; }
-.decode-canvas-section--cta .preview-content { padding-bottom: 55px; padding-top: 55px; text-align: center; }
+.decode-canvas-section--cta .preview-content { padding-bottom: var(--section-padding, 55px); padding-top: var(--section-padding, 55px); text-align: center; }
 .preview-content--cta { align-items: center; display: flex; flex-direction: column; }
 .preview-content--cta .preview-copy { max-width: 370px; }
-.decode-canvas-section--story .preview-content { padding-bottom: 62px; padding-top: 62px; }
+.decode-canvas-section--story .preview-content { padding-bottom: var(--section-padding, 62px); padding-top: var(--section-padding, 62px); }
+.decode-canvas-section--divider { padding: var(--section-padding, 20px) 8%; }
+.decode-divider-line { border: 0; border-top: 1px solid #dfe4ec; margin: 0 auto; width: 100%; }
+.decode-animate-fade { animation: decode-editor-fade .45s ease both; }
+.decode-animate-rise { animation: decode-editor-rise .45s ease both; }
+.decode-animate-scale { animation: decode-editor-scale .45s ease both; }
+@keyframes decode-editor-fade { from { opacity: 0; } to { opacity: var(--section-opacity, 1); } }
+@keyframes decode-editor-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: var(--section-opacity, 1); transform: translateY(0); } }
+@keyframes decode-editor-scale { from { opacity: 0; transform: scale(.97); } to { opacity: var(--section-opacity, 1); transform: scale(1); } }
 
 .decode-inspector-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 24px; }
+.decode-inspector-tabs { border-bottom: 1px solid #edf0f3; display: flex; flex: 0 0 auto; gap: 12px; overflow-x: auto; padding: 0 24px 0 12px; position: relative; scrollbar-width: none; }
+.decode-inspector-tabs::-webkit-scrollbar { display: none; }
+.decode-inspector-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; color: #858d99; cursor: pointer; flex: 0 0 auto; font-size: 9px; padding: 10px 0 8px; white-space: nowrap; }
+.decode-inspector-tab.is-active { border-bottom-color: var(--decode-blue); color: var(--decode-blue); font-weight: 650; }
+.decode-lock-note { align-items: center; background: #fff8e9; color: #8d6a25; display: flex; font-size: 9px; gap: 7px; line-height: 1.5; padding: 9px 13px; }
+.decode-responsive-toggle { align-items: center; color: #667180; display: flex; font-size: 10px; gap: 8px; margin-top: 13px; }
+.decode-responsive-toggle input { accent-color: var(--decode-blue); }
 .decode-inspector-section { border-bottom: 1px solid #edf0f3; padding: 16px 16px 17px; }
 .decode-inspector-section:last-child { border-bottom: 0; }
 .decode-inspector-label { align-items: center; color: #4b5563; display: flex; font-size: 10px; font-weight: 700; justify-content: space-between; letter-spacing: .015em; margin-bottom: 11px; }
@@ -2556,6 +3753,7 @@ export const DecodeAuthFrame = ({
 .decode-asset-select:focus-visible { border-color: #5272ce; outline: 3px solid #2858d822; }
 .decode-color-control { align-items: center; border: 1px solid #e4e8ee; border-radius: 6px; display: flex; height: 35px; padding: 4px 8px; }
 .decode-color-control input[type="color"] { background: transparent; border: 0; cursor: pointer; height: 23px; padding: 0; width: 27px; }
+.decode-custom-accent { border: 1px solid #e1e6ef; border-radius: 5px; height: 25px; padding: 2px; width: 25px; }
 .decode-color-control code { color: #75808e; font-size: 10px; margin-left: 8px; }
 .decode-range-row { align-items: center; display: flex; gap: 9px; }
 .decode-range-row input { accent-color: var(--decode-blue); flex: 1; height: 3px; }
@@ -2563,7 +3761,7 @@ export const DecodeAuthFrame = ({
 .decode-align-control { background: #f3f5f8; border-radius: 6px; display: flex; gap: 3px; padding: 3px; }
 .decode-align-control button { align-items: center; background: transparent; border: 0; border-radius: 4px; color: #858e9a; cursor: pointer; display: flex; flex: 1; height: 28px; justify-content: center; }
 .decode-align-control button.is-active { background: #fff; box-shadow: 0 1px 3px #1f2b421a; color: var(--decode-blue); }
-.decode-inspector-actions { display: flex; gap: 7px; padding: 13px 16px; }
+.decode-inspector-actions { display: flex; flex-wrap: wrap; gap: 7px; padding: 13px 16px; }
 .decode-outline-button { align-items: center; background: #fff; border: 1px solid #e5e8ee; border-radius: 6px; color: #687382; cursor: pointer; display: inline-flex; font-size: 10px; gap: 6px; justify-content: center; min-height: 31px; padding: 0 9px; }
 .decode-outline-button:hover { background: #f7f8fa; border-color: #d5dae2; color: #364253; }
 .decode-outline-button:disabled { cursor: not-allowed; opacity: .4; }
@@ -2580,6 +3778,11 @@ export const DecodeAuthFrame = ({
 .decode-code-tab.is-active { border-bottom-color: var(--decode-blue); color: var(--decode-blue); }
 .decode-code-filename { align-items: center; color: #8a929e; display: flex; font-size: 10px; gap: 6px; }
 .decode-code-block { background: #fff; color: #45505f; font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 11px; line-height: 1.8; margin: 0; max-height: calc(100vh - 230px); min-height: 480px; overflow: auto; padding: 22px 24px; tab-size: 2; white-space: pre; }
+.decode-token-keyword { color: #7440bd; }
+.decode-token-string { color: #32724e; }
+.decode-token-comment { color: #78889a; font-style: italic; }
+.decode-token-tag { color: #176bc0; }
+.decode-token-number, .decode-token-color { color: #b76516; }
 .decode-code-empty { color: #87919e; font-size: 11px; padding: 32px; text-align: center; }
 .decode-live-tag { align-items: center; color: #89929f; display: inline-flex; font-size: 9px; gap: 5px; }
 .decode-live-dot { background: #68a77d; border-radius: 50%; height: 6px; width: 6px; }
@@ -2589,6 +3792,9 @@ export const DecodeAuthFrame = ({
 
 @media (max-width: 1120px) {
   .decode-editor { grid-template-columns: 220px minmax(0, 1fr); }
+  .decode-editor.is-left-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
+  .decode-editor.is-right-collapsed { grid-template-columns: 220px minmax(0, 1fr); }
+  .decode-editor.is-left-collapsed.is-right-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
   .decode-topbar { gap: 8px; padding: 0 12px; }
   .decode-brand { flex-basis: 105px; }
   .decode-project-name { width: 130px; }
@@ -2598,7 +3804,6 @@ export const DecodeAuthFrame = ({
   .decode-mobile-tool { display: inline-flex !important; }
 }
 @media (max-width: 700px) {
-  .dc-workspace-columns { grid-template-columns: 1fr; }
   .decode-app { min-height: 560px; }
   .decode-topbar { flex-basis: 52px; gap: 8px; padding: 0 12px; }
   .decode-brand { flex-basis: auto; }
@@ -2627,7 +3832,7 @@ export const DecodeAuthFrame = ({
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .decode-app *, .decode-app *::before, .decode-app *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+  .decode-app *, .decode-app *::before, .decode-app *::after { animation-duration: .01ms !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
 /* @arkzen:web:style:end */
 
@@ -2647,12 +3852,19 @@ const DecodePage = () => {
   const [comments, setComments] = useState<ProjectComment[]>([])
   const [outputFormat, setOutputFormat] = useState<'html' | 'react'>('react')
   const [selectedId, setSelectedId] = useState('hero')
-  const [leftTab, setLeftTab] = useState<'layers' | 'insert' | 'history' | 'comments'>('layers')
+  const [leftTab, setLeftTab] = useState<'layers' | 'components' | 'assets' | 'history' | 'comments'>('layers')
+  const [inspectorTab, setInspectorTab] = useState<'content' | 'layout' | 'style' | 'responsive' | 'effects' | 'interactions'>('content')
   const [codeTab, setCodeTab] = useState<CodeTab>('jsx')
   const [mode, setMode] = useState<'design' | 'code'>(() => getEditorPreferences().mode)
   const [viewport, setViewport] = useState<Viewport>(() => getEditorPreferences().viewport)
+  const [themeMode, setThemeMode] = useState<'light' | 'dark'>(() => getEditorPreferences().themeMode)
+  const [accentColor, setAccentColor] = useState(() => getEditorPreferences().accentColor)
   const [search, setSearch] = useState('')
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [historyRevision, setHistoryRevision] = useState(0)
   const [mobilePanel, setMobilePanel] = useState<'layers' | 'inspector' | null>(null)
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false)
+  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false)
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null)
   const [loadComplete, setLoadComplete] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -2664,6 +3876,20 @@ const DecodePage = () => {
   const [newPageName, setNewPageName] = useState('')
   const [newComment, setNewComment] = useState('')
   const saveQueue = useRef<Promise<void>>(Promise.resolve())
+  const documentRevisionRef = useRef(0)
+  const historyRef = useRef<{ entries: string[]; index: number; last: string; skipSnapshot?: string }>({
+    entries: [],
+    index: -1,
+    last: '',
+  })
+
+  useEffect(() => {
+    try {
+      saveEditorPreferences({ viewport, mode, themeMode, accentColor })
+    } catch (error) {
+      setToast({ message: error instanceof Error ? error.message : 'Editor preferences could not be saved.', error: true })
+    }
+  }, [viewport, mode, themeMode, accentColor])
 
   const activePage = pages.find(page => page.id === activePageId) ?? pages[0]
   const sections = activePage?.sections ?? []
@@ -2700,6 +3926,7 @@ const DecodePage = () => {
         setRevisions(document.revisions)
         setComments(document.comments)
         setOutputFormat(document.outputFormat)
+        documentRevisionRef.current = document.revision
         setActivePageId(selectedPage.id)
         setSelectedId(selectedPage.sections.find(section => section.kind === 'hero')?.id ?? selectedPage.sections[0].id)
         setIsPublic(project.is_public)
@@ -2716,6 +3943,25 @@ const DecodePage = () => {
   }, [])
 
   useEffect(() => {
+    if (!loadComplete || pages.length === 0) return
+    const snapshot = JSON.stringify(pages)
+    const history = historyRef.current
+    if (snapshot === history.last) return
+    if (snapshot === history.skipSnapshot) {
+      history.last = snapshot
+      history.skipSnapshot = undefined
+      return
+    }
+    const entries = history.entries.slice(0, history.index + 1)
+    entries.push(snapshot)
+    if (entries.length > 50) entries.shift()
+    history.entries = entries
+    history.index = entries.length - 1
+    history.last = snapshot
+    setHistoryRevision(value => value + 1)
+  }, [loadComplete, pages])
+
+  useEffect(() => {
     if (!loadComplete || !projectId || loadError || !canEdit || pages.length === 0) return
     let cancelled = false
     const timer = window.setTimeout(() => {
@@ -2723,7 +3969,6 @@ const DecodePage = () => {
         if (cancelled) return
         setSaving(true)
         setSaveError(null)
-        const document: ProjectDocument = { version: 1, pages, assets, revisions, comments, outputFormat }
         try {
           const payload = await decodeApi(`/projects/${projectId}`, {
             method: 'PUT',
@@ -2732,11 +3977,21 @@ const DecodePage = () => {
               description,
               workspace: workspace || null,
               workspace_id: workspaceId,
-              data: JSON.stringify(document),
+              expected_revision: documentRevisionRef.current,
+              data: JSON.stringify({
+                version: 1,
+                revision: documentRevisionRef.current,
+                pages,
+                assets,
+                revisions,
+                comments,
+                outputFormat,
+              }),
             }),
           })
           const saved = getProjectFromPayload(payload)
           if (!cancelled) {
+            documentRevisionRef.current = parseProjectDocument(saved.data).revision
             setLastSaved(saved.updated_at)
             setIsPublic(saved.is_public)
           }
@@ -2759,58 +4014,211 @@ const DecodePage = () => {
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  useEffect(() => {
-    const handleShortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-        event.preventDefault()
-        setMode(current => current === 'design' ? 'code' : 'design')
-      }
-    }
-    window.addEventListener('keydown', handleShortcut)
-    return () => window.removeEventListener('keydown', handleShortcut)
-  }, [])
-
-  const selectedSection = sections.find(section => section.id === selectedId) ?? sections[0]
+  const sectionNodes = useMemo(() => flattenSectionTree(sections), [sections])
+  const selectedSection = findSectionInTree(sections, selectedId) ?? sectionNodes[0]?.section
   const visibleLayers = useMemo(() => {
     const term = search.trim().toLowerCase()
-    return sections.filter(section => section.label.toLowerCase().includes(term) || section.title.toLowerCase().includes(term))
-  }, [search, sections])
+    return sectionNodes.filter(({ section }) =>
+      section.label.toLowerCase().includes(term) ||
+      section.title.toLowerCase().includes(term) ||
+      section.kind.includes(term))
+  }, [search, sectionNodes])
 
   const frameWidth = viewport === 'desktop' ? 920 : viewport === 'tablet' ? 680 : 390
   const generatedCode = codeTab === 'html' ? makeHtml(sections) : codeTab === 'jsx' ? makeJsx(sections) : makeCss()
   const selectedIndex = sections.findIndex(section => section.id === selectedId)
+  const selectedNodeIndex = sectionNodes.findIndex(item => item.section.id === selectedId)
+  const canUndo = historyRevision >= 0 && historyRef.current.index > 0
+  const canRedo = historyRevision >= 0 && historyRef.current.index < historyRef.current.entries.length - 1
 
   const updateSelected = (changes: Partial<CanvasSection>) => {
-    setSections(current => current.map(section => section.id === selectedId ? { ...section, ...changes } : section))
+    if (!canEdit || selectedSection?.locked) return
+    setSections(current => updateSectionInTree(current, selectedId, section => ({ ...section, ...changes })))
   }
 
-  const addSection = (kind: SectionKind) => {
-    const section = makeSection(kind)
-    const insertAt = selectedIndex < 0 ? sections.length : selectedIndex + 1
-    setSections(current => [...current.slice(0, insertAt), section, ...current.slice(insertAt)])
-    setSelectedId(section.id)
-    setLeftTab('layers')
-    setToast({ message: `${section.label} added to the page.`, error: false })
-  }
-
-  const moveSelected = (offset: number) => {
-    const targetIndex = selectedIndex + offset
-    if (targetIndex < 0 || targetIndex >= sections.length) return
-    setSections(current => {
-      const next = [...current]
-      const [moved] = next.splice(selectedIndex, 1)
-      next.splice(targetIndex, 0, moved)
-      return next
+  const updateResponsiveSettings = (changes: ResponsiveSectionSettings) => {
+    if (!selectedSection) return
+    if (viewport === 'desktop') {
+      updateSelected(changes)
+      return
+    }
+    updateSelected({
+      responsive: {
+        ...selectedSection.responsive,
+        [viewport]: {
+          ...selectedSection.responsive?.[viewport],
+          ...changes,
+        },
+      },
     })
   }
 
+  const addSection = (kind: SectionKind, requestedIndex?: number, overrides: Partial<CanvasSection> = {}, parentId?: string) => {
+    if (!canEdit) return
+    const section = { ...makeSection(kind), ...overrides }
+    const targetParentId = parentId ?? (
+      requestedIndex === undefined && selectedSection && canContainChildren(selectedSection.kind)
+        ? selectedSection.id
+        : null
+    )
+    if (targetParentId) {
+      const parent = findSectionInTree(sections, targetParentId)
+      const parentNode = sectionNodes.find(item => item.section.id === targetParentId)
+      if (!parent || !canContainChildren(parent.kind) || (parent.children?.length ?? 0) >= 100 || (parentNode?.depth ?? 0) >= 12) {
+        setToast({ message: 'This component cannot contain more nested elements.', error: true })
+        return
+      }
+      setSections(current => updateSectionInTree(current, targetParentId, item => ({
+        ...item,
+        children: [...(item.children ?? []), section],
+      })))
+    } else if (requestedIndex !== undefined) {
+      const insertAt = Math.max(0, Math.min(sections.length, requestedIndex))
+      setSections(current => [...current.slice(0, insertAt), section, ...current.slice(insertAt)])
+    } else if (selectedSection) {
+      const next = insertAfterSection(sections, selectedSection.id, section)
+      setSections(next === sections ? [...sections, section] : next)
+    } else {
+      setSections(current => [...current, section])
+    }
+    setSelectedId(section.id)
+    setLeftTab('layers')
+    setToast({ message: `${section.label} added${targetParentId ? ' inside the selected component' : ' to the page'}.`, error: false })
+  }
+
+  const moveSelected = (offset: number) => {
+    const currentNode = sectionNodes[selectedNodeIndex]
+    const targetNode = sectionNodes[selectedNodeIndex + offset]
+    if (!canEdit || selectedSection?.locked || !currentNode || !targetNode || currentNode.parentId !== targetNode.parentId) return
+    setSections(current => reorderSiblingsInTree(current, currentNode.section.id, targetNode.section.id))
+  }
+
+  const handleSectionDragOver = (event: React.DragEvent<HTMLElement>) => {
+    if (canEdit) event.preventDefault()
+  }
+
+  const handleSectionDrop = (event: React.DragEvent<HTMLElement>, targetId: string) => {
+    if (!canEdit) return
+    event.preventDefault()
+    const componentKind = event.dataTransfer.getData('application/x-decode-kind')
+    if (isSectionKind(componentKind)) {
+      const target = findSectionInTree(sections, targetId)
+      if (target && canContainChildren(target.kind)) {
+        addSection(componentKind, undefined, {}, targetId)
+      } else {
+        const section = makeSection(componentKind)
+        setSections(current => insertBeforeSection(current, targetId, section))
+        setSelectedId(section.id)
+        setLeftTab('layers')
+        setToast({ message: `${section.label} added to the page.`, error: false })
+      }
+      return
+    }
+    const sourceId = event.dataTransfer.getData('application/x-decode-section')
+    if (sourceId) reorderSection(sourceId, targetId)
+  }
+
+  const handleLayerDragStart = (event: React.DragEvent<HTMLElement>, section: CanvasSection) => {
+    if (!canEdit || section.locked) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.setData('application/x-decode-section', section.id)
+    event.dataTransfer.effectAllowed = 'move'
+  }
+
+  const handlePaletteDragStart = (event: React.DragEvent<HTMLElement>, kind: SectionKind) => {
+    if (!canEdit) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.setData('application/x-decode-kind', kind)
+    event.dataTransfer.effectAllowed = 'copy'
+  }
+
   const deleteSelected = () => {
-    if (!selectedSection || sections.length <= 1) return
-    const next = sections.filter(section => section.id !== selectedId)
+    const removingRoot = sections.some(section => section.id === selectedId)
+    if (!canEdit || !selectedSection || selectedSection.locked || sectionNodes.length <= 1 || (removingRoot && sections.length <= 1)) return
+    const next = removeSectionFromTree(sections, selectedId)
     setSections(next)
-    setSelectedId(next[Math.max(0, selectedIndex - 1)].id)
+    setSelectedId(flattenSectionTree(next)[Math.max(0, selectedNodeIndex - 1)]?.section.id ?? next[0].id)
     setToast({ message: 'Section removed.', error: false })
   }
+
+  const duplicateSelected = () => {
+    if (!canEdit || !selectedSection || selectedSection.locked) return
+    const copy = cloneSectionTree(selectedSection)
+    setSections(current => insertAfterSection(current, selectedSection.id, copy))
+    setSelectedId(copy.id)
+    setToast({ message: `${copy.label} duplicated.`, error: false })
+  }
+
+  const renameSection = (sectionId: string, label: string) => {
+    const nextLabel = label.trim()
+    if (!canEdit || !nextLabel) return
+    setSections(current => updateSectionInTree(current, sectionId, section => ({ ...section, label: nextLabel })))
+    setRenamingId(null)
+  }
+
+  const toggleLock = (section: CanvasSection) => {
+    if (!canEdit) return
+    setSections(current => updateSectionInTree(current, section.id, item => ({ ...item, locked: !item.locked })))
+  }
+
+  const reorderSection = (sourceId: string, targetId: string) => {
+    if (!canEdit || sourceId === targetId) return
+    const sourceNode = sectionNodes.find(item => item.section.id === sourceId)
+    const targetNode = sectionNodes.find(item => item.section.id === targetId)
+    if (!sourceNode || !targetNode || sourceNode.section.locked) return
+    if (canContainChildren(targetNode.section.kind) && !sectionContainsId(sourceNode.section, targetId)) {
+      setSections(current => updateSectionInTree(
+        removeSectionFromTree(current, sourceId),
+        targetId,
+        target => ({ ...target, children: [...(target.children ?? []), sourceNode.section] }),
+      ))
+    } else if (sourceNode.parentId === targetNode.parentId) {
+      setSections(current => reorderSiblingsInTree(current, sourceId, targetId))
+    } else {
+      setSections(current => insertAfterSection(removeSectionFromTree(current, sourceId), targetId, sourceNode.section))
+    }
+  }
+
+  const moveHistory = (offset: -1 | 1) => {
+    if (!canEdit) return
+    const history = historyRef.current
+    const targetIndex = history.index + offset
+    if (targetIndex < 0 || targetIndex >= history.entries.length) return
+    const snapshot = history.entries[targetIndex]
+    const restoredPages = JSON.parse(snapshot) as SitePage[]
+    const restoredActivePage = restoredPages.find(page => page.id === activePageId) ?? restoredPages[0]
+    history.index = targetIndex
+    history.skipSnapshot = snapshot
+    setPages(restoredPages)
+    setActivePageId(restoredActivePage.id)
+    setSelectedId(restoredActivePage.sections[0]?.id ?? '')
+    setHistoryRevision(value => value + 1)
+  }
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      const target = event.target
+      const isTyping = target instanceof HTMLElement &&
+        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+      if (isTyping || !(event.ctrlKey || event.metaKey)) return
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        setMode(current => current === 'design' ? 'code' : 'design')
+      } else if (event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        moveHistory(event.shiftKey ? 1 : -1)
+      } else if (event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        moveHistory(1)
+      }
+    }
+    window.addEventListener('keydown', handleShortcut)
+    return () => window.removeEventListener('keydown', handleShortcut)
+  }, [activePageId, canEdit, historyRevision])
 
   const addPage = () => {
     const name = newPageName.trim() || `Page ${pages.length + 1}`
@@ -2859,7 +4267,7 @@ const DecodePage = () => {
       id: `revision-${Date.now()}`,
       title: `Version ${revisions.length + 1}`,
       createdAt: new Date().toISOString(),
-      pages: pages.map(page => ({ ...page, sections: page.sections.map(section => ({ ...section })) })),
+      pages: pages.map(page => ({ ...page, sections: page.sections.map(section => cloneSectionTree(section, false, false)) })),
     }
     setRevisions(current => [revision, ...current].slice(0, 30))
     setToast({ message: 'A version was saved to project history.', error: false })
@@ -2871,9 +4279,9 @@ const DecodePage = () => {
       id: `revision-${Date.now()}`,
       title: 'Before restore',
       createdAt: new Date().toISOString(),
-      pages: pages.map(page => ({ ...page, sections: page.sections.map(section => ({ ...section })) })),
+      pages: pages.map(page => ({ ...page, sections: page.sections.map(section => cloneSectionTree(section, false, false)) })),
     }
-    const restoredPages = revision.pages.map(page => ({ ...page, sections: page.sections.map(section => ({ ...section })) }))
+    const restoredPages = revision.pages.map(page => ({ ...page, sections: page.sections.map(section => cloneSectionTree(section, false, false)) }))
     const restoredActivePage = restoredPages.find(page => page.id === activePageId) ?? restoredPages[0]
     setRevisions(current => [backup, ...current].slice(0, 30))
     setPages(restoredPages)
@@ -2949,15 +4357,24 @@ const DecodePage = () => {
   }
 
   const toggleVisibility = (section: CanvasSection) => {
-    updateSelected({ visible: !section.visible })
+    if (!canEdit) return
+    setSections(current => updateSectionInTree(current, section.id, item => ({ ...item, visible: !item.visible })))
   }
 
   const iconForKind = (kind: SectionKind) => {
-    if (kind === 'nav') return <Columns3 size={14} />
-    if (kind === 'hero') return <Image size={14} />
-    if (kind === 'gallery') return <Columns3 size={14} />
-    if (kind === 'cta') return <MousePointer2 size={14} />
+    const option = SECTION_OPTIONS.find(item => item.kind === kind)
+    if (option) {
+      const Icon = option.icon
+      return <Icon size={14} />
+    }
     return <Type size={14} />
+  }
+  const selectedResponsive = selectedSection ? getSectionResponsiveSettings(selectedSection, viewport) : {}
+  const selectedReadOnly = !canEdit || Boolean(selectedSection?.locked)
+  const downloadCurrentCode = () => {
+    const extension = codeTab === 'jsx' ? 'tsx' : codeTab === 'css' ? 'css' : 'html'
+    const mimeType = codeTab === 'css' ? 'text/css;charset=utf-8' : codeTab === 'html' ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8'
+    downloadText(`decode-${activePage?.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'page'}.${extension}`, generatedCode, mimeType)
   }
 
   if (!loadComplete) {
@@ -2966,7 +4383,7 @@ const DecodePage = () => {
   if (loadError || !projectId) {
     return (
       <main className="decode-error">
-        <div className="decode-brand-mark">D</div>
+        <img className="decode-brand-mark" src="/tatemonos/decode/assets/images/decode-mark.svg" alt="" />
         <h1>Project could not be opened</h1>
         <p>{loadError ?? 'Open a project from your workspace before using the editor.'}</p>
         <Link className="decode-primary-button" href="/decode/projects"><ArrowLeft size={14} /> Back to projects</Link>
@@ -2975,10 +4392,10 @@ const DecodePage = () => {
   }
 
   return (
-    <main className="decode-app">
+    <main className="decode-app" data-theme={themeMode} style={{ '--decode-blue': accentColor } as React.CSSProperties}>
       <header className="decode-topbar">
         <Link className="decode-brand" href="/decode/projects">
-          <div className="decode-brand-mark">D</div>
+          <img className="decode-brand-mark" src="/tatemonos/decode/assets/images/decode-mark.svg" alt="" />
           <span className="decode-brand-name">DeCode</span>
         </Link>
         <div className="decode-top-divider" />
@@ -3003,6 +4420,29 @@ const DecodePage = () => {
         </div>
         <div className="decode-top-spacer" />
         <div className="decode-top-actions">
+          <button
+            className="decode-icon-button decode-theme-toggle"
+            type="button"
+            aria-label={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
+            title={`Switch to ${themeMode === 'dark' ? 'light' : 'dark'} theme`}
+            onClick={() => setThemeMode(current => current === 'dark' ? 'light' : 'dark')}
+          >
+            {themeMode === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
+          <label className="decode-theme-picker" title="Accent theme">
+            <Palette size={13} />
+            <select aria-label="Accent theme" value={accentColor} onChange={event => setAccentColor(event.target.value)}>
+              {EDITOR_THEMES.map(theme => <option key={theme.name} value={theme.color}>{theme.name}</option>)}
+              {!EDITOR_THEMES.some(theme => theme.color === accentColor) && <option value={accentColor}>Custom</option>}
+            </select>
+          </label>
+          <input
+            className="decode-custom-accent"
+            type="color"
+            aria-label="Choose custom accent color"
+            value={accentColor}
+            onChange={event => setAccentColor(event.target.value)}
+          />
           {canEdit && <button className="decode-text-button" type="button" onClick={saveRevision}><Star size={13} /> Save version</button>}
           {canEdit && <button className="decode-text-button" type="button" onClick={togglePublicLink}>
             <Globe2 size={13} /> {isPublic ? 'Shared' : 'Share'}
@@ -3010,18 +4450,36 @@ const DecodePage = () => {
           {canEdit && isPublic && <button className="decode-icon-button" type="button" aria-label="Copy public preview link" onClick={copyShareLink}><Copy size={14} /></button>}
           <button aria-label="Export HTML" className="decode-primary-button" title="Export HTML" type="button" onClick={downloadHtml}><Download size={14} /> Export HTML</button>
           <button
-            aria-label="Open layers panel"
-            className="decode-icon-button decode-mobile-tool"
+            aria-label={leftPanelCollapsed ? 'Show layers panel' : 'Hide layers panel'}
+            aria-pressed={!leftPanelCollapsed}
+            className="decode-icon-button"
+            title={leftPanelCollapsed ? 'Show layers panel' : 'Hide layers panel'}
             type="button"
-            onClick={() => setMobilePanel(mobilePanel === 'layers' ? null : 'layers')}
+            onClick={() => {
+              if (window.matchMedia('(max-width: 700px)').matches) {
+                setLeftPanelCollapsed(false)
+                setMobilePanel(current => current === 'layers' ? null : 'layers')
+              } else {
+                setLeftPanelCollapsed(current => !current)
+              }
+            }}
           >
             <Layers3 size={16} />
           </button>
           <button
-            aria-label="Open inspector panel"
-            className="decode-icon-button decode-mobile-tool"
+            aria-label={rightPanelCollapsed ? 'Show inspector panel' : 'Hide inspector panel'}
+            aria-pressed={!rightPanelCollapsed}
+            className="decode-icon-button"
+            title={rightPanelCollapsed ? 'Show inspector panel' : 'Hide inspector panel'}
             type="button"
-            onClick={() => setMobilePanel(mobilePanel === 'inspector' ? null : 'inspector')}
+            onClick={() => {
+              if (window.matchMedia('(max-width: 700px)').matches) {
+                setRightPanelCollapsed(false)
+                setMobilePanel(current => current === 'inspector' ? null : 'inspector')
+              } else {
+                setRightPanelCollapsed(current => !current)
+              }
+            }}
           >
             <Columns3 size={16} />
           </button>
@@ -3038,20 +4496,23 @@ const DecodePage = () => {
           </button>
         </div>
         <div className="decode-mode-right">
+          <button className="decode-toolbar-icon" type="button" aria-label="Undo" title="Undo (Ctrl/⌘ Z)" disabled={!canUndo || !canEdit} onClick={() => moveHistory(-1)}><Undo2 size={14} /></button>
+          <button className="decode-toolbar-icon" type="button" aria-label="Redo" title="Redo (Ctrl/⌘ Shift Z)" disabled={!canRedo || !canEdit} onClick={() => moveHistory(1)}><Redo2 size={14} /></button>
           <span className="decode-live-tag"><span className="decode-live-dot" /> Live preview</span>
         </div>
       </div>
 
       {!canEdit && <div className="decode-readonly-note" role="status">View-only access. You can inspect the design and export its HTML.</div>}
-      <div className={`decode-editor${canEdit ? '' : ' is-readonly'}`}>
+      <div className={`decode-editor${canEdit ? '' : ' is-readonly'}${leftPanelCollapsed ? ' is-left-collapsed' : ''}${rightPanelCollapsed ? ' is-right-collapsed' : ''}`}>
         <aside className={`decode-sidebar decode-left-panel${mobilePanel === 'layers' ? ' is-mobile-open' : ''}`} aria-label="Page structure">
           <div className="decode-panel-heading">
-            <div className="decode-panel-heading-content"><h2>Page structure</h2><p>{sections.length} sections</p></div>
-            <button className="decode-subtle-icon" type="button" aria-label="Add section" onClick={() => setLeftTab('insert')}><Plus size={16} /></button>
+            <div className="decode-panel-heading-content"><h2>Design workspace</h2><p>{sectionNodes.length} layers · {viewport}</p></div>
+            <button className="decode-subtle-icon" type="button" aria-label="Open component library" onClick={() => setLeftTab('components')}><Plus size={16} /></button>
           </div>
           <div className="decode-side-tabs" role="tablist" aria-label="Page panel">
             <button className={`decode-side-tab${leftTab === 'layers' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'layers'} type="button" onClick={() => setLeftTab('layers')}>Layers</button>
-            <button className={`decode-side-tab${leftTab === 'insert' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'insert'} type="button" onClick={() => setLeftTab('insert')}>Add section</button>
+            <button className={`decode-side-tab${leftTab === 'components' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'components'} type="button" onClick={() => setLeftTab('components')}>Components</button>
+            <button className={`decode-side-tab${leftTab === 'assets' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'assets'} type="button" onClick={() => setLeftTab('assets')}>Assets</button>
             <button className={`decode-side-tab${leftTab === 'history' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'history'} type="button" onClick={() => setLeftTab('history')}>History</button>
             <button className={`decode-side-tab${leftTab === 'comments' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'comments'} type="button" onClick={() => setLeftTab('comments')}>Comments</button>
           </div>
@@ -3065,35 +4526,113 @@ const DecodePage = () => {
               <div className="decode-layer-list">
                 {visibleLayers.length === 0 ? (
                   <p className="decode-empty-search">No layers match “{search}”.</p>
-                ) : visibleLayers.map(section => (
-                  <button
+                ) : visibleLayers.map(({ section, depth }) => (
+                  <div
                     className={`decode-layer-row${section.id === selectedId ? ' is-selected' : ''}${!section.visible ? ' decode-layer-hidden' : ''}`}
                     key={section.id}
-                    type="button"
-                    onClick={() => { setSelectedId(section.id); setMobilePanel(null) }}
+                    style={{ paddingLeft: 8 + depth * 14 }}
+                    draggable={canEdit && !section.locked}
+                    onDragStart={event => handleLayerDragStart(event, section)}
+                    onDragOver={handleSectionDragOver}
+                    onDrop={event => handleSectionDrop(event, section.id)}
                   >
-                    {iconForKind(section.kind)}
-                    <span className="decode-layer-name">{section.label}</span>
-                    <span className="decode-layer-index">{String(sections.indexOf(section) + 1).padStart(2, '0')}</span>
-                  </button>
+                    {renamingId === section.id ? (
+                      <input
+                        autoFocus
+                        aria-label={`Rename ${section.label}`}
+                        className="decode-layer-rename"
+                        defaultValue={section.label}
+                        maxLength={60}
+                        onBlur={event => event.currentTarget.value.trim() ? renameSection(section.id, event.currentTarget.value) : setRenamingId(null)}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter') event.currentTarget.blur()
+                          if (event.key === 'Escape') setRenamingId(null)
+                        }}
+                      />
+                    ) : (
+                      <button
+                        className="decode-layer-select"
+                        type="button"
+                        onClick={() => { setSelectedId(section.id); setMobilePanel(null) }}
+                        onDoubleClick={() => canEdit && !section.locked && setRenamingId(section.id)}
+                        title="Double-click to rename"
+                      >
+                        {iconForKind(section.kind)}
+                        <span className="decode-layer-name">{section.label}</span>
+                      </button>
+                    )}
+                    <span className="decode-layer-index">{String(sectionNodes.findIndex(item => item.section.id === section.id) + 1).padStart(2, '0')}</span>
+                    <div className="decode-layer-actions">
+                      <button className="decode-subtle-icon" type="button" aria-label={section.visible ? `Hide ${section.label}` : `Show ${section.label}`} title={section.visible ? 'Hide layer' : 'Show layer'} disabled={!canEdit} onClick={() => toggleVisibility(section)}>
+                        {section.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+                      </button>
+                      <button className="decode-subtle-icon" type="button" aria-label={section.locked ? `Unlock ${section.label}` : `Lock ${section.label}`} title={section.locked ? 'Unlock layer' : 'Lock layer'} disabled={!canEdit} onClick={() => toggleLock(section)}>
+                        {section.locked ? <LockKeyhole size={13} /> : <UnlockKeyhole size={13} />}
+                      </button>
+                    </div>
+                  </div>
                 ))}
               </div>
-              <div className="decode-sidebar-footnote">Choose a layer to edit its content and style. Use the inspector arrows to change its order.</div>
+              <div className="decode-sidebar-footnote">Drag to reorder · double-click a name to rename · use the eye and lock controls to manage a layer.</div>
             </>
-          ) : leftTab === 'insert' ? (
+          ) : leftTab === 'components' ? (
             <>
-              <div className="decode-insert-list">
-                {SECTION_OPTIONS.map(option => {
-                  const Icon = option.icon
+              <label className="decode-search">
+                <Search size={13} />
+                <input aria-label="Search components" placeholder="Search components..." value={search} onChange={event => setSearch(event.target.value)} />
+                {search && <button className="decode-subtle-icon" type="button" aria-label="Clear search" onClick={() => setSearch('')}><X size={13} /></button>}
+              </label>
+              <div className="decode-component-library">
+                {Array.from(new Set(SECTION_OPTIONS.map(option => option.category))).map(category => {
+                  const options = SECTION_OPTIONS.filter(option =>
+                    option.category === category &&
+                    `${option.label} ${option.kind}`.toLowerCase().includes(search.trim().toLowerCase())
+                  )
+                  if (options.length === 0) return null
                   return (
-                    <button className="decode-insert-button" key={option.kind} type="button" onClick={() => addSection(option.kind)}>
-                      <Icon size={18} strokeWidth={1.7} />{option.label}
-                    </button>
+                    <section className="decode-component-category" key={category}>
+                      <h3>{category}</h3>
+                      <div className="decode-insert-list">
+                        {options.map(option => {
+                          const Icon = option.icon
+                          return (
+                            <button
+                              className="decode-insert-button"
+                              key={option.kind}
+                              type="button"
+                              draggable={canEdit}
+                              onDragStart={event => handlePaletteDragStart(event, option.kind)}
+                              onClick={() => addSection(option.kind)}
+                              disabled={!canEdit}
+                            >
+                              <Icon size={18} strokeWidth={1.7} />{option.label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </section>
                   )
                 })}
               </div>
-              <div className="decode-sidebar-footnote">New sections are placed after the selected layer and can be edited right away.</div>
+              <div className="decode-sidebar-footnote">Drag an element onto the canvas or click to add it after the selected layer.</div>
             </>
+          ) : leftTab === 'assets' ? (
+            <div className="decode-side-scroll">
+              <p className="decode-panel-intro">Reuse project images in your design. Insert adds a fully editable image layer.</p>
+              {assets.length ? (
+                <div className="decode-asset-library">
+                  {assets.map(asset => (
+                    <article className="decode-asset-card" key={asset.id}>
+                      <img src={asset.dataUrl} alt={asset.name} />
+                      <div><strong>{asset.name}</strong><span>{asset.mimeType}</span></div>
+                      <button className="decode-outline-button" type="button" disabled={!canEdit} onClick={() => addSection('image', undefined, { title: asset.name, imageUrl: asset.dataUrl, imageAlt: asset.name })}>Insert</button>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="decode-panel-empty"><Image size={20} /><p>No project images yet.</p><Link className="decode-outline-button" href="/decode/assets">Open asset manager <ArrowRight size={12} /></Link></div>
+              )}
+            </div>
           ) : leftTab === 'history' ? (
             <div className="decode-side-scroll">
               <p className="decode-panel-intro">Saved versions preserve your page structure and section content.</p>
@@ -3127,20 +4666,21 @@ const DecodePage = () => {
           <div className="decode-canvas-toolbar">
             <div className="decode-page-controls">
               <label className="decode-page-select-label" htmlFor="decode-page-select">Page</label>
-              <select id="decode-page-select" className="decode-page-select" value={activePage?.id ?? ''} onChange={event => selectPage(event.target.value)}>
+                <select id="decode-page-select" className="decode-page-select" value={activePage?.id ?? ''} onChange={event => selectPage(event.target.value)}>
                 {pages.map(page => <option key={page.id} value={page.id}>{page.name}</option>)}
               </select>
               <input
                 aria-label="New page name"
                 className="decode-new-page-name"
+                disabled={!canEdit}
                 maxLength={40}
                 placeholder="New page name"
                 value={newPageName}
                 onChange={event => setNewPageName(event.target.value)}
                 onKeyDown={event => { if (event.key === 'Enter') addPage() }}
               />
-              <button className="decode-subtle-icon" type="button" aria-label="Add page" title="Add page" onClick={addPage}><Plus size={15} /></button>
-              <button className="decode-subtle-icon" type="button" aria-label={`Delete ${activePage?.name ?? 'page'}`} title="Delete page" disabled={pages.length <= 1} onClick={deletePage}><Trash2 size={14} /></button>
+              <button className="decode-subtle-icon" type="button" aria-label="Add page" title="Add page" disabled={!canEdit} onClick={addPage}><Plus size={15} /></button>
+              <button className="decode-subtle-icon" type="button" aria-label={`Delete ${activePage?.name ?? 'page'}`} title="Delete page" disabled={!canEdit || pages.length <= 1} onClick={deletePage}><Trash2 size={14} /></button>
             </div>
             <div className="decode-canvas-controls">
               <div className="decode-viewport-group" role="group" aria-label="Preview width">
@@ -3159,13 +4699,28 @@ const DecodePage = () => {
                   <span className="decode-frame-dimensions">{frameWidth} × auto</span>
                 </div>
                 <div className="decode-page-frame">
-                  {sections.filter(section => section.visible).map(section => (
-                    <CanvasSectionView
+                  {sections.filter(section => section.visible && !getSectionResponsiveSettings(section, viewport).hidden).map(section => (
+                    <div
+                      className="decode-drag-layer"
                       key={section.id}
-                      section={section}
-                      selected={section.id === selectedId}
-                      onSelect={() => setSelectedId(section.id)}
-                    />
+                      draggable={canEdit && !section.locked}
+                      onDragStart={event => handleLayerDragStart(event, section)}
+                      onDragOver={handleSectionDragOver}
+                      onDrop={event => handleSectionDrop(event, section.id)}
+                    >
+                      <CanvasSectionView
+                        section={section}
+                        selected={section.id === selectedId}
+                        onSelect={() => setSelectedId(section.id)}
+                        viewport={viewport}
+                        selectedId={selectedId}
+                        onSelectSection={setSelectedId}
+                        onSectionDragStart={handleLayerDragStart}
+                        onSectionDragOver={handleSectionDragOver}
+                        onSectionDrop={handleSectionDrop}
+                        canEdit={canEdit}
+                      />
+                    </div>
                   ))}
                 </div>
               </div>
@@ -3177,9 +4732,9 @@ const DecodePage = () => {
                     <button className={`decode-code-tab${codeTab === 'css' ? ' is-active' : ''}`} role="tab" aria-selected={codeTab === 'css'} type="button" onClick={() => setCodeTab('css')}><Columns3 size={13} /> CSS</button>
                     <button className={`decode-code-tab${codeTab === 'html' ? ' is-active' : ''}`} role="tab" aria-selected={codeTab === 'html'} type="button" onClick={() => setCodeTab('html')}><Globe2 size={13} /> HTML</button>
                   </div>
-                  <div className="decode-code-filename">{codeTab === 'jsx' ? 'page.tsx' : codeTab === 'css' ? 'page.css' : 'index.html'} <button className="decode-outline-button" type="button" onClick={copyCode}><Copy size={12} /> Copy</button></div>
+                  <div className="decode-code-filename">{codeTab === 'jsx' ? 'page.tsx' : codeTab === 'css' ? 'page.css' : 'index.html'} <button className="decode-outline-button" type="button" onClick={copyCode}><Copy size={12} /> Copy</button><button className="decode-outline-button" type="button" onClick={downloadCurrentCode}><Download size={12} /> Download</button></div>
                 </div>
-                <pre className="decode-code-block"><code>{generatedCode}</code></pre>
+                <pre className="decode-code-block"><code>{highlightGeneratedCode(generatedCode)}</code></pre>
               </div>
             )}
           </div>
@@ -3194,55 +4749,58 @@ const DecodePage = () => {
           </div>
           {selectedSection ? (
             <>
+              <div className="decode-inspector-tabs" role="tablist" aria-label="Inspector properties">
+                {([
+                  ['content', 'Content'],
+                  ['layout', 'Layout'],
+                  ['style', 'Style'],
+                  ['responsive', 'Responsive'],
+                  ['effects', 'Effects'],
+                  ['interactions', 'Links'],
+                ] as const).map(([tab, label]) => (
+                  <button
+                    className={`decode-inspector-tab${inspectorTab === tab ? ' is-active' : ''}`}
+                    key={tab}
+                    role="tab"
+                    aria-selected={inspectorTab === tab}
+                    type="button"
+                    onClick={() => setInspectorTab(tab)}
+                  >{label}</button>
+                ))}
+              </div>
+              {selectedSection.locked && <div className="decode-lock-note"><LockKeyhole size={13} /> This layer is locked. Unlock it in Layers to edit.</div>}
               <div className="decode-inspector-scroll">
-                <div className="decode-inspector-section">
-                  <div className="decode-inspector-label">Content <span><Layers3 size={12} /> {selectedSection.kind}</span></div>
-                  <label className="decode-field-label" htmlFor="decode-title">Title</label>
-                  <textarea id="decode-title" className="decode-textarea" maxLength={140} value={selectedSection.title} onChange={event => updateSelected({ title: event.target.value })} />
-                  {selectedSection.kind !== 'nav' && (
-                    <>
-                      <label className="decode-field-label" htmlFor="decode-body">Supporting text</label>
-                      <textarea id="decode-body" className="decode-textarea" maxLength={240} value={selectedSection.body} onChange={event => updateSelected({ body: event.target.value })} />
-                    </>
-                  )}
-                </div>
-                <div className="decode-inspector-section">
-                  <div className="decode-inspector-label">Typography <span>{selectedSection.fontSize}px</span></div>
-                  <label className="decode-field-label" htmlFor="decode-size">Heading size</label>
-                  <div className="decode-range-row">
-                    <input id="decode-size" type="range" min="24" max="68" step="1" value={selectedSection.fontSize} onChange={event => updateSelected({ fontSize: Number(event.target.value) })} />
-                    <span className="decode-range-value">{selectedSection.fontSize}px</span>
-                  </div>
-                  {selectedSection.kind !== 'nav' && (
-                    <>
-                      <label className="decode-field-label">Alignment</label>
-                      <div className="decode-align-control" role="group" aria-label="Text alignment">
-                        <button className={selectedSection.align === 'left' ? 'is-active' : ''} type="button" aria-label="Align left" aria-pressed={selectedSection.align === 'left'} onClick={() => updateSelected({ align: 'left' })}><AlignLeft size={14} /></button>
-                        <button className={selectedSection.align === 'center' ? 'is-active' : ''} type="button" aria-label="Align center" aria-pressed={selectedSection.align === 'center'} onClick={() => updateSelected({ align: 'center' })}><AlignCenter size={14} /></button>
-                      </div>
-                    </>
-                  )}
-                </div>
-                <div className="decode-inspector-section">
-                  <div className="decode-inspector-label">Color <span>Section</span></div>
-                  <label className="decode-field-label" htmlFor="decode-background">Background</label>
-                  <div className="decode-color-control">
-                    <input id="decode-background" type="color" value={selectedSection.background} onChange={event => updateSelected({ background: event.target.value })} />
-                    <code>{selectedSection.background.toUpperCase()}</code>
-                  </div>
-                  <label className="decode-field-label" htmlFor="decode-accent">Accent</label>
-                  <div className="decode-color-control">
-                    <input id="decode-accent" type="color" value={selectedSection.accent} onChange={event => updateSelected({ accent: event.target.value })} />
-                    <code>{selectedSection.accent.toUpperCase()}</code>
-                  </div>
-                </div>
-                {selectedSection.kind === 'hero' && (
+                {inspectorTab === 'content' && (
+                  <>
+                    <div className="decode-inspector-section">
+                      <div className="decode-inspector-label">Content <span><Layers3 size={12} /> {selectedSection.kind}</span></div>
+                      <label className="decode-field-label" htmlFor="decode-layer-name">Layer name</label>
+                      <input id="decode-layer-name" className="decode-input" maxLength={60} disabled={selectedReadOnly} value={selectedSection.label} onChange={event => updateSelected({ label: event.target.value })} />
+                      {SECTION_VARIANTS[selectedSection.kind] && (
+                        <>
+                          <label className="decode-field-label" htmlFor="decode-variant">Component variant</label>
+                          <select id="decode-variant" className="decode-select" disabled={selectedReadOnly} value={selectedSection.variant ?? SECTION_VARIANTS[selectedSection.kind]?.[0].value ?? ''} onChange={event => updateSelected({ variant: event.target.value })}>
+                            {SECTION_VARIANTS[selectedSection.kind]?.map(variant => <option key={variant.value} value={variant.value}>{variant.label}</option>)}
+                          </select>
+                        </>
+                      )}
+                      <label className="decode-field-label" htmlFor="decode-title">Title / text</label>
+                      <textarea id="decode-title" className="decode-textarea" maxLength={140} disabled={selectedReadOnly} value={selectedSection.title} onChange={event => updateSelected({ title: event.target.value })} />
+                      {selectedSection.kind !== 'nav' && selectedSection.kind !== 'divider' && (
+                        <>
+                          <label className="decode-field-label" htmlFor="decode-body">Supporting text</label>
+                          <textarea id="decode-body" className="decode-textarea" maxLength={1000} rows={selectedSection.kind === 'list' ? 5 : 3} disabled={selectedReadOnly} value={selectedSection.body} onChange={event => updateSelected({ body: event.target.value })} />
+                        </>
+                      )}
+                    </div>
+                    {(selectedSection.kind === 'hero' || selectedSection.kind === 'image') && (
                   <div className="decode-inspector-section">
-                    <div className="decode-inspector-label">Artwork <span>{assets.length} images</span></div>
-                    <label className="decode-field-label" htmlFor="decode-image-asset">Hero image</label>
+                    <div className="decode-inspector-label">Media <span>{assets.length} project images</span></div>
+                    <label className="decode-field-label" htmlFor="decode-image-asset">Choose image</label>
                     <select
                       id="decode-image-asset"
                       className="decode-asset-select"
+                      disabled={selectedReadOnly}
                       value={selectedSection.imageUrl ?? ''}
                       onChange={event => {
                         const asset = assets.find(item => item.dataUrl === event.target.value)
@@ -3265,16 +4823,170 @@ const DecodePage = () => {
                     {!assets.length && <Link className="decode-outline-button" href="/decode/assets">Add project images <ArrowRight size={12} /></Link>}
                   </div>
                 )}
-                <div className="decode-inspector-section">
-                  <div className="decode-inspector-label">Layer order</div>
-                  <div className="decode-inspector-actions" style={{ padding: 0 }}>
-                    <button className="decode-outline-button" type="button" disabled={selectedIndex <= 0} onClick={() => moveSelected(-1)}><ArrowUp size={12} /> Move up</button>
-                    <button className="decode-outline-button" type="button" disabled={selectedIndex >= sections.length - 1} onClick={() => moveSelected(1)}><ArrowDown size={12} /> Move down</button>
+                  </>
+                )}
+                {inspectorTab === 'layout' && (
+                  <div className="decode-inspector-section">
+                    <div className="decode-inspector-label">Layout <span>{viewport}</span></div>
+                    <label className="decode-field-label" htmlFor="decode-padding">Section padding</label>
+                    <div className="decode-range-row">
+                      <input id="decode-padding" type="range" min="0" max="160" step="4" disabled={selectedReadOnly} value={selectedResponsive.padding ?? selectedSection.padding ?? 56} onChange={event => updateResponsiveSettings({ padding: Number(event.target.value) })} />
+                      <span className="decode-range-value">{selectedResponsive.padding ?? selectedSection.padding ?? 56}px</span>
+                    </div>
+                    <label className="decode-field-label" htmlFor="decode-max-width">Content max width</label>
+                    <div className="decode-range-row">
+                      <input id="decode-max-width" type="range" min="320" max="1600" step="40" disabled={selectedReadOnly} value={selectedSection.maxWidth ?? 1120} onChange={event => updateSelected({ maxWidth: Number(event.target.value) })} />
+                      <span className="decode-range-value">{selectedSection.maxWidth ?? 1120}px</span>
+                    </div>
+                    {(selectedSection.kind === 'gallery' || selectedSection.kind === 'list') && (
+                      <>
+                        <label className="decode-field-label" htmlFor="decode-columns">Columns</label>
+                        <select id="decode-columns" className="decode-select" disabled={selectedReadOnly} value={selectedResponsive.columns ?? selectedSection.columns ?? 3} onChange={event => updateResponsiveSettings({ columns: Number(event.target.value) })}>
+                          {[1, 2, 3, 4].map(count => <option key={count} value={count}>{count} columns</option>)}
+                        </select>
+                      </>
+                    )}
+                    <label className="decode-field-label" htmlFor="decode-gap">Grid gap</label>
+                    <div className="decode-range-row">
+                      <input id="decode-gap" type="range" min="0" max="64" step="2" disabled={selectedReadOnly} value={selectedSection.gap ?? 16} onChange={event => updateSelected({ gap: Number(event.target.value) })} />
+                      <span className="decode-range-value">{selectedSection.gap ?? 16}px</span>
+                    </div>
                   </div>
-                </div>
+                )}
+                {inspectorTab === 'style' && (
+                  <>
+                    <div className="decode-inspector-section">
+                      <div className="decode-inspector-label">Appearance</div>
+                      <label className="decode-field-label" htmlFor="decode-background">Background color</label>
+                      <div className="decode-color-control">
+                        <input id="decode-background" type="color" disabled={selectedReadOnly} value={selectedSection.background} onChange={event => updateSelected({ background: event.target.value })} />
+                        <code>{selectedSection.background.toUpperCase()}</code>
+                      </div>
+                      <label className="decode-field-label" htmlFor="decode-accent">Accent color</label>
+                      <div className="decode-color-control">
+                        <input id="decode-accent" type="color" disabled={selectedReadOnly} value={selectedSection.accent} onChange={event => updateSelected({ accent: event.target.value })} />
+                        <code>{selectedSection.accent.toUpperCase()}</code>
+                      </div>
+                      <label className="decode-field-label" htmlFor="decode-radius">Corner radius</label>
+                      <div className="decode-range-row">
+                        <input id="decode-radius" type="range" min="0" max="64" step="2" disabled={selectedReadOnly} value={selectedSection.radius ?? 0} onChange={event => updateSelected({ radius: Number(event.target.value) })} />
+                        <span className="decode-range-value">{selectedSection.radius ?? 0}px</span>
+                      </div>
+                    </div>
+                    <div className="decode-inspector-section">
+                      <div className="decode-inspector-label">Typography <span>{selectedResponsive.fontSize ?? selectedSection.fontSize}px</span></div>
+                      <label className="decode-field-label" htmlFor="decode-size">Heading size</label>
+                      <div className="decode-range-row">
+                        <input id="decode-size" type="range" min="12" max="100" step="1" disabled={selectedReadOnly} value={selectedResponsive.fontSize ?? selectedSection.fontSize} onChange={event => updateResponsiveSettings({ fontSize: Number(event.target.value) })} />
+                        <span className="decode-range-value">{selectedResponsive.fontSize ?? selectedSection.fontSize}px</span>
+                      </div>
+                      <label className="decode-field-label" htmlFor="decode-font">Font family</label>
+                      <select id="decode-font" className="decode-select" disabled={selectedReadOnly} value={selectedSection.fontFamily ?? 'sans'} onChange={event => {
+                        const value = event.target.value
+                        if (value === 'sans' || value === 'serif' || value === 'mono') updateSelected({ fontFamily: value })
+                      }}>
+                        <option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option>
+                      </select>
+                      <label className="decode-field-label" htmlFor="decode-weight">Font weight</label>
+                      <div className="decode-range-row">
+                        <input id="decode-weight" type="range" min="300" max="900" step="100" disabled={selectedReadOnly} value={selectedSection.fontWeight ?? 600} onChange={event => updateSelected({ fontWeight: Number(event.target.value) })} />
+                        <span className="decode-range-value">{selectedSection.fontWeight ?? 600}</span>
+                      </div>
+                      <label className="decode-field-label">Text alignment</label>
+                      <div className="decode-align-control" role="group" aria-label="Text alignment">
+                        {(['left', 'center', 'right', 'justify'] as const).map(align => (
+                          <button key={align} className={selectedSection.align === align ? 'is-active' : ''} type="button" disabled={selectedReadOnly} aria-label={`Align ${align}`} aria-pressed={selectedSection.align === align} onClick={() => updateSelected({ align })}>{align.slice(0, 1).toUpperCase()}</button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+                {inspectorTab === 'responsive' && (
+                  <div className="decode-inspector-section">
+                    <div className="decode-inspector-label">Breakpoint overrides <span>{viewport}</span></div>
+                    <p className="decode-panel-intro">Choose a device above, then adjust this layer without changing its desktop layout.</p>
+                    <label className="decode-field-label" htmlFor="decode-responsive-size">Font size</label>
+                    <div className="decode-range-row">
+                      <input id="decode-responsive-size" type="range" min="12" max="100" step="1" disabled={selectedReadOnly} value={selectedResponsive.fontSize ?? selectedSection.fontSize} onChange={event => updateResponsiveSettings({ fontSize: Number(event.target.value) })} />
+                      <span className="decode-range-value">{selectedResponsive.fontSize ?? selectedSection.fontSize}px</span>
+                    </div>
+                    <label className="decode-field-label" htmlFor="decode-responsive-padding">Padding</label>
+                    <div className="decode-range-row">
+                      <input id="decode-responsive-padding" type="range" min="0" max="160" step="4" disabled={selectedReadOnly} value={selectedResponsive.padding ?? selectedSection.padding ?? 56} onChange={event => updateResponsiveSettings({ padding: Number(event.target.value) })} />
+                      <span className="decode-range-value">{selectedResponsive.padding ?? selectedSection.padding ?? 56}px</span>
+                    </div>
+                    {(selectedSection.kind === 'gallery' || selectedSection.kind === 'list') && (
+                      <>
+                        <label className="decode-field-label" htmlFor="decode-responsive-columns">Columns</label>
+                        <select id="decode-responsive-columns" className="decode-select" disabled={selectedReadOnly} value={selectedResponsive.columns ?? selectedSection.columns ?? 3} onChange={event => updateResponsiveSettings({ columns: Number(event.target.value) })}>
+                          {[1, 2, 3, 4].map(count => <option key={count} value={count}>{count}</option>)}
+                        </select>
+                      </>
+                    )}
+                    <label className="decode-responsive-toggle">
+                      <input
+                        type="checkbox"
+                        disabled={selectedReadOnly}
+                        checked={viewport === 'desktop' ? !selectedSection.visible : Boolean(selectedResponsive.hidden)}
+                        onChange={event => viewport === 'desktop'
+                          ? updateSelected({ visible: !event.target.checked })
+                          : updateResponsiveSettings({ hidden: event.target.checked })}
+                      />
+                      Hide layer on {viewport}
+                    </label>
+                    {viewport === 'desktop' && <p className="decode-panel-intro">Desktop visibility is controlled by the eye button in Layers.</p>}
+                  </div>
+                )}
+                {inspectorTab === 'effects' && (
+                  <div className="decode-inspector-section">
+                    <div className="decode-inspector-label">Motion and effects</div>
+                    <label className="decode-field-label" htmlFor="decode-animation">Entrance animation</label>
+                    <select id="decode-animation" className="decode-select" disabled={selectedReadOnly} value={selectedSection.animation ?? 'none'} onChange={event => {
+                      const value = event.target.value
+                      if (value === 'none' || value === 'fade' || value === 'rise' || value === 'scale') updateSelected({ animation: value })
+                    }}>
+                      <option value="none">None</option><option value="fade">Fade in</option><option value="rise">Rise in</option><option value="scale">Scale in</option>
+                    </select>
+                    <label className="decode-field-label" htmlFor="decode-opacity">Opacity</label>
+                    <div className="decode-range-row">
+                      <input id="decode-opacity" type="range" min="0.1" max="1" step="0.05" disabled={selectedReadOnly} value={selectedSection.opacity ?? 1} onChange={event => updateSelected({ opacity: Number(event.target.value) })} />
+                      <span className="decode-range-value">{Math.round((selectedSection.opacity ?? 1) * 100)}%</span>
+                    </div>
+                    <label className="decode-responsive-toggle"><input type="checkbox" disabled={selectedReadOnly} checked={selectedSection.shadow ?? false} onChange={event => updateSelected({ shadow: event.target.checked })} /> Drop shadow</label>
+                  </div>
+                )}
+                {inspectorTab === 'interactions' && (
+                  <div className="decode-inspector-section">
+                    <div className="decode-inspector-label">Links and actions</div>
+                    {(selectedSection.kind === 'button' || selectedSection.kind === 'cta') && (
+                      <>
+                        <label className="decode-field-label" htmlFor="decode-link">Link destination</label>
+                        <input id="decode-link" className="decode-input" disabled={selectedReadOnly} maxLength={2048} placeholder="/contact or https://…" value={selectedSection.href ?? ''} onChange={event => {
+                          const value = event.target.value
+                          if (isSafeLinkUrl(value)) updateSelected({ href: value })
+                          else setToast({ message: 'Use a safe http(s), mailto, tel, fragment, or relative link.', error: true })
+                        }} />
+                      </>
+                    )}
+                    {selectedSection.kind === 'video' && (
+                      <>
+                        <label className="decode-field-label" htmlFor="decode-video-url">Video link</label>
+                        <input id="decode-video-url" className="decode-input" disabled={selectedReadOnly} maxLength={2048} placeholder="https://…" value={selectedSection.videoUrl ?? ''} onChange={event => {
+                          const value = event.target.value
+                          if (isSafeLinkUrl(value)) updateSelected({ videoUrl: value })
+                          else setToast({ message: 'Video links must use http(s).', error: true })
+                        }} />
+                      </>
+                    )}
+                    <p className="decode-panel-intro">Links are checked before saving and generated code escapes user content.</p>
+                  </div>
+                )}
               </div>
               <div className="decode-inspector-actions">
-                <button className="decode-outline-button is-danger" type="button" disabled={sections.length <= 1} onClick={deleteSelected}><Trash2 size={12} /> Remove</button>
+                <button className="decode-outline-button" type="button" aria-label="Move layer up" title="Move layer up" disabled={selectedReadOnly || selectedNodeIndex <= 0 || sectionNodes[selectedNodeIndex - 1]?.parentId !== sectionNodes[selectedNodeIndex]?.parentId} onClick={() => moveSelected(-1)}><ArrowUp size={12} /></button>
+                <button className="decode-outline-button" type="button" aria-label="Move layer down" title="Move layer down" disabled={selectedReadOnly || selectedNodeIndex >= sectionNodes.length - 1 || sectionNodes[selectedNodeIndex + 1]?.parentId !== sectionNodes[selectedNodeIndex]?.parentId} onClick={() => moveSelected(1)}><ArrowDown size={12} /></button>
+                <button className="decode-outline-button" type="button" disabled={selectedReadOnly} onClick={duplicateSelected}><Copy size={12} /> Duplicate</button>
+                <button className="decode-outline-button is-danger" type="button" disabled={sectionNodes.length <= 1 || selectedReadOnly} onClick={deleteSelected}><Trash2 size={12} /> Remove</button>
                 <button className="decode-outline-button" type="button" onClick={() => setMobilePanel(null)}><Check size={12} /> Done</button>
               </div>
               <div className="decode-page-info"><span>Page</span><strong>{activePage?.name ?? 'Page'} / {selectedSection.label}</strong></div>
@@ -3324,6 +5036,8 @@ const DecodeProjectsPage = () => {
   const [projects, setProjects] = useState<DecodeProject[]>([])
   const [search, setSearch] = useState('')
   const [workspaceFilter, setWorkspaceFilter] = useState('all')
+  const [visibilityFilter, setVisibilityFilter] = useState<'all' | 'private' | 'public'>('all')
+  const [sortMode, setSortMode] = useState<'updated' | 'created' | 'name'>('updated')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -3373,21 +5087,131 @@ const DecodeProjectsPage = () => {
     }
   }
 
+  const duplicateProject = async (project: DecodeProject) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const document = parseProjectDocument(project.data)
+      const copy = await decodeApi('/projects', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: `${project.name} copy`.slice(0, 80),
+          description: project.description,
+          workspace: null,
+          workspace_id: project.workspace_id,
+          data: JSON.stringify({ ...document, revisions: [], comments: [] }),
+          is_public: false,
+        }),
+      })
+      const created = getProjectFromPayload(copy)
+      setProjects(current => [created, ...current])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The project could not be duplicated.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toggleProjectShare = async (project: DecodeProject) => {
+    if (project.can_edit === false) return
+    setError(null)
+    try {
+      const payload = await decodeApi(`/projects/${project.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ is_public: !project.is_public }),
+      })
+      const updated = getProjectFromPayload(payload)
+      setProjects(current => current.map(item => item.id === updated.id ? updated : item))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The sharing setting could not be changed.')
+    }
+  }
+
+  const exportProject = (project: DecodeProject) => {
+    try {
+      const document = parseProjectDocument(project.data)
+      const contents = JSON.stringify({
+        format: 'decode-project',
+        version: 1,
+        name: project.name,
+        description: project.description,
+        document,
+      }, null, 2)
+      downloadText(`${project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'decode-project'}.decode.json`, contents, 'application/json;charset=utf-8')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The project could not be exported.')
+    }
+  }
+
+  const importProject = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+    if (file.size > 6_000_000) {
+      setError('Project files must be 6 MB or smaller.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const raw: unknown = JSON.parse(await file.text())
+      if (!isRecord(raw) || raw.format !== 'decode-project' || raw.version !== 1 || typeof raw.name !== 'string' || !isRecord(raw.document)) {
+        throw new Error('Choose a valid DeCode project export.')
+      }
+      const name = raw.name.trim().slice(0, 80)
+      if (!name) throw new Error('The imported project needs a name.')
+      const document = parseProjectDocument(JSON.stringify(raw.document))
+      const workspaceId = workspaceFilter === 'all' || workspaceFilter === 'personal' ? null : Number(workspaceFilter)
+      if (workspaceId !== null && !Number.isSafeInteger(workspaceId)) throw new Error('Choose a valid target workspace.')
+      const payload = await decodeApi('/projects', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          description: typeof raw.description === 'string' ? raw.description.slice(0, 500) : null,
+          workspace: null,
+          workspace_id: workspaceId,
+          data: JSON.stringify(document),
+          is_public: false,
+        }),
+      })
+      const created = getProjectFromPayload(payload)
+      setProjects(current => [created, ...current])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The project export could not be imported.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const visibleProjects = projects.filter(project => {
     const matchesWorkspace = workspaceFilter === 'all'
       || (workspaceFilter === 'personal' ? project.workspace_id === null : String(project.workspace_id) === workspaceFilter)
-    return matchesWorkspace && project.name.toLowerCase().includes(search.trim().toLowerCase())
-  })
+    const matchesVisibility = visibilityFilter === 'all'
+      || (visibilityFilter === 'public' ? project.is_public : !project.is_public)
+    return matchesWorkspace
+      && matchesVisibility
+      && project.name.toLowerCase().includes(search.trim().toLowerCase())
+  }).sort((a, b) => sortMode === 'name'
+    ? a.name.localeCompare(b.name)
+    : sortMode === 'created'
+      ? b.created_at.localeCompare(a.created_at)
+      : b.updated_at.localeCompare(a.updated_at))
+
   return (
     <AppShell
       active="projects"
       title="Projects"
       description="Your working space for pages, assets, and code."
-      actions={<button className="dc-primary-button" type="button" disabled={busy} onClick={createProject}><Plus size={14} /> {busy ? 'Creating…' : 'New project'}</button>}
+      actions={<><label className="dc-secondary-button dc-file-import"><Upload size={14} /> Import project<input type="file" accept=".json,.decode.json,application/json" disabled={busy} onChange={importProject} /></label><button className="dc-primary-button" type="button" disabled={busy} onClick={createProject}><Plus size={14} /> {busy ? 'Working…' : 'New project'}</button></>}
     >
       {error && <div className="dc-inline-error" role="alert">{error}</div>}
       <div className="dc-section-heading"><div><h2>{workspaceFilter === 'personal' ? 'Personal projects' : workspaceFilter === 'all' ? 'All projects' : 'Workspace projects'}</h2><p>{visibleProjects.length} {visibleProjects.length === 1 ? 'project' : 'projects'} shown</p></div></div>
-      <input className="dc-search" aria-label="Search projects" placeholder="Search projects…" value={search} onChange={event => setSearch(event.target.value)} />
+      <div className="dc-project-filters">
+        <input className="dc-search" aria-label="Search projects" placeholder="Search projects…" value={search} onChange={event => setSearch(event.target.value)} />
+        <label>Visibility<select value={visibilityFilter} onChange={event => setVisibilityFilter(event.target.value === 'public' ? 'public' : event.target.value === 'private' ? 'private' : 'all')}><option value="all">All</option><option value="private">Private</option><option value="public">Public</option></select></label>
+        <label>Sort by<select value={sortMode} onChange={event => setSortMode(event.target.value === 'name' ? 'name' : event.target.value === 'created' ? 'created' : 'updated')}><option value="updated">Recently edited</option><option value="created">Recently created</option><option value="name">Name</option></select></label>
+      </div>
       {loading ? <div className="dc-loading"><span className="decode-live-dot" />Loading your projects…</div> : visibleProjects.length ? (
         <div className="dc-project-grid">
           {visibleProjects.map(project => (
@@ -3395,7 +5219,10 @@ const DecodeProjectsPage = () => {
               key={project.id}
               project={project}
               onOpen={item => window.location.assign(`/decode/editor?project=${item.id}`)}
-              onDelete={deleteProject}
+              onDelete={item => { void deleteProject(item) }}
+              onDuplicate={item => { void duplicateProject(item) }}
+              onToggleShare={item => { void toggleProjectShare(item) }}
+              onExport={exportProject}
             />
           ))}
         </div>
@@ -3913,6 +5740,278 @@ const DecodeWorkspacesPage = () => {
 }
 /* @arkzen:web:page:workspaces:end */
 
+/* @arkzen:web:page:canvas */
+/* @arkzen:web:page:layout:+auth */
+const DecodeCanvasPage = () => {
+  const { user } = useAuthStore()
+  const [workspaces, setWorkspaces] = useState<DecodeWorkspace[]>([])
+  const [projects, setProjects] = useState<DecodeProject[]>([])
+  const [workspaceId, setWorkspaceId] = useState<number | null>(null)
+  const [members, setMembers] = useState<DecodeWorkspaceMember[]>([])
+  const [canvas, setCanvas] = useState<WorkspaceCanvas>({ items: [], comments: [] })
+  const [canvasLoaded, setCanvasLoaded] = useState(false)
+  const [canvasLoading, setCanvasLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [conflicted, setConflicted] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [projectToAdd, setProjectToAdd] = useState('')
+  const [newComment, setNewComment] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [status, setStatus] = useState<string | null>(null)
+  const versions = useRef(new Map<number, number>())
+  const savedSnapshots = useRef(new Map<number, string>())
+  const saveQueue = useRef<Promise<void>>(Promise.resolve())
+  const selectedWorkspace = workspaces.find(workspace => workspace.id === workspaceId)
+  const canEdit = !!selectedWorkspace && (
+    selectedWorkspace.owner_id === user?.id
+    || members.some(member => member.user_id === user?.id && (member.role === 'owner' || member.role === 'editor'))
+  )
+  const workspaceProjects = projects.filter(project => project.workspace_id === workspaceId)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([loadDecodeWorkspaces(), loadDecodeProjects()])
+      .then(([workspaceRows, projectRows]) => {
+        if (!active) return
+        setWorkspaces(workspaceRows)
+        setProjects(projectRows)
+        const preferred = window.localStorage.getItem('decode:workspace')
+        const chosen = workspaceRows.find(workspace => String(workspace.id) === preferred) ?? workspaceRows[0]
+        setWorkspaceId(chosen?.id ?? null)
+        if (chosen) window.localStorage.setItem('decode:workspace', String(chosen.id))
+      })
+      .catch(cause => {
+        if (active) setError(cause instanceof Error ? cause.message : 'The canvas could not be loaded.')
+      })
+      .finally(() => { if (active) setCanvasLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    if (!workspaceId) {
+      setCanvas({ items: [], comments: [] })
+      setMembers([])
+      setCanvasLoaded(false)
+      setCanvasLoading(false)
+      return
+    }
+    let active = true
+    setCanvasLoading(true)
+    setCanvasLoaded(false)
+    setConflicted(false)
+    setError(null)
+    Promise.all([loadDecodeWorkspaceCanvas(workspaceId), loadDecodeWorkspaceMembers(workspaceId)])
+      .then(([saved, memberRows]) => {
+        if (!active) return
+        const snapshot = JSON.stringify(saved.canvas)
+        versions.current.set(workspaceId, saved.version)
+        savedSnapshots.current.set(workspaceId, snapshot)
+        setCanvas(saved.canvas)
+        setMembers(memberRows)
+        setCanvasLoaded(true)
+        setStatus('All changes saved')
+      })
+      .catch(cause => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Workspace canvas data could not be loaded.')
+      })
+      .finally(() => { if (active) setCanvasLoading(false) })
+    return () => { active = false }
+  }, [workspaceId, reloadKey])
+
+  useEffect(() => {
+    if (!workspaceId || !canvasLoaded || conflicted || !canEdit) return
+    const snapshot = JSON.stringify(canvas)
+    if (savedSnapshots.current.get(workspaceId) === snapshot) return
+    setStatus('Unsaved changes')
+    const targetWorkspaceId = workspaceId
+    const timer = window.setTimeout(() => {
+      saveQueue.current = saveQueue.current.then(async () => {
+        if (savedSnapshots.current.get(targetWorkspaceId) === snapshot) return
+        const version = versions.current.get(targetWorkspaceId)
+        if (version === undefined) return
+        setSaving(true)
+        try {
+          const nextVersion = await saveDecodeWorkspaceCanvas(targetWorkspaceId, canvas, version)
+          versions.current.set(targetWorkspaceId, nextVersion)
+          savedSnapshots.current.set(targetWorkspaceId, snapshot)
+          if (workspaceId === targetWorkspaceId) setStatus('All changes saved')
+        } catch (cause) {
+          const message = cause instanceof Error ? cause.message : 'Canvas changes could not be saved.'
+          if (workspaceId === targetWorkspaceId) {
+            setError(message)
+            if (message.includes('changed elsewhere')) setConflicted(true)
+          }
+        } finally {
+          if (workspaceId === targetWorkspaceId) setSaving(false)
+        }
+      })
+    }, 650)
+    return () => window.clearTimeout(timer)
+  }, [workspaceId, canvasLoaded, conflicted, canEdit, canvas])
+
+  const selectWorkspace = (value: string) => {
+    const nextId = Number(value)
+    if (!Number.isSafeInteger(nextId) || nextId < 1) return
+    setWorkspaceId(nextId)
+    window.localStorage.setItem('decode:workspace', String(nextId))
+  }
+
+  const addCanvasItem = (kind: WorkspaceCanvasItem['kind']) => {
+    if (!canEdit) return
+    let project: DecodeProject | undefined
+    if (kind === 'project') {
+      project = workspaceProjects.find(item => String(item.id) === projectToAdd)
+      if (!project) {
+        setError('Choose a project from this workspace first.')
+        return
+      }
+      if (canvas.items.some(item => item.kind === 'project' && item.projectId === project?.id)) {
+        setError('That project is already on this canvas.')
+        return
+      }
+    }
+    if (canvas.items.length >= 150) {
+      setError('This canvas has reached its 150-item limit.')
+      return
+    }
+    const item: WorkspaceCanvasItem = {
+      id: crypto.randomUUID(),
+      kind,
+      title: project?.name ?? (kind === 'frame' ? 'Untitled frame' : 'New note'),
+      body: kind === 'project' ? 'Project preview' : '',
+      x: 70 + (canvas.items.length % 5) * 55,
+      y: 70 + (canvas.items.length % 6) * 45,
+      color: kind === 'frame' ? '#e5ecff' : kind === 'note' ? '#fff1c8' : '#ffffff',
+      ...(project ? { projectId: project.id } : {}),
+      assigneeId: null,
+    }
+    setError(null)
+    setCanvas(current => ({ ...current, items: [...current.items, item] }))
+    if (kind === 'project') setProjectToAdd('')
+  }
+
+  const updateCanvasItem = (id: string, changes: Partial<WorkspaceCanvasItem>) => {
+    setCanvas(current => ({
+      ...current,
+      items: current.items.map(item => item.id === id ? { ...item, ...changes } : item),
+    }))
+  }
+
+  const moveCanvasItem = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const id = event.dataTransfer.getData('text/decode-canvas-item')
+    const rect = event.currentTarget.getBoundingClientRect()
+    if (!id) return
+    const x = Math.max(0, Math.min(5000, event.clientX - rect.left - 100))
+    const y = Math.max(0, Math.min(5000, event.clientY - rect.top - 20))
+    updateCanvasItem(id, { x, y })
+  }
+
+  const addCanvasComment = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const body = newComment.trim()
+    if (!canEdit || !body || canvas.comments.length >= 500) return
+    const comment: WorkspaceCanvasComment = {
+      id: crypto.randomUUID(),
+      author: user?.name ?? user?.email ?? 'Workspace member',
+      authorId: user?.id,
+      body,
+      createdAt: new Date().toISOString(),
+    }
+    setCanvas(current => ({ ...current, comments: [comment, ...current.comments] }))
+    setNewComment('')
+    setError(null)
+  }
+
+  const reloadCanvas = () => {
+    setError(null)
+    setReloadKey(current => current + 1)
+  }
+
+  return (
+    <AppShell active="canvas" title="Team canvas" description="Arrange project frames, notes, and conversations in a shared workspace canvas.">
+      {error && <div className="dc-inline-error" role="alert">{error}</div>}
+      {status && <p className="dc-success-message" role="status">{saving ? 'Saving canvas changes…' : status}</p>}
+      {!workspaces.length && !canvasLoading ? (
+        <div className="dc-empty"><Grid2X2 size={24} /><strong>Create a shared workspace first</strong><p>The team canvas is attached to a workspace so its members can collaborate.</p><Link className="dc-primary-button" href="/decode/workspaces">Set up a workspace <ArrowRight size={13} /></Link></div>
+      ) : (
+        <>
+          <div className="dc-canvas-toolbar">
+            <label htmlFor="decode-canvas-workspace">Workspace
+              <select id="decode-canvas-workspace" value={workspaceId ?? ''} onChange={event => selectWorkspace(event.target.value)}>
+                {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+              </select>
+            </label>
+            <div className="dc-canvas-actions">
+              <span className="dc-muted-label">{saving ? 'Saving…' : status ?? 'Canvas ready'}</span>
+              <button className="dc-secondary-button" type="button" disabled={!workspaceId || canvasLoading} onClick={reloadCanvas}>{conflicted ? 'Reload latest' : 'Refresh'}</button>
+              <button className="dc-secondary-button" type="button" disabled={!canEdit} onClick={() => addCanvasItem('frame')}>Add frame</button>
+              <button className="dc-secondary-button" type="button" disabled={!canEdit} onClick={() => addCanvasItem('note')}>Add note</button>
+              <select className="dc-member-role" aria-label="Choose a project to add" value={projectToAdd} onChange={event => setProjectToAdd(event.target.value)} disabled={!canEdit || !workspaceProjects.length}>
+                <option value="">Choose project</option>
+                {workspaceProjects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+              <button className="dc-primary-button" type="button" disabled={!canEdit || !projectToAdd} onClick={() => addCanvasItem('project')}>Add project</button>
+            </div>
+          </div>
+          {!canEdit && selectedWorkspace && <p className="dc-form-hint">You have view-only access to this canvas.</p>}
+          {conflicted && <div className="dc-inline-error" role="alert">This canvas changed in another session. Reload the latest version before continuing.</div>}
+          <div className="dc-board-layout">
+            <div className="dc-board-viewport">
+              {canvasLoading ? <div className="dc-loading"><span className="decode-live-dot" />Loading the shared canvas…</div> : (
+                <div className="dc-board-surface" onDragOver={event => event.preventDefault()} onDrop={moveCanvasItem}>
+                  {canvas.items.map(item => (
+                    <article
+                      className={`dc-board-item dc-board-item--${item.kind}`}
+                      key={item.id}
+                      style={{ left: item.x, top: item.y, '--board-item-color': item.color } as React.CSSProperties}
+                    >
+                      <header
+                        className="dc-board-item-header"
+                        draggable={canEdit}
+                        onDragStart={event => event.dataTransfer.setData('text/decode-canvas-item', item.id)}
+                      >
+                        <input aria-label={`${item.kind} title`} maxLength={100} value={item.title} disabled={!canEdit} onChange={event => updateCanvasItem(item.id, { title: event.target.value })} />
+                        {canEdit && <button className="dc-icon-action" type="button" aria-label={`Remove ${item.title}`} onClick={() => setCanvas(current => ({ ...current, items: current.items.filter(row => row.id !== item.id) }))}><Trash2 size={14} /></button>}
+                      </header>
+                      <textarea aria-label={`${item.kind} details`} maxLength={1000} value={item.body} disabled={!canEdit} onChange={event => updateCanvasItem(item.id, { body: event.target.value })} placeholder={item.kind === 'frame' ? 'Frame description' : 'Add a note…'} />
+                      {item.kind === 'project' && item.projectId && <Link className="dc-board-open-link" href={`/decode/editor?project=${item.projectId}`}>Open project <ArrowRight size={12} /></Link>}
+                      {canEdit && <label className="dc-board-assignee">Assigned to
+                        <select value={item.assigneeId ?? ''} onChange={event => updateCanvasItem(item.id, { assigneeId: event.target.value ? Number(event.target.value) : null })}>
+                          <option value="">Unassigned</option>
+                          {members.map(member => <option key={member.user_id} value={member.user_id}>{member.name}</option>)}
+                        </select>
+                      </label>}
+                    </article>
+                  ))}
+                  {!canvas.items.length && <div className="dc-board-empty"><Grid2X2 size={22} /><strong>Start with a frame or note</strong><span>Drag items to arrange the space for your team.</span></div>}
+                </div>
+              )}
+            </div>
+            <aside className="dc-board-discussion" aria-label="Canvas comments">
+              <div><h2>Discussion</h2><p>{canvas.comments.length} comments</p></div>
+              <form className="dc-comment-form" onSubmit={addCanvasComment}>
+                <textarea aria-label="Add a canvas comment" maxLength={1000} value={newComment} onChange={event => setNewComment(event.target.value)} placeholder="Leave a note for the team…" disabled={!canEdit || conflicted} />
+                <button className="dc-primary-button" type="submit" disabled={!canEdit || conflicted || !newComment.trim()}>Comment</button>
+              </form>
+              <div className="dc-board-comments">
+                {canvas.comments.map(comment => (
+                  <article className="dc-board-comment" key={comment.id}>
+                    <strong>{comment.author}</strong><time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time>
+                    <p>{comment.body}</p>
+                  </article>
+                ))}
+                {!canvas.comments.length && <p className="dc-form-hint">No comments yet.</p>}
+              </div>
+            </aside>
+          </div>
+        </>
+      )}
+    </AppShell>
+  )
+}
+/* @arkzen:web:page:canvas:end */
+
 /* @arkzen:web:page:activity */
 /* @arkzen:web:page:layout:+auth */
 const DecodeActivityPage = () => {
@@ -4102,6 +6201,29 @@ const DecodeSettingsPage = () => {
             </select>
           </label>
           <p className="dc-form-hint">Switch between design and source code from the editor toolbar.</p>
+        </div>
+        <div className="dc-preference-row">
+          <label htmlFor="decode-theme-mode">Editor appearance
+            <select id="decode-theme-mode" value={preferences.themeMode} onChange={event => {
+              const value = event.target.value
+              if (value === 'light' || value === 'dark') setPreferences(current => ({ ...current, themeMode: value }))
+            }}>
+              <option value="light">Light</option><option value="dark">Dark</option>
+            </select>
+          </label>
+          <label htmlFor="decode-accent-theme">Accent theme
+            <select id="decode-accent-theme" value={preferences.accentColor} onChange={event => {
+              if (isHexColor(event.target.value)) setPreferences(current => ({ ...current, accentColor: event.target.value }))
+            }}>
+              {EDITOR_THEMES.map(theme => <option key={theme.name} value={theme.color}>{theme.name}</option>)}
+              {!EDITOR_THEMES.some(theme => theme.color === preferences.accentColor) && <option value={preferences.accentColor}>Custom</option>}
+            </select>
+          </label>
+          <label htmlFor="decode-accent-color">Custom accent
+            <input id="decode-accent-color" type="color" value={preferences.accentColor} onChange={event => {
+              if (isHexColor(event.target.value)) setPreferences(current => ({ ...current, accentColor: event.target.value }))
+            }} />
+          </label>
         </div>
         <div><button className="dc-primary-button" type="submit">Save preferences</button></div>
       </form>
@@ -4322,3 +6444,93 @@ const DecodeInvitePage = () => {
   )
 }
 /* @arkzen:web:page:invite:end */
+
+/* @arkzen:web:page:share */
+/* @arkzen:web:page:layout:guest */
+const DecodeSharePage = () => {
+  const [projectName, setProjectName] = useState('')
+  const [pages, setPages] = useState<SitePage[]>([])
+  const [activePageId, setActivePageId] = useState('')
+  const [viewport, setViewport] = useState<Viewport>('desktop')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const activePage = pages.find(page => page.id === activePageId) ?? pages[0]
+  const frameWidth = viewport === 'desktop' ? 920 : viewport === 'tablet' ? 680 : 390
+  const exportHtml = () => {
+    try {
+      downloadText(`${projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'decode-site'}.html`, makeHtml(activePage?.sections ?? []), 'text/html;charset=utf-8')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The HTML file could not be downloaded.')
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    const rawId = new URLSearchParams(window.location.search).get('project')
+    const projectId = Number(rawId)
+    if (!rawId || !Number.isSafeInteger(projectId) || projectId < 1) {
+      setError('This preview link is incomplete.')
+      setLoading(false)
+      return () => { active = false }
+    }
+    decodeApi(`/public/${projectId}`)
+      .then(payload => {
+        if (!isRecord(payload) || typeof payload.name !== 'string' || typeof payload.data !== 'string') {
+          throw new Error('The server returned an invalid public project.')
+        }
+        const document = parseProjectDocument(payload.data)
+        if (!active) return
+        setProjectName(payload.name)
+        setPages(document.pages)
+        setActivePageId(document.pages[0].id)
+      })
+      .catch(cause => {
+        if (active) setError(cause instanceof Error ? cause.message : 'This public preview could not be loaded.')
+      })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  if (loading) return <main className="decode-loading"><span className="decode-live-dot" />Loading public preview…</main>
+  if (error || !activePage) return <main className="decode-error"><img className="decode-brand-mark" src="/tatemonos/decode/assets/images/decode-mark.svg" alt="" /><h1>Preview unavailable</h1><p>{error ?? 'This project has no pages to preview.'}</p><Link className="decode-primary-button" href="/decode">Visit DeCode <ArrowRight size={14} /></Link></main>
+
+  return (
+    <main className="decode-app">
+      <header className="decode-topbar">
+        <Link className="decode-brand" href="/decode"><img className="decode-brand-mark" src="/tatemonos/decode/assets/images/decode-mark.svg" alt="" /><span className="decode-brand-name">DeCode</span></Link>
+        <div className="decode-top-divider" />
+        <strong className="decode-public-title">{projectName}</strong>
+        <div className="decode-top-spacer" />
+        <span className="decode-live-tag"><Globe2 size={13} /> Public preview</span>
+        <button className="decode-primary-button" type="button" onClick={exportHtml}><Download size={14} /> Export HTML</button>
+      </header>
+      <div className="decode-modebar">
+        <div className="decode-page-controls">
+          <label className="decode-page-select-label" htmlFor="decode-public-page">Page</label>
+          <select id="decode-public-page" className="decode-page-select" value={activePage.id} onChange={event => setActivePageId(event.target.value)}>
+            {pages.map(page => <option key={page.id} value={page.id}>{page.name}</option>)}
+          </select>
+        </div>
+        <div className="decode-canvas-controls">
+          <div className="decode-viewport-group" role="group" aria-label="Preview width">
+            <button className={`decode-viewport-button${viewport === 'desktop' ? ' is-active' : ''}`} type="button" aria-label="Desktop preview" aria-pressed={viewport === 'desktop'} onClick={() => setViewport('desktop')}><Monitor size={14} /></button>
+            <button className={`decode-viewport-button${viewport === 'tablet' ? ' is-active' : ''}`} type="button" aria-label="Tablet preview" aria-pressed={viewport === 'tablet'} onClick={() => setViewport('tablet')}><Tablet size={14} /></button>
+            <button className={`decode-viewport-button${viewport === 'mobile' ? ' is-active' : ''}`} type="button" aria-label="Mobile preview" aria-pressed={viewport === 'mobile'} onClick={() => setViewport('mobile')}><Smartphone size={14} /></button>
+          </div>
+          <span className="decode-viewport-label">{frameWidth} px</span>
+        </div>
+      </div>
+      <div className="decode-canvas-scroll">
+        <div className="decode-frame-wrap" style={{ width: frameWidth, maxWidth: '100%' }}>
+          <div className="decode-frame-meta"><span><span className="decode-live-dot" /> Shared page</span><span className="decode-frame-dimensions">{frameWidth} × auto</span></div>
+          <div className="decode-page-frame">
+            {activePage.sections.filter(section => section.visible).map(section => (
+              <CanvasSectionView key={section.id} section={section} selected={false} onSelect={() => {}} interactive={false} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </main>
+  )
+}
+/* @arkzen:web:page:share:end */

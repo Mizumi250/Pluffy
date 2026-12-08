@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — decode/register
 // Layout: +guest | Auth guard: false | Guest-only: true
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T05:04:58.342Z
+// Generated: 2026-12-08T14:22:49.110Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -13,10 +13,10 @@ import { CanvasSectionView } from '../components/CanvasSectionView'
 import { DecodeAuthFrame } from '../components/DecodeAuthFrame'
 import { ProjectCard } from '../components/ProjectCard'
 import { TemplateCard } from '../components/TemplateCard'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, SectionKind, SitePage, TemplateDefinition, TextAlign, Viewport } from '../components/types'
+import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from '../components/types'
 import { GuestLayout } from '@/arkzen/core/layouts/GuestLayout'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
-import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Code2, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, LogOut, Monitor, MoreHorizontal, MousePointer2, Plus, Search, Settings, Share2, ShieldCheck, Smartphone, Star, Tablet, Trash, Trash2, Type, Upload, Users, X } from 'lucide-react'
+import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, List, LockKeyhole, LogOut, Minus, Monitor, Moon, MoreHorizontal, MousePointer2, Palette, Plus, Quote, Redo2, Search, Settings, Share2, ShieldCheck, Smartphone, Square, Star, Sun, Tablet, Trash, Trash2, Type, Undo2, UnlockKeyhole, Upload, Users, Video, X } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
@@ -29,6 +29,8 @@ const DecodeRegisterPage = () => {
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const requestedNext = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('next')
+  const loginHref = requestedNext ? `/decode/login?next=${encodeURIComponent(requestedNext)}` : '/decode/login'
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -39,7 +41,11 @@ const DecodeRegisterPage = () => {
     }
     try {
       await register(name.trim(), email.trim(), password, confirmation)
-      router.replace('/decode/projects')
+      const requestedPath = new URLSearchParams(window.location.search).get('next')
+      const returnPath = requestedPath?.startsWith('/decode/') && !requestedPath.startsWith('//')
+        ? requestedPath
+        : '/decode/projects'
+      router.replace(returnPath)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Your account could not be created. Check your details and try again.')
     }
@@ -69,7 +75,7 @@ const DecodeRegisterPage = () => {
         {error && <p className="decode-auth-error" role="alert">{error}</p>}
         <button className="decode-auth-submit" type="submit" disabled={isLoading}>{isLoading ? 'Creating account' : 'Create account'}</button>
       </form>
-      <p className="decode-auth-switch">Already have an account? <Link href="/decode/login">Sign in</Link></p>
+      <p className="decode-auth-switch">Already have an account? <Link href={loginHref}>Sign in</Link></p>
     </DecodeAuthFrame>
   )
 }

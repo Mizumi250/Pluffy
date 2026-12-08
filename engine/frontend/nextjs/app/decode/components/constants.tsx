@@ -2,18 +2,45 @@
 // ARKZEN GENERATED SHARED CONSTANTS — decode
 // Source: @arkzen:components (decode)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T05:04:57.618Z
+// Generated: 2026-12-08T14:22:45.676Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
-import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Code2, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, LogOut, Monitor, MoreHorizontal, MousePointer2, Plus, Search, Settings, Share2, ShieldCheck, Smartphone, Star, Tablet, Trash, Trash2, Type, Upload, Users, X } from 'lucide-react'
+import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, List, LockKeyhole, LogOut, Minus, Monitor, Moon, MoreHorizontal, MousePointer2, Palette, Plus, Quote, Redo2, Search, Settings, Share2, ShieldCheck, Smartphone, Square, Star, Sun, Tablet, Trash, Trash2, Type, Undo2, UnlockKeyhole, Upload, Users, Video, X } from 'lucide-react'
 import Link from 'next/link'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, SectionKind, SitePage, TemplateDefinition, TextAlign, Viewport } from './types'
+import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from './types'
 
 
-export const SECTION_KINDS: SectionKind[] = ['nav', 'hero', 'story', 'gallery', 'cta']
+export const SECTION_KINDS: SectionKind[] = ['nav', 'hero', 'story', 'gallery', 'cta', 'button', 'image', 'card', 'quote', 'divider', 'list', 'form', 'video', 'container']
+
+export const SECTION_VARIANTS: Partial<Record<SectionKind, { value: string; label: string }[]>> = {
+  nav: [{ value: 'standard', label: 'Standard' }, { value: 'centered', label: 'Centered' }],
+  hero: [{ value: 'split', label: 'Split' }, { value: 'centered', label: 'Centered' }],
+  gallery: [{ value: 'grid', label: 'Grid' }, { value: 'featured', label: 'Featured' }],
+  button: [
+    { value: 'primary', label: 'Primary' }, { value: 'secondary', label: 'Secondary' },
+    { value: 'success', label: 'Success' }, { value: 'warning', label: 'Warning' },
+    { value: 'danger', label: 'Danger' }, { value: 'ghost', label: 'Ghost' },
+  ],
+  card: [{ value: 'standard', label: 'Standard' }, { value: 'outlined', label: 'Outlined' }, { value: 'elevated', label: 'Elevated' }],
+  container: [{ value: 'stack', label: 'Stack' }, { value: 'row', label: 'Row' }, { value: 'grid', label: 'Grid' }],
+}
+
+export const EDITOR_THEMES = [
+  { name: 'DeCode', color: '#2858d8' }, { name: 'Mint', color: '#7dd3fc' },
+  { name: 'Sunset', color: '#f97316' }, { name: 'Lavender', color: '#a855f7' },
+  { name: 'Forest', color: '#059669' }, { name: 'Rose', color: '#ec4899' },
+  { name: 'Ocean', color: '#1e40af' }, { name: 'Amber', color: '#d97706' },
+  { name: 'Sage', color: '#10b981' }, { name: 'Purple', color: '#7c3aed' },
+  { name: 'Teal', color: '#0f766e' }, { name: 'Crimson', color: '#dc2626' },
+  { name: 'Indigo', color: '#4f46e5' }, { name: 'Emerald', color: '#16a34a' },
+  { name: 'Pink', color: '#db2777' }, { name: 'Cyan', color: '#0891b2' },
+  { name: 'Violet', color: '#6d28d9' }, { name: 'Lime', color: '#4d7c0f' },
+  { name: 'Fuchsia', color: '#c026d3' }, { name: 'Sky', color: '#0284c7' },
+  { name: 'Orange', color: '#ea580c' }, { name: 'Slate', color: '#475569' },
+]
 
 export const TEMPLATES: TemplateDefinition[] = [
   {
@@ -89,9 +116,19 @@ export const INITIAL_SECTIONS: CanvasSection[] = [
   },
 ]
 
-export const SECTION_OPTIONS: { kind: SectionKind; label: string; icon: typeof Type }[] = [
-  { kind: 'hero', label: 'Hero', icon: Columns3 },
-  { kind: 'story', label: 'Text block', icon: Type },
-  { kind: 'gallery', label: 'Collection', icon: Image },
-  { kind: 'cta', label: 'Call to action', icon: MousePointer2 },
+export const SECTION_OPTIONS: { kind: SectionKind; label: string; category: string; icon: typeof Type }[] = [
+  { kind: 'nav', label: 'Navigation', category: 'Structure', icon: Columns3 },
+  { kind: 'container', label: 'Container', category: 'Structure', icon: Square },
+  { kind: 'hero', label: 'Hero section', category: 'Structure', icon: LayoutTemplate },
+  { kind: 'story', label: 'Text block', category: 'Content', icon: Type },
+  { kind: 'quote', label: 'Quote', category: 'Content', icon: Quote },
+  { kind: 'list', label: 'List', category: 'Content', icon: List },
+  { kind: 'card', label: 'Card', category: 'Content', icon: Square },
+  { kind: 'gallery', label: 'Gallery', category: 'Media', icon: Image },
+  { kind: 'image', label: 'Image', category: 'Media', icon: FileImage },
+  { kind: 'video', label: 'Video', category: 'Media', icon: Video },
+  { kind: 'divider', label: 'Divider', category: 'Structure', icon: Minus },
+  { kind: 'button', label: 'Button', category: 'Actions', icon: MousePointer2 },
+  { kind: 'cta', label: 'Call to action', category: 'Actions', icon: CheckCircle2 },
+  { kind: 'form', label: 'Contact form', category: 'Actions', icon: Folder },
 ]
