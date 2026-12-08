@@ -279,17 +279,18 @@ if (activeStack === 'wxt' || activeStack === 'extension') {
   }
   const EXT_STACK_DIR = path.join(ENGINE_DIR, 'frontend', 'wxt')
   const npmCommand    = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+  const tsxCli        = path.join(EXT_STACK_DIR, 'node_modules', 'tsx', 'dist', 'cli.mjs')
+  const wxtCli        = path.join(EXT_STACK_DIR, 'node_modules', 'wxt', 'bin', 'wxt.mjs')
+  const vitePackage   = path.join(EXT_STACK_DIR, 'node_modules', 'vite', 'package.json')
   const run = (command, args, label) => {
     const result = spawnSync(command, args, { cwd: EXT_STACK_DIR, stdio: 'inherit', shell: process.platform === 'win32' && command === npmCommand })
     if (result.error || result.status !== 0) throw new Error(`${label} failed`)
   }
   try {
-    if (!fs.existsSync(path.join(EXT_STACK_DIR, 'node_modules', 'wxt', 'package.json'))) {
+    if (!fs.existsSync(wxtCli) || !fs.existsSync(tsxCli) || !fs.existsSync(vitePackage)) {
       log('Installing the extension stack (first export only)...')
       run(npmCommand, ['install', '--no-audit', '--no-fund'], 'npm install in engine/frontend/wxt')
     }
-    const tsxCli = path.join(EXT_STACK_DIR, 'node_modules', 'tsx', 'dist', 'cli.mjs')
-    const wxtCli = path.join(EXT_STACK_DIR, 'node_modules', 'wxt', 'bin', 'wxt.mjs')
 
     log(`Emitting ${tatName}`)
     // --api-url=<url> sets the backend the extension talks to (it overrides api.base_url in @arkzen:ext:project)

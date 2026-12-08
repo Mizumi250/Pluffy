@@ -81,6 +81,15 @@ node mizumi.js deps uninstall <stack>
 node mizumi.js deps prune         # delete deps of unused stacks
 ```
 
+`wxt` is an optional browser-extension toolchain managed the same way:
+
+```bash
+node mizumi.js deps install wxt
+node mizumi.js deps uninstall wxt
+```
+
+The extension exporter also installs WXT automatically when its required CLI dependencies are missing.
+
 ---
 
 ## 1. App stacks (mobile)
@@ -405,11 +414,12 @@ Extensions are isolated exports like games. They use `engine/frontend/wxt` and d
 ```bash
 node mizumi.js new my-ext --template=extension
 node mizumi.js check my-ext
+node mizumi.js deps install wxt
 node mizumi.js export my-ext extension
 node mizumi.js export my-ext extension --api-url=https://api.example.com
 ```
 
-The first export runs `npm install` in `engine/frontend/wxt`. Output is `projects/extension/<name>/`: `chrome-mv3/` and `firefox-mv3/` unpacked extensions, store-ready ZIP files, an optional sources ZIP (set `sources_zip: true` in `@arkzen:ext:export`), and `INSTALL.md`.
+WXT needs its npm dependencies in `engine/frontend/wxt`. Install them explicitly with `node mizumi.js deps install wxt`, or let the first export install them automatically. Output is `projects/extension/<name>/`: `chrome-mv3/` and `firefox-mv3/` unpacked extensions, store-ready ZIP files, an optional sources ZIP (set `sources_zip: true` in `@arkzen:ext:export`), and `INSTALL.md`.
 
 **Load it in Chrome:** open `chrome://extensions`, turn on Developer mode, choose Load unpacked, and pick `chrome-mv3`.
 
@@ -428,7 +438,7 @@ npm run typecheck
 
 Examples: `ext-tab-notes`, `ext-page-overlay`, `ext-side-journal`, and `ext-focus-guard`. The DSL is documented in `PLUFF_GUIDELINES_v14.md`, Part J.
 
-Not available yet: social sign-in in extensions, Edge and Safari builds, and `mizumi deps install wxt`. The first export installs WXT.
+Not available yet: social sign-in in extensions, Edge and Safari builds. `deps prune` treats WXT as optional because it is not an active web/app/desktop/backend stack.
 
 ---
 

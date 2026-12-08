@@ -143,6 +143,9 @@ const DESKTOP_STACKS = {
   'tauri':    'engine/frontend/tauri',
   'electron': 'engine/frontend/electron',
 }
+const EXTENSION_STACKS = {
+  'wxt': 'engine/frontend/wxt',
+}
 const WEB_LABELS = {
   'nextjs':         'Next.js',
   'react-vite':     'React + Vite',
@@ -163,6 +166,9 @@ const APP_LABELS = {
 const DESKTOP_LABELS = {
   'tauri':    'Tauri desktop (wraps the running web stack)',
   'electron': 'Electron desktop (wraps the running web stack)',
+}
+const EXTENSION_LABELS = {
+  'wxt': 'WXT browser extension toolchain',
 }
 function listGodotTatemonoNames() {
   if (!fs.existsSync(TATEMONOS_DIR)) return []
@@ -270,8 +276,8 @@ const backendPath = name => {
   const rel = BACKEND_STACKS[name] ?? BACKEND_TARGETS[name]?.dir
   return rel ? path.join(ROOT_DIR, rel) : null
 }
-const ALL_STACKS = { ...WEB_STACKS, ...APP_STACKS, ...DESKTOP_STACKS, ...BACKEND_STACKS }
-const ALL_LABELS = { ...WEB_LABELS, ...APP_LABELS, ...DESKTOP_LABELS, ...BACKEND_LABELS }
+const ALL_STACKS = { ...WEB_STACKS, ...APP_STACKS, ...DESKTOP_STACKS, ...EXTENSION_STACKS, ...BACKEND_STACKS }
+const ALL_LABELS = { ...WEB_LABELS, ...APP_LABELS, ...DESKTOP_LABELS, ...EXTENSION_LABELS, ...BACKEND_LABELS }
 
 function stackDir(stack) {
   return ALL_STACKS[stack] ? path.join(ROOT_DIR, ALL_STACKS[stack]) : null
@@ -300,6 +306,12 @@ function isBackendInstalled(name) {
 function isStackInstalled(stack) {
   if (BACKEND_STACKS[stack]) return isBackendInstalled(stack)
   const dir = stackDir(stack)
+  if (stack === 'wxt') {
+    return !!dir &&
+      fs.existsSync(path.join(dir, 'node_modules', 'wxt', 'bin', 'wxt.mjs')) &&
+      fs.existsSync(path.join(dir, 'node_modules', 'tsx', 'dist', 'cli.mjs')) &&
+      fs.existsSync(path.join(dir, 'node_modules', 'vite', 'package.json'))
+  }
   return !!(dir && fs.existsSync(path.join(dir, 'node_modules')))
 }
 
@@ -1040,8 +1052,8 @@ async function cmdDeps(actionArg, stackArg) {
     divider()
     const chosen = await picker('node_modules — install / free disk space?', [
       { label: 'Show disk usage',                 sub: 'which stacks are installed', value: 'status' },
-      { label: 'Install a stack',                 sub: 'npm install (frontend, express) / dotnet restore (aspnet) / mvn dependency resolve (spring-boot) / composer install (laravel)', value: 'install' },
-      { label: 'Uninstall a stack',               sub: 'delete node_modules (frontend, express) / vendor (laravel)', value: 'uninstall' },
+      { label: 'Install a stack',                 sub: 'npm install (frontend, WXT, express) / dotnet restore (aspnet) / mvn dependency resolve (spring-boot) / composer install (laravel)', value: 'install' },
+      { label: 'Uninstall a stack',               sub: 'delete node_modules (frontend, WXT, express) / vendor (laravel)', value: 'uninstall' },
       { label: 'Prune unused',                    sub: 'keep only active web + app + desktop + backend', value: 'prune' },
     ])
     action = chosen.value
@@ -1151,6 +1163,21 @@ async function cmdScreenshot(moduleArg, waitArg) {
   const screenshotArgs = ['--web', `--module=${selected}`]
   if (waitArg) screenshotArgs.push(waitArg)
   process.exitCode = await runNode('screenshots.js', screenshotArgs)
+}
+
+async function cmdCheckPicker() {
+  const modules = discoverTatemonos(readConfig())
+  if (modules.length === 0) {
+    warn('タテモノなし — No tatemonos found.')
+    return
+  }
+
+  const picked = await picker('チェックするタテモノ？ Which Tatemono should be checked?', modules.map(module => ({
+    label: module.name,
+    sub: `tatemonos/${module.name}/core.tsx`,
+    value: module.name,
+  })))
+  await cmdCheckTatemono([picked.value])
 }
 
 // ─── SCAFFOLD (hand-written tatemonos) ────────────────────────
@@ -1395,6 +1422,7 @@ async function interactiveMenu() {
     { label: 'スタック情報     Stack info',              sub: 'web + app + desktop active stacks',    value: 'stacks'     },
     { label: '新規タテモノ     New tatemono',            sub: 'start from a template (web, crud, routes, auth, native, multi, lynx, files, godot, unity, unreal, extension, package)', value: 'new' },
     { label: 'ブロック追加     Add DSL block',           sub: 'insert a block + backend variant into a tatemono', value: 'block' },
+    { label: 'タテモノ検査     Check tatemono',            sub: 'choose one tatemono to lint for DSL errors and warnings', value: 'check' },
     { label: 'タテモノ一覧     List modules',            sub: 'registered tatemonos',       value: 'modules'    },
     { label: 'AI生成           Pluffy AI',               sub: 'generate a tatemono with your model (toggle options)', value: 'ai' },
     { label: 'レビュー         Review project',          sub: 'a second AI reviews the whole folder', value: 'review' },
@@ -1424,6 +1452,7 @@ async function interactiveMenu() {
     case 'modules':   cmdModules();            break
     case 'new':       await cmdNewTatemono();  break
     case 'block':     await cmdAddBlock();     break
+    case 'check':     await cmdCheckPicker(); break
     case 'ai':        await cmdAi();           break
     case 'scan':      await cmdScan();         break
     case 'index':     await cmdIndex();        break
@@ -1471,7 +1500,7 @@ function printHelp() {
     ['mizumi db <sqlite|postgresql>', '→ Switch database (one isolated DB per tatemono)'],
     ['mizumi deps',              '→ Install / uninstall deps (frontend + backend)'],
     ['mizumi deps prune',        '→ Delete deps of unused stacks'],
-    ['mizumi deps install <stack>', '→ Install one stack (e.g. nextjs, laravel)'],
+    ['mizumi deps install <stack>', '→ Install one stack (e.g. nextjs, wxt, laravel)'],
     ['mizumi deps install package', '→ Install the package tools (tsdown, typescript, tsx) used by `export <tat> package`'],
     ['mizumi export <tat> package', '→ Build, pack and verify the tatemono\'s packages (--id=<package-id> --target=npm --no-verify)'],
     ['mizumi deps uninstall <stack>', '→ Remove one stack\'s node_modules / vendor'],

@@ -148,6 +148,7 @@ const FRONTEND_STACKS = {
   'lynx':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'lynx') },
   'tauri':          { category: 'desktop', dir: path.join(FRONTEND_DIR, 'tauri') },
   'electron':       { category: 'desktop', dir: path.join(FRONTEND_DIR, 'electron') },
+  'wxt':            { category: 'extension', dir: path.join(FRONTEND_DIR, 'wxt') },
 }
 
 const BACKEND_STACKS = {
@@ -218,6 +219,12 @@ function formatBytes(n) {
 }
 
 function stackInstalled(stack) {
+  if (stack === 'wxt') {
+    const dir = FRONTEND_STACKS.wxt.dir
+    return fs.existsSync(path.join(dir, 'node_modules', 'wxt', 'bin', 'wxt.mjs')) &&
+      fs.existsSync(path.join(dir, 'node_modules', 'tsx', 'dist', 'cli.mjs')) &&
+      fs.existsSync(path.join(dir, 'node_modules', 'vite', 'package.json'))
+  }
   if (stack === 'express') return expressInstalled()
   if (stack === 'fastapi') return fastapiInstalled()
   if (stack === 'aspnet') return fs.existsSync(path.join(BACKEND_STACKS.aspnet.dir, 'obj', 'project.assets.json'))
@@ -637,7 +644,7 @@ function installStack(stack, { force = false } = {}) {
   if (stack === 'expo') ensureExpoPlaceholderAssets(meta.dir)
 
   const nm = path.join(meta.dir, 'node_modules')
-  if (fs.existsSync(nm) && !force) {
+  if (stackInstalled(stack) && !force) {
     success(`${stack} already installed — skip (use --force to reinstall)`)
   } else {
     if (force && fs.existsSync(nm)) fs.rmSync(nm, { recursive: true, force: true })
@@ -794,8 +801,8 @@ function printSetupHelp() {
 
   Package manager:
     node setup.js --deps-status
-    node setup.js --install nextjs expo electron laravel
-    node setup.js --uninstall astro react-vite tanstack-start laravel-inertia
+    node setup.js --install nextjs wxt expo electron laravel
+    node setup.js --uninstall astro react-vite tanstack-start wxt laravel-inertia
     node setup.js --prune-unused
     node setup.js --uninstall astro --force
 `)
@@ -1307,6 +1314,9 @@ function printDone() {
   Desktop:
     engine/frontend/tauri/          ← Tauri desktop shell
     engine/frontend/electron/       ← Electron desktop shell
+
+  Browser extension:
+    engine/frontend/wxt/            ← WXT (optional; install with node mizumi.js deps install wxt)
 
   Mobile Stacks:
     engine/frontend/expo/           ← Expo (SDK 53, Expo Go)
