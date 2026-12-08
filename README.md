@@ -100,16 +100,52 @@ Explore the [tatemono examples](./tatemonos/) or browse the [language reference]
 
 
 
-## The AI side
+## AI, your way
 
-Pluffy has a brain too. A fine-tuned model learns the tatemono language and can write one from a plain description of an app. Around it there is:
+Connect a model you choose to generate tatemonos, chat about your project, or review it.
 
-- a chat window for talking to it
-- a small web page, so you can do the same from a browser
-- a second-opinion reviewer that can read the whole project
-- a scanner that turns the tatemonos themselves into training data
 
-It's bring-your-own-model: point Pluffy at a model server, such as a local one or a Colab tunnel, and it does the rest.
+---
+
+## The interactive menu
+
+Choose a tool from Pluffy's menu:
+
+**Run it**
+- Setup
+- Start engine
+- Screenshot
+
+**Write it**
+- New tatemono
+- Add DSL block
+- Check tatemono
+- List modules
+
+**Package it**
+- [Export and publish a package](./PLUFFY_RUN_GUIDE.md#7b-build-a-package)
+
+**Choose your stack**
+- Web stack
+- App stack
+- Desktop stack
+- Backend
+- Database
+- Dependencies
+- Stack info
+
+**Take it with you**
+- Export project
+- OpenAPI docs
+- Publish to GitHub
+
+**Use the AI**
+- Pluffy AI
+- Review project
+- Pluffy chat
+- Scan training data
+- Update tatemono index
+
 
 ---
 
@@ -117,56 +153,3 @@ It's bring-your-own-model: point Pluffy at a model server, such as a local one o
 ## About
 
 Pluffy is made by **Mizumi**, an independent developer and digital artist. It's a personal project that keeps growing, so some corners are newer than others.
-
----
-
-## Everything through `mizumi.js`
-
-You don't have to remember a pile of scripts. Run one command and pick what you want from the menu:
-
-```
-node mizumi.js
-```
-
-Almost everything Pluffy can do is in that menu, and each item also works as a direct command if you'd rather type it. `node mizumi.js help` lists them all.
-
-**Run it**
-- **Setup** installs what Pluffy needs the first time.
-- **Start engine** runs the engine. You choose web, app, desktop, or any mix, and it rebuilds when you save a tatemono.
-- **Screenshot** takes a screenshot of a tatemono's web page.
-
-**Write it**
-- **New tatemono** creates a `core.tsx` from a template: web, crud, routes, auth, native, multi, lynx, files, godot, unity, unreal, extension or package.
-- **Add DSL block** adds a block to a tatemono. You pick the tatemono, the kind of block (data, backend code, web, native, Lynx, frames, files, Godot, Unity, Unreal, browser extension), the block, and the backend language if it needs one. Pluffy writes the starting block with the right tags, and you fill in the rest.
-- **List modules** shows every tatemono Pluffy knows about.
-
-**Package it**
-- Build a package from a tatemono, then publish it to GitHub or a supported package registry. See the [package run guide](./PLUFFY_RUN_GUIDE.md#7b-build-a-package) for details.
-
-**Choose your stack**
-- Switch the web stack, app stack or desktop stack.
-- Switch the backend: Laravel, Express, FastAPI, Spring Boot, ASP.NET Core, Go or Rust.
-- Switch the database between SQLite and PostgreSQL.
-- Install or remove the packages for each stack, and see which stacks are active.
-
-**Take it with you**
-- **Export project** turns a tatemono into a standalone web, app, desktop, Godot, Unity or Unreal project, or builds a browser extension for Chrome and Firefox. You can add Docker files and OpenAPI docs while you export.
-- **OpenAPI docs** writes `openapi.json` and a Swagger page for a tatemono, so tools like Postman can import it.
-- **Publish to GitHub** lets you choose an export folder and push it using your existing Git login. Package exports also offer a separate registry-store publishing option. Extension, OpenAPI and game exports are listed individually so you can publish just one output.
-
-**Use the AI**
-- **Pluffy AI** writes a tatemono from a plain description of your app, using the model you point it at.
-- **Review** has a second AI read the whole project and suggest edits, which you approve one by one.
-- **Chat** opens the chat window.
-- **Scan training data** turns the tatemonos into training data.
-- **Update tatemono index** refreshes the list of online examples in the language reference.
-
-A few direct commands to get the feel of it:
-
-```
-node mizumi.js new my-app --template=crud
-node mizumi.js block my-app web:page about
-node mizumi.js backend express
-node mizumi.js export my-app nextjs
-node mizumi.js start --only=web
-```
