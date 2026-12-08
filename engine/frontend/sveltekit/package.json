@@ -1,0 +1,50 @@
+{
+  "name": "arkzen-sveltekit-engine",
+  "version": "1.0.0",
+  "description": "Pluff \u2014 SvelteKit (Svelte 5) stack. Reads @arkzen:web:*:svelte blocks, server rendered, Node server build or static output.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:shared": "tsx arkzen/sync.ts",
+    "arkzen": "tsx watch arkzen.ts",
+    "dev": "npm run sync:shared && concurrently \"npm run arkzen\" \"vite dev --port 3000 --host 0.0.0.0\"",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings false",
+    "build": "npm run sync:shared && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && vite build",
+    "build:static": "cross-env ARKZEN_STATIC=1 npm run build",
+    "start": "node build/index.js",
+    "preview": "vite preview",
+    "prepare": "svelte-kit sync || echo ''"
+  },
+  "dependencies": {
+    "@lucide/svelte": "^1.88.0",
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-placeholder": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "chokidar": "^5.0.0",
+    "gsap": "^3.15.0",
+    "js-yaml": "^5.4.3",
+    "leaflet": "^1.9.4",
+    "motion": "^15.0.1",
+    "preact": "^11.3.0",
+    "svelte": "^5.60.2"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-node": "^6.0.7",
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tailwindcss/vite": "^4.3.3",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/js-yaml": "^4.0.9",
+    "@types/leaflet": "^1.9.22",
+    "@types/node": "^26.6.4",
+    "concurrently": "^10.0.6",
+    "cross-env": "^10.1.0",
+    "svelte-check": "^4.7.9",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "vite": "^8.3.4"
+  }
+}

@@ -131,6 +131,7 @@ const WEB_STACKS = {
   'svelte':         'engine/frontend/svelte',
   'angular':        'engine/frontend/angular',
   'nuxt':           'engine/frontend/nuxt',
+  'sveltekit':      'engine/frontend/sveltekit',
 }
 // Laravel monolith web stacks: the backend is always laravel-inertia.
 const INERTIA_STACKS = ['react-inertia', 'vue-inertia']
@@ -157,6 +158,7 @@ const WEB_LABELS = {
   'svelte':         'Svelte + Vite',
   'angular':        'Angular',
   'nuxt':           'Nuxt',
+  'sveltekit':      'SvelteKit',
 }
 const APP_LABELS = {
   'expo':         'Expo (SDK 58, Expo Go)',

@@ -59,6 +59,7 @@ const frontendLabels = {
   svelte: 'Svelte + Vite',
   angular: 'Angular',
   nuxt: 'Nuxt',
+  sveltekit: 'SvelteKit',
   expo: 'Expo',
   'react-native': 'React Native',
   lynx: 'Lynx',

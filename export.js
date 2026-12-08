@@ -615,6 +615,7 @@ const BUILDER_MAP = {
   'svelte':        { file: './arkzen/core/svelte-builder', fn: 'buildSvelteTatemono'  },
   'angular':       { file: './arkzen/core/angular-builder',fn: 'buildAngularTatemono' },
   'nuxt':          { file: './arkzen/core/nuxt-builder',   fn: 'buildNuxtTatemono'    },
+  'sveltekit':     { file: './arkzen/core/sveltekit-builder', fn: 'buildSvelteKitTatemono' },
   'expo':          { file: './arkzen/core/expo-builder',   fn: 'buildExpoTatemono'    },
   'react-native':  { file: './arkzen/core/native-builder', fn: 'buildNativeTatemono'  },
 }
@@ -839,6 +840,10 @@ const ENGINE_ONLY_FRONTEND = new Set([
   'arkzen/core/nuxt-builder.ts',
   'arkzen/core/nuxt-watcher.ts',
   'arkzen/core/nuxt-router.ts',
+  // sveltekit
+  'arkzen/core/sveltekit-builder.ts',
+  'arkzen/core/sveltekit-watcher.ts',
+  'arkzen/core/sveltekit-router.ts',
   // shared engine-only
   'arkzen/core/backend-bridge.ts',
   'arkzen/core/parser.ts',
@@ -895,6 +900,22 @@ if (isInertia) {
         if (nuxtPwa) return ownerOfPrefixed(nuxtPwa[1]) === tatName
         if (rel.startsWith('app/')) return true
       }
+      // SvelteKit: build output and caches are never part of a source export. The hub (src/routes/+page.svelte
+      // and +page.ts, src/arkzen/hub.ts, src/arkzen/Hub.svelte), the engine's global 404 (src/routes/+error.svelte)
+      // and the dev-only registry endpoint are engine-only. src/routes/+layout.svelte and +layout.ts (root shell)
+      // stay. The tatemono's own routes (src/routes/<tat>/) are hoisted to src/routes/ afterwards.
+      if (activeStack === 'sveltekit') {
+        for (const gen of ['.svelte-kit', 'build', 'build-static', 'dist']) {
+          if (rel === gen || rel.startsWith(`${gen}/`))                return false
+        }
+        if (rel === 'src/arkzen/hub.ts' || rel === 'src/arkzen/Hub.svelte') return false
+        if (rel === 'src/routes/+page.svelte' || rel === 'src/routes/+page.ts' || rel === 'src/routes/+error.svelte') return false
+        if (rel === 'public/sitemap.xml' || rel === 'public/robots.txt') return false
+        if (rel === 'public/.gitkeep' || rel === 'src/arkzen/generated/.gitkeep' || rel === 'src/arkzen/generated/.arkzen-ready') return false
+        if (rel.startsWith('src/routes/') && rel !== 'src/routes/' && rel.split('/').length > 3) return isThisTatemono(rel, 'src/routes')
+        const kitPwa = rel.match(/^public\/(?:manifest|sw)-(.+)\.(?:json|js)$/)
+        if (kitPwa) return ownerOfPrefixed(kitPwa[1]) === tatName
+      }
       // The engine's sitemap.xml / robots.txt list EVERY tatemono (and use /<tatName>/ URLs that
       // no longer exist after the hoist). Never copy them — step 15 writes ones for this tatemono.
       if (rel === 'public/sitemap.xml' || rel === 'public/robots.txt') return false
@@ -934,8 +955,8 @@ if (isInertia) {
       }
       // Vue / Svelte: custom layouts (<tat>-<layout>.vue|.svelte) and PWA hooks (usePWA-<tat>.ts)
       // are written per tatemono into arkzen/core. Keep only this tatemono's.
-      if (activeStack === 'vue' || activeStack === 'svelte' || activeStack === 'angular' || activeStack === 'nuxt') {
-        const layoutExt = activeStack === 'svelte' ? '.svelte' : activeStack === 'angular' ? '.ts' : '.vue'
+      if (activeStack === 'vue' || activeStack === 'svelte' || activeStack === 'angular' || activeStack === 'nuxt' || activeStack === 'sveltekit') {
+        const layoutExt = (activeStack === 'svelte' || activeStack === 'sveltekit') ? '.svelte' : activeStack === 'angular' ? '.ts' : '.vue'
         if (rel.startsWith('arkzen/core/layouts/custom/') && rel.endsWith(layoutExt)) {
           return ownerOfPrefixed(path.basename(rel, layoutExt)) === tatName
         }
@@ -2242,6 +2263,97 @@ export const router = createRouter({
     success('.env (Reverb config)')
   }
 
+} else if (activeStack === 'sveltekit') {
+
+  const pkgPath = path.join(PROJ_FRONT, 'package.json')
+  if (fs.existsSync(pkgPath)) {
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))
+    pkg.name    = tatName
+    pkg.scripts = {
+      dev:            'vite dev --port 3001 --host 0.0.0.0',
+      check:          'svelte-kit sync && svelte-check --tsconfig ./tsconfig.json',
+      build:          'svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && vite build',
+      'build:static': 'cross-env ARKZEN_STATIC=1 npm run build',
+      start:          'node build/index.js',
+      preview:        'vite preview --port 3001',
+      prepare:        'svelte-kit sync || echo ""',
+    }
+    // The hub (preact) and the engine watcher / sync tooling do not exist in an export
+    for (const dep of ['preact']) if (pkg.dependencies) delete pkg.dependencies[dep]
+    for (const dep of ['concurrently', 'tsx', 'chokidar', 'ts-morph']) if (pkg.devDependencies) delete pkg.devDependencies[dep]
+    fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2))
+    success('package.json (name + scripts updated: build → build/, start serves it, build:static → build-static/)')
+    const lockPath = path.join(PROJ_FRONT, 'package-lock.json')
+    if (fs.existsSync(lockPath)) {
+      const lock = JSON.parse(fs.readFileSync(lockPath, 'utf-8'))
+      if (lock.name) lock.name = tatName
+      if (lock.packages?.['']) {
+        lock.packages[''].name = tatName
+        if (lock.packages[''].dependencies) delete lock.packages[''].dependencies.preact
+      }
+      if (lock.packages) delete lock.packages['node_modules/preact']
+      fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n')
+    }
+  }
+
+  // vite.config.ts: engine-only plugins (dev-server wait for the watcher, hub registry endpoint) removed
+  const kitVc = path.join(PROJ_FRONT, 'vite.config.ts')
+  if (fs.existsSync(kitVc)) {
+    let vc = fs.readFileSync(kitVc, 'utf-8').replace(/\r\n/g, '\n')
+    vc = vc.replace(/const PROCESS_START_TS[^\n]*\n/, '')
+    vc = vc.replace(/const READY_FLAG[^\n]*\n/, '')
+    vc = vc.replace(/function isFreshReadyFlag[\s\S]*?^}\n\n/m, '')
+    vc = vc.replace(/function arkzenReadyPlugin[\s\S]*?^}\n\n/m, '')
+    vc = vc.replace(/function arkzenApiPlugin[\s\S]*?^}\n\n/m, '')
+    vc = vc.replace(/\s*arkzenReadyPlugin\(\),/g, '')
+    vc = vc.replace(/\s*arkzenApiPlugin\(\),/g, '')
+    vc = vc.replace(/import fs from 'fs'\n/, '')
+    fs.writeFileSync(kitVc, vc)
+    success('vite.config.ts patched (engine plugins removed)')
+  }
+
+  // Runtime backend proxy (src/lib/server/backend.ts): the baked fallback is engine port 8000 → the
+  // exported backend (8001), used when BACKEND_URL is not set.
+  patchExportFile(
+    path.join(PROJ_FRONT, 'src', 'lib', 'server', 'backend.ts'),
+    [[/\|\| 'http:\/\/127\.0\.0\.1:8000'/, "|| 'http://127.0.0.1:8001'"]],
+    'src/lib/server/backend.ts (backend default → http://127.0.0.1:8001)'
+  )
+
+  // The root layout resolves head + web:config from the first URL segment in the engine. The pages
+  // hoist to "/" in an export, so the tatemono is fixed.
+  patchExportFile(
+    path.join(PROJ_FRONT, 'src', 'routes', '+layout.svelte'),
+    [[/const FIXED_TATEMONO: string \| null = null/, `const FIXED_TATEMONO: string | null = ${JSON.stringify(tatName)}`]],
+    `src/routes/+layout.svelte (tatemono fixed to ${tatName})`
+  )
+
+  // The engine hub is dev-only: the registry endpoint, src/arkzen/hub.ts and Hub.svelte do not exist in an export.
+  const kitApiDir = path.join(PROJ_FRONT, 'src', 'api', 'arkzen')
+  if (fs.existsSync(kitApiDir)) {
+    fs.rmSync(kitApiDir, { recursive: true, force: true })
+    const apiParent = path.join(PROJ_FRONT, 'src', 'api')
+    if (fs.existsSync(apiParent) && fs.readdirSync(apiParent).length === 0) fs.rmdirSync(apiParent)
+    success('src/api/arkzen removed (engine-only registry endpoint)')
+  }
+  for (const engineOnly of [['src', 'arkzen', 'hub.ts'], ['src', 'arkzen', 'Hub.svelte'], ['arkzen', 'sync.ts']]) {
+    fs.rmSync(path.join(PROJ_FRONT, ...engineOnly), { force: true })
+  }
+
+  // No standalone router to write: SvelteKit builds the route table from src/routes/. The tatemono's
+  // routes (hoisted to "/" by step 10, root redirect and 404 catch-all included) are all of it.
+
+  // import.meta.env.VITE_REVERB_* is what the shared realtime hook reads
+  if (hasRealtime) {
+    fs.writeFileSync(path.join(PROJ_FRONT, '.env'), [
+      'VITE_REVERB_HOST=localhost',
+      'VITE_REVERB_PORT=8081',
+      'VITE_REVERB_SCHEME=ws',
+      'VITE_REVERB_APP_KEY=arkzen-key',
+    ].join('\n'))
+    success('.env (Reverb config)')
+  }
+
 } else if (activeStack === 'astro') {
 
   const pkgPath = path.join(PROJ_FRONT, 'package.json')
@@ -2341,7 +2453,7 @@ if (hasBackend && !isInertia && !isNative) {
     `# or copy this file to ".env.production" ${activeStack === 'nextjs' ? '' : '(and rename it ".env" if your host builds from files) '}before you build.`,
     '',
     '# Where your backend runs. The website forwards /api and /storage to this address.',
-    activeStack === 'nextjs' ? '# It is read when you run "next build", so set it BEFORE building.' : activeStack === 'nuxt' ? '# It is read by the running server (npm start) on every request, so you can change it without rebuilding.' : '# It is read by the dev/preview proxy. A static build needs a web server that forwards /api (see DEPLOY.md).',
+    activeStack === 'nextjs' ? '# It is read when you run "next build", so set it BEFORE building.' : (activeStack === 'nuxt' || activeStack === 'sveltekit') ? '# It is read by the running server (npm start) on every request, so you can change it without rebuilding.' : '# It is read by the dev/preview proxy. A static build needs a web server that forwards /api (see DEPLOY.md).',
     `BACKEND_URL=${(openApiServerUrl || 'https://api.your-domain.example').replace(/\/+$/, '')}`,
     '',
   ].join('\n'))
@@ -2368,7 +2480,7 @@ if (!isInertia && !isNative) {
   const wsHook  = path.join(hookDir, `useWebSocket${runeExt}`)
 
   // The Vue, Svelte, Angular and Nuxt hooks already read import.meta.env.VITE_REVERB_*; nothing to rewrite there.
-  if (activeStack !== 'nextjs' && activeStack !== 'vue' && activeStack !== 'svelte' && activeStack !== 'angular' && activeStack !== 'nuxt') {
+  if (activeStack !== 'nextjs' && activeStack !== 'vue' && activeStack !== 'svelte' && activeStack !== 'angular' && activeStack !== 'nuxt' && activeStack !== 'sveltekit') {
     const envPrefix = activeStack === 'astro' ? 'PUBLIC' : 'VITE'
     patchExportFile(
       wsHook,
@@ -2508,6 +2620,13 @@ if (!isInertia && !isNative) {
     hoistTatemonoDir(path.join(PROJ_FRONT, 'app', 'pages'), 'app/pages')
   }
 
+  // SvelteKit: file routes live in src/routes/<tatName>/ — hoist to src/routes/ so the exported site serves
+  // them at / (the engine hub and global 404 that owned src/routes/+page.svelte, +page.ts and +error.svelte
+  // were left out of the copy; the page wrappers in src/pages/<tatName>/ are hoisted by the rule below).
+  if (activeStack === 'sveltekit') {
+    hoistTatemonoDir(path.join(PROJ_FRONT, 'src', 'routes'), 'src/routes')
+  }
+
   // React-Vite / others: hoist src/pages/<tatName>/* → src/pages/*
   if (activeStack !== 'nextjs' && activeStack !== 'nuxt' && !isInertia) {
     const tatPagesDir  = path.join(PROJ_FRONT, 'src', 'pages', tatName)
@@ -2579,7 +2698,8 @@ if (!isInertia && !isNative) {
   // Angular: the PWA files the rewrite above does not read (index.html registers the service worker,
   // the manifest has start_url / scope), and the entry point, which took the tatemono slug from the
   // first URL segment. The pages hoisted to "/", so the slug is now fixed.
-  if (activeStack === 'angular' || activeStack === 'nuxt') {
+  if (activeStack === 'angular' || activeStack === 'nuxt' || activeStack === 'sveltekit') {
+    // SvelteKit and Nuxt register their service worker from the root layout / app shell, and emit the manifest link per page; only the manifest (start_url / scope) needs the rewrite there.
     // Nuxt registers its service worker from app.vue and emits the manifest link per page; only the
     // manifest (start_url / scope) needs the rewrite there.
     const htmlFiles = [path.join(PROJ_FRONT, 'src', 'index.html'), path.join(PROJ_FRONT, 'public', `manifest-${tatName}.json`)]

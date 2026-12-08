@@ -17,7 +17,7 @@ class RegistryReader
     // (web:page:vue:<name>). Mirrors engine/shared/arkzen/hub/registry.ts.
     private const WEB_FRAMEWORK_FRONTENDS = [
         'vue' => ['Vue + Vite', 'Nuxt', 'Vue + Inertia'],
-        'svelte' => ['Svelte + Vite'],
+        'svelte' => ['Svelte + Vite', 'SvelteKit'],
         'angular' => ['Angular'],
     ];
 

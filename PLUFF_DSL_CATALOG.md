@@ -155,6 +155,8 @@ The same `vue` blocks also build on the `nuxt` stack (Nuxt 4, server rendered, b
 
 Built-in components, guard layouts and local `@@file` components are imported automatically when a page uses them as a PascalCase tag, as on the `vue` stack. Two-way props use `bind:` (`<Modal bind:open={show}>`, `<RichTextEditor bind:value={html} />`, `<SortableList bind:items={list}>`); callbacks keep their React names (`onClose`, `onConfirm`, `onPageChange`, ...); children and render props are snippets. Data hooks return Svelte stores, so read them with `$` (`const { data } = useQuery(url)`, then `$data`); pass a getter to refetch when state changes (`params: () => ({ page })`). Shared blocks are used unchanged as on the `vue` stack. A tatemono with only `svelte` pages shows as "Svelte + Vite" in the hub. The same blocks are read by `sveltekit` when Phase 8 adds it.
 
+The same `svelte` blocks also build on the `sveltekit` stack (SvelteKit 3, server rendered, backend any). Page wrappers go to `src/pages/<tat>/`, the file routes to `src/routes/<tat>/`, and the page head and `web:config` to `src/arkzen/generated/<tat>.meta.ts`. Server rendering means browser only code belongs in `onMount` or event handlers; `useQuery` fetches in the browser. Rune modules still need the `.svelte.ts` extension. `web:error:404:svelte` also answers with HTTP status 404. Page transitions play in mode "wait": the old page leaves, then the new one enters.
+
 ### Angular (`angular` token, `angular` stack)
 
 | Block | Body | Generated as |

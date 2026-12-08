@@ -629,7 +629,7 @@ function startWebStack() {
     return astro
   }
 
-  // ── ALL OTHER WEB STACKS (nextjs, react-vite, tanstack-start, vue, svelte, angular, nuxt) ─
+  // ── ALL OTHER WEB STACKS (nextjs, react-vite, tanstack-start, vue, svelte, angular, nuxt, sveltekit) ─
   log('frontend', `Starting ${activeStack} on http://localhost:3000`)
   const proc = spawnCli('npm', ['run', 'dev'], {
     cwd: WEB_DIR,

@@ -45,6 +45,9 @@ columns:
     type: string
     length: 80
     nullable: true
+  workspace_id:
+    type: integer
+    nullable: true
   data:
     type: longText
     nullable: false
@@ -76,6 +79,87 @@ columns:
     type: string
     length: 20
     default: received
+*/
+
+/* @arkzen:database:workspaces
+table: workspaces
+timestamps: true
+columns:
+  id:
+    type: integer
+    primary: true
+    autoIncrement: true
+  owner_id:
+    type: integer
+    nullable: false
+  name:
+    type: string
+    length: 80
+    nullable: false
+  description:
+    type: text
+    nullable: true
+  color:
+    type: string
+    length: 7
+    default: "#2858d8"
+*/
+
+/* @arkzen:database:workspace_members
+table: workspace_members
+timestamps: true
+columns:
+  id:
+    type: integer
+    primary: true
+    autoIncrement: true
+  workspace_id:
+    type: integer
+    nullable: false
+  user_id:
+    type: integer
+    nullable: false
+  role:
+    type: string
+    length: 16
+    default: editor
+indexes:
+  - { columns: [workspace_id, user_id], unique: true }
+*/
+
+/* @arkzen:database:workspace_invites
+table: workspace_invites
+timestamps: true
+columns:
+  id:
+    type: integer
+    primary: true
+    autoIncrement: true
+  workspace_id:
+    type: integer
+    nullable: false
+  email:
+    type: string
+    length: 254
+    nullable: false
+  role:
+    type: string
+    length: 16
+    default: editor
+  token:
+    type: string
+    length: 96
+    unique: true
+    nullable: false
+  invited_by:
+    type: integer
+    nullable: false
+  expires_at:
+    type: datetime
+    nullable: false
+  accepted_at:
+    type: datetime
+    nullable: true
 */
 
 /* @arkzen:api:projects
@@ -117,6 +201,106 @@ endpoints:
     response:
       type: message
       value: Project deleted
+  moveWorkspace:
+    method: PUT
+    route: /projects/{project}/workspace
+    description: Move a project into a workspace or back to personal projects
+    validation:
+      workspace_id: nullable|integer
+    response:
+      type: single
+*/
+
+/* @arkzen:api:workspaces
+model: Workspace
+controller: WorkspaceController
+prefix: /api/decode/workspaces
+middleware: [auth:sanctum]
+resource: false
+policy: false
+endpoints:
+  listWorkspaces:
+    method: GET
+    route: /
+    description: List workspaces the signed-in user can access
+    response:
+      type: array
+  createWorkspace:
+    method: POST
+    route: /
+    description: Create a workspace owned by the signed-in user
+    validation:
+      name: required|string|max:80
+      description: nullable|string|max:500
+      color: nullable|string|regex:/^#[0-9a-fA-F]{6}$/
+    response:
+      type: single
+  getWorkspace:
+    method: GET
+    route: /{workspace}
+    description: Read a workspace the signed-in user can access
+    response:
+      type: single
+  editWorkspace:
+    method: PUT
+    route: /{workspace}
+    description: Update a workspace owned by the signed-in user
+    validation:
+      name: sometimes|required|string|max:80
+      description: nullable|string|max:500
+      color: nullable|string|regex:/^#[0-9a-fA-F]{6}$/
+    response:
+      type: single
+  deleteWorkspace:
+    method: DELETE
+    route: /{workspace}
+    description: Delete a workspace owned by the signed-in user
+    response:
+      type: message
+      value: Workspace deleted
+  members:
+    method: GET
+    route: /{workspace}/members
+    description: List members of a workspace
+    response:
+      type: array
+  invites:
+    method: GET
+    route: /{workspace}/invites
+    description: List active workspace invitations
+    response:
+      type: array
+  invite:
+    method: POST
+    route: /{workspace}/invites
+    description: Create a time-limited invitation link for an email address
+    validation:
+      email: required|email|max:254
+      role: required|in:editor,viewer
+    response:
+      type: single
+  updateMemberRole:
+    method: PATCH
+    route: /{workspace}/members/{userId}/role
+    description: Change a workspace member's role
+    validation:
+      role: required|in:editor,viewer
+    response:
+      type: single
+  removeMember:
+    method: DELETE
+    route: /{workspace}/members/{userId}
+    description: Remove a member from a workspace
+    response:
+      type: message
+      value: Member removed
+  revokeInvite:
+    method: DELETE
+    route: /{workspace}/invites/{inviteId}
+    description: Revoke a pending workspace invitation
+    response:
+      type: message
+      value: Invitation revoked
 */
 
 /* @arkzen:api:feedback
@@ -164,11 +348,25 @@ return response()->json($feedback, 201);
 
 /* @arkzen:endpoint:php:index
 */
-$query = \App\Models\Arkzen\Decode\Project::where('user_id', $request->user()->id);
+$userId = $request->user()->id;
+$workspaceIds = \App\Models\Arkzen\Decode\WorkspaceMember::where('user_id', $userId)
+    ->pluck('workspace_id');
+$memberships = \App\Models\Arkzen\Decode\WorkspaceMember::where('user_id', $userId)
+    ->get()
+    ->keyBy('workspace_id');
+$query = \App\Models\Arkzen\Decode\Project::where(function ($query) use ($userId, $workspaceIds) {
+    $query->where('user_id', $userId)->orWhereIn('workspace_id', $workspaceIds);
+});
 if ($request->filled('search')) {
     $query->where('name', 'like', '%' . $request->string('search') . '%');
 }
-return response()->json(['data' => $query->orderByDesc('updated_at')->get()]);
+$projects = $query->orderByDesc('updated_at')->get()->map(function ($project) use ($userId, $memberships) {
+    $membership = $project->workspace_id ? $memberships->get($project->workspace_id) : null;
+    $canEdit = (int) $project->user_id === (int) $userId
+        || ($membership && in_array($membership->role, ['owner', 'editor'], true));
+    return array_merge($project->toArray(), ['can_edit' => (bool) $canEdit]);
+});
+return response()->json(['data' => $projects]);
 /* @arkzen:endpoint:php:index:end */
 
 /* @arkzen:endpoint:php:store
@@ -177,46 +375,346 @@ $validated = $request->validate([
     'name' => 'required|string|max:80',
     'description' => 'nullable|string|max:500',
     'workspace' => 'nullable|string|max:80',
+    'workspace_id' => 'nullable|integer',
     'data' => 'required|string',
     'is_public' => 'sometimes|boolean',
 ]);
+$workspaceId = $validated['workspace_id'] ?? null;
+if ($workspaceId !== null) {
+    $workspace = \App\Models\Arkzen\Decode\Workspace::find($workspaceId);
+    $membership = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+        ->where('user_id', $request->user()->id)
+        ->first();
+    if (!$workspace || !$membership || !in_array($membership->role, ['owner', 'editor'], true)) {
+        return response()->json(['message' => 'You cannot create projects in this workspace.'], 403);
+    }
+    $validated['workspace'] = $workspace->name;
+} else {
+    $validated['workspace'] = null;
+}
 $validated['user_id'] = $request->user()->id;
 $project = \App\Models\Arkzen\Decode\Project::create($validated);
-return response()->json($project, 201);
+return response()->json(array_merge($project->toArray(), ['can_edit' => true]), 201);
 /* @arkzen:endpoint:php:store:end */
 
 /* @arkzen:endpoint:php:show
 */
-if ($project->user_id !== $request->user()->id) {
+$userId = $request->user()->id;
+$membership = $project->workspace_id
+    ? \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $project->workspace_id)
+        ->where('user_id', $userId)
+        ->first()
+    : null;
+if ((int) $project->user_id !== (int) $userId && !$membership) {
     return response()->json(['message' => 'Project not found.'], 404);
 }
-return response()->json($project);
+$canEdit = (int) $project->user_id === (int) $userId
+    || ($membership && in_array($membership->role, ['owner', 'editor'], true));
+return response()->json(array_merge($project->toArray(), ['can_edit' => (bool) $canEdit]));
 /* @arkzen:endpoint:php:show:end */
 
 /* @arkzen:endpoint:php:update
 */
-if ($project->user_id !== $request->user()->id) {
+$userId = $request->user()->id;
+$membership = $project->workspace_id
+    ? \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $project->workspace_id)
+        ->where('user_id', $userId)
+        ->first()
+    : null;
+$canEdit = (int) $project->user_id === (int) $userId
+    || ($membership && in_array($membership->role, ['owner', 'editor'], true));
+if (!$canEdit) {
     return response()->json(['message' => 'Project not found.'], 404);
 }
 $validated = $request->validate([
     'name' => 'sometimes|required|string|max:80',
     'description' => 'nullable|string|max:500',
     'workspace' => 'nullable|string|max:80',
+    'workspace_id' => 'sometimes|nullable|integer',
     'data' => 'sometimes|required|string',
     'is_public' => 'sometimes|boolean',
 ]);
+if (array_key_exists('workspace_id', $validated)) {
+    $workspaceId = $validated['workspace_id'];
+    if ($workspaceId === null) {
+        $validated['workspace'] = null;
+    } else {
+        $workspace = \App\Models\Arkzen\Decode\Workspace::find($workspaceId);
+        $targetMembership = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+            ->where('user_id', $userId)
+            ->first();
+        if (!$workspace || !$targetMembership || !in_array($targetMembership->role, ['owner', 'editor'], true)) {
+            return response()->json(['message' => 'You cannot move this project to that workspace.'], 403);
+        }
+        $validated['workspace'] = $workspace->name;
+    }
+}
 $project->update($validated);
-return response()->json($project);
+return response()->json(array_merge($project->toArray(), ['can_edit' => true]));
 /* @arkzen:endpoint:php:update:end */
 
 /* @arkzen:endpoint:php:destroy
 */
-if ($project->user_id !== $request->user()->id) {
+$userId = $request->user()->id;
+$workspaceOwnerId = $project->workspace_id
+    ? \App\Models\Arkzen\Decode\Workspace::where('id', $project->workspace_id)->value('owner_id')
+    : null;
+if ((int) $project->user_id !== (int) $userId && (int) $workspaceOwnerId !== (int) $userId) {
     return response()->json(['message' => 'Project not found.'], 404);
 }
 $project->delete();
 return response()->json(['message' => 'Project deleted.']);
 /* @arkzen:endpoint:php:destroy:end */
+
+/* @arkzen:endpoint:php:moveWorkspace
+*/
+$userId = $request->user()->id;
+$validated = $request->validate(['workspace_id' => 'nullable|integer']);
+$currentWorkspaceOwnerId = $project->workspace_id
+    ? \App\Models\Arkzen\Decode\Workspace::where('id', $project->workspace_id)->value('owner_id')
+    : null;
+if ((int) $project->user_id !== (int) $userId && (int) $currentWorkspaceOwnerId !== (int) $userId) {
+    return response()->json(['message' => 'Only the project owner or workspace owner can move this project.'], 403);
+}
+$workspaceId = $validated['workspace_id'] ?? null;
+$workspaceName = null;
+if ($workspaceId !== null) {
+    $workspace = \App\Models\Arkzen\Decode\Workspace::find($workspaceId);
+    $membership = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+        ->where('user_id', $userId)
+        ->first();
+    if (!$workspace || !$membership || !in_array($membership->role, ['owner', 'editor'], true)) {
+        return response()->json(['message' => 'You cannot move this project to that workspace.'], 403);
+    }
+    $workspaceName = $workspace->name;
+}
+$project->update(['workspace_id' => $workspaceId, 'workspace' => $workspaceName]);
+return response()->json($project);
+/* @arkzen:endpoint:php:moveWorkspace:end */
+
+/* @arkzen:endpoint:php:listWorkspaces
+*/
+$userId = $request->user()->id;
+$workspaceIds = \App\Models\Arkzen\Decode\WorkspaceMember::where('user_id', $userId)
+    ->pluck('workspace_id');
+$workspaces = \App\Models\Arkzen\Decode\Workspace::where('owner_id', $userId)
+    ->orWhereIn('id', $workspaceIds)
+    ->orderBy('name')
+    ->get();
+return response()->json(['data' => $workspaces]);
+/* @arkzen:endpoint:php:listWorkspaces:end */
+
+/* @arkzen:endpoint:php:createWorkspace
+*/
+$validated = $request->validate([
+    'name' => 'required|string|max:80',
+    'description' => 'nullable|string|max:500',
+    'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+]);
+$workspace = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $request) {
+    $workspace = \App\Models\Arkzen\Decode\Workspace::create([
+        'owner_id' => $request->user()->id,
+        'name' => $validated['name'],
+        'description' => $validated['description'] ?? null,
+        'color' => $validated['color'] ?? '#2858d8',
+    ]);
+    \App\Models\Arkzen\Decode\WorkspaceMember::create([
+        'workspace_id' => $workspace->id,
+        'user_id' => $request->user()->id,
+        'role' => 'owner',
+    ]);
+    return $workspace;
+});
+return response()->json($workspace, 201);
+/* @arkzen:endpoint:php:createWorkspace:end */
+
+/* @arkzen:endpoint:php:getWorkspace
+*/
+$workspace = \App\Models\Arkzen\Decode\Workspace::find($request->route('workspace'));
+if (!$workspace) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+$userId = $request->user()->id;
+$membership = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspace->id)
+    ->where('user_id', $userId)
+    ->first();
+if ($workspace->owner_id !== $userId && !$membership) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+return response()->json($workspace);
+/* @arkzen:endpoint:php:getWorkspace:end */
+
+/* @arkzen:endpoint:php:editWorkspace
+*/
+$workspace = \App\Models\Arkzen\Decode\Workspace::find($request->route('workspace'));
+if (!$workspace) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+if ($workspace->owner_id !== $request->user()->id) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+$validated = $request->validate([
+    'name' => 'sometimes|required|string|max:80',
+    'description' => 'nullable|string|max:500',
+    'color' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+]);
+$workspace->update($validated);
+\App\Models\Arkzen\Decode\Project::where('workspace_id', $workspace->id)
+    ->update(['workspace' => $workspace->name]);
+return response()->json($workspace);
+/* @arkzen:endpoint:php:editWorkspace:end */
+
+/* @arkzen:endpoint:php:deleteWorkspace
+*/
+$workspace = \App\Models\Arkzen\Decode\Workspace::find($request->route('workspace'));
+if (!$workspace) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+if ($workspace->owner_id !== $request->user()->id) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+\Illuminate\Support\Facades\DB::transaction(function () use ($workspace) {
+    \App\Models\Arkzen\Decode\Project::where('workspace_id', $workspace->id)
+        ->update(['workspace_id' => null, 'workspace' => null]);
+    \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspace->id)->delete();
+    \App\Models\Arkzen\Decode\WorkspaceInvite::where('workspace_id', $workspace->id)->delete();
+    $workspace->delete();
+});
+return response()->json(['message' => 'Workspace deleted.']);
+/* @arkzen:endpoint:php:deleteWorkspace:end */
+
+/* @arkzen:endpoint:php:members
+*/
+$workspaceId = $request->route('workspace');
+$userId = $request->user()->id;
+$workspace = \App\Models\Arkzen\Decode\Workspace::find($workspaceId);
+$access = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+    ->where('user_id', $userId)
+    ->exists();
+if (!$workspace || ($workspace->owner_id !== $userId && !$access)) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+$members = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+    ->orderBy('created_at')
+    ->get()
+    ->map(function ($membership) {
+        $member = \App\Models\User::find($membership->user_id);
+        return [
+            'user_id' => $membership->user_id,
+            'name' => $member ? $member->name : 'Member ' . $membership->user_id,
+            'email' => $member ? $member->email : null,
+            'role' => $membership->role,
+            'joined_at' => $membership->created_at,
+        ];
+    });
+return response()->json(['data' => $members]);
+/* @arkzen:endpoint:php:members:end */
+
+/* @arkzen:endpoint:php:invites
+*/
+$workspaceId = $request->route('workspace');
+if (!\App\Models\Arkzen\Decode\Workspace::where('id', $workspaceId)
+    ->where('owner_id', $request->user()->id)
+    ->exists()) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+$invites = \App\Models\Arkzen\Decode\WorkspaceInvite::where('workspace_id', $workspaceId)
+    ->whereNull('accepted_at')
+    ->where('expires_at', '>', now())
+    ->orderByDesc('created_at')
+    ->get();
+return response()->json(['data' => $invites]);
+/* @arkzen:endpoint:php:invites:end */
+
+/* @arkzen:endpoint:php:invite
+*/
+$workspaceId = $request->route('workspace');
+$workspace = \App\Models\Arkzen\Decode\Workspace::where('id', $workspaceId)
+    ->where('owner_id', $request->user()->id)
+    ->first();
+if (!$workspace) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+$validated = $request->validate([
+    'email' => 'required|email|max:254',
+    'role' => 'required|in:editor,viewer',
+]);
+$existingUser = \App\Models\User::where('email', $validated['email'])->first();
+if ($existingUser && \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+    ->where('user_id', $existingUser->id)
+    ->exists()) {
+    return response()->json(['message' => 'This person is already a workspace member.'], 422);
+}
+$invite = \App\Models\Arkzen\Decode\WorkspaceInvite::create([
+    'workspace_id' => $workspace->id,
+    'email' => strtolower($validated['email']),
+    'role' => $validated['role'],
+    'token' => bin2hex(random_bytes(32)),
+    'invited_by' => $request->user()->id,
+    'expires_at' => now()->addDays(7),
+]);
+return response()->json([
+    'invite' => $invite,
+    'url' => url('/decode/invite?token=' . $invite->token),
+], 201);
+/* @arkzen:endpoint:php:invite:end */
+
+/* @arkzen:endpoint:php:updateMemberRole
+*/
+$workspaceId = $request->route('workspace');
+$memberUserId = $request->route('userId');
+$workspace = \App\Models\Arkzen\Decode\Workspace::where('id', $workspaceId)
+    ->where('owner_id', $request->user()->id)
+    ->first();
+if (!$workspace) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+$membership = \App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+    ->where('user_id', $memberUserId)
+    ->first();
+if (!$membership || (int) $membership->user_id === (int) $workspace->owner_id) {
+    return response()->json(['message' => 'Member not found.'], 404);
+}
+$validated = $request->validate(['role' => 'required|in:editor,viewer']);
+$membership->update(['role' => $validated['role']]);
+return response()->json($membership);
+/* @arkzen:endpoint:php:updateMemberRole:end */
+
+/* @arkzen:endpoint:php:removeMember
+*/
+$workspaceId = $request->route('workspace');
+$memberUserId = $request->route('userId');
+$workspace = \App\Models\Arkzen\Decode\Workspace::where('id', $workspaceId)
+    ->where('owner_id', $request->user()->id)
+    ->first();
+if (!$workspace || (int) $memberUserId === (int) $workspace->owner_id) {
+    return response()->json(['message' => 'Member not found.'], 404);
+}
+\App\Models\Arkzen\Decode\WorkspaceMember::where('workspace_id', $workspaceId)
+    ->where('user_id', $memberUserId)
+    ->delete();
+return response()->json(['message' => 'Member removed.']);
+/* @arkzen:endpoint:php:removeMember:end */
+
+/* @arkzen:endpoint:php:revokeInvite
+*/
+$workspaceId = $request->route('workspace');
+$inviteId = $request->route('inviteId');
+$workspace = \App\Models\Arkzen\Decode\Workspace::where('id', $workspaceId)
+    ->where('owner_id', $request->user()->id)
+    ->first();
+if (!$workspace) {
+    return response()->json(['message' => 'Workspace not found.'], 404);
+}
+$invite = \App\Models\Arkzen\Decode\WorkspaceInvite::where('workspace_id', $workspaceId)
+    ->where('id', $inviteId)
+    ->first();
+if (!$invite) {
+    return response()->json(['message' => 'Invitation not found.'], 404);
+}
+$invite->delete();
+return response()->json(['message' => 'Invitation revoked.']);
+/* @arkzen:endpoint:php:revokeInvite:end */
 
 /* @arkzen:routes
 controller: DecodePublicController
@@ -225,6 +723,9 @@ routes:
   - method: GET
     route: /api/decode/public/{projectId}
     handler: publicProject
+  - method: POST
+    route: /api/decode/invites/{token}/accept
+    handler: acceptInvite
 */
 
 /* @arkzen:handler:php:publicProject
@@ -237,6 +738,29 @@ if (!$project) {
 }
 return response()->json($project);
 /* @arkzen:handler:php:publicProject:end */
+
+/* @arkzen:handler:php:acceptInvite
+*/
+$token = $params[0] ?? '';
+$invite = \App\Models\Arkzen\Decode\WorkspaceInvite::where('token', $token)->first();
+if (!$invite || $invite->accepted_at || \Illuminate\Support\Carbon::parse($invite->expires_at)->isPast()) {
+    return response()->json(['message' => 'This invitation has expired or was already used.'], 404);
+}
+$user = $request->user();
+if (!$user) {
+    return response()->json(['message' => 'Sign in before accepting this invitation.'], 401);
+}
+if (strtolower($user->email) !== strtolower($invite->email)) {
+    return response()->json(['message' => 'Sign in with the email address this invitation was sent to.'], 403);
+}
+$membership = \App\Models\Arkzen\Decode\WorkspaceMember::firstOrCreate(
+    ['workspace_id' => $invite->workspace_id, 'user_id' => $user->id],
+    ['role' => $invite->role],
+);
+$invite->update(['accepted_at' => now()]);
+$workspace = \App\Models\Arkzen\Decode\Workspace::find($invite->workspace_id);
+return response()->json(['workspace' => $workspace, 'membership' => $membership]);
+/* @arkzen:handler:php:acceptInvite:end */
 
 /* @arkzen:web:components:shared */
 'use client'
@@ -310,6 +834,7 @@ export type CanvasSection = {
   align: TextAlign
   visible: boolean
   imageUrl?: string
+  imageAlt?: string
 }
 
 export type SitePage = {
@@ -320,7 +845,7 @@ export type SitePage = {
 
 export type ProjectAsset = { id: string; name: string; mimeType: string; dataUrl: string; createdAt: string }
 export type ProjectRevision = { id: string; title: string; createdAt: string; pages: SitePage[] }
-export type ProjectComment = { id: string; author: string; body: string; createdAt: string }
+export type ProjectComment = { id: string; author: string; authorId?: number; body: string; createdAt: string }
 export type ProjectDocument = {
   version: 1
   pages: SitePage[]
@@ -335,10 +860,37 @@ export type DecodeProject = {
   name: string
   description: string | null
   workspace: string | null
+  workspace_id: number | null
   data: string
   is_public: boolean
+  can_edit?: boolean
   created_at: string
   updated_at: string
+}
+export type DecodeWorkspace = {
+  id: number
+  owner_id: number
+  name: string
+  description: string | null
+  color: string
+  created_at: string
+  updated_at: string
+}
+export type DecodeWorkspaceMember = {
+  user_id: number
+  name: string
+  email: string | null
+  role: 'owner' | 'editor' | 'viewer'
+  joined_at: string
+}
+export type DecodeWorkspaceInvite = {
+  id: number
+  workspace_id: number
+  email: string
+  role: 'editor' | 'viewer'
+  token: string
+  expires_at: string
+  created_at: string
 }
 export type DecodeFeedback = { id: number; category: string; message: string; status: string; created_at: string }
 export type EditorPreferences = { viewport: Viewport; mode: 'design' | 'code' }
@@ -431,6 +983,7 @@ const INITIAL_SECTIONS: CanvasSection[] = [
 ]
 
 const SECTION_OPTIONS: { kind: SectionKind; label: string; icon: typeof Type }[] = [
+  { kind: 'nav', label: 'Navigation', icon: Columns3 },
   { kind: 'hero', label: 'Hero', icon: Columns3 },
   { kind: 'story', label: 'Text block', icon: Type },
   { kind: 'gallery', label: 'Collection', icon: Image },
@@ -454,7 +1007,8 @@ function isCanvasSection(value: unknown): value is CanvasSection {
     section.fontSize <= 100 &&
     (section.align === 'left' || section.align === 'center') &&
     typeof section.visible === 'boolean' &&
-    (section.imageUrl === undefined || (typeof section.imageUrl === 'string' && isSafeImageUrl(section.imageUrl)))
+    (section.imageUrl === undefined || (typeof section.imageUrl === 'string' && isSafeImageUrl(section.imageUrl))) &&
+    (section.imageAlt === undefined || (typeof section.imageAlt === 'string' && section.imageAlt.length <= 160))
   )
 }
 
@@ -503,6 +1057,7 @@ function isProjectComment(value: unknown): value is ProjectComment {
   return isRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.author === 'string' &&
+    (value.authorId === undefined || typeof value.authorId === 'number') &&
     typeof value.body === 'string' &&
     typeof value.createdAt === 'string'
 }
@@ -578,10 +1133,43 @@ function isDecodeProject(value: unknown): value is DecodeProject {
     typeof value.name === 'string' &&
     (typeof value.description === 'string' || value.description === null) &&
     (typeof value.workspace === 'string' || value.workspace === null) &&
+    (typeof value.workspace_id === 'number' || value.workspace_id === null) &&
     typeof value.data === 'string' &&
     typeof value.is_public === 'boolean' &&
+    (value.can_edit === undefined || typeof value.can_edit === 'boolean') &&
     typeof value.created_at === 'string' &&
     typeof value.updated_at === 'string'
+}
+
+function isDecodeWorkspace(value: unknown): value is DecodeWorkspace {
+  return isRecord(value) &&
+    typeof value.id === 'number' &&
+    typeof value.owner_id === 'number' &&
+    typeof value.name === 'string' &&
+    (typeof value.description === 'string' || value.description === null) &&
+    typeof value.color === 'string' &&
+    typeof value.created_at === 'string' &&
+    typeof value.updated_at === 'string'
+}
+
+function isDecodeWorkspaceMember(value: unknown): value is DecodeWorkspaceMember {
+  return isRecord(value) &&
+    typeof value.user_id === 'number' &&
+    typeof value.name === 'string' &&
+    (typeof value.email === 'string' || value.email === null) &&
+    (value.role === 'owner' || value.role === 'editor' || value.role === 'viewer') &&
+    typeof value.joined_at === 'string'
+}
+
+function isDecodeWorkspaceInvite(value: unknown): value is DecodeWorkspaceInvite {
+  return isRecord(value) &&
+    typeof value.id === 'number' &&
+    typeof value.workspace_id === 'number' &&
+    typeof value.email === 'string' &&
+    (value.role === 'editor' || value.role === 'viewer') &&
+    typeof value.token === 'string' &&
+    typeof value.expires_at === 'string' &&
+    typeof value.created_at === 'string'
 }
 
 function getProjectFromPayload(payload: unknown): DecodeProject {
@@ -602,9 +1190,36 @@ export async function loadDecodeProjects(): Promise<DecodeProject[]> {
   return getProjectsFromPayload(await decodeApi('/projects'))
 }
 
+export async function loadDecodeWorkspaces(): Promise<DecodeWorkspace[]> {
+  const payload = await decodeApi('/workspaces')
+  const rows = isRecord(payload) ? payload.data : payload
+  if (!Array.isArray(rows) || !rows.every(isDecodeWorkspace)) {
+    throw new Error('The server returned an invalid workspace list.')
+  }
+  return rows
+}
+
+export async function loadDecodeWorkspaceMembers(id: number): Promise<DecodeWorkspaceMember[]> {
+  const payload = await decodeApi(`/workspaces/${id}/members`)
+  const rows = isRecord(payload) ? payload.data : payload
+  if (!Array.isArray(rows) || !rows.every(isDecodeWorkspaceMember)) {
+    throw new Error('The server returned an invalid workspace member list.')
+  }
+  return rows
+}
+
+export async function loadDecodeWorkspaceInvites(id: number): Promise<DecodeWorkspaceInvite[]> {
+  const payload = await decodeApi(`/workspaces/${id}/invites`)
+  const rows = isRecord(payload) ? payload.data : payload
+  if (!Array.isArray(rows) || !rows.every(isDecodeWorkspaceInvite)) {
+    throw new Error('The server returned an invalid workspace invitation list.')
+  }
+  return rows
+}
+
 export async function updateDecodeProject(
   id: number,
-  changes: Partial<Pick<DecodeProject, 'workspace' | 'data'>>,
+  changes: Partial<Pick<DecodeProject, 'workspace' | 'workspace_id' | 'data'>>,
 ): Promise<DecodeProject> {
   const payload = await decodeApi(`/projects/${id}`, {
     method: 'PUT',
@@ -612,6 +1227,55 @@ export async function updateDecodeProject(
     body: JSON.stringify(changes),
   })
   return getProjectFromPayload(payload)
+}
+
+export async function moveDecodeProject(id: number, workspaceId: number | null): Promise<DecodeProject> {
+  return getProjectFromPayload(await decodeApi(`/projects/${id}/workspace`, {
+    method: 'PUT',
+    body: JSON.stringify({ workspace_id: workspaceId }),
+  }))
+}
+
+export async function createDecodeWorkspace(input: {
+  name: string
+  description: string
+  color: string
+}): Promise<DecodeWorkspace> {
+  const payload = await decodeApi('/workspaces', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  const candidate = isRecord(payload) && !('id' in payload) ? payload.data : payload
+  if (!isDecodeWorkspace(candidate)) throw new Error('The server returned an invalid workspace record.')
+  return candidate
+}
+
+export async function updateDecodeWorkspace(
+  id: number,
+  changes: Pick<DecodeWorkspace, 'name' | 'description' | 'color'>,
+): Promise<DecodeWorkspace> {
+  const payload = await decodeApi(`/workspaces/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(changes),
+  })
+  const candidate = isRecord(payload) && !('id' in payload) ? payload.data : payload
+  if (!isDecodeWorkspace(candidate)) throw new Error('The server returned an invalid workspace record.')
+  return candidate
+}
+
+export async function createDecodeWorkspaceInvite(
+  workspaceId: number,
+  email: string,
+  role: 'editor' | 'viewer',
+): Promise<{ invite: DecodeWorkspaceInvite; url: string }> {
+  const payload = await decodeApi(`/workspaces/${workspaceId}/invites`, {
+    method: 'POST',
+    body: JSON.stringify({ email, role }),
+  })
+  if (!isRecord(payload) || !isDecodeWorkspaceInvite(payload.invite) || typeof payload.url !== 'string') {
+    throw new Error('The server returned an invalid invitation.')
+  }
+  return { invite: payload.invite, url: payload.url }
 }
 
 export function getEditorPreferences(): EditorPreferences {
@@ -744,12 +1408,13 @@ function makeJsx(sections: CanvasSection[]): string {
           </article>`
     )).join('\n')
     const heroArt = section.imageUrl && isSafeImageUrl(section.imageUrl)
-      ? `<img className="hero-image" src={${JSON.stringify(section.imageUrl)}} alt="" />`
+      ? `<img className="hero-image" src={${JSON.stringify(section.imageUrl)}} alt={${JSON.stringify(section.imageAlt ?? '')}} />`
       : `<div className="hero-art-sun"></div>
           <div className="hero-vase"><span></span></div>
           <div className="hero-art-caption">FORM 04 <span>STONEWARE / 2025</span></div>`
+    const heroAria = section.imageUrl && isSafeImageUrl(section.imageUrl) ? '' : ' aria-hidden="true"'
     const extra = section.kind === 'hero'
-      ? `\n        <div className="hero-art" aria-hidden="true">
+      ? `\n        <div className="hero-art"${heroAria}>
           ${heroArt}
         </div>`
       : section.kind === 'gallery'
@@ -856,6 +1521,14 @@ function makeCss(): string {
   right: 6%;
   top: 8%;
   width: 32%;
+}
+
+.hero-image {
+  height: 100%;
+  inset: 0;
+  object-fit: cover;
+  position: absolute;
+  width: 100%;
 }
 
 .hero-art::before {
@@ -1007,8 +1680,9 @@ function makeHtml(sections: CanvasSection[]): string {
     const id = section.kind === 'gallery' ? 'collection' : section.kind
     const heading = section.kind === 'hero' ? 'h1' : 'h2'
     const image = section.imageUrl && isSafeImageUrl(section.imageUrl)
-      ? `<img class="hero-image" src="${escapeHtml(section.imageUrl)}" alt="">`
+      ? `<img class="hero-image" src="${escapeHtml(section.imageUrl)}" alt="${escapeHtml(section.imageAlt ?? '')}">`
       : '<div class="hero-art-sun"></div><div class="hero-vase"><span></span></div>'
+    const heroAria = section.imageUrl && isSafeImageUrl(section.imageUrl) ? '' : ' aria-hidden="true"'
     const gallery = section.kind === 'gallery'
       ? '<div class="collection-grid"><article class="collection-item">Selected project 01</article><article class="collection-item">Selected project 02</article><article class="collection-item">Selected project 03</article></div>'
       : ''
@@ -1019,7 +1693,7 @@ function makeHtml(sections: CanvasSection[]): string {
   <p class="section-label">${escapeHtml(section.label)}</p>
   <${heading}>${escapeHtml(section.title)}</${heading}>
   <p class="section-copy">${escapeHtml(section.body)}</p>
-  ${section.kind === 'hero' ? `<div class="hero-art" aria-hidden="true">${image}</div>` : ''}
+  ${section.kind === 'hero' ? `<div class="hero-art"${heroAria}>${image}</div>` : ''}
   ${gallery}
   ${action}
 </section>`
@@ -1061,6 +1735,14 @@ function AppShell({
   children: React.ReactNode
 }) {
   const { user } = useAuthStore()
+  const [workspaces, setWorkspaces] = useState<DecodeWorkspace[]>([])
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null)
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState(() => {
+    if (typeof window === 'undefined') return 'all'
+    return new URLSearchParams(window.location.search).get('workspace')
+      ?? window.localStorage.getItem('decode:workspace')
+      ?? 'all'
+  })
   const navigation = [
     { key: 'projects', label: 'Projects', href: '/decode/projects', icon: Home },
     { key: 'templates', label: 'Templates', href: '/decode/templates', icon: LayoutTemplate },
@@ -1071,6 +1753,31 @@ function AppShell({
     { key: 'settings', label: 'Settings', href: '/decode/settings', icon: Settings },
   ]
 
+  useEffect(() => {
+    let active = true
+    loadDecodeWorkspaces()
+      .then(rows => {
+        if (!active) return
+        setWorkspaces(rows)
+        const selected = selectedWorkspaceId
+        if (selected && /^\d+$/.test(selected) && !rows.some(workspace => String(workspace.id) === selected)) {
+          setSelectedWorkspaceId('all')
+          window.localStorage.setItem('decode:workspace', 'all')
+        }
+      })
+      .catch(cause => {
+        if (active) setWorkspaceError(cause instanceof Error ? cause.message : 'Workspaces could not be loaded.')
+      })
+    return () => { active = false }
+  }, [])
+
+  const changeWorkspace = (value: string) => {
+    setSelectedWorkspaceId(value)
+    window.localStorage.setItem('decode:workspace', value)
+    const query = value === 'all' ? '' : `?workspace=${encodeURIComponent(value)}`
+    window.location.assign(`/decode/projects${query}`)
+  }
+
   return (
     <div className="dc-shell">
       <aside className="dc-sidebar">
@@ -1078,11 +1785,21 @@ function AppShell({
           <img src="/tatemonos/decode/assets/images/decode-mark.svg" alt="" />
           <span>DeCode</span>
         </Link>
-        <div className="dc-workspace-label">
-          <span className="dc-workspace-dot" />
-          <span>My workspace</span>
-          <ChevronDown size={14} />
-        </div>
+        <label className="dc-workspace-label">
+          <span className="dc-workspace-dot" aria-hidden="true" />
+          <select
+            className="dc-workspace-select"
+            aria-label="Select workspace"
+            value={selectedWorkspaceId}
+            onChange={event => changeWorkspace(event.target.value)}
+          >
+            <option value="all">All projects</option>
+            <option value="personal">Personal workspace</option>
+            {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+          </select>
+          <ChevronDown size={14} aria-hidden="true" />
+        </label>
+        {workspaceError && <p className="dc-sidebar-error" role="alert">{workspaceError}</p>}
         <nav className="dc-nav" aria-label="Main navigation">
           <p className="dc-nav-caption">Workspace</p>
           {navigation.map(item => {
@@ -1144,6 +1861,8 @@ function ProjectCard({
   onDelete: (project: DecodeProject) => void
   onOpen: (project: DecodeProject) => void
 }) {
+  const { user } = useAuthStore()
+  const canDelete = project.user_id === user?.id
   let pageCount = 0
   try {
     const parsed: unknown = JSON.parse(project.data)
@@ -1162,7 +1881,7 @@ function ProjectCard({
           </div>
         </div>
         <div className="dc-project-card-info">
-          <div><h2>{project.name}</h2><p>{project.workspace || 'Personal'} · {pageCount} {pageCount === 1 ? 'page' : 'pages'}</p></div>
+          <div><h2>{project.name}</h2><p>{project.workspace_id === null ? 'Personal' : project.workspace || 'Workspace'} · {pageCount} {pageCount === 1 ? 'page' : 'pages'}</p></div>
           <span className={`dc-project-visibility${project.is_public ? ' is-public' : ''}`}>
             {project.is_public ? <Globe2 size={13} /> : <ShieldCheck size={13} />}
             {project.is_public ? 'Public' : 'Private'}
@@ -1171,7 +1890,7 @@ function ProjectCard({
       </button>
       <div className="dc-project-card-foot">
         <span>Edited {formatDate(project.updated_at)}</span>
-        <button type="button" className="dc-icon-action" onClick={() => onDelete(project)} aria-label={`Delete ${project.name}`}><Trash2 size={15} /></button>
+        {canDelete && <button type="button" className="dc-icon-action" onClick={() => onDelete(project)} aria-label={`Delete ${project.name}`}><Trash2 size={15} /></button>}
       </div>
     </article>
   )
@@ -1193,13 +1912,26 @@ function TemplateCard({
   )
 }
 
-export async function createDecodeProject(template: TemplateDefinition, name = template.name): Promise<DecodeProject> {
+function getPreferredWorkspaceId(): number | null {
+  if (typeof window === 'undefined') return null
+  const value = window.localStorage.getItem('decode:workspace')
+  if (!value || value === 'all' || value === 'personal') return null
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+export async function createDecodeProject(
+  template: TemplateDefinition,
+  name = template.name,
+  workspaceId: number | null = getPreferredWorkspaceId(),
+): Promise<DecodeProject> {
   const payload = await decodeApi('/projects', {
     method: 'POST',
     body: JSON.stringify({
       name,
       description: template.description,
-      workspace: 'Personal',
+      workspace: null,
+      workspace_id: workspaceId,
       data: JSON.stringify(createDefaultDocument(template.id)),
       is_public: false,
     }),
@@ -1247,10 +1979,10 @@ function CanvasSectionView({
           <span className="preview-action">Explore the collection <ArrowRight size={14} /></span>
         )}
         {section.kind === 'hero' && (
-          <div className="hero-art" aria-hidden="true">
-            <div className="hero-art-sun" />
-            <div className="hero-vase"><span /></div>
-            <div className="hero-art-caption">FORM 04 <span>STONEWARE / 2025</span></div>
+          <div className="hero-art" aria-hidden={section.imageUrl && isSafeImageUrl(section.imageUrl) ? undefined : true}>
+            {section.imageUrl && isSafeImageUrl(section.imageUrl)
+              ? <img className="hero-image" src={section.imageUrl} alt={section.imageAlt ?? ''} />
+              : <><div className="hero-art-sun" /><div className="hero-vase"><span /></div><div className="hero-art-caption">FORM 04 <span>STONEWARE / 2025</span></div></>}
           </div>
         )}
         {section.kind === 'gallery' && (
@@ -1347,6 +2079,9 @@ export const DecodeAuthFrame = ({
 .dc-brand img { height: 30px; width: 30px; }
 .dc-workspace-label { align-items: center; background: #f7f8fa; border: 1px solid #eaedf2; border-radius: 7px; color: #5b6574; display: flex; font-size: 11px; gap: 8px; margin: 28px 2px 22px; min-height: 38px; padding: 0 10px; }
 .dc-workspace-label svg { margin-left: auto; }
+.dc-workspace-select { appearance: none; background: transparent; border: 0; color: inherit; flex: 1; font: inherit; min-width: 0; outline: none; }
+.dc-workspace-select:focus-visible { outline: 2px solid #2858d8; outline-offset: 3px; }
+.dc-sidebar-error { color: #a43838; font-size: 10px; line-height: 1.4; margin: -14px 4px 14px; }
 .dc-workspace-dot { background: #6684dc; border-radius: 50%; height: 8px; width: 8px; }
 .dc-nav { display: grid; gap: 4px; }
 .dc-nav-caption, .dc-kicker { color: #929aa7; font-size: 9px; font-weight: 700; letter-spacing: .12em; margin: 0 9px 7px; text-transform: uppercase; }
@@ -1384,6 +2119,18 @@ export const DecodeAuthFrame = ({
 .dc-primary-button:hover { background: #1d43ab; }
 .dc-secondary-button { background: #fff; border: 1px solid #e2e6ee; color: #536071; }
 .dc-secondary-button:hover { border-color: #b8c8f5; color: #2858d8; }
+.dc-danger-button { background: #fff; border: 1px solid #eccaca; border-radius: 7px; color: #a43838; cursor: pointer; font: inherit; font-size: 11px; font-weight: 650; min-height: 37px; padding: 0 13px; }
+.dc-danger-button:hover { background: #fff7f7; border-color: #d99a9a; }
+.dc-danger-button:disabled, .dc-primary-button:disabled { cursor: not-allowed; opacity: .6; }
+.dc-workspace-columns { display: grid; gap: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 18px 0; }
+.dc-workspace-columns > section { min-width: 0; }
+.dc-workspace-columns .dc-form-panel { max-width: none; }
+.dc-workspace-columns h2 { color: #394353; font-size: 13px; margin: 0; }
+.dc-workspace-actions, .dc-member-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 9px; }
+.dc-member-role { background: #fff; border: 1px solid #dfe4ec; border-radius: 6px; color: #536071; font: inherit; font-size: 10px; min-height: 32px; max-width: 160px; padding: 6px 8px; }
+.dc-member-role:focus-visible { border-color: #5272ce; outline: 3px solid #2858d822; }
+.dc-form-panel input[type="color"] { min-height: 38px; padding: 3px; width: 66px; }
+.dc-success-message { background: #edf8f1; border: 1px solid #d6ebdd; border-radius: 7px; color: #287044; font-size: 11px; margin: 0 0 14px; padding: 10px 12px; }
 .dc-section-heading { align-items: center; display: flex; justify-content: space-between; margin: 30px 0 14px; }
 .dc-section-heading h2 { color: #394353; font-size: 13px; margin: 0; }
 .dc-section-heading p { color: #939ba7; font-size: 10px; margin: 4px 0 0; }
@@ -1476,7 +2223,7 @@ export const DecodeAuthFrame = ({
   .decode-auth-art { display: none; }
   .dc-sidebar { flex-basis: 60px; padding: 18px 8px 10px; }
   .dc-brand { justify-content: center; padding: 0; }
-  .dc-brand span, .dc-workspace-label span:not(.dc-workspace-dot), .dc-workspace-label svg, .dc-nav-caption, .dc-nav-link span, .dc-sidebar-bottom { display: none; }
+  .dc-brand span, .dc-workspace-label span:not(.dc-workspace-dot), .dc-workspace-label svg, .dc-workspace-label select, .dc-nav-caption, .dc-nav-link span, .dc-sidebar-bottom { display: none; }
   .dc-workspace-label { justify-content: center; margin: 22px 0 16px; padding: 0; }
   .dc-nav-link { justify-content: center; padding: 0; }
   .dc-topbar { padding: 0 14px; }
@@ -1512,6 +2259,8 @@ export const DecodeAuthFrame = ({
 .decode-app * { box-sizing: border-box; }
 .decode-app button, .decode-app input, .decode-app textarea, .decode-app select { font: inherit; }
 .decode-app button { color: inherit; }
+.decode-readonly-note { background: #fff8e9; border-bottom: 1px solid #f0dfb8; color: #795b1e; font-size: 11px; padding: 9px 16px; text-align: center; }
+.decode-editor.is-readonly button, .decode-editor.is-readonly input, .decode-editor.is-readonly textarea, .decode-editor.is-readonly select { opacity: .58; pointer-events: none; }
 
 .decode-topbar {
   align-items: center;
@@ -1645,9 +2394,21 @@ export const DecodeAuthFrame = ({
 .decode-subtle-icon { align-items: center; background: transparent; border: 0; border-radius: 6px; color: #88919e; cursor: pointer; display: flex; height: 29px; justify-content: center; width: 29px; }
 .decode-subtle-icon:hover { background: #f2f4f8; color: #343c49; }
 .decode-subtle-icon:disabled { cursor: not-allowed; opacity: .4; }
-.decode-side-tabs { border-bottom: 1px solid #eef0f4; display: flex; gap: 18px; padding: 0 17px; }
-.decode-side-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; color: #858d99; cursor: pointer; font-size: 11px; padding: 10px 0 9px; }
+.decode-side-tabs { border-bottom: 1px solid #eef0f4; display: flex; gap: 13px; overflow-x: auto; padding: 0 10px; scrollbar-width: none; }
+.decode-side-tabs::-webkit-scrollbar { display: none; }
+.decode-side-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; color: #858d99; cursor: pointer; flex: 0 0 auto; font-size: 10px; padding: 10px 0 9px; white-space: nowrap; }
 .decode-side-tab.is-active { border-bottom-color: var(--decode-blue); color: var(--decode-blue); font-weight: 650; }
+.decode-side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+.decode-panel-intro, .decode-panel-empty { color: #858d99; font-size: 10px; line-height: 1.55; margin: 0 0 12px; }
+.decode-history-card, .decode-comment-card { background: #fff; border: 1px solid #edf0f4; border-radius: 7px; margin-bottom: 9px; padding: 10px; }
+.decode-history-card { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
+.decode-history-card strong, .decode-comment-meta strong { color: #465161; font-size: 10px; }
+.decode-history-card p, .decode-comment-card p { color: #7e8896; font-size: 10px; line-height: 1.5; margin: 4px 0 0; overflow-wrap: anywhere; }
+.decode-comment-form { background: #f8f9fb; border: 1px solid #eceff3; border-radius: 7px; display: grid; gap: 8px; margin-bottom: 12px; padding: 10px; }
+.decode-comment-form label { color: #536071; font-size: 10px; font-weight: 650; }
+.decode-comment-form textarea { border: 1px solid #dfe4ec; border-radius: 5px; color: #3b4655; font-size: 10px; min-height: 68px; padding: 8px; resize: vertical; }
+.decode-comment-meta { align-items: center; display: flex; gap: 6px; }
+.decode-comment-meta time { color: #939ca8; font-size: 9px; margin-left: auto; }
 .decode-search {
   align-items: center;
   background: #f7f8fa;
@@ -1747,6 +2508,7 @@ export const DecodeAuthFrame = ({
 .preview-copy { color: #75766f; font-size: 11px; line-height: 1.75; margin: 14px 0 0; max-width: 340px; }
 .preview-action { align-items: center; background: var(--section-accent, #2858d8); border-radius: 4px; color: #fff; display: inline-flex; font-size: 10px; gap: 14px; margin-top: 22px; padding: 11px 14px; }
 .hero-art { align-items: center; background: #dfe6f3; bottom: 23px; display: flex; justify-content: center; overflow: hidden; position: absolute; right: 7%; top: 23px; width: 32%; }
+.hero-image { height: 100%; inset: 0; object-fit: cover; position: absolute; width: 100%; }
 .hero-art::before { border: 1px solid #fff9; border-radius: 50%; content: ""; height: 170px; position: absolute; right: -32px; top: -54px; width: 170px; }
 .hero-art-sun { background: #f0c99b; border-radius: 50%; height: 90px; position: absolute; right: 22%; top: 18%; width: 90px; }
 .hero-vase { background: linear-gradient(110deg, #8b9db9, #b8c2d2 55%, #798aa6); border-radius: 38% 38% 24% 24% / 25% 25% 10% 10%; bottom: 20%; height: 47%; position: absolute; width: 38%; }
@@ -1790,6 +2552,8 @@ export const DecodeAuthFrame = ({
 .decode-input, .decode-select { height: 34px; padding: 0 9px; }
 .decode-textarea { line-height: 1.55; min-height: 66px; padding: 8px 9px; resize: vertical; }
 .decode-input:focus, .decode-textarea:focus, .decode-select:focus { border-color: #8aa8f5; box-shadow: 0 0 0 2px #2858d81a; }
+.decode-asset-select { background: #fff; border: 1px solid #e4e8ee; border-radius: 6px; color: #536071; font-size: 10px; min-height: 34px; padding: 7px 8px; width: 100%; }
+.decode-asset-select:focus-visible { border-color: #5272ce; outline: 3px solid #2858d822; }
 .decode-color-control { align-items: center; border: 1px solid #e4e8ee; border-radius: 6px; display: flex; height: 35px; padding: 4px 8px; }
 .decode-color-control input[type="color"] { background: transparent; border: 0; cursor: pointer; height: 23px; padding: 0; width: 27px; }
 .decode-color-control code { color: #75808e; font-size: 10px; margin-left: 8px; }
@@ -1834,6 +2598,7 @@ export const DecodeAuthFrame = ({
   .decode-mobile-tool { display: inline-flex !important; }
 }
 @media (max-width: 700px) {
+  .dc-workspace-columns { grid-template-columns: 1fr; }
   .decode-app { min-height: 560px; }
   .decode-topbar { flex-basis: 52px; gap: 8px; padding: 0 12px; }
   .decode-brand { flex-basis: auto; }
@@ -1869,10 +2634,12 @@ export const DecodeAuthFrame = ({
 /* @arkzen:web:page:editor */
 /* @arkzen:web:page:layout:+auth */
 const DecodePage = () => {
+  const { user } = useAuthStore()
   const [projectId, setProjectId] = useState<number | null>(null)
   const [projectName, setProjectName] = useState('')
   const [description, setDescription] = useState('')
   const [workspace, setWorkspace] = useState('')
+  const [workspaceId, setWorkspaceId] = useState<number | null>(null)
   const [pages, setPages] = useState<SitePage[]>([])
   const [activePageId, setActivePageId] = useState('')
   const [assets, setAssets] = useState<ProjectAsset[]>([])
@@ -1880,7 +2647,7 @@ const DecodePage = () => {
   const [comments, setComments] = useState<ProjectComment[]>([])
   const [outputFormat, setOutputFormat] = useState<'html' | 'react'>('react')
   const [selectedId, setSelectedId] = useState('hero')
-  const [leftTab, setLeftTab] = useState<'layers' | 'insert'>('layers')
+  const [leftTab, setLeftTab] = useState<'layers' | 'insert' | 'history' | 'comments'>('layers')
   const [codeTab, setCodeTab] = useState<CodeTab>('jsx')
   const [mode, setMode] = useState<'design' | 'code'>(() => getEditorPreferences().mode)
   const [viewport, setViewport] = useState<Viewport>(() => getEditorPreferences().viewport)
@@ -1893,7 +2660,9 @@ const DecodePage = () => {
   const [saving, setSaving] = useState(false)
   const [lastSaved, setLastSaved] = useState<string | null>(null)
   const [isPublic, setIsPublic] = useState(false)
+  const [canEdit, setCanEdit] = useState(true)
   const [newPageName, setNewPageName] = useState('')
+  const [newComment, setNewComment] = useState('')
   const saveQueue = useRef<Promise<void>>(Promise.resolve())
 
   const activePage = pages.find(page => page.id === activePageId) ?? pages[0]
@@ -1925,6 +2694,7 @@ const DecodePage = () => {
         setProjectName(project.name)
         setDescription(project.description ?? '')
         setWorkspace(project.workspace ?? '')
+        setWorkspaceId(project.workspace_id)
         setPages(document.pages)
         setAssets(document.assets)
         setRevisions(document.revisions)
@@ -1933,6 +2703,7 @@ const DecodePage = () => {
         setActivePageId(selectedPage.id)
         setSelectedId(selectedPage.sections.find(section => section.kind === 'hero')?.id ?? selectedPage.sections[0].id)
         setIsPublic(project.is_public)
+        setCanEdit(project.can_edit ?? true)
         setLastSaved(project.updated_at)
       })
       .catch(error => {
@@ -1945,7 +2716,7 @@ const DecodePage = () => {
   }, [])
 
   useEffect(() => {
-    if (!loadComplete || !projectId || loadError || pages.length === 0) return
+    if (!loadComplete || !projectId || loadError || !canEdit || pages.length === 0) return
     let cancelled = false
     const timer = window.setTimeout(() => {
       saveQueue.current = saveQueue.current.then(async () => {
@@ -1960,6 +2731,7 @@ const DecodePage = () => {
               name: projectName,
               description,
               workspace: workspace || null,
+              workspace_id: workspaceId,
               data: JSON.stringify(document),
             }),
           })
@@ -1979,7 +2751,7 @@ const DecodePage = () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [loadComplete, projectId, loadError, projectName, description, workspace, pages, assets, revisions, comments, outputFormat])
+  }, [loadComplete, projectId, loadError, canEdit, projectName, description, workspace, workspaceId, pages, assets, revisions, comments, outputFormat])
 
   useEffect(() => {
     if (!toast) return
@@ -2082,7 +2854,7 @@ const DecodePage = () => {
   }
 
   const saveRevision = () => {
-    if (pages.length === 0) return
+    if (!canEdit || pages.length === 0) return
     const revision: ProjectRevision = {
       id: `revision-${Date.now()}`,
       title: `Version ${revisions.length + 1}`,
@@ -2091,6 +2863,44 @@ const DecodePage = () => {
     }
     setRevisions(current => [revision, ...current].slice(0, 30))
     setToast({ message: 'A version was saved to project history.', error: false })
+  }
+
+  const restoreRevision = (revision: ProjectRevision) => {
+    if (!canEdit) return
+    const backup: ProjectRevision = {
+      id: `revision-${Date.now()}`,
+      title: 'Before restore',
+      createdAt: new Date().toISOString(),
+      pages: pages.map(page => ({ ...page, sections: page.sections.map(section => ({ ...section })) })),
+    }
+    const restoredPages = revision.pages.map(page => ({ ...page, sections: page.sections.map(section => ({ ...section })) }))
+    const restoredActivePage = restoredPages.find(page => page.id === activePageId) ?? restoredPages[0]
+    setRevisions(current => [backup, ...current].slice(0, 30))
+    setPages(restoredPages)
+    setActivePageId(restoredActivePage.id)
+    setSelectedId(restoredActivePage.sections[0]?.id ?? '')
+    setToast({ message: `${revision.title} restored. Your previous version was saved to history.`, error: false })
+  }
+
+  const addComment = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const body = newComment.trim()
+    if (!canEdit || !body) return
+    const comment: ProjectComment = {
+      id: crypto.randomUUID(),
+      author: user?.name ?? user?.email ?? 'Workspace member',
+      authorId: user?.id,
+      body,
+      createdAt: new Date().toISOString(),
+    }
+    setComments(current => [comment, ...current].slice(0, 100))
+    setNewComment('')
+    setToast({ message: 'Comment added to the project.', error: false })
+  }
+
+  const removeComment = (comment: ProjectComment) => {
+    if (!canEdit || comment.authorId !== user?.id) return
+    setComments(current => current.filter(item => item.id !== comment.id))
   }
 
   const togglePublicLink = async () => {
@@ -2176,6 +2986,7 @@ const DecodePage = () => {
           <input
             aria-label="Project name"
             className="decode-project-name"
+            disabled={!canEdit}
             maxLength={60}
             onChange={event => setProjectName(event.target.value)}
             value={projectName}
@@ -2192,11 +3003,11 @@ const DecodePage = () => {
         </div>
         <div className="decode-top-spacer" />
         <div className="decode-top-actions">
-          <button className="decode-text-button" type="button" onClick={saveRevision}><Star size={13} /> Save version</button>
-          <button className="decode-text-button" type="button" onClick={togglePublicLink}>
+          {canEdit && <button className="decode-text-button" type="button" onClick={saveRevision}><Star size={13} /> Save version</button>}
+          {canEdit && <button className="decode-text-button" type="button" onClick={togglePublicLink}>
             <Globe2 size={13} /> {isPublic ? 'Shared' : 'Share'}
-          </button>
-          {isPublic && <button className="decode-icon-button" type="button" aria-label="Copy public preview link" onClick={copyShareLink}><Copy size={14} /></button>}
+          </button>}
+          {canEdit && isPublic && <button className="decode-icon-button" type="button" aria-label="Copy public preview link" onClick={copyShareLink}><Copy size={14} /></button>}
           <button aria-label="Export HTML" className="decode-primary-button" title="Export HTML" type="button" onClick={downloadHtml}><Download size={14} /> Export HTML</button>
           <button
             aria-label="Open layers panel"
@@ -2231,7 +3042,8 @@ const DecodePage = () => {
         </div>
       </div>
 
-      <div className="decode-editor">
+      {!canEdit && <div className="decode-readonly-note" role="status">View-only access. You can inspect the design and export its HTML.</div>}
+      <div className={`decode-editor${canEdit ? '' : ' is-readonly'}`}>
         <aside className={`decode-sidebar decode-left-panel${mobilePanel === 'layers' ? ' is-mobile-open' : ''}`} aria-label="Page structure">
           <div className="decode-panel-heading">
             <div className="decode-panel-heading-content"><h2>Page structure</h2><p>{sections.length} sections</p></div>
@@ -2240,6 +3052,8 @@ const DecodePage = () => {
           <div className="decode-side-tabs" role="tablist" aria-label="Page panel">
             <button className={`decode-side-tab${leftTab === 'layers' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'layers'} type="button" onClick={() => setLeftTab('layers')}>Layers</button>
             <button className={`decode-side-tab${leftTab === 'insert' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'insert'} type="button" onClick={() => setLeftTab('insert')}>Add section</button>
+            <button className={`decode-side-tab${leftTab === 'history' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'history'} type="button" onClick={() => setLeftTab('history')}>History</button>
+            <button className={`decode-side-tab${leftTab === 'comments' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'comments'} type="button" onClick={() => setLeftTab('comments')}>Comments</button>
           </div>
           {leftTab === 'layers' ? (
             <>
@@ -2266,7 +3080,7 @@ const DecodePage = () => {
               </div>
               <div className="decode-sidebar-footnote">Choose a layer to edit its content and style. Use the inspector arrows to change its order.</div>
             </>
-          ) : (
+          ) : leftTab === 'insert' ? (
             <>
               <div className="decode-insert-list">
                 {SECTION_OPTIONS.map(option => {
@@ -2280,6 +3094,32 @@ const DecodePage = () => {
               </div>
               <div className="decode-sidebar-footnote">New sections are placed after the selected layer and can be edited right away.</div>
             </>
+          ) : leftTab === 'history' ? (
+            <div className="decode-side-scroll">
+              <p className="decode-panel-intro">Saved versions preserve your page structure and section content.</p>
+              {revisions.length ? revisions.map(revision => (
+                <article className="decode-history-card" key={revision.id}>
+                  <div><strong>{revision.title}</strong><p>{formatDate(revision.createdAt)} · {revision.pages.length} {revision.pages.length === 1 ? 'page' : 'pages'}</p></div>
+                  <button className="decode-outline-button" type="button" disabled={!canEdit} onClick={() => restoreRevision(revision)}>Restore</button>
+                </article>
+              )) : <p className="decode-panel-empty">No saved versions yet. Use “Save version” before making a major change.</p>}
+            </div>
+          ) : (
+            <div className="decode-side-scroll">
+              <form className="decode-comment-form" onSubmit={addComment}>
+                <label htmlFor="decode-new-comment">Add a project comment</label>
+                <textarea id="decode-new-comment" maxLength={1000} placeholder="Share a note with your workspace…" value={newComment} onChange={event => setNewComment(event.target.value)} />
+                <button className="decode-outline-button" type="submit" disabled={!canEdit || !newComment.trim()}>Add comment</button>
+              </form>
+              {comments.length ? comments.map(comment => (
+                <article className="decode-comment-card" key={comment.id}>
+                  <div className="decode-comment-meta"><strong>{comment.author}</strong><time dateTime={comment.createdAt}>{formatDate(comment.createdAt)}</time>
+                    {comment.authorId === user?.id && <button className="decode-subtle-icon" type="button" aria-label="Remove your comment" onClick={() => removeComment(comment)}><Trash2 size={12} /></button>}
+                  </div>
+                  <p>{comment.body}</p>
+                </article>
+              )) : <p className="decode-panel-empty">No comments yet. Add the first note for your team.</p>}
+            </div>
           )}
         </aside>
 
@@ -2396,6 +3236,35 @@ const DecodePage = () => {
                     <code>{selectedSection.accent.toUpperCase()}</code>
                   </div>
                 </div>
+                {selectedSection.kind === 'hero' && (
+                  <div className="decode-inspector-section">
+                    <div className="decode-inspector-label">Artwork <span>{assets.length} images</span></div>
+                    <label className="decode-field-label" htmlFor="decode-image-asset">Hero image</label>
+                    <select
+                      id="decode-image-asset"
+                      className="decode-asset-select"
+                      value={selectedSection.imageUrl ?? ''}
+                      onChange={event => {
+                        const asset = assets.find(item => item.dataUrl === event.target.value)
+                        updateSelected({
+                          imageUrl: event.target.value || undefined,
+                          imageAlt: asset?.name ?? (event.target.value ? selectedSection.imageAlt : undefined),
+                        })
+                      }}
+                    >
+                      <option value="">Use the illustration</option>
+                      {selectedSection.imageUrl && !assets.some(asset => asset.dataUrl === selectedSection.imageUrl) && <option value={selectedSection.imageUrl}>Current image</option>}
+                      {assets.map(asset => <option key={asset.id} value={asset.dataUrl}>{asset.name}</option>)}
+                    </select>
+                    {selectedSection.imageUrl && (
+                      <>
+                        <label className="decode-field-label" htmlFor="decode-image-alt">Image description</label>
+                        <input id="decode-image-alt" className="decode-asset-select" maxLength={160} value={selectedSection.imageAlt ?? ''} onChange={event => updateSelected({ imageAlt: event.target.value })} />
+                      </>
+                    )}
+                    {!assets.length && <Link className="decode-outline-button" href="/decode/assets">Add project images <ArrowRight size={12} /></Link>}
+                  </div>
+                )}
                 <div className="decode-inspector-section">
                   <div className="decode-inspector-label">Layer order</div>
                   <div className="decode-inspector-actions" style={{ padding: 0 }}>
@@ -2454,14 +3323,25 @@ const DecodeLandingPage = () => (
 const DecodeProjectsPage = () => {
   const [projects, setProjects] = useState<DecodeProject[]>([])
   const [search, setSearch] = useState('')
+  const [workspaceFilter, setWorkspaceFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
-    decodeApi('/projects')
-      .then(payload => { if (active) setProjects(getProjectsFromPayload(payload)) })
+    const queryWorkspace = new URLSearchParams(window.location.search).get('workspace')
+    Promise.all([decodeApi('/projects'), loadDecodeWorkspaces()])
+      .then(([payload, workspaces]) => {
+        if (!active) return
+        const preferred = queryWorkspace ?? window.localStorage.getItem('decode:workspace') ?? 'all'
+        const valid = preferred === 'all' || preferred === 'personal'
+          || workspaces.some(workspace => String(workspace.id) === preferred)
+        const selected = valid ? preferred : 'all'
+        setWorkspaceFilter(selected)
+        window.localStorage.setItem('decode:workspace', selected)
+        setProjects(getProjectsFromPayload(payload))
+      })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Projects could not be loaded.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
@@ -2471,7 +3351,10 @@ const DecodeProjectsPage = () => {
     setBusy(true)
     setError(null)
     try {
-      const project = await createDecodeProject(TEMPLATES[0], 'Untitled project')
+      const workspaceId = workspaceFilter === 'personal' || workspaceFilter === 'all'
+        ? null
+        : Number(workspaceFilter)
+      const project = await createDecodeProject(TEMPLATES[0], 'Untitled project', workspaceId)
       window.location.assign(`/decode/editor?project=${project.id}`)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'A new project could not be created.')
@@ -2490,7 +3373,11 @@ const DecodeProjectsPage = () => {
     }
   }
 
-  const visibleProjects = projects.filter(project => project.name.toLowerCase().includes(search.trim().toLowerCase()))
+  const visibleProjects = projects.filter(project => {
+    const matchesWorkspace = workspaceFilter === 'all'
+      || (workspaceFilter === 'personal' ? project.workspace_id === null : String(project.workspace_id) === workspaceFilter)
+    return matchesWorkspace && project.name.toLowerCase().includes(search.trim().toLowerCase())
+  })
   return (
     <AppShell
       active="projects"
@@ -2499,7 +3386,7 @@ const DecodeProjectsPage = () => {
       actions={<button className="dc-primary-button" type="button" disabled={busy} onClick={createProject}><Plus size={14} /> {busy ? 'Creating…' : 'New project'}</button>}
     >
       {error && <div className="dc-inline-error" role="alert">{error}</div>}
-      <div className="dc-section-heading"><div><h2>All projects</h2><p>{projects.length} {projects.length === 1 ? 'project' : 'projects'} in your workspace</p></div></div>
+      <div className="dc-section-heading"><div><h2>{workspaceFilter === 'personal' ? 'Personal projects' : workspaceFilter === 'all' ? 'All projects' : 'Workspace projects'}</h2><p>{visibleProjects.length} {visibleProjects.length === 1 ? 'project' : 'projects'} shown</p></div></div>
       <input className="dc-search" aria-label="Search projects" placeholder="Search projects…" value={search} onChange={event => setSearch(event.target.value)} />
       {loading ? <div className="dc-loading"><span className="decode-live-dot" />Loading your projects…</div> : visibleProjects.length ? (
         <div className="dc-project-grid">
@@ -2686,87 +3573,341 @@ const DecodeAssetsPage = () => {
 /* @arkzen:web:page:workspaces */
 /* @arkzen:web:page:layout:+auth */
 const DecodeWorkspacesPage = () => {
+  const { user } = useAuthStore()
+  const [workspaces, setWorkspaces] = useState<DecodeWorkspace[]>([])
   const [projects, setProjects] = useState<DecodeProject[]>([])
-  const [selectedId, setSelectedId] = useState('')
+  const [selection, setSelection] = useState('personal')
+  const [members, setMembers] = useState<DecodeWorkspaceMember[]>([])
+  const [invites, setInvites] = useState<DecodeWorkspaceInvite[]>([])
+  const [createName, setCreateName] = useState('')
+  const [createDescription, setCreateDescription] = useState('')
   const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [color, setColor] = useState('#2858d8')
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor')
+  const [inviteUrl, setInviteUrl] = useState('')
+  const [status, setStatus] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const selectedProject = projects.find(project => String(project.id) === selectedId)
-  const groups = projects.reduce<Record<string, DecodeProject[]>>((result, project) => {
-    const key = project.workspace?.trim() || 'Personal workspace'
-    result[key] = [...(result[key] ?? []), project]
-    return result
-  }, {})
+  const selectedWorkspace = workspaces.find(workspace => String(workspace.id) === selection)
+  const isOwner = !!selectedWorkspace && selectedWorkspace.owner_id === user?.id
+  const visibleProjects = projects.filter(project => selection === 'personal'
+    ? project.workspace_id === null
+    : project.workspace_id === selectedWorkspace?.id)
 
   useEffect(() => {
     let active = true
-    loadDecodeProjects()
-      .then(rows => {
+    Promise.all([loadDecodeProjects(), loadDecodeWorkspaces()])
+      .then(([projectRows, workspaceRows]) => {
         if (!active) return
-        setProjects(rows)
-        if (rows.length) {
-          setSelectedId(String(rows[0].id))
-          setName(rows[0].workspace ?? '')
-        }
+        setProjects(projectRows)
+        setWorkspaces(workspaceRows)
+        const preferred = window.localStorage.getItem('decode:workspace')
+        const nextSelection = preferred && workspaceRows.some(workspace => String(workspace.id) === preferred)
+          ? preferred
+          : 'personal'
+        setSelection(nextSelection)
       })
-      .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Projects could not be loaded.') })
+      .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Workspaces could not be loaded.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [])
 
-  const chooseProject = (id: string) => {
-    setSelectedId(id)
-    setName(projects.find(project => String(project.id) === id)?.workspace ?? '')
+  useEffect(() => {
+    if (!selectedWorkspace) {
+      setName('')
+      setDescription('')
+      setColor('#2858d8')
+      setMembers([])
+      setInvites([])
+      return
+    }
+    setName(selectedWorkspace.name)
+    setDescription(selectedWorkspace.description ?? '')
+    setColor(selectedWorkspace.color)
+    let active = true
+    Promise.all([
+      loadDecodeWorkspaceMembers(selectedWorkspace.id),
+      isOwner ? loadDecodeWorkspaceInvites(selectedWorkspace.id) : Promise.resolve([]),
+    ])
+      .then(([memberRows, inviteRows]) => {
+        if (!active) return
+        setMembers(memberRows)
+        setInvites(inviteRows)
+      })
+      .catch(cause => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Workspace details could not be loaded.')
+      })
+    return () => { active = false }
+  }, [selectedWorkspace, isOwner])
+
+  const chooseWorkspace = (value: string) => {
+    setSelection(value)
+    window.localStorage.setItem('decode:workspace', value)
+    setError(null)
+    setStatus(null)
   }
 
-  const saveWorkspace = async (event: React.FormEvent<HTMLFormElement>) => {
+  const createWorkspace = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!selectedProject) return
     setBusy(true)
     setError(null)
     try {
-      const saved = await updateDecodeProject(selectedProject.id, { workspace: name.trim() || null })
-      setProjects(current => current.map(project => project.id === saved.id ? saved : project))
-      setName(saved.workspace ?? '')
+      const workspace = await createDecodeWorkspace({
+        name: createName.trim(),
+        description: createDescription.trim(),
+        color: '#2858d8',
+      })
+      setWorkspaces(current => [...current, workspace])
+      setCreateName('')
+      setCreateDescription('')
+      chooseWorkspace(String(workspace.id))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Workspace could not be saved.')
+      setError(cause instanceof Error ? cause.message : 'The workspace could not be created.')
     } finally {
       setBusy(false)
     }
   }
 
+  const saveWorkspace = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedWorkspace || !isOwner) return
+    setBusy(true)
+    setError(null)
+    try {
+      const saved = await updateDecodeWorkspace(selectedWorkspace.id, {
+        name: name.trim(),
+        description: description.trim() || null,
+        color,
+      })
+      setWorkspaces(current => current.map(item => item.id === saved.id ? saved : item))
+      setStatus('Workspace settings saved.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Workspace settings could not be saved.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const deleteWorkspace = async () => {
+    if (!selectedWorkspace || !isOwner) return
+    if (!window.confirm(`Delete “${selectedWorkspace.name}”? Its projects will move to your personal workspace.`)) return
+    setBusy(true)
+    setError(null)
+    try {
+      await decodeApi(`/workspaces/${selectedWorkspace.id}`, { method: 'DELETE' })
+      setWorkspaces(current => current.filter(item => item.id !== selectedWorkspace.id))
+      setProjects(current => current.map(project => project.workspace_id === selectedWorkspace.id
+        ? { ...project, workspace: null, workspace_id: null }
+        : project))
+      chooseWorkspace('personal')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The workspace could not be deleted.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const inviteMember = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedWorkspace || !isOwner) return
+    setBusy(true)
+    setError(null)
+    setStatus(null)
+    try {
+      const result = await createDecodeWorkspaceInvite(selectedWorkspace.id, inviteEmail.trim(), inviteRole)
+      setInviteUrl(result.url)
+      setInviteEmail('')
+      setInvites(current => [result.invite, ...current])
+      try {
+        await navigator.clipboard.writeText(result.url)
+        setStatus('Invitation created and link copied.')
+      } catch {
+        setStatus('Invitation created. Copy the link below to share it.')
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The invitation could not be created.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const changeMemberRole = async (member: DecodeWorkspaceMember, role: 'editor' | 'viewer') => {
+    if (!selectedWorkspace || !isOwner) return
+    setError(null)
+    try {
+      await decodeApi(`/workspaces/${selectedWorkspace.id}/members/${member.user_id}/role`, {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      })
+      setMembers(current => current.map(item => item.user_id === member.user_id ? { ...item, role } : item))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The member role could not be changed.')
+    }
+  }
+
+  const removeMember = async (member: DecodeWorkspaceMember) => {
+    if (!selectedWorkspace || !isOwner) return
+    setError(null)
+    try {
+      await decodeApi(`/workspaces/${selectedWorkspace.id}/members/${member.user_id}`, { method: 'DELETE' })
+      setMembers(current => current.filter(item => item.user_id !== member.user_id))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The member could not be removed.')
+    }
+  }
+
+  const revokeInvite = async (invite: DecodeWorkspaceInvite) => {
+    if (!selectedWorkspace || !isOwner) return
+    setError(null)
+    try {
+      await decodeApi(`/workspaces/${selectedWorkspace.id}/invites/${invite.id}`, { method: 'DELETE' })
+      setInvites(current => current.filter(item => item.id !== invite.id))
+      if (invite.token && inviteUrl.includes(invite.token)) setInviteUrl('')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The invitation could not be revoked.')
+    }
+  }
+
+  const moveProject = async (project: DecodeProject, value: string) => {
+    const workspaceId = value === 'personal' ? null : Number(value)
+    if (workspaceId !== null && !Number.isSafeInteger(workspaceId)) {
+      setError('Choose a valid workspace.')
+      return
+    }
+    setError(null)
+    try {
+      const saved = await moveDecodeProject(project.id, workspaceId)
+      setProjects(current => current.map(item => item.id === saved.id ? saved : item))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The project could not be moved.')
+    }
+  }
+
+  const copyInviteLink = async () => {
+    if (!inviteUrl) return
+    try {
+      await navigator.clipboard.writeText(inviteUrl)
+      setStatus('Invitation link copied.')
+    } catch {
+      setStatus('Copy is unavailable here. Select and copy the invitation link.')
+    }
+  }
+
   return (
-    <AppShell active="workspaces" title="Workspaces" description="Group projects by the spaces where you work.">
+    <AppShell active="workspaces" title="Workspaces" description="Organize projects and invite collaborators into shared spaces.">
       {error && <div className="dc-inline-error" role="alert">{error}</div>}
-      {loading ? <div className="dc-loading"><span className="decode-live-dot" />Loading your workspaces…</div> : projects.length ? (
+      {status && <p className="dc-success-message" role="status">{status}</p>}
+      {loading ? <div className="dc-loading"><span className="decode-live-dot" />Loading your workspaces…</div> : (
         <>
-          <form className="dc-form-panel" onSubmit={saveWorkspace}>
-            <label htmlFor="decode-workspace-project">Project
-              <select id="decode-workspace-project" value={selectedId} onChange={event => chooseProject(event.target.value)}>
-                {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </select>
-            </label>
-            <label htmlFor="decode-workspace-name">Workspace name
-              <input id="decode-workspace-name" maxLength={80} placeholder="Personal workspace" value={name} onChange={event => setName(event.target.value)} />
-            </label>
-            <p className="dc-form-hint">Leave the name blank to place the project in your personal workspace.</p>
-            <div><button className="dc-primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save workspace'}</button></div>
-          </form>
-          <div className="dc-section-heading"><div><h2>Your workspaces</h2><p>{projects.length} projects grouped by workspace</p></div></div>
-          {Object.entries(groups).sort(([a], [b]) => a.localeCompare(b)).map(([workspace, rows]) => (
-            <section className="dc-workspace-group" key={workspace}>
-              <h2>{workspace} <span className="dc-muted-label">· {rows.length}</span></h2>
-              <div className="dc-data-list">
-                {rows.map(project => <div className="dc-data-row" key={project.id}>
-                  <div className="dc-data-row-copy"><strong>{project.name}</strong><p>Updated {new Date(project.updated_at).toLocaleDateString()}</p></div>
-                  <Link className="dc-secondary-button" href={`/decode/editor?project=${project.id}`}>Open project</Link>
-                </div>)}
+          <div className="dc-workspace-columns">
+            <form className="dc-form-panel" onSubmit={createWorkspace}>
+              <div><h2>Create a workspace</h2><p className="dc-form-hint">Give a team or project group its own shared space.</p></div>
+              <label htmlFor="decode-workspace-create-name">Workspace name
+                <input id="decode-workspace-create-name" maxLength={80} required value={createName} onChange={event => setCreateName(event.target.value)} />
+              </label>
+              <label htmlFor="decode-workspace-create-description">Description
+                <textarea id="decode-workspace-create-description" maxLength={500} value={createDescription} onChange={event => setCreateDescription(event.target.value)} />
+              </label>
+              <div><button className="dc-primary-button" type="submit" disabled={busy || !createName.trim()}><Plus size={14} /> {busy ? 'Working…' : 'Create workspace'}</button></div>
+            </form>
+            <div className="dc-form-panel">
+              <label htmlFor="decode-workspace-select">View projects in
+                <select id="decode-workspace-select" value={selection} onChange={event => chooseWorkspace(event.target.value)}>
+                  <option value="personal">Personal workspace</option>
+                  {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+                </select>
+              </label>
+              <p className="dc-form-hint">{workspaces.length} shared {workspaces.length === 1 ? 'workspace' : 'workspaces'} available to you.</p>
+            </div>
+          </div>
+
+          {selectedWorkspace && (
+            <>
+              <div className="dc-section-heading"><div><h2>Workspace settings</h2><p>{isOwner ? 'Only the owner can change these details.' : 'Workspace details are managed by its owner.'}</p></div></div>
+              <form className="dc-form-panel" onSubmit={saveWorkspace}>
+                <label htmlFor="decode-workspace-name">Name
+                  <input id="decode-workspace-name" maxLength={80} required disabled={!isOwner || busy} value={name} onChange={event => setName(event.target.value)} />
+                </label>
+                <label htmlFor="decode-workspace-description">Description
+                  <textarea id="decode-workspace-description" maxLength={500} disabled={!isOwner || busy} value={description} onChange={event => setDescription(event.target.value)} />
+                </label>
+                <label htmlFor="decode-workspace-color">Workspace color
+                  <input id="decode-workspace-color" type="color" disabled={!isOwner || busy} value={color} onChange={event => setColor(event.target.value)} />
+                </label>
+                {isOwner && <div className="dc-workspace-actions"><button className="dc-primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button><button className="dc-danger-button" type="button" disabled={busy} onClick={() => void deleteWorkspace()}>Delete workspace</button></div>}
+              </form>
+
+              <div className="dc-workspace-columns">
+                <section>
+                  <div className="dc-section-heading"><div><h2>People</h2><p>{members.length} {members.length === 1 ? 'member' : 'members'}</p></div></div>
+                  <div className="dc-data-list">
+                    {members.map(member => (
+                      <div className="dc-data-row" key={member.user_id}>
+                        <div className="dc-data-row-copy"><strong>{member.name}</strong><p>{member.email ?? `Member ${member.user_id}`} · Joined {formatDate(member.joined_at)}</p></div>
+                        {member.role === 'owner' ? <span className="dc-muted-label">Owner</span> : isOwner ? (
+                          <div className="dc-member-actions">
+                            <select className="dc-member-role" aria-label={`Role for ${member.name}`} value={member.role} onChange={event => void changeMemberRole(member, event.target.value === 'viewer' ? 'viewer' : 'editor')}>
+                              <option value="editor">Editor</option><option value="viewer">Viewer</option>
+                            </select>
+                            <button className="dc-icon-action" type="button" aria-label={`Remove ${member.name}`} onClick={() => void removeMember(member)}><Trash2 size={15} /></button>
+                          </div>
+                        ) : <span className="dc-muted-label">{member.role}</span>}
+                      </div>
+                    ))}
+                    {!members.length && <p className="dc-form-hint">No workspace members are available.</p>}
+                  </div>
+                </section>
+                {isOwner && (
+                  <section>
+                    <div className="dc-section-heading"><div><h2>Invite someone</h2><p>Links expire after seven days.</p></div></div>
+                    <form className="dc-form-panel" onSubmit={inviteMember}>
+                      <label htmlFor="decode-invite-email">Email address
+                        <input id="decode-invite-email" type="email" required value={inviteEmail} onChange={event => setInviteEmail(event.target.value)} />
+                      </label>
+                      <label htmlFor="decode-invite-role">Access
+                        <select id="decode-invite-role" value={inviteRole} onChange={event => setInviteRole(event.target.value === 'viewer' ? 'viewer' : 'editor')}>
+                          <option value="editor">Can edit</option><option value="viewer">Can view</option>
+                        </select>
+                      </label>
+                      <div><button className="dc-primary-button" type="submit" disabled={busy || !inviteEmail.trim()}><Users size={14} /> Create invite link</button></div>
+                      {inviteUrl && <label htmlFor="decode-invite-url">Invitation link
+                        <input id="decode-invite-url" readOnly value={inviteUrl} onFocus={event => event.currentTarget.select()} />
+                      </label>}
+                      {inviteUrl && <div><button className="dc-secondary-button" type="button" onClick={() => void copyInviteLink()}>Copy link <Copy size={13} /></button></div>}
+                    </form>
+                    {invites.length > 0 && <div className="dc-data-list dc-invite-list">
+                      {invites.map(invite => (
+                        <div className="dc-data-row" key={invite.id}>
+                          <div className="dc-data-row-copy"><strong>{invite.email}</strong><p>{invite.role} · Expires {formatDate(invite.expires_at)}</p></div>
+                          <button className="dc-icon-action" type="button" aria-label={`Revoke invitation for ${invite.email}`} onClick={() => void revokeInvite(invite)}><Trash2 size={15} /></button>
+                        </div>
+                      ))}
+                    </div>}
+                  </section>
+                )}
               </div>
-            </section>
-          ))}
+            </>
+          )}
+
+          <div className="dc-section-heading"><div><h2>{selectedWorkspace ? selectedWorkspace.name : 'Personal workspace'} projects</h2><p>{visibleProjects.length} {visibleProjects.length === 1 ? 'project' : 'projects'}</p></div></div>
+          {visibleProjects.length ? <div className="dc-data-list">
+            {visibleProjects.map(project => {
+              const canMove = project.user_id === user?.id || selectedWorkspace?.owner_id === user?.id
+              return <div className="dc-data-row" key={project.id}>
+                <div className="dc-data-row-copy"><strong>{project.name}</strong><p>Updated {formatDate(project.updated_at)}</p></div>
+                {canMove && <select className="dc-member-role" aria-label={`Move ${project.name} to a workspace`} value={project.workspace_id === null ? 'personal' : String(project.workspace_id)} onChange={event => void moveProject(project, event.target.value)}>
+                  <option value="personal">Personal</option>
+                  {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+                </select>}
+                <Link className="dc-secondary-button" href={`/decode/editor?project=${project.id}`}>Open project</Link>
+              </div>
+            })}
+          </div> : <div className="dc-empty"><FolderOpen size={24} /><strong>No projects in this workspace</strong><p>Create a project or move one here from another workspace.</p><Link className="dc-primary-button" href="/decode/projects">Go to projects <ArrowRight size={13} /></Link></div>}
         </>
-      ) : <div className="dc-empty"><FolderOpen size={24} /><strong>No projects to group yet</strong><p>Create a project and it will appear here.</p><Link className="dc-primary-button" href="/decode/projects">Go to projects <ArrowRight size={13} /></Link></div>}
+      )}
     </AppShell>
   )
 }
@@ -3024,13 +4165,19 @@ const DecodeLoginPage = () => {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const requestedNext = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('next')
+  const registerHref = requestedNext ? `/decode/register?next=${encodeURIComponent(requestedNext)}` : '/decode/register'
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError(null)
     try {
       await login(email.trim(), password)
-      router.replace('/decode/projects')
+      const requestedPath = new URLSearchParams(window.location.search).get('next')
+      const returnPath = requestedPath?.startsWith('/decode/') && !requestedPath.startsWith('//')
+        ? requestedPath
+        : '/decode/projects'
+      router.replace(returnPath)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Sign in failed. Check your details and try again.')
     }
@@ -3052,7 +4199,7 @@ const DecodeLoginPage = () => {
         {error && <p className="decode-auth-error" role="alert">{error}</p>}
         <button className="decode-auth-submit" type="submit" disabled={isLoading}>{isLoading ? 'Signing in' : 'Sign in'}</button>
       </form>
-      <p className="decode-auth-switch">New to DeCode? <Link href="/decode/register">Create an account</Link></p>
+      <p className="decode-auth-switch">New to DeCode? <Link href={registerHref}>Create an account</Link></p>
     </DecodeAuthFrame>
   )
 }
@@ -3070,6 +4217,8 @@ const DecodeRegisterPage = () => {
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const requestedNext = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('next')
+  const loginHref = requestedNext ? `/decode/login?next=${encodeURIComponent(requestedNext)}` : '/decode/login'
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -3080,7 +4229,11 @@ const DecodeRegisterPage = () => {
     }
     try {
       await register(name.trim(), email.trim(), password, confirmation)
-      router.replace('/decode/projects')
+      const requestedPath = new URLSearchParams(window.location.search).get('next')
+      const returnPath = requestedPath?.startsWith('/decode/') && !requestedPath.startsWith('//')
+        ? requestedPath
+        : '/decode/projects'
+      router.replace(returnPath)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Your account could not be created. Check your details and try again.')
     }
@@ -3110,8 +4263,62 @@ const DecodeRegisterPage = () => {
         {error && <p className="decode-auth-error" role="alert">{error}</p>}
         <button className="decode-auth-submit" type="submit" disabled={isLoading}>{isLoading ? 'Creating account' : 'Create account'}</button>
       </form>
-      <p className="decode-auth-switch">Already have an account? <Link href="/decode/login">Sign in</Link></p>
+      <p className="decode-auth-switch">Already have an account? <Link href={loginHref}>Sign in</Link></p>
     </DecodeAuthFrame>
   )
 }
 /* @arkzen:web:page:register:end */
+
+/* @arkzen:web:page:invite */
+/* @arkzen:web:page:layout:+guest */
+const DecodeInvitePage = () => {
+  const { user } = useAuthStore()
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [joinedWorkspace, setJoinedWorkspace] = useState<DecodeWorkspace | null>(null)
+
+  useEffect(() => {
+    setToken(new URLSearchParams(window.location.search).get('token') ?? '')
+  }, [])
+
+  const acceptInvite = async () => {
+    if (!token) {
+      setError('This invitation link is missing its token.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const payload = await decodeApi(`/invites/${encodeURIComponent(token)}/accept`, { method: 'POST' })
+      const workspace = isRecord(payload) ? payload.workspace : null
+      if (!isDecodeWorkspace(workspace)) throw new Error('The server returned an invalid workspace.')
+      setJoinedWorkspace(workspace)
+      window.localStorage.setItem('decode:workspace', String(workspace.id))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The invitation could not be accepted.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const nextPath = `/decode/invite?token=${encodeURIComponent(token)}`
+  return (
+    <DecodeAuthFrame eyebrow="Workspace invitation" title={joinedWorkspace ? 'You are in.' : 'Join a workspace.'} description={joinedWorkspace ? `You now have access to ${joinedWorkspace.name}.` : 'Accept this invitation to collaborate on projects in a shared workspace.'}>
+      {error && <p className="decode-auth-error" role="alert">{error}</p>}
+      {joinedWorkspace ? (
+        <Link className="dc-primary-button" href={`/decode/projects?workspace=${joinedWorkspace.id}`}>Open workspace <ArrowRight size={14} /></Link>
+      ) : user ? (
+        <button className="decode-auth-submit" type="button" disabled={busy || !token} onClick={() => void acceptInvite()}>{busy ? 'Accepting invitation…' : 'Accept invitation'}</button>
+      ) : (
+        <div className="decode-auth-switch">
+          <p>Sign in with the email address that received this invitation.</p>
+          <Link href={`/decode/login?next=${encodeURIComponent(nextPath)}`}>Sign in to continue</Link>
+          <br />
+          <Link href={`/decode/register?next=${encodeURIComponent(nextPath)}`}>Create an account</Link>
+        </div>
+      )}
+    </DecodeAuthFrame>
+  )
+}
+/* @arkzen:web:page:invite:end */

@@ -2748,6 +2748,8 @@
 
   **Svelte stack (`svelte`, blocks with the `svelte` token).** Svelte 5 with runes. Same import paths and names as React. The auth store is a `$state` object (read `auth.user` in markup); data hooks return Svelte stores, so destructure them and read with `$`:
 
+  **SvelteKit stack (`sveltekit`, the same `svelte` blocks).** A tatemono with `web:*:svelte` blocks builds on `sveltekit` without changes: the same imports, the same runes, the same components. The difference is where it runs. SvelteKit renders every page on the server first and then hydrates in the browser, so keep browser only code (`window`, `localStorage`, `document`, reading `auth.token`) inside `onMount` or an event handler, and let `useQuery` fetch (it fetches in the browser; the server sends the page shell). A signed-out visitor to a protected page gets the guard's spinner and is redirected in the browser. The page `<title>`, description and Open Graph tags from `meta:web` are in the HTML the server sends. `/api` and `/storage` are proxied by the SvelteKit server to the backend named by the `BACKEND_URL` environment variable (default `http://127.0.0.1:8000` in the engine); the exported project reads it again every time it starts, so you can change it without rebuilding. `npm run build` makes a Node server (`npm start`), `npm run build:static` makes a plain single page app in `build-static/` (no server rendering, you forward `/api` yourself). A tatemono with `svelte` pages shows as "Svelte + Vite" and "SvelteKit" in the hub. Needs Node 22.17 or newer.
+
   ```ts
   import { useAuthStore, arkzenFetch, arkzenGet } from '@/arkzen/core/stores/authStore'
   import { useArkzenRouter, useArkzenPathname } from '@/arkzen/core/adapters/router'   // pathname is a store: $pathname
@@ -2824,6 +2826,8 @@
   `useWebSocket` reads `VITE_REVERB_HOST`, `_PORT`, `_SCHEME` and `_APP_KEY` and disconnects when the component unmounts. On `vue-inertia` it reads the Reverb settings Laravel shares in the `arkzen.reverb` prop first, then falls back to the `VITE_REVERB_*` variables. The data hooks and `arkzenFetch` are the same on both Vue stacks: Inertia handles pages, the API still goes through `/api/<tat>/...`. `useCRDT` returns a readonly reactive `state`, `update`, `merge`, `mergeMany` and a `clock` ref.
 
   **Nuxt (`nuxt` stack).** Same as `vue`. The hooks run in the browser: `useQuery` does not fetch during server rendering, so `data` is empty in the first server rendered HTML and `isLoading` is true; design the first paint for that (skeletons, `<EmptyState>`), not for data that is already there.
+
+  **SvelteKit (`sveltekit` stack).** Same as `svelte`. The hooks run in the browser: `useQuery` does not fetch during server rendering, so `$data` is empty in the first server rendered HTML and `$isLoading` is true; design the first paint for that (skeletons, `<EmptyState>`), not for data that is already there.
 
   **Svelte (`svelte` stack).** `arkzenFetch` and `arkzenGet` are the same. `useQuery`, `useMutation`, `useWebSocket` and `useCRDT` take the same options as React. Results are Svelte stores (`$data`, `$isLoading`), so destructuring keeps them live. The URL, `params` and `enabled` accept a value, a getter or a store; a getter refetches when the state it reads changes. Call the hooks in the component's `<script>` (during init), not in an event handler:
 

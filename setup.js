@@ -143,6 +143,7 @@ const FRONTEND_STACKS = {
   'svelte':         { category: 'web',     dir: path.join(FRONTEND_DIR, 'svelte') },
   'angular':        { category: 'web',     dir: path.join(FRONTEND_DIR, 'angular') },
   'nuxt':           { category: 'web',     dir: path.join(FRONTEND_DIR, 'nuxt') },
+  'sveltekit':      { category: 'web',     dir: path.join(FRONTEND_DIR, 'sveltekit') },
   'expo':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'expo') },
   'react-native':   { category: 'app',     dir: path.join(FRONTEND_DIR, 'react-native') },
   'lynx':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'lynx') },
@@ -184,6 +185,7 @@ function cacheDirsFor(stack) {
   if (stack === 'nextjs') dirs.push(path.join(meta.dir, '.next'))
   if (stack === 'angular') dirs.push(path.join(meta.dir, '.angular'), path.join(meta.dir, 'dist'))
   if (stack === 'nuxt') dirs.push(path.join(meta.dir, '.nuxt'), path.join(meta.dir, '.output'))
+  if (stack === 'sveltekit') dirs.push(path.join(meta.dir, '.svelte-kit'), path.join(meta.dir, 'build'), path.join(meta.dir, 'build-static'))
   if (INERTIA_STACKS.includes(stack)) {
     dirs.push(path.join(BACKEND_DIR, 'laravel-inertia', 'node_modules'))
   }
@@ -861,6 +863,17 @@ function checkRequirements({ desktop = true } = {}) {
 
   // Angular's and Nuxt's build tools refuse older Node.js releases ("^22.22.3 || ^24.15.0 || >=26"), so
   // check that now instead of letting "ng build" / "nuxt build" fail later with a long error.
+  // SvelteKit 3 needs Node.js 22.17 or newer.
+  if (allGood && activeStack === 'sveltekit') {
+    const [maj, min] = process.versions.node.split('.').map(Number)
+    const ok = (maj === 22 && min >= 17) || maj >= 24
+    if (ok) success(`Node.js ${process.versions.node} meets the SvelteKit requirement`)
+    else {
+      error(`SvelteKit needs Node.js 22.17 or newer. You have ${process.versions.node}.`)
+      allGood = false
+    }
+  }
+
   if (allGood && (activeStack === 'angular' || activeStack === 'nuxt')) {
     const stackLabel = activeStack === 'nuxt' ? 'Nuxt' : 'Angular'
     const [maj, min, pat] = process.versions.node.split('.').map(Number)
@@ -1275,6 +1288,7 @@ function initRegistry() {
         'svelte':         'engine/frontend/svelte',
         'angular':        'engine/frontend/angular',
         'nuxt':           'engine/frontend/nuxt',
+        'sveltekit':      'engine/frontend/sveltekit',
         'tauri':          'engine/frontend/tauri',
         'electron':       'engine/frontend/electron',
         'expo':           'engine/frontend/expo',
@@ -1310,6 +1324,7 @@ function printDone() {
     engine/frontend/svelte/         ← Svelte + Vite
     engine/frontend/angular/        ← Angular
     engine/frontend/nuxt/           ← Nuxt (server rendered Vue)
+    engine/frontend/sveltekit/      ← SvelteKit (server rendered Svelte)
 
   Desktop:
     engine/frontend/tauri/          ← Tauri desktop shell

@@ -59,6 +59,16 @@ export function variantsIn(_node: Element, variants: Variants | null | undefined
   }
 }
 
+/**
+ * Enter transition that starts after the page it replaces finished leaving (Motion's
+ * AnimatePresence mode="wait"). SvelteKit mounts the new route while the old one plays its
+ * out transition, so the wrapper passes how long to wait. The initial pose holds meanwhile.
+ */
+export function variantsInAfter(node: Element, params: { variants: Variants | null | undefined; wait: number }): TransitionConfig {
+  const base = variantsIn(node, params.variants)
+  return { ...base, delay: (base.delay ?? 0) + (params.wait ?? 0) }
+}
+
 /** Exit transition: variants.animate → variants.exit */
 export function variantsOut(_node: Element, variants: Variants | null | undefined): TransitionConfig {
   const v = variants && (variants.exit || variants.animate) ? variants : DEFAULT_IN

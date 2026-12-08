@@ -1,0 +1,34 @@
+{
+  "extends": "$app/tsconfig",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client", "svelte", "$app/types"],
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "allowJs": true,
+    "checkJs": false,
+    "moduleResolution": "bundler",
+    "paths": {
+      "@/arkzen/core/*": ["./arkzen/core/*"],
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": [
+    ".svelte-kit/ambient.d.ts",
+    ".svelte-kit/non-ambient.d.ts",
+    ".svelte-kit/types/**/$types.d.ts",
+    "src/**/*.ts",
+    "src/**/*.svelte",
+    "arkzen/core/adapters/**/*",
+    "arkzen/core/stores/**/*",
+    "arkzen/core/hooks/**/*",
+    "arkzen/core/lib/**/*",
+    "arkzen/core/components/**/*",
+    "arkzen/core/layouts/**/*"
+  ],
+  "exclude": ["node_modules", "build", "build-static", "src/api/**"]
+}
