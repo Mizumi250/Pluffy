@@ -13,6 +13,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { splitArgs } from '../common/shell.js'
 import { listFiles, matchGlobs, cleanAssetPath } from '../common/glob.js'
+import { COMPLETION_EXTENSION, SHELLS, commandArgs, shellsFor } from './options.js'
+import { completionScript } from '../common/completions.js'
+import { buildManPage } from '../common/man.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const TEMPLATES = path.join(HERE, 'templates')
@@ -39,6 +42,8 @@ const hasTui = model => model.project.mode === 'tui' || model.project.mode === '
 const hasCommands = model => model.project.mode === 'cli' || model.project.mode === 'hybrid'
 const usesPrompts = model => hasCommands(model) && model.commands.some(c => c.prompt && !c.builtin)
 const isTui = model => model.project.mode === 'tui'
+const hasCompletionCommand = model => hasCommands(model) && model.commands.some(c => c.builtin === 'completion')
+const completionShells = model => (!hasCommands(model) ? [] : model.export?.completions.length ? model.export.completions : hasCompletionCommand(model) ? SHELLS : [])
 // A command line program with data or settings hands them to every handler on ctx.
 const usesExtras = model => hasCommands(model) && (model.data.length > 0 || !!model.config)
 
@@ -56,7 +61,6 @@ export function checkSupported(model) {
   }
   for (const c of model.commands) {
     if (c.prompt && !c.builtin && !model.prompts.some(p => p.name === c.prompt)) errors.push(`command "${c.name}" uses prompt "${c.prompt}", which is not declared.`)
-    if (c.builtin === 'completion') warnings.push(`command "${c.name}" has builtin: completion. Shell completion is not generated yet, so this command is left out.`)
   }
   if (model.assets) {
     if (!model.sourceDir) errors.push('term:assets needs the tatemono folder to find its files (build the model with sourceDir).')
@@ -70,9 +74,6 @@ export function checkSupported(model) {
   }
   if (tui || hybrid) checkTui(model, errors, warnings)
   const d = model.declared
-  const deferred = []
-  if (d.export) deferred.push('term:export (platforms, formats, completions, man page)')
-  if (deferred.length) warnings.push(`declared but not generated yet: ${deferred.join(', ')}.`)
   if (!tui && !hybrid) {
     const unused = []
     if (d.theme) unused.push('theme')
@@ -228,7 +229,6 @@ function buildCli(model, handlerFiles) {
   const imports = []
   let counter = 0
   const emit = (cmd, parentVar) => {
-    if (cmd.builtin === 'completion') return
     const v = `c${counter++}`
     const opts = []
     if (model.project.defaultCommand === cmd.name) opts.push('isDefault: true')
@@ -236,7 +236,7 @@ function buildCli(model, handlerFiles) {
     lines.push(`const ${v} = ${parentVar}.command(${J(cmd.leaf)}${opts.length ? `, { ${opts.join(', ')} }` : ''})`)
     lines.push(`${v}.description(${J(cmd.description + (cmd.deprecated ? ' (deprecated)' : ''))})`)
     for (const alias of cmd.aliases) lines.push(`${v}.alias(${J(alias)})`)
-    for (const arg of cmd.args) lines.push(`${v}.addArgument(${argumentCode(arg)})`)
+    for (const arg of commandArgs(model, cmd)) lines.push(`${v}.addArgument(${argumentCode(arg)})`)
     for (const flag of cmd.flags) for (const code of optionCodes(flag)) lines.push(`${v}.addOption(${code})`)
     if (cmd.output && !cmd.flags.some(f => f.name === 'json')) lines.push(`${v}.addOption(new Option('--json', 'Print machine readable JSON'))`)
     const prompt = cmd.prompt && !cmd.builtin ? model.prompts.find(p => p.name === cmd.prompt) : null
@@ -252,6 +252,8 @@ function buildCli(model, handlerFiles) {
       lines.push(`${v}.action(() => ${v}.help())`)
     } else if (cmd.builtin === 'version') {
       lines.push(`${v}.action(() => { process.stdout.write(VERSION + '\\n') })`)
+    } else if (cmd.builtin === 'completion') {
+      lines.push(`${v}.action((shell: string) => { process.stdout.write(completions[shell]) })`)
     } else {
       const handler = handlerFiles.get(cmd.name)
       let expr
@@ -287,10 +289,14 @@ function buildCli(model, handlerFiles) {
     "import { collect, collectList, createAction, parseBoolean, parseInteger, parseNumber, reportError } from './runtime.js'",
     ...(usesPrompts(model) ? ["import { withPrompt } from './prompts.js'", "import { prompts } from './prompt-defs.js'"] : []),
     ...(usesExtras(model) ? ["import { withExtras } from './extras.js'"] : []),
+    ...(hasCompletionCommand(model) ? ["import { completions } from './completions.js'"] : []),
+    ...(model.export && model.export.embedVersion === false ? ["import fs from 'node:fs'"] : []),
     ...(model.commands.some(c => isGenerated(model, c)) ? ["import { scaffoldHandler } from './scaffold.js'"] : []),
     ...imports,
     '',
-    `const VERSION = ${J(model.project.version)}`,
+    model.export && model.export.embedVersion === false
+      ? "const VERSION = (JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version"
+      : `const VERSION = ${J(model.project.version)}`,
     '',
     'const program = new Command()',
     ...(model.project.mode === 'hybrid' ? [`const TUI_FLAG = ${J(model.project.tuiFlag)}`] : []),
@@ -344,7 +350,8 @@ function packageJson(model, runtime, warnings) {
     homepage: model.project.homepage ?? undefined,
     type: 'module',
     bin: { [model.project.binary]: 'dist/src/cli.js' },
-    files: ['dist/src', ...(model.assets && !model.assets.embed ? [model.assets.dest] : [])],
+    files: ['dist/src', ...(model.assets && !model.assets.embed ? [model.assets.dest] : []), ...(model.export?.manPage ? ['man'] : []), ...(completionShells(model).length ? ['completions'] : [])],
+    man: model.export?.manPage ? [`./man/${model.project.binary}.1`] : undefined,
     engines: { node: `>=${floor.join('.')}` },
     scripts: { build: 'tsc', test: 'npm run build && node --test \"dist/tests/**/*.test.js\"', start: 'node dist/src/cli.js' },
     dependencies: {
@@ -593,10 +600,16 @@ export function generateTs(model, outDir) {
 
   write(outDir, 'package.json', packageJson(model, runtime, warnings), files)
   write(outDir, 'tsconfig.json', JSON.stringify(tsconfigFor(model), null, 2) + '\n', files)
-  write(outDir, '.gitignore', 'node_modules/\ndist/\n', files)
+  write(outDir, '.gitignore', 'node_modules/\ndist/\nrelease/\n', files)
   write(outDir, 'README.md', readmeFor(model, runtime), files)
   write(outDir, 'src/runtime.ts', fs.readFileSync(path.join(TEMPLATES, 'runtime.ts'), 'utf8'), files)
   write(outDir, 'src/cli.ts', buildCli(model, handlerFiles), files)
+  for (const shell of completionShells(model)) write(outDir, `completions/${model.project.binary}.${COMPLETION_EXTENSION[shell]}`, completionScript(model, shell), files)
+  if (hasCompletionCommand(model)) {
+    const scripts = Object.fromEntries(shellsFor(model).map(s => [s, completionScript(model, s)]))
+    write(outDir, 'src/completions.ts', `// Generated: the shell completion scripts, printed by the completion command.\nexport const completions: Record<string, string> = ${JSON.stringify(scripts, null, 2)}\n`, files)
+  }
+  if (model.export?.manPage) write(outDir, `man/${model.project.binary}.1`, buildManPage(model), files)
   if (model.data.length || model.loops.length) write(outDir, 'src/data.ts', fs.readFileSync(path.join(TEMPLATES, 'data.ts'), 'utf8'), files)
   if (model.config && hasCommands(model)) write(outDir, 'src/config.ts', configModule(model), files)
   if (usesExtras(model)) write(outDir, 'src/extras.ts', extrasModule(model), files)

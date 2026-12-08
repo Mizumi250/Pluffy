@@ -57,7 +57,7 @@ test('term-todo-cli parses into the expected shape', () => {
   const p = quiet(() => parseTatemono(path.join(TATEMONOS, 'term-todo-cli', 'core.tsx')))
   assert.ok(p.term)
   assert.equal(p.ext, undefined)
-  assert.deepEqual(p.term.commands.map(c => c.name), ['add', 'list', 'tag', 'tag.add', 'version'])
+  assert.deepEqual(p.term.commands.map(c => c.name), ['add', 'list', 'tag', 'tag.add', 'version', 'completion'])
   assert.deepEqual(p.term.handlers.map(h => `${h.lang}:${h.name}`), ['ts:add', 'ts:list', 'ts:tag.add'])
   assert.equal(p.term.runtimes[0].lang, 'ts')
   assert.equal(p.term.scripts.length, 1)

@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { run } from './run.js'
+import { completionScript } from './completions.js'
+import { shellsFor, COMPLETION_EXTENSION } from '../ts/options.js'
 import { splitArgs, matchesExpectation } from './shell.js'
 
 const clip = text => { const t = text.trim(); return t.length > 400 ? t.slice(0, 400) + ' ...' : t }
@@ -40,7 +42,6 @@ export async function verifyCli(model, launch, { timeoutMs = 30_000 } = {}) {
     `expected "${model.project.version}", got exit ${version.code} and "${clip(version.stdout + version.stderr)}"`)
 
   for (const c of model.commands) {
-    if (c.builtin === 'completion') continue
     const r = await exec([...c.path, '--help'])
     add(`${c.path.join(' ')} --help`, r.code === 0, `exit ${r.code}\n${clip(r.stdout + r.stderr)}`)
   }
@@ -216,5 +217,48 @@ export async function verifyTui(model, launch, { timeoutMs = 30_000 } = {}) {
         small.ok ? `${small.error ?? ''}\n${clip(small.text)}` : small.unavailable)
     }
   })
+  return steps
+}
+
+
+// ── shell completion ─────────────────────────────────────
+
+// How each shell is asked to check a script without running it. Missing shells are reported, not skipped.
+const SYNTAX = {
+  bash: { cmd: 'bash', args: file => ['-n', file] },
+  zsh: { cmd: 'zsh', args: file => ['-n', file] },
+  fish: { cmd: 'fish', args: file => ['--no-execute', file] },
+  powershell: { cmd: 'pwsh', args: file => ['-NoProfile', '-Command', `$t = $null; $e = $null; [System.Management.Automation.Language.Parser]::ParseFile('${file.replace(/'/g, "''")}', [ref]$t, [ref]$e) | Out-Null; if ($e.Count) { $e | ForEach-Object { $_.Message }; exit 1 }`] },
+}
+
+async function installed(cmd) {
+  const r = await run(cmd, ['--version'], { timeoutMs: 10_000 })
+  return !r.error && r.code === 0
+}
+
+// Returns steps: { name, status: PASS | FAIL | UNVERIFIED, detail }
+export async function verifyCompletions(model, launch, { timeoutMs = 30_000 } = {}) {
+  const steps = []
+  if (!model.commands.some(c => c.builtin === 'completion')) return steps
+  const add = (name, status, detail) => steps.push({ name, status, detail: status === 'PASS' ? undefined : detail })
+  const sandbox = { ...process.env, NO_COLOR: '1' }
+  for (const shell of shellsFor(model)) {
+    const r = await inFreshDir(cwd => run(launch.cmd, [...launch.prefix, 'completion', shell], { cwd, env: { ...sandbox, ...sandboxEnv(model.project.binary, cwd) }, timeoutMs }))
+    const wanted = completionScript(model, shell)
+    add(`completion ${shell}: prints the script`, r.code === 0 && r.stdout === wanted ? 'PASS' : 'FAIL',
+      `exit ${r.code}${r.stdout === wanted ? '' : ', and the output is not the generated script'}\n${clip(r.stderr)}`)
+    if (r.code !== 0 || r.stdout !== wanted) continue
+    const check = SYNTAX[shell]
+    if (!await installed(check.cmd)) { add(`completion ${shell}: the script is valid ${shell}`, 'UNVERIFIED', `${check.cmd} is not installed here, so the script was generated but not checked`); continue }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-term-compl-'))
+    try {
+      const file = path.join(dir, `script.${COMPLETION_EXTENSION[shell]}`)
+      fs.writeFileSync(file, r.stdout)
+      const s = await run(check.cmd, check.args(file), { timeoutMs })
+      add(`completion ${shell}: the script is valid ${shell}`, s.code === 0 ? 'PASS' : 'FAIL', `${check.cmd} said:\n${clip(s.stdout + s.stderr)}`)
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  }
+  const bad = await inFreshDir(cwd => run(launch.cmd, [...launch.prefix, 'completion', 'tcsh'], { cwd, env: { ...sandbox, ...sandboxEnv(model.project.binary, cwd) }, timeoutMs }))
+  add('completion: an unknown shell is refused', bad.code !== 0 && bad.stdout === '' ? 'PASS' : 'FAIL', `exit ${bad.code}\nstdout: ${clip(bad.stdout)}`)
   return steps
 }

@@ -779,3 +779,19 @@ Verified: 339 tests pass (127 step 1, 145 unit, 67 end to end). The end to end s
 Not verified: Windows. A real terminal emulator (only the escape codes were checked). Resizing a running game: the playfield is measured once at start. Wide characters in a game. Frame rate under load: updates use a timer and are not compensated for a slow terminal. With `render: diff` Ink sends only changed lines, so a test must wait for text that changes.
 
 Next: the remaining widgets and custom screens, with a shared state model, then other languages.
+
+### Step 6 (done for ts, not fully re-verified): completions, man pages and release files
+
+Built on commit `868a5fbde`. Not wired into `mizumi.js`: run it with `node engine/terminal/cli.js export <tatemono>`.
+
+New: shell completions for bash, zsh, fish and PowerShell (`common/completions.js`) and a `completion <shell>` command in the program (`builtin: completion`); a man page (`common/man.js`, `man_page: true`) with a structural linter; `export` (`ts/export.js`) making `source`, `archive` (plus a zip with a `.cmd` launcher when a windows platform is listed) and `npm_bin` files with `SHA256SUMS`, reproducible byte for byte; `embed_version: false`; `ts/options.js`, the one list of each command's options that completions, man pages and the program share.
+
+Safety: releases are staged before installation. An empty destination or a previous release with a valid marker and matching checksums can be replaced; arbitrary non-empty directories and output paths that overlap the built project are refused.
+
+Decisions: `single_binary` is skipped with a warning for ts. `completions` in `term:export` limits the shells, with none declared a `completion` command offers all four. A tui program gets a man page but no completions. Archives use a fixed time (`SOURCE_DATE_EPOCH` or 1970; zip uses 1980), sorted entries and no owners. `tar` 8 is used (7 and older have advisories).
+
+The archive reports 212 of 212 unit tests and 19 of 19 export end-to-end tests passed before its last fixture change; those complete suites were not independently reproduced during this merge.
+
+Verified locally: 112 focused completion, man-page, model, generator and release-safety tests passed; 14 Bash-dependent tests were skipped because Bash is unavailable. All 127 terminal registration tests passed. JavaScript syntax checks, `git diff --check`, and the CLI help smoke test passed.
+
+Not verified locally: the full terminal suite, export end-to-end suite, generated-project build/export, actual shell execution (including zsh, fish and PowerShell), rendered man pages, and Windows.

@@ -175,6 +175,11 @@ examples:
     expect_stdout: seeded
 */
 
+/* @arkzen:term:command:completion
+description: Print the shell completion script
+builtin: completion
+*/
+
 /* @arkzen:term:handler:ts:status */
 export default function status({ out }) {
   out.data({ ok: true, version: '2.1.0' })

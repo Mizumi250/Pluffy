@@ -9,11 +9,12 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { readTatemono, ROOT_DIR, TERMINAL_DIR } from './common/read.js'
 import { buildModel } from './common/model.js'
-import { verifyCli, verifyPrompts, verifyTui } from './common/verify.js'
+import { verifyCli, verifyCompletions, verifyPrompts, verifyTui } from './common/verify.js'
 import { runNpm } from './common/run.js'
 import { generateTs, GenerateError } from './ts/generator.js'
 import { installAndBuild } from './ts/build.js'
 import { checkTsImports } from './ts/checks.js'
+import { EXPORT_FORMATS, exportTs, verifyExports } from './ts/export.js'
 
 const GENERATORS = { ts: { generate: generateTs, build: installAndBuild, imports: checkTsImports } }
 
@@ -117,6 +118,7 @@ async function cmdBuild(target, flags, { verifyOnly = false } = {}) {
     if (!flags['no-verify'] && built) {
       steps.push(...await verifyCli(model, result.launch))
       steps.push(...await verifyPrompts(model, result.launch))
+      steps.push(...await verifyCompletions(model, result.launch))
       if (model.project.mode !== 'cli') steps.push(...await verifyTui(model, result.launch))
       const r = await runNpm(['test'], { cwd: outDir })
       steps.push(r.code === 0
@@ -133,6 +135,50 @@ async function cmdBuild(target, flags, { verifyOnly = false } = {}) {
   if (failed) process.exitCode = 1
 }
 
+async function cmdExport(target, flags) {
+  const t = await load(target)
+  if (!t) return
+  const { model } = t
+  const formats = flags.format ? String(flags.format).split(',') : (model.export?.formats.length ? model.export.formats : ['archive'])
+  const unknown = formats.filter(f => ![...EXPORT_FORMATS, 'single_binary', 'pip', 'cargo_install', 'go_install'].includes(f))
+  if (unknown.length) { console.log(paint(31, `✗ unknown format: ${unknown.join(', ')}`)); process.exitCode = 1; return }
+  console.log(`Exporting ${paint(1, model.project.binary)} ${model.project.version}: ${formats.join(', ')}`)
+  for (const lang of model.project.runtimes.filter(l => l !== 'ts')) console.log(`  ${paint(33, '~')} ${lang}: no generator for ${lang} yet ${paint(33, '(UNVERIFIED)')}`)
+  if (!model.project.runtimes.includes('ts')) { console.log(paint(31, '✗ only the ts runtime can be exported')); process.exitCode = 1; return }
+  const outDir = outDirFor(target, 'ts', flags)
+  const gen = GENERATORS.ts
+
+  if (!flags['no-build']) {
+    let generated
+    try { generated = gen.generate(model, outDir) } catch (e) {
+      if (!(e instanceof GenerateError)) throw e
+      console.log(paint(31, '✗ cannot generate:')); for (const line of e.message.split('\n')) console.log(`    ${line}`)
+      process.exitCode = 1
+      return
+    }
+    for (const w of generated.warnings) console.log(`  ${paint(33, '!')} ${w}`)
+    const built = await gen.build(outDir, { install: !flags['no-install'] })
+    printSteps(built, '  ')
+    if (built.some(s => s.status !== 'PASS')) { process.exitCode = 1; return }
+  } else if (!fs.existsSync(path.join(outDir, 'dist'))) {
+    console.log(paint(31, `✗ nothing built at ${path.relative(ROOT_DIR, outDir)}. Run build first, or leave out --no-build.`)); process.exitCode = 1; return
+  }
+
+  let result
+  try { result = await exportTs(model, outDir, { formats, outDir: flags.release ? path.resolve(flags.release) : undefined }) } catch (e) {
+    console.log(paint(31, `✗ ${e instanceof Error ? e.message : e}`)); process.exitCode = 1; return
+  }
+  for (const w of result.warnings) console.log(`  ${paint(33, '!')} ${w}`)
+  console.log(`  ${paint(32, '✓')} wrote ${result.artifacts.length} file(s) to ${path.relative(ROOT_DIR, result.outDir)}`)
+  for (const a of result.artifacts) console.log(`      ${a.name}  ${(a.bytes / 1024).toFixed(0)} KB  ${a.sha256.slice(0, 12)}`)
+  if (flags['no-verify']) return
+  const steps = await verifyExports(model, result, { projectDir: outDir })
+  printSteps(steps, '  ')
+  const counts = steps.reduce((acc, s) => ({ ...acc, [s.status]: (acc[s.status] ?? 0) + 1 }), {})
+  console.log(`  ${counts.FAIL ? paint(31, 'FAILED') : paint(32, 'OK')}  ${counts.PASS ?? 0} passed, ${counts.FAIL ?? 0} failed, ${counts.UNVERIFIED ?? 0} unverified`)
+  if (counts.FAIL) process.exitCode = 1
+}
+
 async function cmdDeps() {
   const r = await runNpm(['install'], { cwd: TERMINAL_DIR })
   process.stdout.write(r.stdout + r.stderr)
@@ -142,6 +188,7 @@ async function cmdDeps() {
 const HELP = `Pluffy terminal engine
 
   build <tatemono>    generate, build and verify the command line program
+  export <tatemono>   build it, then make the release files (source, archive, npm package) and check them
   verify <tatemono>   run the checks again on what build produced
   check <tatemono>    parse and validate only
   deps                install this engine's own dependencies
@@ -150,12 +197,16 @@ const HELP = `Pluffy terminal engine
   --out=<dir>         write somewhere else (default: projects/terminal/<tatemono>/<lang>)
   --no-install        reuse node_modules in the output folder
   --no-verify         build only
+  --format=a,b        export: which release files (default: the formats in term:export, else archive)
+  --release=<dir>     export: where the release files go (default: <output>/release)
+  --no-build          export: use what build already made
 `
 
 const { positional, flags } = parseArgs(process.argv.slice(2))
 const [command, target] = positional
 try {
   if (command === 'build' && target) await cmdBuild(target, flags)
+  else if (command === 'export' && target) await cmdExport(target, flags)
   else if (command === 'verify' && target) await cmdBuild(target, flags, { verifyOnly: true })
   else if (command === 'check' && target) await cmdCheck(target)
   else if (command === 'deps') await cmdDeps()

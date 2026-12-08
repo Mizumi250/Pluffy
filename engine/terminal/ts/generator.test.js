@@ -105,14 +105,19 @@ test('regenerating keeps node_modules and drops stale files', async () => {
   assert.equal(fs.existsSync(path.join(out, 'src/stale.ts')), false)
 })
 
-test('reports completion and unbuilt blocks as warnings, and leaves the command out', async () => {
+test('a completion command is generated with the scripts it prints, and unbuilt export parts are not reported here', async () => {
   const model = await modelFromSource(META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: cli\nruntimes: [ts]\n*/\n' + CMD + HANDLER +
-    '/* @arkzen:term:command:completion\nbuiltin: completion\n*/\n/* @arkzen:term:export\nformats: [source]\n*/\n')
+    '/* @arkzen:term:command:completion\nbuiltin: completion\n*/\n')
   const out = dir()
   const result = generateTs(model, out)
-  assert.ok(result.warnings.some(w => /builtin: completion/.test(w)))
-  assert.ok(result.warnings.some(w => /term:export/.test(w)))
-  assert.equal(/"completion"/.test(fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8')), false)
+  assert.equal(result.warnings.some(w => /completion/.test(w)), false)
+  const cli = fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8')
+  assert.match(cli, /\.command\("completion"\)/)
+  assert.match(cli, /new Argument\("<shell>"[^)]*\)\.choices\(\["bash","zsh","fish","powershell"\]\)/)
+  assert.match(cli, /process\.stdout\.write\(completions\[shell\]\)/)
+  const scripts = fs.readFileSync(path.join(out, 'src/completions.ts'), 'utf8')
+  for (const shell of ['bash', 'zsh', 'fish', 'powershell']) assert.ok(scripts.includes(`"${shell}":`), shell)
+  for (const f of ['completions/t.bash', 'completions/t.zsh', 'completions/t.fish', 'completions/t.ps1']) assert.ok(result.files.includes(f), f)
 })
 
 test('a non-commander ts framework is refused', async () => {
@@ -499,4 +504,70 @@ test('a game works in a hybrid program too', async () => {
   const out = dir()
   const result = generateTs(await modelFromSource(META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: hybrid\nruntimes: [ts]\n*/\n' + CMD + HANDLER + GAME), out)
   assert.ok(result.files.includes('src/views/g.ts'))
+})
+
+// ── completions, man pages and release files ─────────────
+
+test('export completions limit the shells, in the command and in the files', async () => {
+  const out = dir()
+  const result = generateTs(await modelOf('term-todo-cli'), out)
+  assert.ok(result.files.includes('completions/todo.bash') && result.files.includes('completions/todo.zsh'))
+  assert.equal(result.files.some(f => /todo\.(fish|ps1)$/.test(f)), false)
+  const scripts = fs.readFileSync(path.join(out, 'src/completions.ts'), 'utf8')
+  assert.equal(/"fish":/.test(scripts), false)
+  assert.match(fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8'), /\.choices\(\["bash","zsh"\]\)/)
+})
+
+test('man_page writes the page and tells npm about it', async () => {
+  const out = dir()
+  const result = generateTs(await modelOf('term-todo-cli'), out)
+  assert.ok(result.files.includes('man/todo.1'))
+  assert.match(fs.readFileSync(path.join(out, 'man/todo.1'), 'utf8'), /^\.TH TODO 1 /)
+  const pkg = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'))
+  assert.deepEqual(pkg.man, ['./man/todo.1'])
+  assert.deepEqual(pkg.files, ['dist/src', 'man', 'completions'])
+})
+
+test('without man_page or completions there is no man page, no completions folder and no man field', async () => {
+  const out = dir()
+  const result = generateTs(await modelOf('term-create-site'), out)
+  assert.equal(result.files.some(f => f.startsWith('man/') || f.startsWith('completions/')), false)
+  const pkg = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'))
+  assert.equal(pkg.man, undefined)
+  assert.equal(pkg.files.includes('man'), false)
+  assert.equal(pkg.files.includes('completions'), false)
+})
+
+test('a tui program gets a man page when asked, and no completions (it has no commands)', async () => {
+  const model = await modelFromSource(META + TUI_PROJECT + DATA + SCREEN(TABLE) + '/* @arkzen:term:export\nman_page: true\ncompletions: [bash]\n*/\n')
+  const out = dir()
+  const result = generateTs(model, out)
+  assert.ok(result.files.includes('man/t.1'))
+  assert.equal(result.files.some(f => f.startsWith('completions/')), false)
+})
+
+test('embed_version false makes the program read its version from package.json', async () => {
+  const project = '/* @arkzen:term:project\nname: t\nbinary: t\nmode: cli\nruntimes: [ts]\nversion: 2.5.0\n*/\n'
+  const out = dir()
+  generateTs(await modelFromSource(META + project + CMD + HANDLER + '/* @arkzen:term:export\nembed_version: false\n*/\n'), out)
+  const cli = fs.readFileSync(path.join(out, 'src/cli.ts'), 'utf8')
+  assert.match(cli, /import fs from 'node:fs'/)
+  assert.match(cli, /const VERSION = \(JSON\.parse\(fs\.readFileSync\(new URL\('\.\.\/\.\.\/package\.json'/)
+  assert.equal(cli.includes('"2.5.0"'), false)
+  const embedded = dir()
+  generateTs(await modelFromSource(META + project + CMD + HANDLER + '/* @arkzen:term:export\nembed_version: true\n*/\n'), embedded)
+  assert.match(fs.readFileSync(path.join(embedded, 'src/cli.ts'), 'utf8'), /const VERSION = "2\.5\.0"/)
+})
+
+test('the generated gitignore keeps release files out', async () => {
+  const out = dir()
+  generateTs(await modelOf('term-todo-cli'), out)
+  assert.match(fs.readFileSync(path.join(out, '.gitignore'), 'utf8'), /^release\/$/m)
+})
+
+test('a hybrid program with a completion command offers its terminal UI flag', async () => {
+  const model = await modelFromSource(HYBRID() + '/* @arkzen:term:command:completion\nbuiltin: completion\n*/\n')
+  const out = dir()
+  generateTs(model, out)
+  assert.ok(fs.readFileSync(path.join(out, 'src/completions.ts'), 'utf8').includes('--tui'))
 })

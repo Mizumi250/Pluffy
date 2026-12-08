@@ -82,6 +82,11 @@ description: Print the version
 builtin: version
 */
 
+/* @arkzen:term:command:completion
+description: Print the shell completion script
+builtin: completion
+*/
+
 /* @arkzen:term:handler:ts:add */
 export default async function add({ args, flags, out }) {
   out.line(`added: ${args.title} (${flags.priority})`)

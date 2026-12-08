@@ -221,6 +221,15 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
     fixedTimestep: l.data.fixed_timestep === true,
   }))
 
+  const e0 = term.export ? term.export.data : null
+  const exportSpec = e0 ? {
+    platforms: e0.platforms ?? [],
+    formats: e0.formats ?? [],
+    completions: e0.completions ?? [],
+    manPage: e0.man_page === true,
+    embedVersion: e0.embed_version !== false,
+  } : null
+
   const a = term.assets ? term.assets.data : null
   const assets = a ? {
     include: a.include ?? [],
@@ -239,6 +248,7 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
     prompts,
     assets,
     data,
+    export: exportSpec,
     loops,
     views: term.views.map(v => ({ lang: v.lang, name: v.name, kind: v.header.kind, screen: v.header.screen ?? null, raw: v.raw })),
     screens,

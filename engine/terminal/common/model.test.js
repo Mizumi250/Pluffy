@@ -17,7 +17,7 @@ test('the todo fixture becomes the expected model', async () => {
   assert.equal(m.project.binary, 'todo')
   assert.equal(m.project.version, '1.0.0')
   assert.equal(m.project.defaultCommand, 'list')
-  assert.deepEqual(m.commands.map(c => c.name), ['add', 'list', 'tag', 'tag.add', 'version'])
+  assert.deepEqual(m.commands.map(c => c.name), ['add', 'list', 'tag', 'tag.add', 'version', 'completion'])
   const tag = m.commandTree.find(c => c.name === 'tag')
   assert.deepEqual(tag.children.map(c => c.name), ['tag.add'])
   assert.equal(tag.builtin, 'help')
