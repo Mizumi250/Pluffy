@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — AppShell
 // Source: @arkzen:components (decode)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T14:22:45.704Z
+// Generated: 2026-12-08T17:05:13.640Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -12,19 +12,21 @@ import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stor
 import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, List, LockKeyhole, LogOut, Minus, Monitor, Moon, MoreHorizontal, MousePointer2, Palette, Plus, Quote, Redo2, Search, Settings, Share2, ShieldCheck, Smartphone, Square, Star, Sun, Tablet, Trash, Trash2, Type, Undo2, UnlockKeyhole, Upload, Users, Video, X } from 'lucide-react'
 import Link from 'next/link'
 import { loadDecodeWorkspaces } from './utils'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from './types'
+import type { CanvasSection, CodeTab, ComponentTemplateId, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, PaletteOption, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from './types'
 
 export function AppShell({
   active,
   title,
   description,
   actions,
+  workspaceSelection,
   children,
 }: {
   active: string
   title: string
   description: string
   actions?: React.ReactNode
+  workspaceSelection?: string
   children: React.ReactNode
 }) {
   const { user } = useAuthStore()
@@ -36,6 +38,9 @@ export function AppShell({
       ?? window.localStorage.getItem('decode:workspace')
       ?? 'all'
   })
+  useEffect(() => {
+    if (workspaceSelection) setSelectedWorkspaceId(workspaceSelection)
+  }, [workspaceSelection])
   const navigation = [
     { key: 'projects', label: 'Projects', href: '/decode/projects', icon: Home },
     { key: 'templates', label: 'Templates', href: '/decode/templates', icon: LayoutTemplate },

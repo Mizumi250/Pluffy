@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — TicketResource
 // Tatemono: queue-flow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:59.899398Z
+// Generated: 2026-12-08T17:06:11.505596Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\QueueFlow;

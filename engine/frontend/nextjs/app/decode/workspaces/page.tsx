@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — decode/workspaces
 // Layout: +auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T14:22:47.323Z
+// Generated: 2026-12-08T17:05:15.125Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -13,7 +13,7 @@ import { CanvasSectionView } from '../components/CanvasSectionView'
 import { DecodeAuthFrame } from '../components/DecodeAuthFrame'
 import { ProjectCard } from '../components/ProjectCard'
 import { TemplateCard } from '../components/TemplateCard'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from '../components/types'
+import type { CanvasSection, CodeTab, ComponentTemplateId, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, PaletteOption, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from '../components/types'
 import { createDecodeWorkspace, createDecodeWorkspaceInvite, decodeApi, formatDate, loadDecodeProjects, loadDecodeWorkspaceInvites, loadDecodeWorkspaceMembers, loadDecodeWorkspaces, moveDecodeProject, updateDecodeWorkspace } from '../components/utils'
 import { AuthLayout } from '@/arkzen/core/layouts/AuthLayout'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
@@ -58,6 +58,7 @@ const DecodeWorkspacesPage = () => {
           ? preferred
           : 'personal'
         setSelection(nextSelection)
+        window.localStorage.setItem('decode:workspace', nextSelection)
       })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Workspaces could not be loaded.') })
       .finally(() => { if (active) setLoading(false) })
@@ -246,14 +247,17 @@ const DecodeWorkspacesPage = () => {
   }
 
   return (
-    <AppShell active="workspaces" title="Workspaces" description="Organize projects and invite collaborators into shared spaces.">
+    <AppShell active="workspaces" title="Workspaces" description="Organize projects and invite collaborators into shared spaces." workspaceSelection={selection}>
       {error && <div className="dc-inline-error" role="alert">{error}</div>}
       {status && <p className="dc-success-message" role="status">{status}</p>}
       {loading ? <div className="dc-loading"><span className="decode-live-dot" />Loading your workspaces…</div> : (
         <>
-          <div className="dc-workspace-columns">
-            <form className="dc-form-panel" onSubmit={createWorkspace}>
-              <div><h2>Create a workspace</h2><p className="dc-form-hint">Give a team or project group its own shared space.</p></div>
+          <div className="dc-workspace-columns dc-workspace-overview">
+            <form className="dc-form-panel dc-workspace-create-card" onSubmit={createWorkspace}>
+              <div className="dc-workspace-card-heading">
+                <span className="dc-workspace-card-icon"><Plus size={18} /></span>
+                <div><h2>Create a workspace</h2><p>Group projects and invite people to work together.</p></div>
+              </div>
               <label htmlFor="decode-workspace-create-name">Workspace name
                 <input id="decode-workspace-create-name" maxLength={80} required value={createName} onChange={event => setCreateName(event.target.value)} />
               </label>
@@ -262,15 +266,25 @@ const DecodeWorkspacesPage = () => {
               </label>
               <div><button className="dc-primary-button" type="submit" disabled={busy || !createName.trim()}><Plus size={14} /> {busy ? 'Working…' : 'Create workspace'}</button></div>
             </form>
-            <div className="dc-form-panel">
-              <label htmlFor="decode-workspace-select">View projects in
+            <section className="dc-form-panel dc-workspace-scope-card" aria-label="Workspace overview">
+              <div className="dc-workspace-card-heading">
+                <span className="dc-workspace-card-icon"><Grid2X2 size={18} /></span>
+                <div><h2>Project view</h2><p>Switch the list below between your spaces.</p></div>
+              </div>
+              <label htmlFor="decode-workspace-select">Workspace
                 <select id="decode-workspace-select" value={selection} onChange={event => chooseWorkspace(event.target.value)}>
                   <option value="personal">Personal workspace</option>
                   {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
                 </select>
               </label>
-              <p className="dc-form-hint">{workspaces.length} shared {workspaces.length === 1 ? 'workspace' : 'workspaces'} available to you.</p>
-            </div>
+              <div className="dc-workspace-scope-stats">
+                <div><strong>{workspaces.length}</strong><span>shared {workspaces.length === 1 ? 'workspace' : 'workspaces'}</span></div>
+                <div><strong>{visibleProjects.length}</strong><span>{visibleProjects.length === 1 ? 'project here' : 'projects here'}</span></div>
+              </div>
+              <p className="dc-workspace-scope-note">{workspaces.length
+                ? 'Workspace members and settings appear when you select a shared space.'
+                : 'No shared workspaces yet. Create one to bring collaborators and projects together.'}</p>
+            </section>
           </div>
 
           {selectedWorkspace && (
@@ -341,20 +355,26 @@ const DecodeWorkspacesPage = () => {
             </>
           )}
 
-          <div className="dc-section-heading"><div><h2>{selectedWorkspace ? selectedWorkspace.name : 'Personal workspace'} projects</h2><p>{visibleProjects.length} {visibleProjects.length === 1 ? 'project' : 'projects'}</p></div></div>
-          {visibleProjects.length ? <div className="dc-data-list">
+          <div className="dc-workspace-project-heading">
+            <div><h2>{selectedWorkspace ? selectedWorkspace.name : 'Personal workspace'} projects</h2><p>{visibleProjects.length} {visibleProjects.length === 1 ? 'project' : 'projects'}</p></div>
+            <Link href="/decode/projects" className="dc-workspace-project-browse">Projects <ArrowRight size={14} /></Link>
+          </div>
+          {visibleProjects.length ? <div className="dc-workspace-project-list">
             {visibleProjects.map(project => {
               const canMove = project.user_id === user?.id || selectedWorkspace?.owner_id === user?.id
-              return <div className="dc-data-row" key={project.id}>
-                <div className="dc-data-row-copy"><strong>{project.name}</strong><p>Updated {formatDate(project.updated_at)}</p></div>
-                {canMove && <select className="dc-member-role" aria-label={`Move ${project.name} to a workspace`} value={project.workspace_id === null ? 'personal' : String(project.workspace_id)} onChange={event => void moveProject(project, event.target.value)}>
-                  <option value="personal">Personal</option>
-                  {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-                </select>}
-                <Link className="dc-secondary-button" href={`/decode/editor?project=${project.id}`}>Open project</Link>
-              </div>
+              return <article className="dc-workspace-project-row" key={project.id}>
+                <span className="dc-workspace-project-icon"><FileCode2 size={18} /></span>
+                <div className="dc-data-row-copy"><strong>{project.name}</strong><p>Edited {formatDate(project.updated_at)} · {project.workspace_id === null ? 'Personal workspace' : project.workspace || 'Shared workspace'}</p></div>
+                <div className="dc-workspace-project-actions">
+                  {canMove && <select className="dc-member-role" aria-label={`Move ${project.name} to a workspace`} value={project.workspace_id === null ? 'personal' : String(project.workspace_id)} onChange={event => void moveProject(project, event.target.value)}>
+                    <option value="personal">Personal</option>
+                    {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+                  </select>}
+                  <Link className="dc-secondary-button" href={`/decode/editor?project=${project.id}`}>Open editor <ArrowRight size={13} /></Link>
+                </div>
+              </article>
             })}
-          </div> : <div className="dc-empty"><FolderOpen size={24} /><strong>No projects in this workspace</strong><p>Create a project or move one here from another workspace.</p><Link className="dc-primary-button" href="/decode/projects">Go to projects <ArrowRight size={13} /></Link></div>}
+          </div> : <div className="dc-workspace-project-empty"><FolderOpen size={19} /><div><strong>No projects in this workspace</strong><p>Create a project or move one here from another workspace.</p></div><Link className="dc-secondary-button" href="/decode/projects">Browse projects <ArrowRight size={13} /></Link></div>}
         </>
       )}
     </AppShell>

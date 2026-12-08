@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — JobResultStoreRequest
 // Tatemono: job-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:37.756805Z
+// Generated: 2026-12-08T17:05:39.766655Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\JobTest;

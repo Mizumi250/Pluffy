@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-11-30T06:08:02.003Z",
+  "generatedAt": "2026-12-08T17:12:24.887Z",
   "backendReady": true,
   "webReady": true,
-  "selectedModule": "pluffy-showcase",
+  "selectedModule": "decode",
   "settleMs": 8000,
   "webStack": "nextjs",
   "appStack": "expo",
@@ -12,10 +12,115 @@
       "success": true,
       "captures": [
         {
-          "module": "pluffy-showcase",
+          "module": "decode",
           "page": "index",
-          "path": "Shots\\web\\nextjs\\pluffy-showcase\\index.png",
-          "url": "http://localhost:3000/pluffy-showcase",
+          "path": "Shots\\web\\nextjs\\decode\\index.png",
+          "url": "http://localhost:3000/decode",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "activity",
+          "path": "Shots\\web\\nextjs\\decode\\activity.png",
+          "url": "http://localhost:3000/decode/activity",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "assets",
+          "path": "Shots\\web\\nextjs\\decode\\assets.png",
+          "url": "http://localhost:3000/decode/assets",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "canvas",
+          "path": "Shots\\web\\nextjs\\decode\\canvas.png",
+          "url": "http://localhost:3000/decode/canvas",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "dashboard",
+          "path": "Shots\\web\\nextjs\\decode\\dashboard.png",
+          "url": "http://localhost:3000/decode/projects",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "editor",
+          "path": "Shots\\web\\nextjs\\decode\\editor.png",
+          "url": "http://localhost:3000/decode/editor",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "feedback",
+          "path": "Shots\\web\\nextjs\\decode\\feedback.png",
+          "url": "http://localhost:3000/decode/feedback",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "invite",
+          "path": "Shots\\web\\nextjs\\decode\\invite.png",
+          "url": "http://localhost:3000/decode/invite",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "login",
+          "path": "Shots\\web\\nextjs\\decode\\login.png",
+          "url": "http://localhost:3000/decode/projects",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "profile",
+          "path": "Shots\\web\\nextjs\\decode\\profile.png",
+          "url": "http://localhost:3000/decode/profile",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "projects",
+          "path": "Shots\\web\\nextjs\\decode\\projects.png",
+          "url": "http://localhost:3000/decode/projects",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "register",
+          "path": "Shots\\web\\nextjs\\decode\\register.png",
+          "url": "http://localhost:3000/decode/projects",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "settings",
+          "path": "Shots\\web\\nextjs\\decode\\settings.png",
+          "url": "http://localhost:3000/decode/settings",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "share",
+          "path": "Shots\\web\\nextjs\\decode\\share.png",
+          "url": "http://localhost:3000/decode/share",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "templates",
+          "path": "Shots\\web\\nextjs\\decode\\templates.png",
+          "url": "http://localhost:3000/decode/templates",
+          "settleMs": 8000
+        },
+        {
+          "module": "decode",
+          "page": "workspaces",
+          "path": "Shots\\web\\nextjs\\decode\\workspaces.png",
+          "url": "http://localhost:3000/decode/workspaces",
           "settleMs": 8000
         }
       ]

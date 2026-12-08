@@ -1205,7 +1205,7 @@ import {
 } from 'lucide-react'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
 
-export type SectionKind = 'nav' | 'hero' | 'story' | 'gallery' | 'cta' | 'button' | 'image' | 'card' | 'quote' | 'divider' | 'list' | 'form' | 'video' | 'container'
+export type SectionKind = 'nav' | 'hero' | 'story' | 'gallery' | 'cta' | 'button' | 'image' | 'card' | 'quote' | 'divider' | 'list' | 'form' | 'video' | 'container' | 'heading' | 'text'
 export type TextAlign = 'left' | 'center' | 'right' | 'justify'
 type CodeTab = 'jsx' | 'css' | 'html'
 export type Viewport = 'desktop' | 'tablet' | 'mobile'
@@ -1340,7 +1340,7 @@ export type TemplateDefinition = {
 
 if (typeof window !== 'undefined') setActiveTatemono('decode')
 
-const SECTION_KINDS: SectionKind[] = ['nav', 'hero', 'story', 'gallery', 'cta', 'button', 'image', 'card', 'quote', 'divider', 'list', 'form', 'video', 'container']
+const SECTION_KINDS: SectionKind[] = ['nav', 'hero', 'story', 'gallery', 'cta', 'button', 'image', 'card', 'quote', 'divider', 'list', 'form', 'video', 'container', 'heading', 'text']
 const SECTION_VARIANTS: Partial<Record<SectionKind, { value: string; label: string }[]>> = {
   nav: [{ value: 'standard', label: 'Standard' }, { value: 'centered', label: 'Centered' }],
   hero: [{ value: 'split', label: 'Split' }, { value: 'centered', label: 'Centered' }],
@@ -1373,6 +1373,10 @@ function isSectionKind(value: string): value is SectionKind {
 
 function canContainChildren(kind: SectionKind): boolean {
   return kind === 'container' || kind === 'card'
+}
+
+function isComponentTemplateId(value: string): value is ComponentTemplateId {
+  return COMPONENT_OPTIONS.some(option => option.componentId === value)
 }
 
 type SectionTreeItem = { section: CanvasSection; depth: number; parentId: string | null }
@@ -1551,6 +1555,8 @@ const SECTION_OPTIONS: { kind: SectionKind; label: string; category: string; ico
   { kind: 'nav', label: 'Navigation', category: 'Structure', icon: Columns3 },
   { kind: 'container', label: 'Container', category: 'Structure', icon: Square },
   { kind: 'hero', label: 'Hero section', category: 'Structure', icon: LayoutTemplate },
+  { kind: 'heading', label: 'Heading', category: 'Content', icon: Type },
+  { kind: 'text', label: 'Text', category: 'Content', icon: Type },
   { kind: 'story', label: 'Text block', category: 'Content', icon: Type },
   { kind: 'quote', label: 'Quote', category: 'Content', icon: Quote },
   { kind: 'list', label: 'List', category: 'Content', icon: List },
@@ -1562,6 +1568,24 @@ const SECTION_OPTIONS: { kind: SectionKind; label: string; category: string; ico
   { kind: 'button', label: 'Button', category: 'Actions', icon: MousePointer2 },
   { kind: 'cta', label: 'Call to action', category: 'Actions', icon: CheckCircle2 },
   { kind: 'form', label: 'Contact form', category: 'Actions', icon: Folder },
+]
+type ComponentTemplateId = 'hero' | 'feature-card' | 'call-to-action'
+type PaletteOption = {
+  id: string
+  label: string
+  category: string
+  icon: typeof Type
+  kind?: SectionKind
+  componentId?: ComponentTemplateId
+}
+const ELEMENT_KINDS: SectionKind[] = ['heading', 'text', 'image', 'divider']
+const ELEMENT_OPTIONS: PaletteOption[] = SECTION_OPTIONS
+  .filter(option => ELEMENT_KINDS.includes(option.kind))
+  .map(option => ({ ...option, id: option.kind, kind: option.kind }))
+const COMPONENT_OPTIONS: PaletteOption[] = [
+  { id: 'hero', componentId: 'hero', label: 'Hero', category: 'Page sections', icon: LayoutTemplate },
+  { id: 'feature-card', componentId: 'feature-card', label: 'Feature card', category: 'Content', icon: Square },
+  { id: 'call-to-action', componentId: 'call-to-action', label: 'Call to action', category: 'Actions', icon: CheckCircle2 },
 ]
 
 function isCanvasSection(value: unknown, depth = 0): value is CanvasSection {
@@ -2068,13 +2092,17 @@ function getSectionResponsiveSettings(section: CanvasSection, viewport: Viewport
   return viewport === 'desktop' ? {} : section.responsive?.[viewport] ?? {}
 }
 
-function getSectionRuntimeStyle(section: CanvasSection, viewport: Viewport = 'desktop'): React.CSSProperties {
-  const responsive = getSectionResponsiveSettings(section, viewport)
-  const fontFamily = section.fontFamily === 'serif'
+function getSectionFontFamily(section: CanvasSection): string {
+  return section.fontFamily === 'serif'
     ? 'Georgia, "Times New Roman", serif'
     : section.fontFamily === 'mono'
       ? 'ui-monospace, SFMono-Regular, Consolas, monospace'
       : '"Segoe UI Variable", "Avenir Next", "Trebuchet MS", sans-serif'
+}
+
+function getSectionRuntimeStyle(section: CanvasSection, viewport: Viewport = 'desktop'): React.CSSProperties {
+  const responsive = getSectionResponsiveSettings(section, viewport)
+  const fontFamily = getSectionFontFamily(section)
   return {
     backgroundColor: section.background,
     '--section-accent': section.accent,
@@ -2100,11 +2128,37 @@ function getSectionRuntimeStyle(section: CanvasSection, viewport: Viewport = 'de
   } as React.CSSProperties
 }
 
-function sectionStyleAttribute(section: CanvasSection): string {
-  return Object.entries(getSectionRuntimeStyle(section)).map(([key, value]) => {
+function getSectionElementStyle(section: CanvasSection, viewport: Viewport = 'desktop'): React.CSSProperties {
+  const style = getSectionRuntimeStyle(section, viewport)
+  return section.kind === 'button' ? { ...style, borderRadius: 0 } : style
+}
+
+function getButtonElementStyle(section: CanvasSection, viewport: Viewport = 'desktop'): React.CSSProperties {
+  const responsive = getSectionResponsiveSettings(section, viewport)
+  return {
+    borderRadius: `${section.radius ?? 0}px`,
+    fontFamily: getSectionFontFamily(section),
+    fontSize: `${responsive.fontSize ?? section.fontSize}px`,
+    fontWeight: section.fontWeight ?? 600,
+    lineHeight: section.lineHeight ?? 1.45,
+    letterSpacing: `${section.letterSpacing ?? 0}px`,
+    marginTop: section.body ? '20px' : '0px',
+  }
+}
+
+function styleAttribute(style: React.CSSProperties): string {
+  return Object.entries(style).map(([key, value]) => {
     const property = key.startsWith('--') ? key : key.replace(/[A-Z]/g, character => `-${character.toLowerCase()}`)
     return `${property}:${String(value)}`
   }).join(';')
+}
+
+function sectionStyleAttribute(section: CanvasSection): string {
+  return styleAttribute(getSectionElementStyle(section))
+}
+
+function buttonStyleAttribute(section: CanvasSection): string {
+  return styleAttribute(getButtonElementStyle(section))
 }
 
 function makeSection(kind: SectionKind): CanvasSection {
@@ -2114,8 +2168,8 @@ function makeSection(kind: SectionKind): CanvasSection {
     story: { label: 'Text block', title: 'Made with intention.', body: 'Share the details that make this work meaningful.', accent: '#2858d8', background: '#ffffff', fontSize: 40, align: 'left' },
     gallery: { label: 'Gallery', title: 'A few favorites.', body: 'A considered selection, with room for each piece to speak.', accent: '#2858d8', background: '#ffffff', fontSize: 38, align: 'left' },
     cta: { label: 'Call to action', title: 'Make it yours.', body: 'Give visitors one clear next step.', accent: '#2858d8', background: '#e6edff', fontSize: 42, align: 'center' },
-    button: { label: 'Button', title: 'Get started', body: 'A clear next step for your visitors.', accent: '#2858d8', background: '#edf2ff', fontSize: 18, align: 'center', href: '#contact' },
-    image: { label: 'Image', title: 'Describe this image', body: 'Add an image from project assets.', accent: '#2858d8', background: '#eef1f6', fontSize: 28, align: 'center' },
+    button: { label: 'Button', title: 'Get started', body: '', accent: '#2858d8', background: '#ffffff', fontSize: 18, align: 'center', href: '#contact' },
+    image: { label: 'Image', title: 'Add image', body: '', accent: '#2858d8', background: '#eef1f6', fontSize: 28, align: 'center' },
     card: { label: 'Card', title: 'A thoughtful detail.', body: 'Use a card to group related content and actions.', accent: '#2858d8', background: '#f7f8fb', fontSize: 26, align: 'left' },
     quote: { label: 'Quote', title: '“Make it simple, but significant.”', body: 'A note worth remembering.', accent: '#2858d8', background: '#f5f2ec', fontSize: 34, align: 'center' },
     divider: { label: 'Divider', title: '', body: '', accent: '#2858d8', background: '#ffffff', fontSize: 16, align: 'left' },
@@ -2123,6 +2177,8 @@ function makeSection(kind: SectionKind): CanvasSection {
     form: { label: 'Contact form', title: 'Start a conversation.', body: 'Tell us a little about what you are making.', accent: '#2858d8', background: '#f7f8fb', fontSize: 34, align: 'left' },
     video: { label: 'Video', title: 'A closer look.', body: 'Add a video link in the inspector.', accent: '#2858d8', background: '#eef1f6', fontSize: 32, align: 'center' },
     container: { label: 'Container', title: 'Group your content.', body: 'Use this section to introduce a group of related blocks.', accent: '#2858d8', background: '#ffffff', fontSize: 30, align: 'left' },
+    heading: { label: 'Heading', title: 'A clear heading', body: '', accent: '#2858d8', background: '#ffffff', fontSize: 36, align: 'left' },
+    text: { label: 'Text', title: 'Write your text here.', body: '', accent: '#2858d8', background: '#ffffff', fontSize: 16, align: 'left' },
   }
   const preset = presets[kind]
   const defaultVariants: Partial<Record<SectionKind, string>> = {
@@ -2140,11 +2196,11 @@ function makeSection(kind: SectionKind): CanvasSection {
     variant: defaultVariants[kind],
     visible: true,
     locked: false,
-    padding: kind === 'nav' || kind === 'divider' ? 20 : 56,
+    padding: kind === 'nav' ? 20 : ['divider', 'heading', 'text', 'button', 'image'].includes(kind) ? 0 : 56,
     maxWidth: 1120,
     columns: kind === 'gallery' ? 3 : 1,
     gap: 16,
-    radius: kind === 'button' ? 999 : 12,
+    radius: kind === 'button' ? 6 : ['heading', 'text', 'image', 'divider'].includes(kind) ? 0 : 12,
     fontFamily: 'sans',
     fontWeight: 600,
     lineHeight: 1.45,
@@ -2155,11 +2211,68 @@ function makeSection(kind: SectionKind): CanvasSection {
   }
 }
 
+function makeComponent(templateId: ComponentTemplateId): CanvasSection {
+  const makeChild = (
+    kind: SectionKind,
+    label: string,
+    title: string,
+    fontSize: number,
+    background = '#ffffff',
+  ): CanvasSection => ({
+    ...makeSection(kind),
+    label,
+    title,
+    body: '',
+    fontSize,
+    background,
+    padding: 0,
+    radius: kind === 'button' ? 6 : 0,
+  })
+  const heading = (title: string, fontSize = 34) => makeChild('heading', 'Heading', title, fontSize)
+  const text = (title: string) => makeChild('text', 'Text', title, 16)
+  const button = (title: string) => makeChild('button', 'Button', title, 15, '#ffffff')
+  const children: CanvasSection[] = templateId === 'feature-card'
+    ? [
+        makeChild('image', 'Image', 'Add an image', 24, '#eef1f6'),
+        heading('A thoughtful detail.', 26),
+        text('Describe the feature and why it matters.'),
+        button('Learn more'),
+      ]
+    : templateId === 'call-to-action'
+      ? [
+          heading('Make it yours.', 38),
+          text('Give visitors one clear next step.'),
+          button('Get started'),
+        ]
+      : [
+          heading('A good place to begin.', 48),
+          text('Introduce your idea in a few clear words.'),
+          button('Explore the collection'),
+        ]
+  const groupKind = templateId === 'feature-card' ? 'card' : 'container'
+  const labels: Record<ComponentTemplateId, string> = {
+    hero: 'Hero component',
+    'feature-card': 'Feature card component',
+    'call-to-action': 'Call to action component',
+  }
+  return {
+    ...makeSection(groupKind),
+    label: labels[templateId],
+    title: '',
+    body: '',
+    background: templateId === 'hero' ? '#edf2ff' : templateId === 'call-to-action' ? '#e6edff' : '#f7f8fb',
+    padding: templateId === 'feature-card' ? 24 : 40,
+    radius: templateId === 'feature-card' ? 16 : 12,
+    fontSize: 18,
+    children,
+  }
+}
+
 function makeJsx(sections: CanvasSection[]): string {
   const renderSection = (section: CanvasSection): string => {
     const title = JSON.stringify(section.title)
     const body = JSON.stringify(section.body)
-    const style = `${JSON.stringify(getSectionRuntimeStyle(section))} as React.CSSProperties`
+    const style = `${JSON.stringify(getSectionElementStyle(section))} as React.CSSProperties`
     const href = JSON.stringify(isSafeLinkUrl(section.href ?? '') ? section.href ?? '#' : '#')
     const variantClass = section.variant ? ` site-variant--${section.variant}` : ''
 
@@ -2172,14 +2285,21 @@ function makeJsx(sections: CanvasSection[]): string {
     }
 
     if (section.kind === 'divider') return `      <hr className="site-divider${variantClass}" style={${style}} />`
+    if (section.kind === 'heading') {
+      return `      <section className="site-element site-element--heading${variantClass}" style={${style}}><h2>{${title}}</h2></section>`
+    }
+    if (section.kind === 'text') {
+      return `      <section className="site-element site-element--text${variantClass}" style={${style}}><p>{${title}}</p></section>`
+    }
     if (section.kind === 'button') {
-      return `      <section className="site-component site-component--button${variantClass}" style={${style}}><a className="action-link" href={${href}}>{${title}}</a></section>`
+      const buttonStyle = `${JSON.stringify(getButtonElementStyle(section))} as React.CSSProperties`
+      return `      <section className="site-component site-component--button${variantClass}" style={${style}}><a className="action-link" style={${buttonStyle}} href={${href}}>{${title}}</a>${section.body ? `<p className="section-copy">{${body}}</p>` : ''}</section>`
     }
     if (section.kind === 'image') {
       const image = section.imageUrl && isSafeImageUrl(section.imageUrl)
         ? `<img src={${JSON.stringify(section.imageUrl)}} alt={${JSON.stringify(section.imageAlt ?? section.title)}} />`
         : `<div className="image-placeholder">Choose an image in the editor</div>`
-      return `      <figure className="site-component site-component--image${variantClass}" style={${style}}>${image}<figcaption>{${body}}</figcaption></figure>`
+      return `      <figure className="site-component site-component--image${variantClass}" style={${style}}>${image}${section.body ? `<figcaption>{${body}}</figcaption>` : ''}</figure>`
     }
     if (section.kind === 'quote') {
       return `      <blockquote className="site-component site-component--quote${variantClass}" style={${style}}><p>{${title}}</p><cite>{${body}}</cite></blockquote>`
@@ -2197,7 +2317,9 @@ function makeJsx(sections: CanvasSection[]): string {
     }
     if (section.kind === 'card' || section.kind === 'container') {
       const children = section.children?.filter(child => child.visible).map(renderSection).join('\n') ?? ''
-      return `      <section className="site-component site-component--${section.kind}${variantClass}" style={${style}}><h2>{${title}}</h2><p>{${body}}</p><div className="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n        </div></section>`
+      const heading = section.title ? `<h2>{${title}}</h2>` : ''
+      const copy = section.body ? `<p>{${body}}</p>` : ''
+      return `      <section className="site-component site-component--${section.kind}${variantClass}" style={${style}}>${heading}${copy}<div className="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n        </div></section>`
     }
 
     const tag = section.kind === 'hero' ? 'hero' : section.kind === 'gallery' ? 'collection' : section.kind
@@ -2281,6 +2403,28 @@ function makeCss(): string {
 
 .site-section {
   padding: clamp(52px, 8vw, 104px) clamp(20px, 8vw, 112px);
+}
+
+.site-element {
+  padding: var(--section-padding, 0) 8%;
+}
+
+.site-element--heading h2 {
+  color: #242621;
+  font-family: var(--section-heading-font, Georgia, serif);
+  font-size: var(--heading-size, 36px);
+  font-weight: var(--section-heading-weight, 600);
+  letter-spacing: var(--section-heading-letter-spacing, -.055em);
+  line-height: var(--section-heading-line-height, 1.04);
+  margin: 0;
+}
+
+.site-element--text p {
+  color: #66675f;
+  font-size: var(--heading-size, 16px);
+  line-height: 1.65;
+  margin: 0;
+  max-width: 720px;
 }
 
 .site-section--hero {
@@ -2450,7 +2594,7 @@ function makeCss(): string {
 .collection-art--3::before { background: linear-gradient(115deg, #9aab96, #bdc5b4 60%, #879483); border-radius: 50% 50% 42% 42%; height: 33px; width: 58px; }
 
 .action-link {
-  background: var(--accent, #2858d8);
+  background: var(--section-accent, #2858d8);
   border-radius: 999px;
   color: #fff;
   display: inline-flex;
@@ -2463,7 +2607,16 @@ function makeCss(): string {
 .site-section--cta .section-copy { margin-left: auto; margin-right: auto; }
 
 .site-component { margin: 0 auto; padding: 48px; }
-.site-component--button { text-align: center; }
+.site-component--button { padding: var(--section-padding, 0) 8%; text-align: center; }
+.site-component--button .section-copy { color: #75766f; font-size: 11px; line-height: var(--section-heading-line-height, 1.75); margin: 14px auto 0; max-width: 340px; }
+.site-node-children { display: grid; gap: var(--section-gap, 16px); margin-top: 20px; }
+.site-node-children--row { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+.site-node-children--grid { grid-template-columns: repeat(var(--section-columns, 2), minmax(0, 1fr)); }
+.site-component--button.site-variant--secondary .action-link { background: transparent; border: 1px solid var(--section-accent); color: var(--section-accent); }
+.site-component--button.site-variant--success .action-link { background: #16835d; }
+.site-component--button.site-variant--warning .action-link { background: #d97706; }
+.site-component--button.site-variant--danger .action-link { background: #c2414b; }
+.site-component--button.site-variant--ghost .action-link { background: transparent; color: var(--section-accent); }
 .site-component--card { border: 1px solid #e4e8ef; }
 .site-component--image img { display: block; height: auto; max-height: 520px; object-fit: cover; width: 100%; }
 .site-component--image figcaption { color: #707784; font-size: 13px; margin-top: 10px; }
@@ -2498,15 +2651,22 @@ function makeHtml(sections: CanvasSection[]): string {
 </header>`
     }
     if (section.kind === 'divider') return `<hr class="site-divider${variantClass}" style="${style}">`
+    if (section.kind === 'heading') {
+      return `<section class="site-element site-element--heading${variantClass}" style="${style}"><h2>${escapeHtml(section.title)}</h2></section>`
+    }
+    if (section.kind === 'text') {
+      return `<section class="site-element site-element--text${variantClass}" style="${style}"><p>${escapeHtml(section.title)}</p></section>`
+    }
     if (section.kind === 'button') {
       const href = isSafeLinkUrl(section.href ?? '') ? section.href ?? '#' : '#'
-      return `<section class="site-component site-component--button${variantClass}" style="${style}"><a class="action-link" href="${escapeHtml(href)}">${escapeHtml(section.title)}</a></section>`
+      const buttonStyle = escapeHtml(buttonStyleAttribute(section))
+      return `<section class="site-component site-component--button${variantClass}" style="${style}"><a class="action-link" style="${buttonStyle}" href="${escapeHtml(href)}">${escapeHtml(section.title)}</a>${section.body ? `<p class="section-copy">${escapeHtml(section.body)}</p>` : ''}</section>`
     }
     if (section.kind === 'image') {
       const image = section.imageUrl && isSafeImageUrl(section.imageUrl)
         ? `<img src="${escapeHtml(section.imageUrl)}" alt="${escapeHtml(section.imageAlt ?? section.title)}">`
         : '<div class="image-placeholder">Choose an image in the editor</div>'
-      return `<figure class="site-component site-component--image${variantClass}" style="${style}">${image}<figcaption>${escapeHtml(section.body)}</figcaption></figure>`
+      return `<figure class="site-component site-component--image${variantClass}" style="${style}">${image}${section.body ? `<figcaption>${escapeHtml(section.body)}</figcaption>` : ''}</figure>`
     }
     if (section.kind === 'quote') {
       return `<blockquote class="site-component site-component--quote${variantClass}" style="${style}"><p>${escapeHtml(section.title)}</p><cite>${escapeHtml(section.body)}</cite></blockquote>`
@@ -2524,7 +2684,9 @@ function makeHtml(sections: CanvasSection[]): string {
     }
     if (section.kind === 'card' || section.kind === 'container') {
       const children = section.children?.filter(child => child.visible).map(renderSection).join('\n') ?? ''
-      return `<section class="site-component site-component--${section.kind}${variantClass}" style="${style}"><h2>${escapeHtml(section.title)}</h2><p>${escapeHtml(section.body)}</p><div class="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n  </div></section>`
+      const heading = section.title ? `<h2>${escapeHtml(section.title)}</h2>` : ''
+      const copy = section.body ? `<p>${escapeHtml(section.body)}</p>` : ''
+      return `<section class="site-component site-component--${section.kind}${variantClass}" style="${style}">${heading}${copy}<div class="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n  </div></section>`
     }
     const id = section.kind === 'gallery' ? 'collection' : section.kind
     const heading = section.kind === 'hero' ? 'h1' : 'h2'
@@ -2576,12 +2738,14 @@ function AppShell({
   title,
   description,
   actions,
+  workspaceSelection,
   children,
 }: {
   active: string
   title: string
   description: string
   actions?: React.ReactNode
+  workspaceSelection?: string
   children: React.ReactNode
 }) {
   const { user } = useAuthStore()
@@ -2593,6 +2757,9 @@ function AppShell({
       ?? window.localStorage.getItem('decode:workspace')
       ?? 'all'
   })
+  useEffect(() => {
+    if (workspaceSelection) setSelectedWorkspaceId(workspaceSelection)
+  }, [workspaceSelection])
   const navigation = [
     { key: 'projects', label: 'Projects', href: '/decode/projects', icon: Home },
     { key: 'templates', label: 'Templates', href: '/decode/templates', icon: LayoutTemplate },
@@ -2830,7 +2997,7 @@ function CanvasSectionView({
   const animationClass = section.animation && section.animation !== 'none' ? ` decode-animate-${section.animation}` : ''
   const variantClass = section.variant ? ` decode-variant-${section.variant}` : ''
   const className = `decode-canvas-section decode-canvas-section--${section.kind}${variantClass}${selected ? ' is-selected' : ''}${animationClass}`
-  const style = getSectionRuntimeStyle(section, viewport)
+  const style = getSectionElementStyle(section, viewport)
   const nestedChildren = section.children?.filter(child =>
     child.visible && !getSectionResponsiveSettings(child, viewport).hidden
   ).map(child => (
@@ -2879,13 +3046,33 @@ function CanvasSectionView({
       </div>
     )
   }
+  if (section.kind === 'heading') {
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--element">
+          <h2 className="preview-element-heading">{section.title}</h2>
+        </div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
+  if (section.kind === 'text') {
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--element">
+          <p className="preview-element-text">{section.title}</p>
+        </div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
   if (section.kind === 'button') {
     const href = isSafeLinkUrl(section.href ?? '') ? section.href ?? '#' : '#'
     return (
       <section className={className} style={style}>
         <div className="preview-content preview-content--component">
-          <a className="preview-action" href={href}>{section.title}</a>
-          <p className="preview-copy">{section.body}</p>
+          <a className="preview-action" href={href} style={getButtonElementStyle(section, viewport)}>{section.title}</a>
+          {section.body && <p className="preview-copy">{section.body}</p>}
         </div>
         {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
       </section>
@@ -2946,8 +3133,9 @@ function CanvasSectionView({
     return (
       <section className={className} style={style}>
         <div className={`preview-content preview-content--component preview-content--${section.kind}`}>
-          <h2>{section.title}</h2><p className="preview-copy">{section.body}</p>
-          {nestedChildren?.length ? <div className={`decode-node-children decode-node-children--${section.variant ?? 'stack'}`}>{nestedChildren}</div> : interactive ? <div className="decode-node-empty">Add components to this {section.kind}.</div> : null}
+          {section.title && <h2>{section.title}</h2>}
+          {section.body && <p className="preview-copy">{section.body}</p>}
+          {nestedChildren?.length ? <div className={`decode-node-children decode-node-children--${section.variant ?? 'stack'}`}>{nestedChildren}</div> : interactive ? <div className="decode-node-empty">Add elements to this group.</div> : null}
         </div>
         {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
       </section>
@@ -3108,6 +3296,24 @@ export const DecodeAuthFrame = ({
 .dc-danger-button:hover { background: #fff7f7; border-color: #d99a9a; }
 .dc-danger-button:disabled, .dc-primary-button:disabled { cursor: not-allowed; opacity: .6; }
 .dc-workspace-columns { display: grid; gap: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 18px 0; }
+.dc-workspace-overview { align-items: stretch; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); margin: 4px 0 34px; }
+.dc-workspace-overview .dc-form-panel { border-radius: 8px; gap: 18px; padding: 24px; }
+.dc-workspace-create-card { border-top: 3px solid #2858d8; }
+.dc-workspace-card-heading { align-items: flex-start; display: flex; gap: 14px; }
+.dc-workspace-card-icon { align-items: center; background: #edf2ff; border: 1px solid #dfe7fb; color: #2858d8; display: flex; flex: 0 0 42px; height: 42px; justify-content: center; }
+.dc-workspace-card-heading > div { min-width: 0; }
+.dc-workspace-card-heading h2 { color: #202838; font-size: 17px; letter-spacing: -.025em; margin: 0; }
+.dc-workspace-card-heading p:last-child { color: #707b8b; font-size: 12px; line-height: 1.5; margin: 5px 0 0; }
+.dc-workspace-create-card label, .dc-workspace-scope-card label { color: #475264; display: grid; font-size: 12px; font-weight: 600; gap: 7px; }
+.dc-workspace-overview .dc-workspace-create-card textarea { min-height: 82px; resize: vertical; }
+.dc-workspace-scope-card { align-content: start; }
+.dc-workspace-scope-card select { min-height: 42px; }
+.dc-workspace-scope-stats { border-bottom: 1px solid #e8ebf1; border-top: 1px solid #e8ebf1; display: grid; grid-template-columns: 1fr 1fr; padding: 13px 0; }
+.dc-workspace-scope-stats > div { display: grid; gap: 3px; padding: 0 12px; }
+.dc-workspace-scope-stats > div:first-child { border-right: 1px solid #e8ebf1; padding-left: 0; }
+.dc-workspace-scope-stats strong { color: #28354b; font-size: 21px; font-variant-numeric: tabular-nums; line-height: 1; }
+.dc-workspace-scope-stats span { color: #7a8492; font-size: 11px; }
+.dc-workspace-scope-note { border-left: 2px solid #8da7e8; color: #687486; font-size: 11px; line-height: 1.55; margin: 0; padding: 2px 0 2px 11px; }
 .dc-workspace-columns > section { min-width: 0; }
 .dc-workspace-columns .dc-form-panel { max-width: none; }
 .dc-workspace-columns h2 { color: #394353; font-size: 13px; margin: 0; }
@@ -3207,6 +3413,24 @@ export const DecodeAuthFrame = ({
 .dc-workspace-group { margin: 20px 0 0; }
 .dc-workspace-group h2 { color: #424d5e; font-size: 12px; margin: 0 0 8px; }
 .dc-workspace-group .dc-data-list { margin-top: 0; }
+.dc-workspace-project-heading { align-items: end; border-bottom: 1px solid #dfe4ec; display: flex; justify-content: space-between; margin: 32px 0 0; padding-bottom: 12px; }
+.dc-workspace-project-heading h2 { color: #283346; font-size: 18px; letter-spacing: -.025em; margin: 0; }
+.dc-workspace-project-heading p { color: #7f8997; font-size: 11px; margin: 5px 0 0; }
+.dc-workspace-project-browse { align-items: center; color: #536789; display: inline-flex; font-size: 11px; gap: 6px; padding: 8px 0 3px 12px; text-decoration: none; }
+.dc-workspace-project-browse:hover { color: #2858d8; }
+.dc-workspace-project-list { background: #fff; border: 1px solid #e2e6ee; border-top: 0; }
+.dc-workspace-project-row { align-items: center; border-bottom: 1px solid #edf0f4; display: grid; gap: 14px; grid-template-columns: 42px minmax(0, 1fr) auto; padding: 14px 16px; }
+.dc-workspace-project-row:last-child { border-bottom: 0; }
+.dc-workspace-project-icon { align-items: center; background: #f0f3f8; color: #64799e; display: flex; height: 38px; justify-content: center; width: 38px; }
+.dc-workspace-project-row .dc-data-row-copy strong { color: #303b4b; font-size: 13px; }
+.dc-workspace-project-row .dc-data-row-copy p { font-size: 11px; }
+.dc-workspace-project-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 9px; }
+.dc-workspace-project-actions .dc-member-role { max-width: 185px; }
+.dc-workspace-project-empty { align-items: center; background: #fff; border: 1px solid #e2e6ee; border-top: 0; color: #718096; display: flex; gap: 14px; padding: 18px; }
+.dc-workspace-project-empty > svg { color: #8293af; flex: 0 0 auto; }
+.dc-workspace-project-empty > div { flex: 1; min-width: 0; }
+.dc-workspace-project-empty strong { color: #364255; font-size: 12px; }
+.dc-workspace-project-empty p { color: #7f8997; font-size: 11px; line-height: 1.5; margin: 4px 0 0; }
 .dc-timeline { display: grid; gap: 0; margin-top: 12px; }
 .dc-timeline-item { border-left: 1px solid #dbe2ef; margin-left: 5px; padding: 0 0 22px 20px; position: relative; }
 .dc-timeline-item::before { background: #5373cf; border: 3px solid #f6f7fa; border-radius: 50%; content: ""; height: 8px; left: -7px; position: absolute; top: 2px; width: 8px; }
@@ -3228,17 +3452,29 @@ export const DecodeAuthFrame = ({
 .dc-project-filters .dc-search { flex: 1 1 230px; margin: 0; }
 .dc-project-filters label { align-items: center; color: #7d8794; display: flex; font-size: 10px; gap: 6px; }
 .dc-project-filters select { background: #fff; border: 1px solid #e5e9f0; border-radius: 6px; color: #536071; font: inherit; font-size: 10px; min-height: 34px; padding: 6px 8px; }
-.dc-landing { background: #fff; color: #202838; font-family: "Segoe UI Variable", "Avenir Next", "Trebuchet MS", sans-serif; min-height: 100vh; }
-.dc-landing-header { align-items: center; border-bottom: 1px solid #edf0f5; display: flex; gap: 24px; justify-content: space-between; margin: 0 auto; max-width: 1320px; padding: 16px clamp(20px, 5vw, 72px); }
-.dc-landing-header nav { display: flex; gap: 24px; margin-left: auto; }
-.dc-landing-header nav a { color: #697483; font-size: 11px; text-decoration: none; }
-.dc-landing-hero { align-items: center; display: grid; gap: clamp(32px, 7vw, 90px); grid-template-columns: minmax(0, .9fr) minmax(360px, 1.1fr); margin: 0 auto; max-width: 1320px; min-height: 570px; padding: 58px clamp(20px, 7vw, 100px); }
-.dc-landing-hero h1 { color: #202838; font-size: clamp(38px, 5.3vw, 66px); letter-spacing: -.065em; line-height: 1.02; margin: 14px 0 18px; max-width: 570px; }
-.dc-landing-hero > div > p:not(.dc-kicker) { color: #778191; font-size: 13px; line-height: 1.75; margin: 0 0 25px; max-width: 430px; }
-.dc-landing-hero > img { display: block; max-width: 100%; }
-.dc-landing-process { border-top: 1px solid #e4e8ef; display: flex; gap: 28px; justify-content: space-between; margin: 0 auto; max-width: 1140px; padding: 24px clamp(20px, 7vw, 100px) 40px; }
-.dc-landing-process p { color: #5d6878; font-size: 13px; line-height: 1.55; margin: 0; max-width: 255px; }
-.dc-landing-process strong { color: #3156b5; display: block; font-size: 11px; margin-bottom: 5px; }
+.dc-landing { background: #f7f9fc; color: #202838; font-family: "Segoe UI Variable", "Avenir Next", "Trebuchet MS", sans-serif; min-height: 100vh; }
+.dc-landing-header { align-items: center; border-bottom: 1px solid #e4e9f1; display: flex; gap: 24px; justify-content: space-between; margin: 0 auto; max-width: 1440px; padding: 16px clamp(22px, 6vw, 88px); }
+.dc-landing-header .dc-brand { color: #202838; font-size: 16px; gap: 9px; padding: 0; }
+.dc-landing-header .dc-brand img { height: 32px; width: 32px; }
+.dc-landing-header nav { display: flex; gap: 30px; margin-left: auto; }
+.dc-landing-header nav a { color: #526176; font-size: 14px; text-decoration: none; }
+.dc-landing-header nav a:hover, .dc-landing-text-link:hover { color: #2858d8; }
+.dc-landing-header .dc-primary-button { font-size: 13px; min-height: 42px; padding: 0 16px; }
+.dc-landing a:focus-visible { outline: 2px solid #2858d8; outline-offset: 4px; }
+.dc-landing-hero { align-items: end; display: grid; gap: 32px 8vw; grid-template-columns: minmax(0, 1.2fr) minmax(280px, .8fr); margin: 0 auto; max-width: 1440px; padding: 76px clamp(22px, 6vw, 88px) 30px; }
+.dc-landing-intro .dc-kicker { color: #3156b5; font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+.dc-landing-hero h1 { color: #202838; font-size: clamp(54px, 7.2vw, 92px); letter-spacing: -.07em; line-height: .98; margin: 18px 0 0; max-width: 820px; }
+.dc-landing-summary { padding-bottom: 7px; }
+.dc-landing-summary > p { color: #526176; font-size: 16px; line-height: 1.7; margin: 0 0 22px; max-width: 430px; }
+.dc-landing-summary .dc-heading-actions { align-items: center; flex-wrap: wrap; gap: 18px; }
+.dc-landing-summary .dc-primary-button { font-size: 13px; min-height: 44px; padding: 0 16px; }
+.dc-landing-text-link { align-items: center; color: #40506a; display: inline-flex; font-size: 14px; font-weight: 650; gap: 6px; text-decoration: none; }
+.dc-landing-preview { display: block; grid-column: 1 / -1; justify-self: center; max-width: 1080px; width: 100%; }
+.dc-landing-process { border-top: 1px solid #dce3ed; display: grid; gap: 28px; grid-template-columns: minmax(190px, .8fr) repeat(3, minmax(0, 1fr)); margin: 12px auto 0; max-width: 1440px; padding: 25px clamp(22px, 6vw, 88px) 56px; }
+.dc-landing-process-heading h2 { color: #202838; font-size: 20px; letter-spacing: -.035em; line-height: 1.25; margin: 9px 0 0; max-width: 230px; }
+.dc-landing-process p { color: #526176; font-size: 14px; line-height: 1.6; margin: 0; max-width: 260px; }
+.dc-landing-process strong { color: #202838; display: block; font-size: 14px; margin-bottom: 7px; }
+.dc-landing-process strong span { color: #3156b5; font-size: 12px; margin-right: 7px; }
 @media (max-width: 760px) {
   .decode-auth-header { height: 62px; padding: 0 18px; }
   .decode-auth-layout { display: block; min-height: calc(100vh - 62px); }
@@ -3254,6 +3490,14 @@ export const DecodeAuthFrame = ({
   .dc-content { padding: 25px 16px 40px; }
   .dc-preference-row { grid-template-columns: 1fr; }
   .dc-workspace-columns { grid-template-columns: 1fr; }
+  .dc-workspace-overview { gap: 12px; margin-bottom: 26px; }
+  .dc-workspace-overview .dc-form-panel { padding: 19px; }
+  .dc-workspace-project-row { align-items: start; grid-template-columns: 38px minmax(0, 1fr); padding: 13px; }
+  .dc-workspace-project-icon { height: 34px; width: 34px; }
+  .dc-workspace-project-actions { grid-column: 2; }
+  .dc-workspace-project-actions .dc-member-role { flex: 1 1 140px; max-width: none; }
+  .dc-workspace-project-empty { align-items: flex-start; flex-wrap: wrap; padding: 14px; }
+  .dc-workspace-project-empty .dc-secondary-button { margin-left: 32px; }
   .dc-project-filters { align-items: stretch; }
   .dc-project-filters .dc-search { flex-basis: 100%; }
   .dc-canvas-toolbar { align-items: stretch; flex-direction: column; }
@@ -3264,12 +3508,16 @@ export const DecodeAuthFrame = ({
   .dc-board-discussion { max-height: 420px; }
   .dc-data-row { align-items: flex-start; }
   .dc-page-heading { align-items: flex-start; flex-direction: column; }
-  .dc-landing-header { gap: 12px; padding: 14px 16px; }
+  .dc-landing-header { gap: 12px; padding: 14px 18px; }
   .dc-landing-header nav { display: none; }
-  .dc-landing-hero { grid-template-columns: 1fr; min-height: 0; padding: 60px 24px 42px; }
-  .dc-landing-hero > img { grid-row: 1; }
-  .dc-landing-hero h1 { font-size: clamp(40px, 12vw, 58px); }
-  .dc-landing-process { flex-direction: column; gap: 16px; padding: 24px; }
+  .dc-landing-header .dc-primary-button { font-size: 12px; min-height: 38px; padding: 0 11px; }
+  .dc-landing-hero { gap: 22px; grid-template-columns: 1fr; padding: 54px 20px 24px; }
+  .dc-landing-hero h1 { font-size: clamp(46px, 12vw, 68px); }
+  .dc-landing-summary > p { font-size: 15px; }
+  .dc-landing-preview { grid-column: 1; }
+  .dc-landing-process { gap: 20px; grid-template-columns: 1fr; margin-top: 10px; padding: 22px 20px 40px; }
+  .dc-landing-process-heading h2 { margin-bottom: 2px; max-width: 320px; }
+  .dc-landing-process p { border-top: 1px solid #e4e9f1; max-width: none; padding-top: 13px; }
 }
 .decode-app {
   --decode-blue: #2858d8;
@@ -3375,6 +3623,34 @@ export const DecodeAuthFrame = ({
   background: #111a27;
   border-color: #354256;
   color: #e7edf7;
+}
+.decode-app[data-theme="dark"] .decode-outline-button {
+  background: #202c3d;
+  border-color: #354256;
+  color: #c4cfdd;
+}
+.decode-app[data-theme="dark"] .decode-outline-button.is-danger { color: #f09a9f; }
+.decode-app[data-theme="dark"] .decode-outline-button.is-danger:hover {
+  background: #3a2932;
+  border-color: #71434d;
+  color: #ffd1d5;
+}
+.decode-app[data-theme="dark"] .decode-inspector-actions,
+.decode-app[data-theme="dark"] .decode-page-info,
+.decode-app[data-theme="dark"] .decode-color-control {
+  background: #182231;
+  border-color: var(--decode-line);
+  color: #aab8ca;
+}
+.decode-app[data-theme="dark"] .decode-page-info strong { color: #d7e1ef; }
+.decode-app[data-theme="dark"] .decode-inspector-label span,
+.decode-app[data-theme="dark"] .decode-inspector-hint,
+.decode-app[data-theme="dark"] .decode-responsive-toggle,
+.decode-app[data-theme="dark"] .decode-range-value,
+.decode-app[data-theme="dark"] .decode-color-control code { color: #9aa8bd; }
+.decode-app[data-theme="dark"] .decode-lock-note {
+  background: #3a3222;
+  color: #e4c985;
 }
 .decode-app[data-theme="dark"] .decode-canvas-scroll,
 .decode-app[data-theme="dark"] .decode-canvas-stage,
@@ -3519,15 +3795,32 @@ export const DecodeAuthFrame = ({
 .decode-editor.is-right-collapsed { grid-template-columns: 248px minmax(0, 1fr) 0; }
 .decode-editor.is-left-collapsed.is-right-collapsed { grid-template-columns: 0 minmax(0, 1fr) 0; }
 .decode-editor.is-left-collapsed .decode-left-panel,
-.decode-editor.is-right-collapsed .decode-right-panel { display: none; }
+.decode-editor.is-right-collapsed .decode-right-panel {
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
 .decode-sidebar {
   background: var(--decode-panel);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  position: relative;
 }
 .decode-left-panel { border-right: 1px solid var(--decode-line); }
 .decode-right-panel { border-left: 1px solid var(--decode-line); }
+.decode-left-panel::after, .decode-right-panel::after {
+  background: linear-gradient(90deg, transparent, var(--decode-panel));
+  content: "";
+  height: 36px;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  top: 55px;
+  width: 28px;
+  z-index: 3;
+}
 .decode-panel-heading { align-items: center; display: flex; justify-content: space-between; min-height: 55px; padding: 0 17px; }
 .decode-panel-heading h2 { font-size: 12px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
 .decode-panel-heading p { color: #8a929e; font-size: 10px; margin: 4px 0 0; }
@@ -3535,16 +3828,7 @@ export const DecodeAuthFrame = ({
 .decode-subtle-icon { align-items: center; background: transparent; border: 0; border-radius: 6px; color: #88919e; cursor: pointer; display: flex; height: 29px; justify-content: center; width: 29px; }
 .decode-subtle-icon:hover { background: #f2f4f8; color: #343c49; }
 .decode-subtle-icon:disabled { cursor: not-allowed; opacity: .4; }
-.decode-side-tabs { border-bottom: 1px solid #eef0f4; display: flex; gap: 13px; overflow-x: auto; padding: 0 18px 0 10px; position: relative; scrollbar-width: none; }
-.decode-side-tabs::after, .decode-inspector-tabs::after {
-  background: linear-gradient(90deg, transparent, var(--decode-panel));
-  content: "";
-  inset: 0 0 0 auto;
-  pointer-events: none;
-  position: absolute;
-  width: 20px;
-  z-index: 2;
-}
+.decode-side-tabs { border-bottom: 1px solid #eef0f4; display: flex; gap: 13px; overflow-x: auto; padding: 0 36px 0 10px; position: relative; scrollbar-width: none; }
 .decode-side-tabs::-webkit-scrollbar { display: none; }
 .decode-side-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; color: #858d99; cursor: pointer; flex: 0 0 auto; font-size: 10px; padding: 10px 0 9px; white-space: nowrap; }
 .decode-side-tab.is-active { border-bottom-color: var(--decode-blue); color: var(--decode-blue); font-weight: 650; }
@@ -3598,8 +3882,8 @@ export const DecodeAuthFrame = ({
 .decode-layer-index { color: #a3aab4; font-size: 9px; font-variant-numeric: tabular-nums; }
 .decode-layer-hidden { opacity: .45; }
 .decode-empty-search { color: #9199a5; font-size: 11px; line-height: 1.6; padding: 15px 9px; }
-.decode-insert-list { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; padding: 14px 12px; }
-.decode-component-category h3 { color: #89929f; font-size: 9px; font-weight: 700; letter-spacing: .08em; margin: 15px 12px 0; text-transform: uppercase; }
+.decode-insert-list { display: grid; gap: 5px; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 12px 4px; }
+.decode-component-category h3 { color: #89929f; font-size: 9px; font-weight: 700; letter-spacing: .08em; margin: 10px 12px 0; text-transform: uppercase; }
 .decode-component-category:first-child h3 { margin-top: 5px; }
 .decode-component-library { flex: 1; min-height: 0; overflow-y: auto; }
 .decode-asset-library { display: grid; gap: 9px; }
@@ -3609,13 +3893,27 @@ export const DecodeAuthFrame = ({
 .decode-asset-card strong, .decode-asset-card span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .decode-asset-card strong { color: #536071; font-size: 10px; }
 .decode-asset-card span { color: #929aa6; font-size: 9px; }
-.decode-insert-button { align-items: center; background: #fff; border: 1px solid #e9ecf1; border-radius: 7px; color: #545e6d; cursor: pointer; display: flex; flex-direction: column; font-size: 10px; gap: 9px; justify-content: center; min-height: 75px; transition: border .15s, background .15s, color .15s; }
-.decode-insert-button svg { color: #6a7daa; }
-.decode-insert-button:hover { background: #f5f8ff; border-color: #cbd9ff; color: var(--decode-blue); }
+.decode-insert-button { align-items: center; background: var(--decode-panel); border: 1px solid var(--decode-line); border-radius: 6px; color: var(--decode-ink); cursor: pointer; display: flex; flex-direction: row; font-size: 10px; gap: 6px; justify-content: flex-start; min-height: 32px; min-width: 0; padding: 0 7px; transition: border .15s, background .15s, color .15s; }
+.decode-insert-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.decode-insert-button svg { color: var(--decode-muted); flex: 0 0 auto; height: 13px; width: 13px; }
+.decode-insert-button:hover { background: color-mix(in srgb, var(--decode-blue) 7%, var(--decode-panel)); border-color: color-mix(in srgb, var(--decode-blue) 35%, var(--decode-line)); color: var(--decode-blue); }
 .decode-insert-button:hover svg { color: var(--decode-blue); }
+.decode-insert-button:disabled { cursor: not-allowed; opacity: .5; }
+.decode-element-variant-list { display: grid; gap: 5px; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 12px 12px; }
+.decode-element-variant { align-items: center; background: var(--decode-panel); border: 1px solid var(--decode-line); border-radius: 6px; color: var(--decode-muted); cursor: pointer; display: flex; flex-direction: row; gap: 5px; justify-content: flex-start; min-height: 32px; min-width: 0; padding: 4px 5px; transition: border .15s, background .15s; }
+.decode-element-variant:hover { background: color-mix(in srgb, var(--decode-blue) 7%, var(--decode-panel)); border-color: color-mix(in srgb, var(--decode-blue) 35%, var(--decode-line)); }
+.decode-element-variant:disabled { cursor: not-allowed; opacity: .5; }
+.decode-element-variant-preview { border-radius: 4px; display: inline-flex; flex: 0 0 auto; font-size: 8px; font-weight: 650; justify-content: center; line-height: 1; padding: 3px 5px; }
+.decode-element-variant-preview.is-primary { background: var(--decode-blue); color: #fff; }
+.decode-element-variant-preview.is-secondary { background: var(--decode-panel); border: 1px solid var(--decode-blue); color: var(--decode-blue); padding: 2px 4px; }
+.decode-element-variant-preview.is-success { background: #16835d; color: #fff; }
+.decode-element-variant-preview.is-warning { background: #d97706; color: #fff; }
+.decode-element-variant-preview.is-danger { background: #c2414b; color: #fff; }
+.decode-element-variant-preview.is-ghost { background: transparent; color: var(--decode-blue); }
+.decode-element-variant-label { font-size: 9px; line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .decode-sidebar-footnote { border-top: 1px solid #f0f1f4; color: #929aa6; font-size: 10px; line-height: 1.55; margin-top: auto; padding: 12px 16px; }
 
-.decode-workspace { display: flex; flex-direction: column; min-width: 0; position: relative; }
+.decode-workspace { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
 .decode-canvas-toolbar {
   align-items: center;
   background: #f9fafc;
@@ -3674,6 +3972,9 @@ export const DecodeAuthFrame = ({
 .decode-node-children--grid { grid-template-columns: repeat(var(--section-columns, 2), minmax(0, 1fr)); }
 .decode-nested-layer { min-width: 0; }
 .decode-node-empty { border: 1px dashed #c9d2e0; border-radius: 6px; color: #8a94a3; font-size: 10px; margin-top: 18px; padding: 18px; text-align: center; }
+.preview-content--element { padding: var(--section-padding, 0) 8%; }
+.preview-element-heading { color: #2b2d28; font-family: var(--section-heading-font, Georgia, "Times New Roman", serif); font-size: var(--heading-size, 36px); font-weight: var(--section-heading-weight, 600); letter-spacing: var(--section-heading-letter-spacing, -.055em); line-height: var(--section-heading-line-height, 1.04); margin: 0; }
+.preview-element-text { color: #75766f; font-size: var(--heading-size, 16px); line-height: 1.65; margin: 0; max-width: 720px; }
 .decode-variant-centered .preview-content--hero { padding-right: 8%; text-align: center; }
 .decode-canvas-section--nav.decode-variant-centered .preview-nav { justify-content: center; gap: 30px; }
 .decode-canvas-section--button.decode-variant-secondary .preview-action { background: transparent; border: 1px solid var(--section-accent); color: var(--section-accent); }
@@ -3688,7 +3989,9 @@ export const DecodeAuthFrame = ({
 .preview-content h2 { color: #2b2d28; font-family: var(--section-heading-font, Georgia, "Times New Roman", serif); font-size: var(--heading-size, 40px); font-weight: var(--section-heading-weight, 400); letter-spacing: var(--section-heading-letter-spacing, -.055em); line-height: var(--section-heading-line-height, 1.04); margin: 0; max-width: 510px; }
 .preview-copy { color: #75766f; font-size: 11px; line-height: var(--section-heading-line-height, 1.75); margin: 14px 0 0; max-width: 340px; }
 .preview-content--list ul { display: grid; gap: var(--section-gap, 16px); grid-template-columns: repeat(var(--section-columns, 1), minmax(0, 1fr)); }
-.preview-action { align-items: center; background: var(--section-accent, #2858d8); border-radius: 4px; color: #fff; display: inline-flex; font-size: 10px; gap: 14px; margin-top: 22px; padding: 11px 14px; }
+.decode-canvas-section--button .preview-content--component { padding: var(--section-padding, 0) 8%; }
+.decode-canvas-section--button .preview-copy { margin-left: auto; margin-right: auto; }
+.preview-action { align-items: center; background: var(--section-accent, #2858d8); border-radius: 4px; color: #fff; display: inline-flex; font-size: inherit; gap: 14px; margin-top: 20px; padding: 13px 20px; }
 .hero-art { align-items: center; background: #dfe6f3; bottom: 23px; display: flex; justify-content: center; overflow: hidden; position: absolute; right: 7%; top: 23px; width: 32%; }
 .hero-image { height: 100%; inset: 0; object-fit: cover; position: absolute; width: 100%; }
 .hero-art::before { border: 1px solid #fff9; border-radius: 50%; content: ""; height: 170px; position: absolute; right: -32px; top: -54px; width: 170px; }
@@ -3724,7 +4027,7 @@ export const DecodeAuthFrame = ({
 @keyframes decode-editor-scale { from { opacity: 0; transform: scale(.97); } to { opacity: var(--section-opacity, 1); transform: scale(1); } }
 
 .decode-inspector-scroll { flex: 1; min-height: 0; overflow: auto; padding-bottom: 24px; }
-.decode-inspector-tabs { border-bottom: 1px solid #edf0f3; display: flex; flex: 0 0 auto; gap: 12px; overflow-x: auto; padding: 0 24px 0 12px; position: relative; scrollbar-width: none; }
+.decode-inspector-tabs { border-bottom: 1px solid #edf0f3; display: flex; flex: 0 0 auto; gap: 12px; overflow-x: auto; padding: 0 36px 0 12px; position: relative; scrollbar-width: none; }
 .decode-inspector-tabs::-webkit-scrollbar { display: none; }
 .decode-inspector-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; color: #858d99; cursor: pointer; flex: 0 0 auto; font-size: 9px; padding: 10px 0 8px; white-space: nowrap; }
 .decode-inspector-tab.is-active { border-bottom-color: var(--decode-blue); color: var(--decode-blue); font-weight: 650; }
@@ -3852,7 +4155,7 @@ const DecodePage = () => {
   const [comments, setComments] = useState<ProjectComment[]>([])
   const [outputFormat, setOutputFormat] = useState<'html' | 'react'>('react')
   const [selectedId, setSelectedId] = useState('hero')
-  const [leftTab, setLeftTab] = useState<'layers' | 'components' | 'assets' | 'history' | 'comments'>('layers')
+  const [leftTab, setLeftTab] = useState<'layers' | 'elements' | 'components' | 'assets' | 'history' | 'comments'>('layers')
   const [inspectorTab, setInspectorTab] = useState<'content' | 'layout' | 'style' | 'responsive' | 'effects' | 'interactions'>('content')
   const [codeTab, setCodeTab] = useState<CodeTab>('jsx')
   const [mode, setMode] = useState<'design' | 'code'>(() => getEditorPreferences().mode)
@@ -4086,6 +4389,11 @@ const DecodePage = () => {
     setToast({ message: `${section.label} added${targetParentId ? ' inside the selected component' : ' to the page'}.`, error: false })
   }
 
+  const addComponent = (templateId: ComponentTemplateId) => {
+    const component = makeComponent(templateId)
+    addSection(component.kind, undefined, component)
+  }
+
   const moveSelected = (offset: number) => {
     const currentNode = sectionNodes[selectedNodeIndex]
     const targetNode = sectionNodes[selectedNodeIndex + offset]
@@ -4100,13 +4408,31 @@ const DecodePage = () => {
   const handleSectionDrop = (event: React.DragEvent<HTMLElement>, targetId: string) => {
     if (!canEdit) return
     event.preventDefault()
-    const componentKind = event.dataTransfer.getData('application/x-decode-kind')
-    if (isSectionKind(componentKind)) {
+    const componentTemplate = event.dataTransfer.getData('application/x-decode-component')
+    if (isComponentTemplateId(componentTemplate)) {
+      const component = makeComponent(componentTemplate)
       const target = findSectionInTree(sections, targetId)
       if (target && canContainChildren(target.kind)) {
-        addSection(componentKind, undefined, {}, targetId)
+        addSection(component.kind, undefined, component, targetId)
       } else {
-        const section = makeSection(componentKind)
+        setSections(current => insertBeforeSection(current, targetId, component))
+        setSelectedId(component.id)
+        setLeftTab('layers')
+        setToast({ message: `${component.label} added to the page.`, error: false })
+      }
+      return
+    }
+    const componentKind = event.dataTransfer.getData('application/x-decode-kind')
+    if (isSectionKind(componentKind)) {
+      const variantValue = event.dataTransfer.getData('application/x-decode-variant')
+      const variantOverrides = SECTION_VARIANTS[componentKind]?.some(variant => variant.value === variantValue)
+        ? { variant: variantValue }
+        : {}
+      const target = findSectionInTree(sections, targetId)
+      if (target && canContainChildren(target.kind)) {
+        addSection(componentKind, undefined, variantOverrides, targetId)
+      } else {
+        const section = { ...makeSection(componentKind), ...variantOverrides }
         setSections(current => insertBeforeSection(current, targetId, section))
         setSelectedId(section.id)
         setLeftTab('layers')
@@ -4127,12 +4453,22 @@ const DecodePage = () => {
     event.dataTransfer.effectAllowed = 'move'
   }
 
-  const handlePaletteDragStart = (event: React.DragEvent<HTMLElement>, kind: SectionKind) => {
+  const handlePaletteDragStart = (event: React.DragEvent<HTMLElement>, kind: SectionKind, variant?: string) => {
     if (!canEdit) {
       event.preventDefault()
       return
     }
     event.dataTransfer.setData('application/x-decode-kind', kind)
+    if (variant) event.dataTransfer.setData('application/x-decode-variant', variant)
+    event.dataTransfer.effectAllowed = 'copy'
+  }
+
+  const handleComponentPaletteDragStart = (event: React.DragEvent<HTMLElement>, templateId: ComponentTemplateId) => {
+    if (!canEdit) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.setData('application/x-decode-component', templateId)
     event.dataTransfer.effectAllowed = 'copy'
   }
 
@@ -4371,6 +4707,15 @@ const DecodePage = () => {
   }
   const selectedResponsive = selectedSection ? getSectionResponsiveSettings(selectedSection, viewport) : {}
   const selectedReadOnly = !canEdit || Boolean(selectedSection?.locked)
+  const paletteOptions = leftTab === 'elements' ? ELEMENT_OPTIONS : COMPONENT_OPTIONS
+  const paletteQuery = search.trim().toLowerCase()
+  const filteredPaletteOptions = paletteOptions.filter(option =>
+    `${option.label} ${option.kind ?? option.componentId ?? ''}`.toLowerCase().includes(paletteQuery)
+  )
+  const filteredButtonVariants = leftTab === 'elements'
+    ? (SECTION_VARIANTS.button ?? []).filter(variant => `button ${variant.label} ${variant.value}`.toLowerCase().includes(paletteQuery))
+    : []
+  const paletteCategories = Array.from(new Set(filteredPaletteOptions.map(option => option.category)))
   const downloadCurrentCode = () => {
     const extension = codeTab === 'jsx' ? 'tsx' : codeTab === 'css' ? 'css' : 'html'
     const mimeType = codeTab === 'css' ? 'text/css;charset=utf-8' : codeTab === 'html' ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8'
@@ -4507,10 +4852,11 @@ const DecodePage = () => {
         <aside className={`decode-sidebar decode-left-panel${mobilePanel === 'layers' ? ' is-mobile-open' : ''}`} aria-label="Page structure">
           <div className="decode-panel-heading">
             <div className="decode-panel-heading-content"><h2>Design workspace</h2><p>{sectionNodes.length} layers · {viewport}</p></div>
-            <button className="decode-subtle-icon" type="button" aria-label="Open component library" onClick={() => setLeftTab('components')}><Plus size={16} /></button>
+            <button className="decode-subtle-icon" type="button" aria-label="Open elements" onClick={() => setLeftTab('elements')}><Plus size={16} /></button>
           </div>
           <div className="decode-side-tabs" role="tablist" aria-label="Page panel">
             <button className={`decode-side-tab${leftTab === 'layers' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'layers'} type="button" onClick={() => setLeftTab('layers')}>Layers</button>
+            <button className={`decode-side-tab${leftTab === 'elements' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'elements'} type="button" onClick={() => setLeftTab('elements')}>Elements</button>
             <button className={`decode-side-tab${leftTab === 'components' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'components'} type="button" onClick={() => setLeftTab('components')}>Components</button>
             <button className={`decode-side-tab${leftTab === 'assets' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'assets'} type="button" onClick={() => setLeftTab('assets')}>Assets</button>
             <button className={`decode-side-tab${leftTab === 'history' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'history'} type="button" onClick={() => setLeftTab('history')}>History</button>
@@ -4575,20 +4921,21 @@ const DecodePage = () => {
               </div>
               <div className="decode-sidebar-footnote">Drag to reorder · double-click a name to rename · use the eye and lock controls to manage a layer.</div>
             </>
-          ) : leftTab === 'components' ? (
+          ) : leftTab === 'elements' || leftTab === 'components' ? (
             <>
               <label className="decode-search">
                 <Search size={13} />
-                <input aria-label="Search components" placeholder="Search components..." value={search} onChange={event => setSearch(event.target.value)} />
+                <input
+                  aria-label={leftTab === 'elements' ? 'Search elements' : 'Search components'}
+                  placeholder={leftTab === 'elements' ? 'Search elements...' : 'Search components...'}
+                  value={search}
+                  onChange={event => setSearch(event.target.value)}
+                />
                 {search && <button className="decode-subtle-icon" type="button" aria-label="Clear search" onClick={() => setSearch('')}><X size={13} /></button>}
               </label>
               <div className="decode-component-library">
-                {Array.from(new Set(SECTION_OPTIONS.map(option => option.category))).map(category => {
-                  const options = SECTION_OPTIONS.filter(option =>
-                    option.category === category &&
-                    `${option.label} ${option.kind}`.toLowerCase().includes(search.trim().toLowerCase())
-                  )
-                  if (options.length === 0) return null
+                {paletteCategories.map(category => {
+                  const options = filteredPaletteOptions.filter(option => option.category === category)
                   return (
                     <section className="decode-component-category" key={category}>
                       <h3>{category}</h3>
@@ -4598,14 +4945,20 @@ const DecodePage = () => {
                           return (
                             <button
                               className="decode-insert-button"
-                              key={option.kind}
+                              key={option.id}
                               type="button"
                               draggable={canEdit}
-                              onDragStart={event => handlePaletteDragStart(event, option.kind)}
-                              onClick={() => addSection(option.kind)}
+                              onDragStart={event => {
+                                if (option.kind) handlePaletteDragStart(event, option.kind)
+                                else if (option.componentId) handleComponentPaletteDragStart(event, option.componentId)
+                              }}
+                              onClick={() => {
+                                if (option.kind) addSection(option.kind)
+                                else if (option.componentId) addComponent(option.componentId)
+                              }}
                               disabled={!canEdit}
                             >
-                              <Icon size={18} strokeWidth={1.7} />{option.label}
+                              <Icon size={14} strokeWidth={1.7} /><span>{option.label}</span>
                             </button>
                           )
                         })}
@@ -4613,8 +4966,37 @@ const DecodePage = () => {
                     </section>
                   )
                 })}
+                {filteredButtonVariants.length > 0 && (
+                  <section className="decode-component-category">
+                    <h3>Button variants</h3>
+                    <div className="decode-element-variant-list">
+                      {filteredButtonVariants.map(variant => (
+                        <button
+                          aria-label={`Add ${variant.label.toLowerCase()} button`}
+                          className="decode-element-variant"
+                          key={variant.value}
+                          type="button"
+                          draggable={canEdit}
+                          onDragStart={event => handlePaletteDragStart(event, 'button', variant.value)}
+                          onClick={() => addSection('button', undefined, { variant: variant.value })}
+                          disabled={!canEdit}
+                        >
+                          <span className={`decode-element-variant-preview is-${variant.value}`}>Button</span>
+                          <span className="decode-element-variant-label">{variant.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {filteredPaletteOptions.length === 0 && filteredButtonVariants.length === 0 && (
+                  <p className="decode-panel-empty">No {leftTab} match “{search}”.</p>
+                )}
               </div>
-              <div className="decode-sidebar-footnote">Drag an element onto the canvas or click to add it after the selected layer.</div>
+              <div className="decode-sidebar-footnote">
+                {leftTab === 'elements'
+                  ? 'Each element is a single editable node. Button variants are independent elements.'
+                  : 'Components are grouped layouts. Select and edit each child in Layers or on the canvas.'}
+              </div>
             </>
           ) : leftTab === 'assets' ? (
             <div className="decode-side-scroll">
@@ -4778,18 +5160,29 @@ const DecodePage = () => {
                       <input id="decode-layer-name" className="decode-input" maxLength={60} disabled={selectedReadOnly} value={selectedSection.label} onChange={event => updateSelected({ label: event.target.value })} />
                       {SECTION_VARIANTS[selectedSection.kind] && (
                         <>
-                          <label className="decode-field-label" htmlFor="decode-variant">Component variant</label>
+                          <label className="decode-field-label" htmlFor="decode-variant">{selectedSection.kind === 'button' ? 'Button variant' : 'Component variant'}</label>
                           <select id="decode-variant" className="decode-select" disabled={selectedReadOnly} value={selectedSection.variant ?? SECTION_VARIANTS[selectedSection.kind]?.[0].value ?? ''} onChange={event => updateSelected({ variant: event.target.value })}>
                             {SECTION_VARIANTS[selectedSection.kind]?.map(variant => <option key={variant.value} value={variant.value}>{variant.label}</option>)}
                           </select>
                         </>
                       )}
-                      <label className="decode-field-label" htmlFor="decode-title">Title / text</label>
-                      <textarea id="decode-title" className="decode-textarea" maxLength={140} disabled={selectedReadOnly} value={selectedSection.title} onChange={event => updateSelected({ title: event.target.value })} />
-                      {selectedSection.kind !== 'nav' && selectedSection.kind !== 'divider' && (
+                      {!(canContainChildren(selectedSection.kind) && Boolean(selectedSection.children?.length)) && (
                         <>
-                          <label className="decode-field-label" htmlFor="decode-body">Supporting text</label>
-                          <textarea id="decode-body" className="decode-textarea" maxLength={1000} rows={selectedSection.kind === 'list' ? 5 : 3} disabled={selectedReadOnly} value={selectedSection.body} onChange={event => updateSelected({ body: event.target.value })} />
+                          <label className="decode-field-label" htmlFor="decode-title">
+                            {selectedSection.kind === 'heading' ? 'Heading text' : selectedSection.kind === 'text' ? 'Text content' : 'Title / text'}
+                          </label>
+                          <textarea id="decode-title" className="decode-textarea" maxLength={140} disabled={selectedReadOnly} value={selectedSection.title} onChange={event => updateSelected({ title: event.target.value })} />
+                          {selectedSection.kind !== 'nav' &&
+                            selectedSection.kind !== 'divider' &&
+                            selectedSection.kind !== 'heading' &&
+                            selectedSection.kind !== 'text' &&
+                            (!['button', 'image'].includes(selectedSection.kind) || Boolean(selectedSection.body)) &&
+                            (!canContainChildren(selectedSection.kind) || !selectedSection.children?.length) && (
+                              <>
+                                <label className="decode-field-label" htmlFor="decode-body">Supporting text</label>
+                                <textarea id="decode-body" className="decode-textarea" maxLength={1000} rows={selectedSection.kind === 'list' ? 5 : 3} disabled={selectedReadOnly} value={selectedSection.body} onChange={event => updateSelected({ body: event.target.value })} />
+                              </>
+                            )}
                         </>
                       )}
                     </div>
@@ -5012,19 +5405,28 @@ const DecodeLandingPage = () => (
       <nav aria-label="Main navigation"><Link href="/decode/templates">Templates</Link><Link href="/decode/login">Sign in</Link></nav>
       <Link className="dc-primary-button" href="/decode/register">Create account <ArrowRight size={14} /></Link>
     </header>
-    <section className="dc-landing-hero">
-      <div>
-        <p className="dc-kicker">DESIGN TO CODE · YOUR WORK, YOUR WAY</p>
-        <h1>A page you can inspect, then ship.</h1>
-        <p>Arrange page sections, edit their details, and watch the React, CSS, or HTML take shape beside the design.</p>
-        <div className="dc-heading-actions"><Link className="dc-primary-button" href="/decode/register">Create your account <ArrowRight size={14} /></Link><Link className="dc-secondary-button" href="/decode/templates">Browse templates</Link></div>
+    <section className="dc-landing-hero" aria-label="Design and code in one workspace">
+      <div className="dc-landing-intro">
+        <p className="dc-kicker">DESIGN TO CODE, WITHOUT THE HANDOFF</p>
+        <h1>Design the page.<br />Own the code.</h1>
       </div>
-      <img src="/tatemonos/decode/assets/images/landing-canvas.svg" alt="A page layout preview inside the DeCode editor" />
+      <div className="dc-landing-summary">
+        <p>Build your page in a visual editor, then take the real React, CSS, or HTML with you.</p>
+        <div className="dc-heading-actions">
+          <Link className="dc-primary-button" href="/decode/register">Start designing <ArrowRight size={14} /></Link>
+          <Link className="dc-landing-text-link" href="/decode/templates">Explore templates <ArrowRight size={14} /></Link>
+        </div>
+      </div>
+      <img className="dc-landing-preview" src="/tatemonos/decode/assets/images/landing-canvas.svg" alt="DeCode's editor showing a page canvas with section controls" />
     </section>
     <section className="dc-landing-process" aria-label="How a page takes shape">
-      <p><strong>01 / Arrange</strong>Place sections in the order your page needs.</p>
-      <p><strong>02 / Refine</strong>Change copy, color, alignment, and heading scale.</p>
-      <p><strong>03 / Take it with you</strong>Copy the source or download the finished HTML.</p>
+      <div className="dc-landing-process-heading">
+        <p className="dc-kicker">A SIMPLE WORKFLOW</p>
+        <h2>From first draft to files you can use.</h2>
+      </div>
+      <p><strong><span>01</span>Arrange</strong>Put sections in the order your page needs.</p>
+      <p><strong><span>02</span>Refine</strong>Tune copy, color, alignment, and type scale.</p>
+      <p><strong><span>03</span>Export</strong>Copy the source or download your finished HTML.</p>
     </section>
   </main>
 )
@@ -5234,6 +5636,21 @@ const DecodeProjectsPage = () => {
 }
 /* @arkzen:web:page:projects:end */
 
+/* @arkzen:web:page:dashboard */
+/* @arkzen:web:page:layout:+auth */
+import { useRouter } from 'next/navigation'
+
+const DecodeDashboardPage = () => {
+  const router = useRouter()
+
+  useEffect(() => {
+    router.replace('/decode/projects')
+  }, [router])
+
+  return <main className="dc-loading" role="status">Opening your projects</main>
+}
+/* @arkzen:web:page:dashboard:end */
+
 /* @arkzen:web:page:templates */
 /* @arkzen:web:page:layout:+auth */
 const DecodeTemplatesPage = () => {
@@ -5436,6 +5853,7 @@ const DecodeWorkspacesPage = () => {
           ? preferred
           : 'personal'
         setSelection(nextSelection)
+        window.localStorage.setItem('decode:workspace', nextSelection)
       })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Workspaces could not be loaded.') })
       .finally(() => { if (active) setLoading(false) })
@@ -5624,14 +6042,17 @@ const DecodeWorkspacesPage = () => {
   }
 
   return (
-    <AppShell active="workspaces" title="Workspaces" description="Organize projects and invite collaborators into shared spaces.">
+    <AppShell active="workspaces" title="Workspaces" description="Organize projects and invite collaborators into shared spaces." workspaceSelection={selection}>
       {error && <div className="dc-inline-error" role="alert">{error}</div>}
       {status && <p className="dc-success-message" role="status">{status}</p>}
       {loading ? <div className="dc-loading"><span className="decode-live-dot" />Loading your workspaces…</div> : (
         <>
-          <div className="dc-workspace-columns">
-            <form className="dc-form-panel" onSubmit={createWorkspace}>
-              <div><h2>Create a workspace</h2><p className="dc-form-hint">Give a team or project group its own shared space.</p></div>
+          <div className="dc-workspace-columns dc-workspace-overview">
+            <form className="dc-form-panel dc-workspace-create-card" onSubmit={createWorkspace}>
+              <div className="dc-workspace-card-heading">
+                <span className="dc-workspace-card-icon"><Plus size={18} /></span>
+                <div><h2>Create a workspace</h2><p>Group projects and invite people to work together.</p></div>
+              </div>
               <label htmlFor="decode-workspace-create-name">Workspace name
                 <input id="decode-workspace-create-name" maxLength={80} required value={createName} onChange={event => setCreateName(event.target.value)} />
               </label>
@@ -5640,15 +6061,25 @@ const DecodeWorkspacesPage = () => {
               </label>
               <div><button className="dc-primary-button" type="submit" disabled={busy || !createName.trim()}><Plus size={14} /> {busy ? 'Working…' : 'Create workspace'}</button></div>
             </form>
-            <div className="dc-form-panel">
-              <label htmlFor="decode-workspace-select">View projects in
+            <section className="dc-form-panel dc-workspace-scope-card" aria-label="Workspace overview">
+              <div className="dc-workspace-card-heading">
+                <span className="dc-workspace-card-icon"><Grid2X2 size={18} /></span>
+                <div><h2>Project view</h2><p>Switch the list below between your spaces.</p></div>
+              </div>
+              <label htmlFor="decode-workspace-select">Workspace
                 <select id="decode-workspace-select" value={selection} onChange={event => chooseWorkspace(event.target.value)}>
                   <option value="personal">Personal workspace</option>
                   {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
                 </select>
               </label>
-              <p className="dc-form-hint">{workspaces.length} shared {workspaces.length === 1 ? 'workspace' : 'workspaces'} available to you.</p>
-            </div>
+              <div className="dc-workspace-scope-stats">
+                <div><strong>{workspaces.length}</strong><span>shared {workspaces.length === 1 ? 'workspace' : 'workspaces'}</span></div>
+                <div><strong>{visibleProjects.length}</strong><span>{visibleProjects.length === 1 ? 'project here' : 'projects here'}</span></div>
+              </div>
+              <p className="dc-workspace-scope-note">{workspaces.length
+                ? 'Workspace members and settings appear when you select a shared space.'
+                : 'No shared workspaces yet. Create one to bring collaborators and projects together.'}</p>
+            </section>
           </div>
 
           {selectedWorkspace && (
@@ -5719,20 +6150,26 @@ const DecodeWorkspacesPage = () => {
             </>
           )}
 
-          <div className="dc-section-heading"><div><h2>{selectedWorkspace ? selectedWorkspace.name : 'Personal workspace'} projects</h2><p>{visibleProjects.length} {visibleProjects.length === 1 ? 'project' : 'projects'}</p></div></div>
-          {visibleProjects.length ? <div className="dc-data-list">
+          <div className="dc-workspace-project-heading">
+            <div><h2>{selectedWorkspace ? selectedWorkspace.name : 'Personal workspace'} projects</h2><p>{visibleProjects.length} {visibleProjects.length === 1 ? 'project' : 'projects'}</p></div>
+            <Link href="/decode/projects" className="dc-workspace-project-browse">Projects <ArrowRight size={14} /></Link>
+          </div>
+          {visibleProjects.length ? <div className="dc-workspace-project-list">
             {visibleProjects.map(project => {
               const canMove = project.user_id === user?.id || selectedWorkspace?.owner_id === user?.id
-              return <div className="dc-data-row" key={project.id}>
-                <div className="dc-data-row-copy"><strong>{project.name}</strong><p>Updated {formatDate(project.updated_at)}</p></div>
-                {canMove && <select className="dc-member-role" aria-label={`Move ${project.name} to a workspace`} value={project.workspace_id === null ? 'personal' : String(project.workspace_id)} onChange={event => void moveProject(project, event.target.value)}>
-                  <option value="personal">Personal</option>
-                  {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-                </select>}
-                <Link className="dc-secondary-button" href={`/decode/editor?project=${project.id}`}>Open project</Link>
-              </div>
+              return <article className="dc-workspace-project-row" key={project.id}>
+                <span className="dc-workspace-project-icon"><FileCode2 size={18} /></span>
+                <div className="dc-data-row-copy"><strong>{project.name}</strong><p>Edited {formatDate(project.updated_at)} · {project.workspace_id === null ? 'Personal workspace' : project.workspace || 'Shared workspace'}</p></div>
+                <div className="dc-workspace-project-actions">
+                  {canMove && <select className="dc-member-role" aria-label={`Move ${project.name} to a workspace`} value={project.workspace_id === null ? 'personal' : String(project.workspace_id)} onChange={event => void moveProject(project, event.target.value)}>
+                    <option value="personal">Personal</option>
+                    {workspaces.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+                  </select>}
+                  <Link className="dc-secondary-button" href={`/decode/editor?project=${project.id}`}>Open editor <ArrowRight size={13} /></Link>
+                </div>
+              </article>
             })}
-          </div> : <div className="dc-empty"><FolderOpen size={24} /><strong>No projects in this workspace</strong><p>Create a project or move one here from another workspace.</p><Link className="dc-primary-button" href="/decode/projects">Go to projects <ArrowRight size={13} /></Link></div>}
+          </div> : <div className="dc-workspace-project-empty"><FolderOpen size={19} /><div><strong>No projects in this workspace</strong><p>Create a project or move one here from another workspace.</p></div><Link className="dc-secondary-button" href="/decode/projects">Browse projects <ArrowRight size={13} /></Link></div>}
         </>
       )}
     </AppShell>

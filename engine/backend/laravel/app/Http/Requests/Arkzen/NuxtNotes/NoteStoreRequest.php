@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteStoreRequest
 // Tatemono: nuxt-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:50.366886Z
+// Generated: 2026-12-08T17:05:56.656581Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\NuxtNotes;

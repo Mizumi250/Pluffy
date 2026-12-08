@@ -2,7 +2,7 @@
 // ARKZEN GENERATED UTILITIES — decode
 // Source: @arkzen:components (decode)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T14:22:45.681Z
+// Generated: 2026-12-08T17:05:13.619Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -10,9 +10,9 @@ import { motion } from 'framer-motion'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
 import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, List, LockKeyhole, LogOut, Minus, Monitor, Moon, MoreHorizontal, MousePointer2, Palette, Plus, Quote, Redo2, Search, Settings, Share2, ShieldCheck, Smartphone, Square, Star, Sun, Tablet, Trash, Trash2, Type, Undo2, UnlockKeyhole, Upload, Users, Video, X } from 'lucide-react'
 import Link from 'next/link'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from './types'
+import type { CanvasSection, CodeTab, ComponentTemplateId, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, PaletteOption, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from './types'
 
-import { INITIAL_SECTIONS, SECTION_KINDS, SECTION_VARIANTS, TEMPLATES } from './constants'
+import { COMPONENT_OPTIONS, INITIAL_SECTIONS, SECTION_KINDS, SECTION_VARIANTS, TEMPLATES } from './constants'
 
 export function isSectionKind(value: string): value is SectionKind {
   return SECTION_KINDS.some(kind => kind === value)
@@ -20,6 +20,10 @@ export function isSectionKind(value: string): value is SectionKind {
 
 export function canContainChildren(kind: SectionKind): boolean {
   return kind === 'container' || kind === 'card'
+}
+
+export function isComponentTemplateId(value: string): value is ComponentTemplateId {
+  return COMPONENT_OPTIONS.some(option => option.componentId === value)
 }
 
 export function flattenSectionTree(sections: CanvasSection[], depth = 0, parentId: string | null = null): SectionTreeItem[] {
@@ -623,13 +627,17 @@ export function getSectionResponsiveSettings(section: CanvasSection, viewport: V
   return viewport === 'desktop' ? {} : section.responsive?.[viewport] ?? {}
 }
 
-export function getSectionRuntimeStyle(section: CanvasSection, viewport: Viewport = 'desktop'): React.CSSProperties {
-  const responsive = getSectionResponsiveSettings(section, viewport)
-  const fontFamily = section.fontFamily === 'serif'
+export function getSectionFontFamily(section: CanvasSection): string {
+  return section.fontFamily === 'serif'
     ? 'Georgia, "Times New Roman", serif'
     : section.fontFamily === 'mono'
       ? 'ui-monospace, SFMono-Regular, Consolas, monospace'
       : '"Segoe UI Variable", "Avenir Next", "Trebuchet MS", sans-serif'
+}
+
+export function getSectionRuntimeStyle(section: CanvasSection, viewport: Viewport = 'desktop'): React.CSSProperties {
+  const responsive = getSectionResponsiveSettings(section, viewport)
+  const fontFamily = getSectionFontFamily(section)
   return {
     backgroundColor: section.background,
     '--section-accent': section.accent,
@@ -655,11 +663,37 @@ export function getSectionRuntimeStyle(section: CanvasSection, viewport: Viewpor
   } as React.CSSProperties
 }
 
-export function sectionStyleAttribute(section: CanvasSection): string {
-  return Object.entries(getSectionRuntimeStyle(section)).map(([key, value]) => {
+export function getSectionElementStyle(section: CanvasSection, viewport: Viewport = 'desktop'): React.CSSProperties {
+  const style = getSectionRuntimeStyle(section, viewport)
+  return section.kind === 'button' ? { ...style, borderRadius: 0 } : style
+}
+
+export function getButtonElementStyle(section: CanvasSection, viewport: Viewport = 'desktop'): React.CSSProperties {
+  const responsive = getSectionResponsiveSettings(section, viewport)
+  return {
+    borderRadius: `${section.radius ?? 0}px`,
+    fontFamily: getSectionFontFamily(section),
+    fontSize: `${responsive.fontSize ?? section.fontSize}px`,
+    fontWeight: section.fontWeight ?? 600,
+    lineHeight: section.lineHeight ?? 1.45,
+    letterSpacing: `${section.letterSpacing ?? 0}px`,
+    marginTop: section.body ? '20px' : '0px',
+  }
+}
+
+export function styleAttribute(style: React.CSSProperties): string {
+  return Object.entries(style).map(([key, value]) => {
     const property = key.startsWith('--') ? key : key.replace(/[A-Z]/g, character => `-${character.toLowerCase()}`)
     return `${property}:${String(value)}`
   }).join(';')
+}
+
+export function sectionStyleAttribute(section: CanvasSection): string {
+  return styleAttribute(getSectionElementStyle(section))
+}
+
+export function buttonStyleAttribute(section: CanvasSection): string {
+  return styleAttribute(getButtonElementStyle(section))
 }
 
 export function makeSection(kind: SectionKind): CanvasSection {
@@ -669,8 +703,8 @@ export function makeSection(kind: SectionKind): CanvasSection {
     story: { label: 'Text block', title: 'Made with intention.', body: 'Share the details that make this work meaningful.', accent: '#2858d8', background: '#ffffff', fontSize: 40, align: 'left' },
     gallery: { label: 'Gallery', title: 'A few favorites.', body: 'A considered selection, with room for each piece to speak.', accent: '#2858d8', background: '#ffffff', fontSize: 38, align: 'left' },
     cta: { label: 'Call to action', title: 'Make it yours.', body: 'Give visitors one clear next step.', accent: '#2858d8', background: '#e6edff', fontSize: 42, align: 'center' },
-    button: { label: 'Button', title: 'Get started', body: 'A clear next step for your visitors.', accent: '#2858d8', background: '#edf2ff', fontSize: 18, align: 'center', href: '#contact' },
-    image: { label: 'Image', title: 'Describe this image', body: 'Add an image from project assets.', accent: '#2858d8', background: '#eef1f6', fontSize: 28, align: 'center' },
+    button: { label: 'Button', title: 'Get started', body: '', accent: '#2858d8', background: '#ffffff', fontSize: 18, align: 'center', href: '#contact' },
+    image: { label: 'Image', title: 'Add image', body: '', accent: '#2858d8', background: '#eef1f6', fontSize: 28, align: 'center' },
     card: { label: 'Card', title: 'A thoughtful detail.', body: 'Use a card to group related content and actions.', accent: '#2858d8', background: '#f7f8fb', fontSize: 26, align: 'left' },
     quote: { label: 'Quote', title: '“Make it simple, but significant.”', body: 'A note worth remembering.', accent: '#2858d8', background: '#f5f2ec', fontSize: 34, align: 'center' },
     divider: { label: 'Divider', title: '', body: '', accent: '#2858d8', background: '#ffffff', fontSize: 16, align: 'left' },
@@ -678,6 +712,8 @@ export function makeSection(kind: SectionKind): CanvasSection {
     form: { label: 'Contact form', title: 'Start a conversation.', body: 'Tell us a little about what you are making.', accent: '#2858d8', background: '#f7f8fb', fontSize: 34, align: 'left' },
     video: { label: 'Video', title: 'A closer look.', body: 'Add a video link in the inspector.', accent: '#2858d8', background: '#eef1f6', fontSize: 32, align: 'center' },
     container: { label: 'Container', title: 'Group your content.', body: 'Use this section to introduce a group of related blocks.', accent: '#2858d8', background: '#ffffff', fontSize: 30, align: 'left' },
+    heading: { label: 'Heading', title: 'A clear heading', body: '', accent: '#2858d8', background: '#ffffff', fontSize: 36, align: 'left' },
+    text: { label: 'Text', title: 'Write your text here.', body: '', accent: '#2858d8', background: '#ffffff', fontSize: 16, align: 'left' },
   }
   const preset = presets[kind]
   const defaultVariants: Partial<Record<SectionKind, string>> = {
@@ -695,11 +731,11 @@ export function makeSection(kind: SectionKind): CanvasSection {
     variant: defaultVariants[kind],
     visible: true,
     locked: false,
-    padding: kind === 'nav' || kind === 'divider' ? 20 : 56,
+    padding: kind === 'nav' ? 20 : ['divider', 'heading', 'text', 'button', 'image'].includes(kind) ? 0 : 56,
     maxWidth: 1120,
     columns: kind === 'gallery' ? 3 : 1,
     gap: 16,
-    radius: kind === 'button' ? 999 : 12,
+    radius: kind === 'button' ? 6 : ['heading', 'text', 'image', 'divider'].includes(kind) ? 0 : 12,
     fontFamily: 'sans',
     fontWeight: 600,
     lineHeight: 1.45,
@@ -710,11 +746,68 @@ export function makeSection(kind: SectionKind): CanvasSection {
   }
 }
 
+export function makeComponent(templateId: ComponentTemplateId): CanvasSection {
+  const makeChild = (
+    kind: SectionKind,
+    label: string,
+    title: string,
+    fontSize: number,
+    background = '#ffffff',
+  ): CanvasSection => ({
+    ...makeSection(kind),
+    label,
+    title,
+    body: '',
+    fontSize,
+    background,
+    padding: 0,
+    radius: kind === 'button' ? 6 : 0,
+  })
+  const heading = (title: string, fontSize = 34) => makeChild('heading', 'Heading', title, fontSize)
+  const text = (title: string) => makeChild('text', 'Text', title, 16)
+  const button = (title: string) => makeChild('button', 'Button', title, 15, '#ffffff')
+  const children: CanvasSection[] = templateId === 'feature-card'
+    ? [
+        makeChild('image', 'Image', 'Add an image', 24, '#eef1f6'),
+        heading('A thoughtful detail.', 26),
+        text('Describe the feature and why it matters.'),
+        button('Learn more'),
+      ]
+    : templateId === 'call-to-action'
+      ? [
+          heading('Make it yours.', 38),
+          text('Give visitors one clear next step.'),
+          button('Get started'),
+        ]
+      : [
+          heading('A good place to begin.', 48),
+          text('Introduce your idea in a few clear words.'),
+          button('Explore the collection'),
+        ]
+  const groupKind = templateId === 'feature-card' ? 'card' : 'container'
+  const labels: Record<ComponentTemplateId, string> = {
+    hero: 'Hero component',
+    'feature-card': 'Feature card component',
+    'call-to-action': 'Call to action component',
+  }
+  return {
+    ...makeSection(groupKind),
+    label: labels[templateId],
+    title: '',
+    body: '',
+    background: templateId === 'hero' ? '#edf2ff' : templateId === 'call-to-action' ? '#e6edff' : '#f7f8fb',
+    padding: templateId === 'feature-card' ? 24 : 40,
+    radius: templateId === 'feature-card' ? 16 : 12,
+    fontSize: 18,
+    children,
+  }
+}
+
 export function makeJsx(sections: CanvasSection[]): string {
   const renderSection = (section: CanvasSection): string => {
     const title = JSON.stringify(section.title)
     const body = JSON.stringify(section.body)
-    const style = `${JSON.stringify(getSectionRuntimeStyle(section))} as React.CSSProperties`
+    const style = `${JSON.stringify(getSectionElementStyle(section))} as React.CSSProperties`
     const href = JSON.stringify(isSafeLinkUrl(section.href ?? '') ? section.href ?? '#' : '#')
     const variantClass = section.variant ? ` site-variant--${section.variant}` : ''
 
@@ -727,14 +820,21 @@ export function makeJsx(sections: CanvasSection[]): string {
     }
 
     if (section.kind === 'divider') return `      <hr className="site-divider${variantClass}" style={${style}} />`
+    if (section.kind === 'heading') {
+      return `      <section className="site-element site-element--heading${variantClass}" style={${style}}><h2>{${title}}</h2></section>`
+    }
+    if (section.kind === 'text') {
+      return `      <section className="site-element site-element--text${variantClass}" style={${style}}><p>{${title}}</p></section>`
+    }
     if (section.kind === 'button') {
-      return `      <section className="site-component site-component--button${variantClass}" style={${style}}><a className="action-link" href={${href}}>{${title}}</a></section>`
+      const buttonStyle = `${JSON.stringify(getButtonElementStyle(section))} as React.CSSProperties`
+      return `      <section className="site-component site-component--button${variantClass}" style={${style}}><a className="action-link" style={${buttonStyle}} href={${href}}>{${title}}</a>${section.body ? `<p className="section-copy">{${body}}</p>` : ''}</section>`
     }
     if (section.kind === 'image') {
       const image = section.imageUrl && isSafeImageUrl(section.imageUrl)
         ? `<img src={${JSON.stringify(section.imageUrl)}} alt={${JSON.stringify(section.imageAlt ?? section.title)}} />`
         : `<div className="image-placeholder">Choose an image in the editor</div>`
-      return `      <figure className="site-component site-component--image${variantClass}" style={${style}}>${image}<figcaption>{${body}}</figcaption></figure>`
+      return `      <figure className="site-component site-component--image${variantClass}" style={${style}}>${image}${section.body ? `<figcaption>{${body}}</figcaption>` : ''}</figure>`
     }
     if (section.kind === 'quote') {
       return `      <blockquote className="site-component site-component--quote${variantClass}" style={${style}}><p>{${title}}</p><cite>{${body}}</cite></blockquote>`
@@ -752,7 +852,9 @@ export function makeJsx(sections: CanvasSection[]): string {
     }
     if (section.kind === 'card' || section.kind === 'container') {
       const children = section.children?.filter(child => child.visible).map(renderSection).join('\n') ?? ''
-      return `      <section className="site-component site-component--${section.kind}${variantClass}" style={${style}}><h2>{${title}}</h2><p>{${body}}</p><div className="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n        </div></section>`
+      const heading = section.title ? `<h2>{${title}}</h2>` : ''
+      const copy = section.body ? `<p>{${body}}</p>` : ''
+      return `      <section className="site-component site-component--${section.kind}${variantClass}" style={${style}}>${heading}${copy}<div className="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n        </div></section>`
     }
 
     const tag = section.kind === 'hero' ? 'hero' : section.kind === 'gallery' ? 'collection' : section.kind
@@ -836,6 +938,28 @@ export function makeCss(): string {
 
 .site-section {
   padding: clamp(52px, 8vw, 104px) clamp(20px, 8vw, 112px);
+}
+
+.site-element {
+  padding: var(--section-padding, 0) 8%;
+}
+
+.site-element--heading h2 {
+  color: #242621;
+  font-family: var(--section-heading-font, Georgia, serif);
+  font-size: var(--heading-size, 36px);
+  font-weight: var(--section-heading-weight, 600);
+  letter-spacing: var(--section-heading-letter-spacing, -.055em);
+  line-height: var(--section-heading-line-height, 1.04);
+  margin: 0;
+}
+
+.site-element--text p {
+  color: #66675f;
+  font-size: var(--heading-size, 16px);
+  line-height: 1.65;
+  margin: 0;
+  max-width: 720px;
 }
 
 .site-section--hero {
@@ -1005,7 +1129,7 @@ export function makeCss(): string {
 .collection-art--3::before { background: linear-gradient(115deg, #9aab96, #bdc5b4 60%, #879483); border-radius: 50% 50% 42% 42%; height: 33px; width: 58px; }
 
 .action-link {
-  background: var(--accent, #2858d8);
+  background: var(--section-accent, #2858d8);
   border-radius: 999px;
   color: #fff;
   display: inline-flex;
@@ -1018,7 +1142,16 @@ export function makeCss(): string {
 .site-section--cta .section-copy { margin-left: auto; margin-right: auto; }
 
 .site-component { margin: 0 auto; padding: 48px; }
-.site-component--button { text-align: center; }
+.site-component--button { padding: var(--section-padding, 0) 8%; text-align: center; }
+.site-component--button .section-copy { color: #75766f; font-size: 11px; line-height: var(--section-heading-line-height, 1.75); margin: 14px auto 0; max-width: 340px; }
+.site-node-children { display: grid; gap: var(--section-gap, 16px); margin-top: 20px; }
+.site-node-children--row { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+.site-node-children--grid { grid-template-columns: repeat(var(--section-columns, 2), minmax(0, 1fr)); }
+.site-component--button.site-variant--secondary .action-link { background: transparent; border: 1px solid var(--section-accent); color: var(--section-accent); }
+.site-component--button.site-variant--success .action-link { background: #16835d; }
+.site-component--button.site-variant--warning .action-link { background: #d97706; }
+.site-component--button.site-variant--danger .action-link { background: #c2414b; }
+.site-component--button.site-variant--ghost .action-link { background: transparent; color: var(--section-accent); }
 .site-component--card { border: 1px solid #e4e8ef; }
 .site-component--image img { display: block; height: auto; max-height: 520px; object-fit: cover; width: 100%; }
 .site-component--image figcaption { color: #707784; font-size: 13px; margin-top: 10px; }
@@ -1053,15 +1186,22 @@ export function makeHtml(sections: CanvasSection[]): string {
 </header>`
     }
     if (section.kind === 'divider') return `<hr class="site-divider${variantClass}" style="${style}">`
+    if (section.kind === 'heading') {
+      return `<section class="site-element site-element--heading${variantClass}" style="${style}"><h2>${escapeHtml(section.title)}</h2></section>`
+    }
+    if (section.kind === 'text') {
+      return `<section class="site-element site-element--text${variantClass}" style="${style}"><p>${escapeHtml(section.title)}</p></section>`
+    }
     if (section.kind === 'button') {
       const href = isSafeLinkUrl(section.href ?? '') ? section.href ?? '#' : '#'
-      return `<section class="site-component site-component--button${variantClass}" style="${style}"><a class="action-link" href="${escapeHtml(href)}">${escapeHtml(section.title)}</a></section>`
+      const buttonStyle = escapeHtml(buttonStyleAttribute(section))
+      return `<section class="site-component site-component--button${variantClass}" style="${style}"><a class="action-link" style="${buttonStyle}" href="${escapeHtml(href)}">${escapeHtml(section.title)}</a>${section.body ? `<p class="section-copy">${escapeHtml(section.body)}</p>` : ''}</section>`
     }
     if (section.kind === 'image') {
       const image = section.imageUrl && isSafeImageUrl(section.imageUrl)
         ? `<img src="${escapeHtml(section.imageUrl)}" alt="${escapeHtml(section.imageAlt ?? section.title)}">`
         : '<div class="image-placeholder">Choose an image in the editor</div>'
-      return `<figure class="site-component site-component--image${variantClass}" style="${style}">${image}<figcaption>${escapeHtml(section.body)}</figcaption></figure>`
+      return `<figure class="site-component site-component--image${variantClass}" style="${style}">${image}${section.body ? `<figcaption>${escapeHtml(section.body)}</figcaption>` : ''}</figure>`
     }
     if (section.kind === 'quote') {
       return `<blockquote class="site-component site-component--quote${variantClass}" style="${style}"><p>${escapeHtml(section.title)}</p><cite>${escapeHtml(section.body)}</cite></blockquote>`
@@ -1079,7 +1219,9 @@ export function makeHtml(sections: CanvasSection[]): string {
     }
     if (section.kind === 'card' || section.kind === 'container') {
       const children = section.children?.filter(child => child.visible).map(renderSection).join('\n') ?? ''
-      return `<section class="site-component site-component--${section.kind}${variantClass}" style="${style}"><h2>${escapeHtml(section.title)}</h2><p>${escapeHtml(section.body)}</p><div class="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n  </div></section>`
+      const heading = section.title ? `<h2>${escapeHtml(section.title)}</h2>` : ''
+      const copy = section.body ? `<p>${escapeHtml(section.body)}</p>` : ''
+      return `<section class="site-component site-component--${section.kind}${variantClass}" style="${style}">${heading}${copy}<div class="site-node-children site-node-children--${section.variant ?? 'stack'}">\n${children}\n  </div></section>`
     }
     const id = section.kind === 'gallery' ? 'collection' : section.kind
     const heading = section.kind === 'hero' ? 'h1' : 'h2'

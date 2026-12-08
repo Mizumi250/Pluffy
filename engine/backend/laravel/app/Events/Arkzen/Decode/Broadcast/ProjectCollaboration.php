@@ -5,7 +5,7 @@
 // Tatemono: decode
 // Channel: decode.{id} (private)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T14:22:51.489914Z
+// Generated: 2026-12-08T17:05:17.752517Z
 // ============================================================
 
 namespace App\Events\Arkzen\Decode\Broadcast;

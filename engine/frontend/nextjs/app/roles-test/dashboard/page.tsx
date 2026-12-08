@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — roles-test/dashboard
 // Layout: auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:15:00.333Z
+// Generated: 2026-12-08T17:06:13.287Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

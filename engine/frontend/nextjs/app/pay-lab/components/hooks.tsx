@@ -3,7 +3,7 @@
 // ARKZEN GENERATED HOOKS — pay-lab
 // Source: @arkzen:components (pay-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:56.744Z
+// Generated: 2026-12-08T17:06:06.475Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

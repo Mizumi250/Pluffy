@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Tag
 // Source: @arkzen:components (body-endpoint-handler)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:13.683Z
+// Generated: 2026-12-08T17:05:04.761Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

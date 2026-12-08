@@ -3,7 +3,7 @@
 // ARKZEN GENERATED HOOKS — body-endpoint-handler
 // Source: @arkzen:components (body-endpoint-handler)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:13.675Z
+// Generated: 2026-12-08T17:05:04.748Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — CanvasSectionView
 // Source: @arkzen:components (decode)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T14:22:45.738Z
+// Generated: 2026-12-08T17:05:13.653Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -11,8 +11,8 @@ import { motion } from 'framer-motion'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
 import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, List, LockKeyhole, LogOut, Minus, Monitor, Moon, MoreHorizontal, MousePointer2, Palette, Plus, Quote, Redo2, Search, Settings, Share2, ShieldCheck, Smartphone, Square, Star, Sun, Tablet, Trash, Trash2, Type, Undo2, UnlockKeyhole, Upload, Users, Video, X } from 'lucide-react'
 import Link from 'next/link'
-import { getSectionResponsiveSettings, getSectionRuntimeStyle, isSafeImageUrl, isSafeLinkUrl } from './utils'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from './types'
+import { getButtonElementStyle, getSectionElementStyle, getSectionResponsiveSettings, isSafeImageUrl, isSafeLinkUrl } from './utils'
+import type { CanvasSection, CodeTab, ComponentTemplateId, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, PaletteOption, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from './types'
 
 export function CanvasSectionView({
   section,
@@ -42,7 +42,7 @@ export function CanvasSectionView({
   const animationClass = section.animation && section.animation !== 'none' ? ` decode-animate-${section.animation}` : ''
   const variantClass = section.variant ? ` decode-variant-${section.variant}` : ''
   const className = `decode-canvas-section decode-canvas-section--${section.kind}${variantClass}${selected ? ' is-selected' : ''}${animationClass}`
-  const style = getSectionRuntimeStyle(section, viewport)
+  const style = getSectionElementStyle(section, viewport)
   const nestedChildren = section.children?.filter(child =>
     child.visible && !getSectionResponsiveSettings(child, viewport).hidden
   ).map(child => (
@@ -91,13 +91,33 @@ export function CanvasSectionView({
       </div>
     )
   }
+  if (section.kind === 'heading') {
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--element">
+          <h2 className="preview-element-heading">{section.title}</h2>
+        </div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
+  if (section.kind === 'text') {
+    return (
+      <section className={className} style={style}>
+        <div className="preview-content preview-content--element">
+          <p className="preview-element-text">{section.title}</p>
+        </div>
+        {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
+      </section>
+    )
+  }
   if (section.kind === 'button') {
     const href = isSafeLinkUrl(section.href ?? '') ? section.href ?? '#' : '#'
     return (
       <section className={className} style={style}>
         <div className="preview-content preview-content--component">
-          <a className="preview-action" href={href}>{section.title}</a>
-          <p className="preview-copy">{section.body}</p>
+          <a className="preview-action" href={href} style={getButtonElementStyle(section, viewport)}>{section.title}</a>
+          {section.body && <p className="preview-copy">{section.body}</p>}
         </div>
         {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
       </section>
@@ -158,8 +178,9 @@ export function CanvasSectionView({
     return (
       <section className={className} style={style}>
         <div className={`preview-content preview-content--component preview-content--${section.kind}`}>
-          <h2>{section.title}</h2><p className="preview-copy">{section.body}</p>
-          {nestedChildren?.length ? <div className={`decode-node-children decode-node-children--${section.variant ?? 'stack'}`}>{nestedChildren}</div> : interactive ? <div className="decode-node-empty">Add components to this {section.kind}.</div> : null}
+          {section.title && <h2>{section.title}</h2>}
+          {section.body && <p className="preview-copy">{section.body}</p>}
+          {nestedChildren?.length ? <div className={`decode-node-children decode-node-children--${section.variant ?? 'stack'}`}>{nestedChildren}</div> : interactive ? <div className="decode-node-empty">Add elements to this group.</div> : null}
         </div>
         {interactive && <button className="decode-select-target" type="button" onClick={onSelect} aria-label={`Select ${section.label}`} />}
       </section>

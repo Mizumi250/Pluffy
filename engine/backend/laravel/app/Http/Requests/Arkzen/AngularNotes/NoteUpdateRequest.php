@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteUpdateRequest
 // Tatemono: angular-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:08.581869Z
+// Generated: 2026-12-08T17:04:53.961804Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\AngularNotes;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — UploadedFileController
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:26.536663Z
+// Generated: 2026-12-08T17:05:26.997151Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\ExpressTest2;

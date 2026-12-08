@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ErrorNote
 // Source: @arkzen:components (oauth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:50.945Z
+// Generated: 2026-12-08T17:05:58.159Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

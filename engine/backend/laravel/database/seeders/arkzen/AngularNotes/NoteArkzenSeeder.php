@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — NoteArkzenSeeder
 // Tatemono: angular-notes  |  Connection: angular_notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:08.718057Z
+// Generated: 2026-12-08T17:04:54.059643Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\AngularNotes;

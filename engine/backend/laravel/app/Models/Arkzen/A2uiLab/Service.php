@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Service
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:07.354640Z
+// Generated: 2026-12-08T17:04:46.845414Z
 // ============================================================
 
 namespace App\Models\Arkzen\A2uiLab;

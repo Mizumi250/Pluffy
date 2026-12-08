@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — kairo
 // Source: @arkzen:components (kairo)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:38.283Z
+// Generated: 2026-12-08T17:05:40.493Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

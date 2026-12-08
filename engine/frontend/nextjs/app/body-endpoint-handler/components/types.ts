@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — body-endpoint-handler
 // Source: @arkzen:components (body-endpoint-handler)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:13.680Z
+// Generated: 2026-12-08T17:05:04.757Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

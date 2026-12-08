@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — WorkspaceInvite
 // Tatemono: decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T14:22:50.837813Z
+// Generated: 2026-12-08T17:05:17.440776Z
 // ============================================================
 
 namespace App\Models\Arkzen\Decode;

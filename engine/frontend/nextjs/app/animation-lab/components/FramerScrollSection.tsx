@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — FramerScrollSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:09.578Z
+// Generated: 2026-12-08T17:04:57.824Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

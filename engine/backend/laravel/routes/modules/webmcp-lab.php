@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — webmcp-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:15:17.010953Z
+// Generated: 2026-12-08T17:06:37.844422Z
 // Resources: Room
 // Custom controllers: 
 // ============================================================

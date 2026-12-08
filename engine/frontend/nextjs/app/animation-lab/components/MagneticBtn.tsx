@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — MagneticBtn
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:09.563Z
+// Generated: 2026-12-08T17:04:57.809Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

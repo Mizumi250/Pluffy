@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — JobOrder
 // Tatemono: jo-payroll
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:36.864490Z
+// Generated: 2026-12-08T17:05:38.168009Z
 // ============================================================
 
 namespace App\Models\Arkzen\JoPayroll;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — RoomController
 // Tatemono: webmcp-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:15:17.002803Z
+// Generated: 2026-12-08T17:06:37.839667Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\WebmcpLab;

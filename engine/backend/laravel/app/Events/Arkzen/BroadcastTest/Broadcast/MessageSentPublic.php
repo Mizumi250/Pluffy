@@ -5,7 +5,7 @@
 // Tatemono: broadcast-test
 // Channel: broadcast-test-public (public)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:17.245470Z
+// Generated: 2026-12-08T17:05:09.491388Z
 // ============================================================
 
 namespace App\Events\Arkzen\BroadcastTest\Broadcast;

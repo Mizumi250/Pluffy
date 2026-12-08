@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — decode/editor
 // Layout: +auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T14:22:46.096Z
+// Generated: 2026-12-08T17:05:13.877Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
@@ -13,9 +13,9 @@ import { CanvasSectionView } from '../components/CanvasSectionView'
 import { DecodeAuthFrame } from '../components/DecodeAuthFrame'
 import { ProjectCard } from '../components/ProjectCard'
 import { TemplateCard } from '../components/TemplateCard'
-import { EDITOR_THEMES, SECTION_OPTIONS, SECTION_VARIANTS } from '../components/constants'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from '../components/types'
-import { canContainChildren, cloneSectionTree, decodeApi, downloadText, findSectionInTree, flattenSectionTree, formatDate, getEditorPreferences, getProjectFromPayload, getSectionResponsiveSettings, highlightGeneratedCode, insertAfterSection, insertBeforeSection, isSafeLinkUrl, isSectionKind, makeCss, makeHtml, makeJsx, makeSection, parseProjectDocument, removeSectionFromTree, reorderSiblingsInTree, saveEditorPreferences, sectionContainsId, updateSectionInTree } from '../components/utils'
+import { COMPONENT_OPTIONS, EDITOR_THEMES, ELEMENT_OPTIONS, SECTION_OPTIONS, SECTION_VARIANTS } from '../components/constants'
+import type { CanvasSection, CodeTab, ComponentTemplateId, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, PaletteOption, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from '../components/types'
+import { canContainChildren, cloneSectionTree, decodeApi, downloadText, findSectionInTree, flattenSectionTree, formatDate, getEditorPreferences, getProjectFromPayload, getSectionResponsiveSettings, highlightGeneratedCode, insertAfterSection, insertBeforeSection, isComponentTemplateId, isSafeLinkUrl, isSectionKind, makeComponent, makeCss, makeHtml, makeJsx, makeSection, parseProjectDocument, removeSectionFromTree, reorderSiblingsInTree, saveEditorPreferences, sectionContainsId, updateSectionInTree } from '../components/utils'
 import { AuthLayout } from '@/arkzen/core/layouts/AuthLayout'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
 import { AlignCenter, AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bell, BookOpen, Check, CheckCircle2, ChevronDown, ChevronRight, Columns3, Copy, Download, ExternalLink, Eye, EyeOff, FileCode2, FileImage, Folder, FolderOpen, Globe2, Grid2X2, Home, Image, Layers3, LayoutTemplate, List, LockKeyhole, LogOut, Minus, Monitor, Moon, MoreHorizontal, MousePointer2, Palette, Plus, Quote, Redo2, Search, Settings, Share2, ShieldCheck, Smartphone, Square, Star, Sun, Tablet, Trash, Trash2, Type, Undo2, UnlockKeyhole, Upload, Users, Video, X } from 'lucide-react'
@@ -36,7 +36,7 @@ const DecodePage = () => {
   const [comments, setComments] = useState<ProjectComment[]>([])
   const [outputFormat, setOutputFormat] = useState<'html' | 'react'>('react')
   const [selectedId, setSelectedId] = useState('hero')
-  const [leftTab, setLeftTab] = useState<'layers' | 'components' | 'assets' | 'history' | 'comments'>('layers')
+  const [leftTab, setLeftTab] = useState<'layers' | 'elements' | 'components' | 'assets' | 'history' | 'comments'>('layers')
   const [inspectorTab, setInspectorTab] = useState<'content' | 'layout' | 'style' | 'responsive' | 'effects' | 'interactions'>('content')
   const [codeTab, setCodeTab] = useState<CodeTab>('jsx')
   const [mode, setMode] = useState<'design' | 'code'>(() => getEditorPreferences().mode)
@@ -270,6 +270,11 @@ const DecodePage = () => {
     setToast({ message: `${section.label} added${targetParentId ? ' inside the selected component' : ' to the page'}.`, error: false })
   }
 
+  const addComponent = (templateId: ComponentTemplateId) => {
+    const component = makeComponent(templateId)
+    addSection(component.kind, undefined, component)
+  }
+
   const moveSelected = (offset: number) => {
     const currentNode = sectionNodes[selectedNodeIndex]
     const targetNode = sectionNodes[selectedNodeIndex + offset]
@@ -284,13 +289,31 @@ const DecodePage = () => {
   const handleSectionDrop = (event: React.DragEvent<HTMLElement>, targetId: string) => {
     if (!canEdit) return
     event.preventDefault()
-    const componentKind = event.dataTransfer.getData('application/x-decode-kind')
-    if (isSectionKind(componentKind)) {
+    const componentTemplate = event.dataTransfer.getData('application/x-decode-component')
+    if (isComponentTemplateId(componentTemplate)) {
+      const component = makeComponent(componentTemplate)
       const target = findSectionInTree(sections, targetId)
       if (target && canContainChildren(target.kind)) {
-        addSection(componentKind, undefined, {}, targetId)
+        addSection(component.kind, undefined, component, targetId)
       } else {
-        const section = makeSection(componentKind)
+        setSections(current => insertBeforeSection(current, targetId, component))
+        setSelectedId(component.id)
+        setLeftTab('layers')
+        setToast({ message: `${component.label} added to the page.`, error: false })
+      }
+      return
+    }
+    const componentKind = event.dataTransfer.getData('application/x-decode-kind')
+    if (isSectionKind(componentKind)) {
+      const variantValue = event.dataTransfer.getData('application/x-decode-variant')
+      const variantOverrides = SECTION_VARIANTS[componentKind]?.some(variant => variant.value === variantValue)
+        ? { variant: variantValue }
+        : {}
+      const target = findSectionInTree(sections, targetId)
+      if (target && canContainChildren(target.kind)) {
+        addSection(componentKind, undefined, variantOverrides, targetId)
+      } else {
+        const section = { ...makeSection(componentKind), ...variantOverrides }
         setSections(current => insertBeforeSection(current, targetId, section))
         setSelectedId(section.id)
         setLeftTab('layers')
@@ -311,12 +334,22 @@ const DecodePage = () => {
     event.dataTransfer.effectAllowed = 'move'
   }
 
-  const handlePaletteDragStart = (event: React.DragEvent<HTMLElement>, kind: SectionKind) => {
+  const handlePaletteDragStart = (event: React.DragEvent<HTMLElement>, kind: SectionKind, variant?: string) => {
     if (!canEdit) {
       event.preventDefault()
       return
     }
     event.dataTransfer.setData('application/x-decode-kind', kind)
+    if (variant) event.dataTransfer.setData('application/x-decode-variant', variant)
+    event.dataTransfer.effectAllowed = 'copy'
+  }
+
+  const handleComponentPaletteDragStart = (event: React.DragEvent<HTMLElement>, templateId: ComponentTemplateId) => {
+    if (!canEdit) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.setData('application/x-decode-component', templateId)
     event.dataTransfer.effectAllowed = 'copy'
   }
 
@@ -555,6 +588,15 @@ const DecodePage = () => {
   }
   const selectedResponsive = selectedSection ? getSectionResponsiveSettings(selectedSection, viewport) : {}
   const selectedReadOnly = !canEdit || Boolean(selectedSection?.locked)
+  const paletteOptions = leftTab === 'elements' ? ELEMENT_OPTIONS : COMPONENT_OPTIONS
+  const paletteQuery = search.trim().toLowerCase()
+  const filteredPaletteOptions = paletteOptions.filter(option =>
+    `${option.label} ${option.kind ?? option.componentId ?? ''}`.toLowerCase().includes(paletteQuery)
+  )
+  const filteredButtonVariants = leftTab === 'elements'
+    ? (SECTION_VARIANTS.button ?? []).filter(variant => `button ${variant.label} ${variant.value}`.toLowerCase().includes(paletteQuery))
+    : []
+  const paletteCategories = Array.from(new Set(filteredPaletteOptions.map(option => option.category)))
   const downloadCurrentCode = () => {
     const extension = codeTab === 'jsx' ? 'tsx' : codeTab === 'css' ? 'css' : 'html'
     const mimeType = codeTab === 'css' ? 'text/css;charset=utf-8' : codeTab === 'html' ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8'
@@ -691,10 +733,11 @@ const DecodePage = () => {
         <aside className={`decode-sidebar decode-left-panel${mobilePanel === 'layers' ? ' is-mobile-open' : ''}`} aria-label="Page structure">
           <div className="decode-panel-heading">
             <div className="decode-panel-heading-content"><h2>Design workspace</h2><p>{sectionNodes.length} layers · {viewport}</p></div>
-            <button className="decode-subtle-icon" type="button" aria-label="Open component library" onClick={() => setLeftTab('components')}><Plus size={16} /></button>
+            <button className="decode-subtle-icon" type="button" aria-label="Open elements" onClick={() => setLeftTab('elements')}><Plus size={16} /></button>
           </div>
           <div className="decode-side-tabs" role="tablist" aria-label="Page panel">
             <button className={`decode-side-tab${leftTab === 'layers' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'layers'} type="button" onClick={() => setLeftTab('layers')}>Layers</button>
+            <button className={`decode-side-tab${leftTab === 'elements' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'elements'} type="button" onClick={() => setLeftTab('elements')}>Elements</button>
             <button className={`decode-side-tab${leftTab === 'components' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'components'} type="button" onClick={() => setLeftTab('components')}>Components</button>
             <button className={`decode-side-tab${leftTab === 'assets' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'assets'} type="button" onClick={() => setLeftTab('assets')}>Assets</button>
             <button className={`decode-side-tab${leftTab === 'history' ? ' is-active' : ''}`} role="tab" aria-selected={leftTab === 'history'} type="button" onClick={() => setLeftTab('history')}>History</button>
@@ -759,20 +802,21 @@ const DecodePage = () => {
               </div>
               <div className="decode-sidebar-footnote">Drag to reorder · double-click a name to rename · use the eye and lock controls to manage a layer.</div>
             </>
-          ) : leftTab === 'components' ? (
+          ) : leftTab === 'elements' || leftTab === 'components' ? (
             <>
               <label className="decode-search">
                 <Search size={13} />
-                <input aria-label="Search components" placeholder="Search components..." value={search} onChange={event => setSearch(event.target.value)} />
+                <input
+                  aria-label={leftTab === 'elements' ? 'Search elements' : 'Search components'}
+                  placeholder={leftTab === 'elements' ? 'Search elements...' : 'Search components...'}
+                  value={search}
+                  onChange={event => setSearch(event.target.value)}
+                />
                 {search && <button className="decode-subtle-icon" type="button" aria-label="Clear search" onClick={() => setSearch('')}><X size={13} /></button>}
               </label>
               <div className="decode-component-library">
-                {Array.from(new Set(SECTION_OPTIONS.map(option => option.category))).map(category => {
-                  const options = SECTION_OPTIONS.filter(option =>
-                    option.category === category &&
-                    `${option.label} ${option.kind}`.toLowerCase().includes(search.trim().toLowerCase())
-                  )
-                  if (options.length === 0) return null
+                {paletteCategories.map(category => {
+                  const options = filteredPaletteOptions.filter(option => option.category === category)
                   return (
                     <section className="decode-component-category" key={category}>
                       <h3>{category}</h3>
@@ -782,14 +826,20 @@ const DecodePage = () => {
                           return (
                             <button
                               className="decode-insert-button"
-                              key={option.kind}
+                              key={option.id}
                               type="button"
                               draggable={canEdit}
-                              onDragStart={event => handlePaletteDragStart(event, option.kind)}
-                              onClick={() => addSection(option.kind)}
+                              onDragStart={event => {
+                                if (option.kind) handlePaletteDragStart(event, option.kind)
+                                else if (option.componentId) handleComponentPaletteDragStart(event, option.componentId)
+                              }}
+                              onClick={() => {
+                                if (option.kind) addSection(option.kind)
+                                else if (option.componentId) addComponent(option.componentId)
+                              }}
                               disabled={!canEdit}
                             >
-                              <Icon size={18} strokeWidth={1.7} />{option.label}
+                              <Icon size={14} strokeWidth={1.7} /><span>{option.label}</span>
                             </button>
                           )
                         })}
@@ -797,8 +847,37 @@ const DecodePage = () => {
                     </section>
                   )
                 })}
+                {filteredButtonVariants.length > 0 && (
+                  <section className="decode-component-category">
+                    <h3>Button variants</h3>
+                    <div className="decode-element-variant-list">
+                      {filteredButtonVariants.map(variant => (
+                        <button
+                          aria-label={`Add ${variant.label.toLowerCase()} button`}
+                          className="decode-element-variant"
+                          key={variant.value}
+                          type="button"
+                          draggable={canEdit}
+                          onDragStart={event => handlePaletteDragStart(event, 'button', variant.value)}
+                          onClick={() => addSection('button', undefined, { variant: variant.value })}
+                          disabled={!canEdit}
+                        >
+                          <span className={`decode-element-variant-preview is-${variant.value}`}>Button</span>
+                          <span className="decode-element-variant-label">{variant.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                {filteredPaletteOptions.length === 0 && filteredButtonVariants.length === 0 && (
+                  <p className="decode-panel-empty">No {leftTab} match “{search}”.</p>
+                )}
               </div>
-              <div className="decode-sidebar-footnote">Drag an element onto the canvas or click to add it after the selected layer.</div>
+              <div className="decode-sidebar-footnote">
+                {leftTab === 'elements'
+                  ? 'Each element is a single editable node. Button variants are independent elements.'
+                  : 'Components are grouped layouts. Select and edit each child in Layers or on the canvas.'}
+              </div>
             </>
           ) : leftTab === 'assets' ? (
             <div className="decode-side-scroll">
@@ -962,18 +1041,29 @@ const DecodePage = () => {
                       <input id="decode-layer-name" className="decode-input" maxLength={60} disabled={selectedReadOnly} value={selectedSection.label} onChange={event => updateSelected({ label: event.target.value })} />
                       {SECTION_VARIANTS[selectedSection.kind] && (
                         <>
-                          <label className="decode-field-label" htmlFor="decode-variant">Component variant</label>
+                          <label className="decode-field-label" htmlFor="decode-variant">{selectedSection.kind === 'button' ? 'Button variant' : 'Component variant'}</label>
                           <select id="decode-variant" className="decode-select" disabled={selectedReadOnly} value={selectedSection.variant ?? SECTION_VARIANTS[selectedSection.kind]?.[0].value ?? ''} onChange={event => updateSelected({ variant: event.target.value })}>
                             {SECTION_VARIANTS[selectedSection.kind]?.map(variant => <option key={variant.value} value={variant.value}>{variant.label}</option>)}
                           </select>
                         </>
                       )}
-                      <label className="decode-field-label" htmlFor="decode-title">Title / text</label>
-                      <textarea id="decode-title" className="decode-textarea" maxLength={140} disabled={selectedReadOnly} value={selectedSection.title} onChange={event => updateSelected({ title: event.target.value })} />
-                      {selectedSection.kind !== 'nav' && selectedSection.kind !== 'divider' && (
+                      {!(canContainChildren(selectedSection.kind) && Boolean(selectedSection.children?.length)) && (
                         <>
-                          <label className="decode-field-label" htmlFor="decode-body">Supporting text</label>
-                          <textarea id="decode-body" className="decode-textarea" maxLength={1000} rows={selectedSection.kind === 'list' ? 5 : 3} disabled={selectedReadOnly} value={selectedSection.body} onChange={event => updateSelected({ body: event.target.value })} />
+                          <label className="decode-field-label" htmlFor="decode-title">
+                            {selectedSection.kind === 'heading' ? 'Heading text' : selectedSection.kind === 'text' ? 'Text content' : 'Title / text'}
+                          </label>
+                          <textarea id="decode-title" className="decode-textarea" maxLength={140} disabled={selectedReadOnly} value={selectedSection.title} onChange={event => updateSelected({ title: event.target.value })} />
+                          {selectedSection.kind !== 'nav' &&
+                            selectedSection.kind !== 'divider' &&
+                            selectedSection.kind !== 'heading' &&
+                            selectedSection.kind !== 'text' &&
+                            (!['button', 'image'].includes(selectedSection.kind) || Boolean(selectedSection.body)) &&
+                            (!canContainChildren(selectedSection.kind) || !selectedSection.children?.length) && (
+                              <>
+                                <label className="decode-field-label" htmlFor="decode-body">Supporting text</label>
+                                <textarea id="decode-body" className="decode-textarea" maxLength={1000} rows={selectedSection.kind === 'list' ? 5 : 3} disabled={selectedReadOnly} value={selectedSection.body} onChange={event => updateSelected({ body: event.target.value })} />
+                              </>
+                            )}
                         </>
                       )}
                     </div>

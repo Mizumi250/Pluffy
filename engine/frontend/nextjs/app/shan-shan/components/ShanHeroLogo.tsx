@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ShanHeroLogo
 // Source: @arkzen:components (shan-shan)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:15:04.868Z
+// Generated: 2026-12-08T17:06:17.575Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

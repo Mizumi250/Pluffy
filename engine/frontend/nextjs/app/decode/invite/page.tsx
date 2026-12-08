@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — decode/invite
 // Layout: +guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T14:22:49.337Z
+// Generated: 2026-12-08T17:05:16.786Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -13,7 +13,7 @@ import { CanvasSectionView } from '../components/CanvasSectionView'
 import { DecodeAuthFrame } from '../components/DecodeAuthFrame'
 import { ProjectCard } from '../components/ProjectCard'
 import { TemplateCard } from '../components/TemplateCard'
-import type { CanvasSection, CodeTab, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from '../components/types'
+import type { CanvasSection, CodeTab, ComponentTemplateId, DecodeFeedback, DecodeProject, DecodeWorkspace, DecodeWorkspaceInvite, DecodeWorkspaceMember, EditorPreferences, PaletteOption, ProjectAsset, ProjectComment, ProjectDocument, ProjectRevision, ResponsiveSectionOverrides, ResponsiveSectionSettings, SectionKind, SectionTreeItem, SitePage, TemplateDefinition, TextAlign, Viewport, WorkspaceCanvas, WorkspaceCanvasComment, WorkspaceCanvasItem } from '../components/types'
 import { decodeApi, isDecodeWorkspace, isRecord } from '../components/utils'
 import { GuestLayout } from '@/arkzen/core/layouts/GuestLayout'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — go-backend-test/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:14:31.765Z
+// Generated: 2026-12-08T17:05:32.373Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

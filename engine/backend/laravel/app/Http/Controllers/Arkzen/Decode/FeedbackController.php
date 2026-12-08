@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — FeedbackController
 // Tatemono: decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T14:22:51.143122Z
+// Generated: 2026-12-08T17:05:17.576690Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Decode;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — TransferArkzenSeeder
 // Tatemono: spring-ledger  |  Connection: spring_ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T03:15:05.982708Z
+// Generated: 2026-12-08T17:06:19.747559Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\SpringLedger;
