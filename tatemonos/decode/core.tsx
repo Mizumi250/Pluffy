@@ -256,7 +256,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Code2,
   Columns3,
   Copy,
   Download,
@@ -1519,9 +1518,9 @@ export const DecodeAuthFrame = ({
   background: #fff;
   border-bottom: 1px solid var(--decode-line);
   display: flex;
-  flex: 0 0 64px;
-  gap: 20px;
-  padding: 0 22px;
+  flex: 0 0 56px;
+  gap: 12px;
+  padding: 0 18px;
   position: relative;
   z-index: 4;
 }
@@ -1529,37 +1528,38 @@ export const DecodeAuthFrame = ({
 .decode-brand {
   align-items: center;
   display: flex;
-  flex: 0 0 210px;
-  gap: 10px;
+  flex: 0 0 124px;
+  gap: 8px;
 }
 
 .decode-brand-mark {
   align-items: center;
   background: var(--decode-blue);
-  border-radius: 9px;
+  border-radius: 8px;
   color: #fff;
   display: flex;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 750;
-  height: 32px;
+  height: 29px;
   justify-content: center;
   letter-spacing: -0.08em;
-  width: 32px;
+  width: 29px;
 }
 
-.decode-brand-name { font-size: 15px; font-weight: 720; letter-spacing: -0.035em; }
-.decode-top-divider { background: var(--decode-line); height: 25px; width: 1px; }
-.decode-project-name { border: 0; border-radius: 6px; color: #333a47; font-size: 13px; font-weight: 600; outline: 0; padding: 8px; width: 180px; }
+.decode-brand-name { font-size: 14px; font-weight: 720; letter-spacing: -0.035em; }
+.decode-top-divider { background: var(--decode-line); height: 22px; width: 1px; }
+.decode-project-name { border: 0; border-radius: 6px; color: #333a47; font-size: 12px; font-weight: 600; outline: 0; padding: 6px; width: 150px; }
 .decode-project-name:focus { box-shadow: 0 0 0 2px #dce5ff; }
-.decode-project-name-wrap { align-items: center; display: flex; gap: 5px; }
-.decode-save-state { align-items: center; color: #7d8794; display: flex; font-size: 11px; gap: 6px; white-space: nowrap; }
+.decode-project-name-wrap { align-items: center; display: flex; gap: 5px; min-width: 0; }
+.decode-workspace-name { color: #929aa6; font-size: 10px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.decode-save-state { align-items: center; color: #7d8794; display: flex; flex: 0 0 auto; font-size: 10px; gap: 5px; white-space: nowrap; }
 .decode-save-state.is-error { color: #a63e48; }
 .decode-save-state svg { color: #538b66; }
 .decode-save-state.is-error svg { color: #a63e48; }
 .decode-saving-dot { animation: decode-saving 1s ease-in-out infinite; background: var(--decode-blue); border-radius: 50%; height: 7px; width: 7px; }
 @keyframes decode-saving { 50% { opacity: .35; } }
 .decode-top-spacer { flex: 1; }
-.decode-top-actions { align-items: center; display: flex; gap: 9px; }
+.decode-top-actions { align-items: center; display: flex; gap: 4px; }
 .decode-text-button, .decode-icon-button {
   align-items: center;
   background: transparent;
@@ -1568,11 +1568,11 @@ export const DecodeAuthFrame = ({
   color: #66707e;
   cursor: pointer;
   display: inline-flex;
-  font-size: 12px;
-  gap: 7px;
+  font-size: 11px;
+  gap: 6px;
   justify-content: center;
-  min-height: 34px;
-  padding: 0 10px;
+  min-height: 31px;
+  padding: 0 8px;
   transition: background .15s ease, color .15s ease;
 }
 .decode-text-button:hover, .decode-icon-button:hover { background: #f0f3f8; color: var(--decode-ink); }
@@ -1584,12 +1584,12 @@ export const DecodeAuthFrame = ({
   color: #fff !important;
   cursor: pointer;
   display: inline-flex;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 650;
   gap: 7px;
   justify-content: center;
-  min-height: 35px;
-  padding: 0 13px;
+  min-height: 32px;
+  padding: 0 10px;
   transition: background .15s ease, transform .15s ease;
 }
 .decode-primary-button:hover { background: var(--decode-blue-dark); transform: translateY(-1px); }
@@ -1601,9 +1601,9 @@ export const DecodeAuthFrame = ({
   background: #fff;
   border-bottom: 1px solid var(--decode-line);
   display: flex;
-  flex: 0 0 48px;
+  flex: 0 0 40px;
   justify-content: space-between;
-  padding: 0 20px;
+  padding: 0 18px;
 }
 .decode-mode-tabs { align-self: stretch; display: flex; gap: 3px; }
 .decode-mode-tab {
@@ -1614,12 +1614,12 @@ export const DecodeAuthFrame = ({
   color: #7a8290;
   cursor: pointer;
   display: inline-flex;
-  font-size: 12px;
+  font-size: 11px;
   gap: 7px;
-  padding: 0 12px;
+  padding: 0 10px;
 }
 .decode-mode-tab.is-active { border-bottom-color: var(--decode-blue); color: var(--decode-blue); font-weight: 650; }
-.decode-mode-right { align-items: center; display: flex; gap: 12px; }
+.decode-mode-right { align-items: center; display: flex; gap: 8px; }
 .decode-shortcut { color: #89919d; font-size: 10px; }
 .decode-shortcut kbd { background: #f4f5f8; border: 1px solid #e5e8ee; border-radius: 4px; color: #687281; font: inherit; margin: 0 2px; padding: 2px 4px; }
 .decode-mobile-tool { display: none !important; }
@@ -1825,23 +1825,27 @@ export const DecodeAuthFrame = ({
 
 @media (max-width: 1120px) {
   .decode-editor { grid-template-columns: 220px minmax(0, 1fr); }
-  .decode-right-panel { background: #fff; bottom: 0; box-shadow: -10px 0 35px #1e2b4518; max-width: min(320px, 90vw); position: fixed; right: 0; top: 112px; transform: translateX(105%); transition: transform .2s ease; width: 286px; z-index: 5; }
+  .decode-topbar { gap: 8px; padding: 0 12px; }
+  .decode-brand { flex-basis: 105px; }
+  .decode-project-name { width: 130px; }
+  .decode-workspace-name { max-width: 95px; }
+  .decode-right-panel { background: #fff; bottom: 0; box-shadow: -10px 0 35px #1e2b4518; max-width: min(320px, 90vw); position: fixed; right: 0; top: 96px; transform: translateX(105%); transition: transform .2s ease; width: 286px; z-index: 5; }
   .decode-right-panel.is-mobile-open { transform: translateX(0); }
   .decode-mobile-tool { display: inline-flex !important; }
 }
 @media (max-width: 700px) {
   .decode-app { min-height: 560px; }
-  .decode-topbar { flex-basis: 58px; gap: 8px; padding: 0 12px; }
+  .decode-topbar { flex-basis: 52px; gap: 8px; padding: 0 12px; }
   .decode-brand { flex-basis: auto; }
   .decode-brand-name, .decode-top-divider, .decode-project-name-wrap, .decode-save-state, .decode-shortcut { display: none; }
   .decode-top-actions { gap: 3px; }
   .decode-top-actions .decode-text-button { display: none; }
-  .decode-top-actions .decode-primary-button { min-height: 32px; padding: 0 8px; }
-  .decode-top-actions .decode-primary-button:first-of-type { display: none; }
-  .decode-modebar { flex-basis: 43px; padding: 0 8px; }
+  .decode-top-actions .decode-primary-button { font-size: 0; gap: 0; height: 32px; min-height: 32px; padding: 0; width: 32px; }
+  .decode-modebar { flex-basis: 40px; padding: 0 8px; }
   .decode-mode-tab { padding: 0 8px; }
+  .decode-mode-right { display: none; }
   .decode-editor { display: block; position: relative; }
-  .decode-left-panel { background: #fff; bottom: 0; box-shadow: 10px 0 35px #1e2b4518; left: 0; max-width: min(280px, 88vw); position: fixed; top: 101px; transform: translateX(-105%); transition: transform .2s ease; width: 248px; z-index: 5; }
+  .decode-left-panel { background: #fff; bottom: 0; box-shadow: 10px 0 35px #1e2b4518; left: 0; max-width: min(280px, 88vw); position: fixed; top: 92px; transform: translateX(-105%); transition: transform .2s ease; width: 248px; z-index: 5; }
   .decode-left-panel.is-mobile-open { transform: translateX(0); }
   .decode-workspace { height: 100%; }
   .decode-canvas-toolbar { padding: 0 9px; }
@@ -2178,22 +2182,22 @@ const DecodePage = () => {
           />
           <span className="decode-workspace-name">{workspace || 'Personal workspace'}</span>
         </div>
-        <div className={`decode-save-state${saveError ? ' is-error' : ''}`} role={saveError ? 'alert' : 'status'}>
+        <div
+          className={`decode-save-state${saveError ? ' is-error' : ''}`}
+          role={saveError ? 'alert' : 'status'}
+          title={lastSaved ? `Last saved ${formatDate(lastSaved)}` : undefined}
+        >
           {saveError ? <X size={13} /> : saving ? <span className="decode-saving-dot" /> : <Check size={13} />}
-          {saveError ? 'Save failed' : saving ? 'Saving changes…' : lastSaved ? `Saved ${formatDate(lastSaved)}` : 'Saved'}
+          {saveError ? 'Save failed' : saving ? 'Saving' : 'Saved'}
         </div>
         <div className="decode-top-spacer" />
         <div className="decode-top-actions">
           <button className="decode-text-button" type="button" onClick={saveRevision}><Star size={13} /> Save version</button>
           <button className="decode-text-button" type="button" onClick={togglePublicLink}>
-            <Globe2 size={13} /> {isPublic ? 'Public link on' : 'Share preview'}
+            <Globe2 size={13} /> {isPublic ? 'Shared' : 'Share'}
           </button>
           {isPublic && <button className="decode-icon-button" type="button" aria-label="Copy public preview link" onClick={copyShareLink}><Copy size={14} /></button>}
-          <button className="decode-primary-button" type="button" onClick={downloadHtml}><Download size={14} /> Export HTML</button>
-          <button className="decode-text-button" type="button" onClick={() => setMode('design')}>Preview</button>
-          <button className="decode-primary-button" type="button" onClick={() => { setMode('code'); setCodeTab('jsx') }}>
-            <Code2 size={14} /> View code
-          </button>
+          <button aria-label="Export HTML" className="decode-primary-button" title="Export HTML" type="button" onClick={downloadHtml}><Download size={14} /> Export HTML</button>
           <button
             aria-label="Open layers panel"
             className="decode-icon-button decode-mobile-tool"
@@ -2224,8 +2228,6 @@ const DecodePage = () => {
         </div>
         <div className="decode-mode-right">
           <span className="decode-live-tag"><span className="decode-live-dot" /> Live preview</span>
-          <Link className="decode-text-button" href="/decode/projects">Project overview</Link>
-          <button className="decode-text-button" type="button" onClick={() => setMode('code')}>Source</button>
         </div>
       </div>
 
