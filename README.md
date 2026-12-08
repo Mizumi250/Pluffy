@@ -87,6 +87,8 @@ V1
 - [Kotoba](https://kotoba-khaki.vercel.app/)
 - [Rubik-Solver](https://rubik-solver-gamma.vercel.app/)
 - [Kairo](https://kairo-delta-eight.vercel.app/)
+- [IbentoPackage](https://github.com/Mizumi250/IbentoPackage/)
+
 
 As the engine and its AI improve, so does the output.
 
@@ -139,7 +141,7 @@ Almost everything Pluffy can do is in that menu, and each item also works as a d
 - **List modules** shows every tatemono Pluffy knows about.
 
 **Package it**
-- **Export a package** (`node mizumi.js export <tatemono> package`) builds packages for npm, GitHub Packages, JSR, PyPI, crates.io, Go, Maven, NuGet and Packagist. Package kinds include libraries, CLIs, React components, configs, assets, templates, plugins, and SDKs, types, validators and OpenAPI specs derived from `database` and `api` blocks. npm and PyPI packages are verified from their built archives; other registries get static checks and native-toolchain checks when available. Pluffy never publishes packages or stores registry credentials. See the [package run guide](./PLUFFY_RUN_GUIDE.md#7b-build-a-package).
+- Build a package from a tatemono, then publish it to GitHub or a supported package registry. See the [package run guide](./PLUFFY_RUN_GUIDE.md#7b-build-a-package) for details.
 
 **Choose your stack**
 - Switch the web stack, app stack or desktop stack.
@@ -150,7 +152,7 @@ Almost everything Pluffy can do is in that menu, and each item also works as a d
 **Take it with you**
 - **Export project** turns a tatemono into a standalone web, app, desktop, Godot, Unity or Unreal project, or builds a browser extension for Chrome and Firefox. You can add Docker files and OpenAPI docs while you export.
 - **OpenAPI docs** writes `openapi.json` and a Swagger page for a tatemono, so tools like Postman can import it.
-- **Publish to GitHub** pushes an exported project using the Git login you already have.
+- **Publish to GitHub** lets you choose an export folder and push it using your existing Git login. Package exports also offer a separate registry-store publishing option. Extension, OpenAPI and game exports are listed individually so you can publish just one output.
 
 **Use the AI**
 - **Pluffy AI** writes a tatemono from a plain description of your app, using the model you point it at.

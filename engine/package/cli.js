@@ -5,18 +5,22 @@
 //   node engine/package/cli.js build <tatemono> [--id=<package-id>] [--target=<registry>] [--no-verify]
 //                                     [--jsr-dry-run] [--stack=<frontend>] [--backend=<name>] [--api-url=<url>]   (derived kinds)
 //   node engine/package/cli.js deps          install the tools (npm install in engine/package)
+//   node engine/package/cli.js uninstall     remove engine/package/node_modules and engine/package/.venv
 //   node engine/package/cli.js status        which tools are installed
+//   node engine/package/cli.js publish <output-path>   publish one built package to its registry
 //
 // `node mizumi.js export <tatemono> package` and `node mizumi.js deps install package` call this.
 // Output: projects/package/<tatemono>/<package-id>/<registry>/   (gitignored)
-// Pluffy never publishes and never stores credentials: publishing stays a manual `npm publish`.
+// Store publishing requires an interactive confirmation and uses native registry credentials.
+// Pluffy never stores credentials; Go, Maven Central and Packagist need additional manual setup.
 // ============================================================
 
 import fs from 'node:fs'
 import path from 'node:path'
+import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { installPyTools, pyToolchain } from './common/pytools.js'
-import { npm, npmToolchain, TOOL_ROOT } from './common/run.js'
+import { installPyTools, pyToolchain, toolPython } from './common/pytools.js'
+import { npm, npmToolchain, run, TOOL_ROOT } from './common/run.js'
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const args = process.argv.slice(2)
@@ -129,7 +133,281 @@ function deps() {
   return r.ok ? 0 : 1
 }
 
+function uninstall() {
+  let removed = false
+  for (const dir of [path.join(TOOL_ROOT, 'node_modules'), path.join(TOOL_ROOT, '.venv')]) {
+    if (!fs.existsSync(dir)) continue
+    try {
+      fs.rmSync(dir, { recursive: true, force: true })
+    } catch (error) {
+      console.error(`[pkg] Could not remove ${path.relative(ROOT_DIR, dir)}: ${error.message}`)
+      return 1
+    }
+    console.log(`  Removed ${path.relative(ROOT_DIR, dir)}`)
+    removed = true
+  }
+  if (!removed) console.log('  Package tools are already uninstalled.')
+  return 0
+}
+
+const STORE_LABELS = {
+  npm: 'npm',
+  github: 'GitHub Packages',
+  jsr: 'JSR',
+  pypi: 'PyPI',
+  crates: 'crates.io',
+  go: 'Go modules',
+  maven: 'Maven Central',
+  nuget: 'NuGet',
+  packagist: 'Packagist',
+}
+
+function packagePublishTarget(relativePath) {
+  const projectsDir = path.resolve(ROOT_DIR, 'projects')
+  const packageRoot = path.join(projectsDir, 'package')
+  const outputDir = path.resolve(projectsDir, relativePath)
+  const fromProjects = path.relative(projectsDir, outputDir)
+  const parts = path.relative(packageRoot, outputDir).split(path.sep)
+  if (!fromProjects || fromProjects === '..' || fromProjects.startsWith(`..${path.sep}`) || path.isAbsolute(fromProjects) ||
+      parts.length !== 3 || parts.some(part => !part || part === '..')) {
+    throw new Error('Expected package/<tatemono>/<package-id>/<registry> inside projects/.')
+  }
+  return { outputDir, registry: parts[2] }
+}
+
+function publishGuidance(registry, report) {
+  console.log(`\n  ${report.package}@${report.version} (${STORE_LABELS[registry]})`)
+  if (registry === 'go') {
+    console.log('  Go modules are published from Git tags, not uploaded as archives.')
+    console.log('  Push this package folder to a GitHub repository matching the module path in go.mod, then create and push its version tag.')
+    console.log(`  Suggested tag: v${report.version}`)
+    console.log('  For a v2+ module, the module path and tag must use the matching major version.')
+  } else if (registry === 'packagist') {
+    console.log('  Packagist reads Composer packages from Git repositories.')
+    console.log('  Push this package folder to GitHub, tag the release, then submit the repository URL at https://packagist.org.')
+    console.log(`  composer.json package name: ${report.package}`)
+    console.log(`  Suggested tag: v${report.version}`)
+  } else if (registry === 'maven') {
+    console.log('  Maven Central requires a verified namespace, signing key and Central Portal publishing configuration.')
+    console.log('  This generated pom.xml has a release profile for source, javadoc and GPG signing, but no deployment endpoint.')
+    console.log('  Configure the Central publishing plugin and credentials in your Maven settings before running: mvn -Prelease deploy')
+  }
+}
+
+async function confirmStorePublish(report, registry) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.error('[pkg] Store publishing requires an interactive terminal for the final confirmation.')
+    return false
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  let answer
+  try {
+    answer = await new Promise(resolve => rl.question(
+      `\nType "publish" to publish ${report.package}@${report.version} to ${STORE_LABELS[registry]}: `,
+      resolve,
+    ))
+  } finally {
+    rl.close()
+  }
+  return answer.trim().toLowerCase() === 'publish'
+}
+
+async function publishStore() {
+  const relativePath = positional[0]
+  if (!relativePath) {
+    console.error('Usage: node engine/package/cli.js publish package/<tatemono>/<package-id>/<registry>')
+    return 2
+  }
+
+  let target
+  try {
+    target = packagePublishTarget(relativePath)
+  } catch (error) {
+    console.error(`[pkg] ${error.message}`)
+    return 2
+  }
+  const { outputDir, registry } = target
+  if (!STORE_LABELS[registry]) {
+    console.error(`[pkg] Unsupported package registry "${registry}".`)
+    return 2
+  }
+  if (!fs.existsSync(outputDir) || !fs.statSync(outputDir).isDirectory()) {
+    console.error(`[pkg] Package output not found: ${path.relative(ROOT_DIR, outputDir)}`)
+    return 2
+  }
+
+  const reportPath = path.join(outputDir, 'PLUFFY_REPORT.json')
+  if (!fs.existsSync(reportPath)) {
+    console.error(`[pkg] Build report not found: ${path.relative(ROOT_DIR, reportPath)}. Export and verify the package first.`)
+    return 2
+  }
+  let report
+  try {
+    report = JSON.parse(fs.readFileSync(reportPath, 'utf8'))
+  } catch (error) {
+    console.error(`[pkg] Could not read the package build report: ${error.message}`)
+    return 2
+  }
+  if (report.registry !== registry || typeof report.package !== 'string' || typeof report.version !== 'string') {
+    console.error('[pkg] The package report does not match the selected registry output.')
+    return 2
+  }
+  if (!['passed', 'failed', 'unverified', 'skipped'].includes(report.verified)) {
+    console.error('[pkg] The package report has no recognized verification status.')
+    return 2
+  }
+  if (report.verified === 'failed') {
+    console.error('[pkg] This package failed its checks. Fix it and export again before publishing.')
+    return 1
+  }
+
+  const distDir = path.join(outputDir, 'dist')
+  const distFiles = fs.existsSync(distDir) ? fs.readdirSync(distDir) : []
+  let command
+  let commandArgs
+  let interactiveNpm = false
+
+  switch (registry) {
+    case 'npm':
+    case 'github': {
+      const manifestPath = path.join(outputDir, 'package.json')
+      if (!fs.existsSync(manifestPath)) {
+        console.error('[pkg] package.json is missing from this package output.')
+        return 2
+      }
+      let manifest
+      try {
+        manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+      } catch (error) {
+        console.error(`[pkg] Could not read package.json: ${error.message}`)
+        return 2
+      }
+      if (manifest.name !== report.package || manifest.version !== report.version) {
+        console.error('[pkg] package.json does not match the name and version in the build report.')
+        return 2
+      }
+      if (registry === 'github' && manifest.publishConfig?.registry !== 'https://npm.pkg.github.com') {
+        console.error('[pkg] This output is not configured for the GitHub Packages registry.')
+        return 2
+      }
+      if (!fs.existsSync(distDir)) {
+        console.error('[pkg] The built dist/ directory is missing. Export and verify the package again.')
+        return 2
+      }
+      commandArgs = ['publish', '--ignore-scripts']
+      interactiveNpm = true
+      break
+    }
+    case 'jsr': {
+      const jsrPath = path.join(outputDir, 'jsr.json')
+      if (!fs.existsSync(jsrPath)) {
+        console.error('[pkg] jsr.json is missing from this package output.')
+        return 2
+      }
+      let jsrManifest
+      try {
+        jsrManifest = JSON.parse(fs.readFileSync(jsrPath, 'utf8'))
+      } catch (error) {
+        console.error(`[pkg] Could not read jsr.json: ${error.message}`)
+        return 2
+      }
+      if (jsrManifest.name !== report.package || jsrManifest.version !== report.version) {
+        console.error('[pkg] jsr.json does not match the name and version in the build report.')
+        return 2
+      }
+      commandArgs = ['exec', '--yes', 'jsr', '--', 'publish', '--allow-dirty']
+      interactiveNpm = true
+      break
+    }
+    case 'pypi': {
+      const artifacts = distFiles.filter(file => file.endsWith('.whl') || file.endsWith('.tar.gz')).map(file => path.join('dist', file))
+      if (!artifacts.some(file => file.endsWith('.whl')) || !artifacts.some(file => file.endsWith('.tar.gz'))) {
+        console.error('[pkg] PyPI output must contain a wheel and source archive in dist/. Export and verify again.')
+        return 2
+      }
+      command = toolPython()
+      if (!command) {
+        console.error('[pkg] PyPI tools are missing. Run: node mizumi.js deps install package')
+        return 2
+      }
+      const twine = run(command, ['-m', 'twine', '--version'], { timeout: 30000 })
+      if (!twine.ok) {
+        console.error(`[pkg] Twine is unavailable in the managed package environment: ${(twine.stderr || twine.stdout).trim()}`)
+        return 2
+      }
+      commandArgs = ['-m', 'twine', 'upload', ...artifacts]
+      break
+    }
+    case 'crates':
+      if (!fs.existsSync(path.join(outputDir, 'Cargo.toml'))) {
+        console.error('[pkg] Cargo.toml is missing from this crates.io package output.')
+        return 2
+      }
+      command = 'cargo'
+      commandArgs = ['publish', '--allow-dirty']
+      break
+    case 'nuget': {
+      const nupkg = distFiles.find(file => file.endsWith('.nupkg'))
+      if (!nupkg) {
+        console.error('[pkg] NuGet output has no .nupkg in dist/. Export and verify again.')
+        return 2
+      }
+      if (!process.env.NUGET_API_KEY) {
+        console.error('[pkg] Set NUGET_API_KEY in the environment before publishing to NuGet.')
+        return 2
+      }
+      command = 'dotnet'
+      commandArgs = ['nuget', 'push', path.join('dist', nupkg), '--api-key', process.env.NUGET_API_KEY, '--source', 'https://api.nuget.org/v3/index.json']
+      break
+    }
+    case 'go':
+    case 'maven':
+    case 'packagist':
+      publishGuidance(registry, report)
+      return 0
+    default:
+      console.error(`[pkg] No publish workflow is configured for ${registry}.`)
+      return 2
+  }
+
+  console.log(`\n  ${report.package}@${report.version} (${STORE_LABELS[registry]})`)
+  if (report.verified !== 'passed') console.warn(`  Warning: build status is "${report.verified ?? 'unknown'}", not fully verified.`)
+  if (interactiveNpm) {
+    const npmInfo = npm(['--version'], { timeout: 30000 })
+    if (!npmInfo.ok) {
+      console.error(`[pkg] npm is unavailable: ${(npmInfo.stderr || npmInfo.stdout).trim()}`)
+      return 2
+    }
+  } else {
+    const tool = registry === 'pypi' ? 'Python with Twine' : registry === 'nuget' ? 'dotnet' : 'cargo'
+    const available = registry === 'pypi'
+      ? true
+      : run(command, ['--version'], { timeout: 30000 }).ok
+    if (!available) {
+      console.error(`[pkg] Required publishing tool "${tool}" is unavailable.`)
+      return 2
+    }
+  }
+
+  if (!await confirmStorePublish(report, registry)) {
+    console.log('[pkg] Store publish cancelled.')
+    return 0
+  }
+
+  const result = interactiveNpm
+    ? npm(commandArgs, { cwd: outputDir, inherit: true, timeout: 900000 })
+    : run(command, commandArgs, { cwd: outputDir, inherit: true, timeout: 900000 })
+  if (!result.ok) {
+    console.error(`[pkg] ${STORE_LABELS[registry]} publish failed${result.code === null ? '' : ` (exit code ${result.code})`}.`)
+    const detail = (result.stderr || result.stdout).trim()
+    if (detail) console.error(detail)
+    return 1
+  }
+  console.log(`\n[pkg] Published ${report.package}@${report.version} to ${STORE_LABELS[registry]}.`)
+  return 0
+}
+
 const command = args[0]
-const code = command === 'build' ? await build() : command === 'deps' ? deps() : command === 'status' ? status()
-  : (console.log('Usage: node engine/package/cli.js <build <tatemono> | deps | status>'), 2)
+const code = command === 'build' ? await build() : command === 'deps' ? deps() : command === 'uninstall' ? uninstall() : command === 'status' ? status() : command === 'publish' ? await publishStore()
+  : (console.log('Usage: node engine/package/cli.js <build <tatemono> | deps | uninstall | status | publish <package-output>>'), 2)
 process.exit(code)

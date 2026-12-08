@@ -79,6 +79,8 @@ node mizumi.js stacks             # list all stacks
 node mizumi.js deps install <stack>
 node mizumi.js deps uninstall <stack>
 node mizumi.js deps prune         # delete deps of unused stacks
+node mizumi.js deps install package
+node mizumi.js deps uninstall package
 ```
 
 `wxt` is an optional browser-extension toolchain managed the same way:
@@ -451,7 +453,8 @@ node mizumi.js export <name> <stack> --backend=<name>  # pick the backend
 node mizumi.js export <name> <stack> --backend=none    # frontend only
 node mizumi.js export <name> <stack> --docker          # add Dockerfile and compose (web stacks only)
 node mizumi.js export <name> extension                 # browser extension, see Section 6B
-node mizumi.js publish <name>                          # push projects/<name> to GitHub
+node mizumi.js publish                                 # choose an individual export folder to push to GitHub
+node mizumi.js publish <path>                          # push projects/<path>, including nested package outputs
 ```
 
 Exports land in `projects/`.
@@ -462,6 +465,8 @@ Exports land in `projects/`.
 
 ```bash
 node mizumi.js deps install package                  # package build/manifest tools and Python packaging tools when Python is available
+node mizumi.js deps uninstall package                # remove the package tools and their isolated PyPI-tools venv
+node mizumi.js deps status                           # stack and package-tool status
 node mizumi.js deps install nextjs                   # one web stack, only for sdk / types / validators / openapi
 node mizumi.js new my-lib --template=package         # starter tatemono
 node mizumi.js export my-lib package                 # build, pack and verify every package and registry
@@ -470,11 +475,20 @@ node mizumi.js export my-lib package --id=<package-id> --no-verify
 node engine/package/cli.js status                    # which tools are installed
 ```
 
+The interactive **Install / uninstall deps** menu also offers **Package build tools**. Uninstall removes only
+`engine/package/node_modules` and its managed `.venv`; it keeps the package source and lockfile.
+
 Output lands in `projects/package/<tatemono>/<package-id>/<registry>/` (gitignored), with the build output and
 `PLUFFY_REPORT.json`. npm and PyPI packages are checked from their built archives; other registries get static manifest
 and file-layout checks, plus native-toolchain checks when those tools are installed. A missing toolchain is reported as
-UNVERIFIED, not passed. Publishing is manual through each registry's normal workflow; Pluffy never publishes packages
-or stores credentials.
+UNVERIFIED, not passed. To publish, choose a package output in **Publish to GitHub**, then choose either its GitHub repository
+or registry store. Direct store publishes require a final typed confirmation and use your registry's normal credentials;
+Pluffy never stores credentials. npm, GitHub Packages, JSR, PyPI, crates.io and NuGet have direct publish commands.
+Go modules, Maven Central and Packagist show the repository/tag or account setup steps they require. NuGet publishing
+requires `NUGET_API_KEY` in the environment.
+For npm, sign in as the publishing account before selecting the store:
+`npm login --registry=https://registry.npmjs.org/`. Check the active account with
+`npm whoami --registry=https://registry.npmjs.org/`; it must have publish access to the package scope.
 You can also run `node mizumi.js export` with no arguments and pick Package for a package tatemono.
 See PLUFF_GUIDELINES_v14.md, Part I.
 

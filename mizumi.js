@@ -20,7 +20,7 @@
 //    node mizumi.js app <stack>  ← switch app stack
 //    node mizumi.js desktop <stack> ← switch desktop stack
 //    node mizumi.js backend <name> ← switch active backend (laravel, express, fastapi, spring-boot, aspnet, go, rust)
-//    node mizumi.js deps         ← install / uninstall node_modules
+//    node mizumi.js deps         ← install / uninstall stack and package-builder dependencies
 //    node mizumi.js stack        ← show active web + app + desktop stack + backend + database
 //    node mizumi.js stacks       ← list all stacks
 //    node mizumi.js modules      ← list registered tatemonos
@@ -556,27 +556,103 @@ async function publishProject(tatName, stack = 'existing export') {
   }
 }
 
+function directoriesWithin(dir) {
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+    .sort((a, b) => a.localeCompare(b))
+}
+
+function publishTargets(projectsDir) {
+  const nestedGroups = {
+    extension: { depth: 1, label: 'Extension' },
+    package: { depth: 3, label: 'Package' },
+    openapi: { depth: 1, label: 'OpenAPI' },
+    godot: { depth: 1, label: 'Godot' },
+    unity: { depth: 1, label: 'Unity' },
+    unreal: { depth: 1, label: 'Unreal' },
+  }
+  const targets = []
+
+  for (const name of directoriesWithin(projectsDir)) {
+    const group = nestedGroups[name]
+    if (!group) {
+      targets.push({ label: name, value: name })
+      continue
+    }
+
+    const collect = (dir, parts) => {
+      for (const child of directoriesWithin(dir)) {
+        const nextParts = [...parts, child]
+        if (nextParts.length === group.depth) {
+          const labelParts = name === 'package' && nextParts[0] === nextParts[1]
+            ? [`${nextParts[0]} (${nextParts[2]})`]
+            : nextParts
+          targets.push({
+            label: `${group.label}: ${labelParts.join(' / ')}`,
+            value: path.join(name, ...nextParts),
+          })
+        } else {
+          collect(path.join(dir, child), nextParts)
+        }
+      }
+    }
+    collect(path.join(projectsDir, name), [])
+  }
+
+  return targets
+}
+
+const PACKAGE_STORE_LABELS = {
+  npm: 'npm',
+  github: 'GitHub Packages',
+  jsr: 'JSR',
+  pypi: 'PyPI',
+  crates: 'crates.io',
+  go: 'Go modules',
+  maven: 'Maven Central',
+  nuget: 'NuGet',
+  packagist: 'Packagist',
+}
+
 async function cmdPublish(tatName) {
+  const projectsDir = path.resolve(ROOT_DIR, 'projects')
   if (!tatName) {
-    const projectsDir = path.join(ROOT_DIR, 'projects')
-    const projects = fs.existsSync(projectsDir)
-      ? fs.readdirSync(projectsDir).filter(name => fs.statSync(path.join(projectsDir, name)).isDirectory())
-      : []
-    if (projects.length === 0) { warn('No exported projects found in projects/.'); return }
+    const targets = publishTargets(projectsDir)
+    if (targets.length === 0) { warn('No exported projects found in projects/.'); return }
     divider()
-    const chosen = await picker('どのプロジェクト？ Which exported project should be published?', projects.map(name => ({
-      label: name,
-      value: name,
-    })))
+    const chosen = await picker('どのプロジェクト？ Which exported project should be published?', targets)
     tatName = chosen.value
   }
 
-  const projectDir = path.join(ROOT_DIR, 'projects', tatName)
-  if (!fs.existsSync(projectDir) || !fs.statSync(projectDir).isDirectory()) {
-    error(`Exported project not found: projects/${tatName}`)
+  const projectDir = path.resolve(projectsDir, tatName)
+  const relativeTarget = path.relative(projectsDir, projectDir)
+  if (!relativeTarget || relativeTarget === '..' || relativeTarget.startsWith(`..${path.sep}`) || path.isAbsolute(relativeTarget)) {
+    error('Publish target must be an export folder inside projects/.')
     return
   }
-  await publishProject(tatName)
+  if (!fs.existsSync(projectDir) || !fs.statSync(projectDir).isDirectory()) {
+    error(`Exported project not found: projects/${relativeTarget}`)
+    return
+  }
+
+  const targetParts = relativeTarget.split(path.sep)
+  if (targetParts[0] === 'package' && targetParts.length === 4) {
+    const registry = targetParts[3]
+    const store = await picker('どこに公開？ Publish this package where?', [
+      { label: 'GitHub repository', sub: 'Push this package folder to a GitHub repository', value: 'github-repository' },
+      { label: `Package store: ${PACKAGE_STORE_LABELS[registry] ?? registry}`, sub: 'Publish this package to its registry (final confirmation required)', value: 'store' },
+      { label: 'Cancel', sub: 'Keep this package local', value: 'cancel' },
+    ])
+    if (store.value === 'cancel') return
+    if (store.value === 'store') {
+      runPackageCli(['publish', relativeTarget])
+      return
+    }
+  }
+
+  await publishProject(relativeTarget)
 }
 
 // ─── COMMANDS ─────────────────────────────────────────────────
@@ -600,10 +676,15 @@ function cmdSetup() {
   })
 }
 
-// Package tools (engine/package): build, pack and verify packages for npm (more registries later).
+// Package tools (engine/package): build, pack, verify and optionally publish packages to their registries.
 function runPackageCli(cliArgs) {
   const child = spawn(process.execPath, [path.join(ROOT_DIR, 'engine', 'package', 'cli.js'), ...cliArgs], { cwd: ROOT_DIR, stdio: 'inherit' })
   child.on('exit', code => { process.exitCode = code ?? 1 })
+}
+
+function packageToolsInstalled() {
+  const dir = path.join(ROOT_DIR, 'engine', 'package', 'node_modules')
+  return ['tsdown', 'typescript', 'tsx'].every(name => fs.existsSync(path.join(dir, name, 'package.json')))
 }
 
 async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, openapiFlag = false, apiUrlArg) {
@@ -1038,22 +1119,32 @@ function cmdStacks() {
 }
 
 async function cmdDeps(actionArg, stackArg) {
-  if (actionArg === 'install' && stackArg === 'package') { runPackageCli(['deps']); return }
+  if (stackArg === 'package' && (actionArg === 'install' || actionArg === 'uninstall')) {
+    runPackageCli([actionArg === 'install' ? 'deps' : 'uninstall'])
+    return
+  }
   const config = readConfig()
   const active = new Set([config.activeStack, config.activeAppStack, config.activeDesktopStack, resolveBackend(config)].filter(Boolean))
-  const stackOptions = Object.keys(ALL_STACKS).map(key => ({
-    label: `${isStackInstalled(key) ? '✓' : '✗'}  ${ALL_LABELS[key] ?? key}`,
-    sub:   `${key}${active.has(key) ? '  (active)' : isStackInstalled(key) ? '  installed' : '  not installed'}`,
-    value: key,
-  }))
+  const stackOptions = [
+    ...Object.keys(ALL_STACKS).map(key => ({
+      label: `${isStackInstalled(key) ? '✓' : '✗'}  ${ALL_LABELS[key] ?? key}`,
+      sub:   `${key}${active.has(key) ? '  (active)' : isStackInstalled(key) ? '  installed' : '  not installed'}`,
+      value: key,
+    })),
+    {
+      label: `${packageToolsInstalled() ? '✓' : '✗'}  Package build tools`,
+      sub: `package${packageToolsInstalled() ? '  installed' : '  not installed'}; Python/PyPI tools are optional`,
+      value: 'package',
+    },
+  ]
 
   let action = actionArg
   if (!action) {
     divider()
     const chosen = await picker('node_modules — install / free disk space?', [
       { label: 'Show disk usage',                 sub: 'which stacks are installed', value: 'status' },
-      { label: 'Install a stack',                 sub: 'npm install (frontend, WXT, express) / dotnet restore (aspnet) / mvn dependency resolve (spring-boot) / composer install (laravel)', value: 'install' },
-      { label: 'Uninstall a stack',               sub: 'delete node_modules (frontend, WXT, express) / vendor (laravel)', value: 'uninstall' },
+      { label: 'Install a stack',                 sub: 'npm install (frontend, WXT, package tools, express) / dotnet restore (aspnet) / mvn dependency resolve (spring-boot) / composer install (laravel)', value: 'install' },
+      { label: 'Uninstall a stack',               sub: 'remove node_modules / managed package Python tools / backend dependencies', value: 'uninstall' },
       { label: 'Prune unused',                    sub: 'keep only active web + app + desktop + backend', value: 'prune' },
     ])
     action = chosen.value
@@ -1061,6 +1152,7 @@ async function cmdDeps(actionArg, stackArg) {
 
   if (action === 'status') {
     await runSetup(['--deps-status'])
+    runPackageCli(['status'])
     return
   }
 
@@ -1081,6 +1173,10 @@ async function cmdDeps(actionArg, stackArg) {
         stackOptions
       )
       stack = chosen.value
+    }
+    if (stack === 'package') {
+      runPackageCli([action === 'install' ? 'deps' : 'uninstall'])
+      return
     }
     if (!ALL_STACKS[stack]) { error(`Unknown stack: "${stack}"`); return }
     if (action === 'uninstall' && active.has(stack)) {
@@ -1418,7 +1514,7 @@ async function interactiveMenu() {
     { label: 'Desktopスタック切替 Switch desktop stack', sub: 'tauri / electron',            value: 'desktop'    },
     { label: 'Backend切替      Switch backend',          sub: 'laravel / express / fastapi / spring-boot / aspnet / go / rust', value: 'backend' },
     { label: 'Database切替     Switch database',         sub: 'sqlite / postgresql',          value: 'db'         },
-    { label: 'パッケージ管理    Install / uninstall deps', sub: 'frontend node_modules + backend vendor', value: 'deps' },
+    { label: 'パッケージ管理    Install / uninstall deps', sub: 'stack dependencies + package builder tools', value: 'deps' },
     { label: 'スタック情報     Stack info',              sub: 'web + app + desktop active stacks',    value: 'stacks'     },
     { label: '新規タテモノ     New tatemono',            sub: 'start from a template (web, crud, routes, auth, native, multi, lynx, files, godot, unity, unreal, extension, package)', value: 'new' },
     { label: 'ブロック追加     Add DSL block',           sub: 'insert a block + backend variant into a tatemono', value: 'block' },
@@ -1489,8 +1585,8 @@ function printHelp() {
     ['mizumi export <name> <stack> --openapi', '→ Also write openapi.json + Swagger UI page (openapi/)'],
     ['mizumi openapi',          '→ OpenAPI docs for one tatemono (openapi.json + api-docs.html)'],
     ['mizumi openapi <name> --backend=<name>', '→ Same, with that backend\'s response shapes'],
-    ['mizumi publish',           '→ Publish an existing projects/ export to GitHub'],
-    ['mizumi publish <name>',    '→ Publish projects/<name> to GitHub'],
+    ['mizumi publish',           '→ Choose a GitHub repository or registry store for an individual package export'],
+    ['mizumi publish <path>',    '→ Publish projects/<path>; package outputs offer GitHub or their registry store'],
     ['mizumi web <stack>',       '→ Switch web stack'],
     ['mizumi start --only=web,app', '→ Start only chosen platforms (web / app / desktop)'],
     ['mizumi start --skip=desktop',  '→ Start everything except chosen platforms'],
@@ -1498,10 +1594,11 @@ function printHelp() {
     ['mizumi desktop <stack>',   '→ Switch desktop stack (tauri / electron)'],
     ['mizumi backend <name>',   '→ Switch backend (laravel, express, fastapi, spring-boot, aspnet, go, rust)'],
     ['mizumi db <sqlite|postgresql>', '→ Switch database (one isolated DB per tatemono)'],
-    ['mizumi deps',              '→ Install / uninstall deps (frontend + backend)'],
+    ['mizumi deps',              '→ Install / uninstall stack and package-builder deps'],
     ['mizumi deps prune',        '→ Delete deps of unused stacks'],
     ['mizumi deps install <stack>', '→ Install one stack (e.g. nextjs, wxt, laravel)'],
     ['mizumi deps install package', '→ Install the package tools (tsdown, typescript, tsx) used by `export <tat> package`'],
+    ['mizumi deps uninstall package', '→ Remove package-builder node_modules and its isolated PyPI-tools venv'],
     ['mizumi export <tat> package', '→ Build, pack and verify the tatemono\'s packages (--id=<package-id> --target=npm --no-verify)'],
     ['mizumi deps uninstall <stack>', '→ Remove one stack\'s node_modules / vendor'],
     ['mizumi stack',             '→ Show active web + app + desktop stacks'],

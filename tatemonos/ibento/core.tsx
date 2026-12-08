@@ -30,7 +30,7 @@ targets: [npm]
 */
 
 /* @arkzen:pkg:target:npm
-name: "@mizumi250/ibento"
+name: "@mizumi25/ibento"
 access: public
 peer_dependencies:
   react: ">=17"

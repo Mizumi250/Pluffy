@@ -7,7 +7,7 @@
 // dependencies: { "Newtonsoft.Json": "13.0.3" }. Layout: src/<id>.csproj, tests/<id>.Tests.csproj, one .sln-free tree.
 // Static checks (everywhere): the .csproj files are well-formed XML, verify.import types are declared as public.
 // With dotnet installed: build, test, pack into dist/, and a throwaway console project that installs the packed .nupkg.
-// Supported kind: library. Pluffy never runs `dotnet nuget push`.
+// Supported kind: library. Store publishing is a separate, explicitly confirmed CLI action.
 // ============================================================
 
 import fs from 'node:fs'
