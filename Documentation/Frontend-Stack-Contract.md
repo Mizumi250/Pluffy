@@ -316,17 +316,44 @@ Rules every web stack follows (from the 2026-12-02 export work, verified in `exp
 - Export writes `BACKEND_URL` to `.env` (`.env.local` for Next.js) and writes `.env.production.example`. Database file and secrets survive re-export.
 - Engine-only files are left out of the export through `ENGINE_ONLY_FRONTEND` (watcher, builder, router, parser, validator, backend-bridge).
 
+### 8.1 Desktop wrappers (Tauri and Electron), Phase 9
+
+A desktop app wraps one web stack. The wrapper never renders anything itself.
+
+**Dev.** `start.js` runs the active web stack and the shell loads its dev URL (`http://localhost:3000`, or `:5173` for an Inertia stack). Electron (`main.js`) loads `DESKTOP_DEV_URL`. Tauri dev merges `tauri.runtime.conf.json` with `devUrl`. This works for every web stack, SSR or not.
+
+**Tauri production needs static files.** `engine/frontend/tauri/web-stacks.mjs` is the one table that says how each web stack makes them:
+
+| Web stack | Command | `frontendDist` |
+|---|---|---|
+| `react-vite`, `vue`, `svelte`, `angular` | `npm run build` | `dist` |
+| `nuxt` | `npm run generate` | `.output/public` |
+| `sveltekit` | `npm run build:static` (`ARKZEN_STATIC=1`) | `build-static` |
+
+`nextjs`, `tanstack-start`, `astro`, `react-inertia` and `vue-inertia` are refused: they need a server or a Laravel monolith. `tauriWebSupport(stack)` returns `{ ok, reason }` and is used by every guard below.
+
+**Where it is enforced.**
+- `engine/frontend/tauri/scripts/build.mjs` (`npm run build` in the Tauri folder): reads `activeStack` from `arkzen.json` (`ARKZEN_WEB_STACK` overrides), refuses a stack with no static output, runs its build command, checks `<dist>/index.html`, writes `tauri.runtime.conf.json` with the absolute `frontendDist`, runs `tauri build` (extra arguments pass through, for example `--no-bundle`) and removes the runtime file. The old command is `build:raw`.
+- `export.js --stack=tauri|electron --web=<stack>`: `--web` is valid only with a desktop shell, the stack must be a web stack, and for Tauri it must pass `tauriWebSupport`. Without `--web` the export is `react-vite`, byte identical to before. The exported project is the web stack's frontend. For Tauri it gets `src-tauri/` (without `target/` and `gen/`), a rewritten `tauri.conf.json` (`devUrl` `http://localhost:3001`, `beforeDevCommand` `npm run dev`, `beforeBuildCommand` and `frontendDist` from the table), and, for a non react-vite web stack, `tauri:dev` and `tauri:build` scripts plus `@tauri-apps/cli` ^2.5.0 in `devDependencies`. Electron exports get `electron-shell/`.
+- `mizumi.js`: the desktop export wizard asks which web stack to wrap, `mizumi export <name> tauri --web=<stack>` skips the question, and `mizumi web <stack>` and `mizumi desktop tauri` warn when the pair has no static output.
+- `export-docker.js` rejects a desktop export (`--docker`); a Docker export is of the web stack.
+
+**Known limits (same as the existing `react-vite` desktop export).**
+- The packaged Tauri app fetches `/api` relative to `tauri://localhost`, so it cannot reach a backend. The window opens and renders; data calls fail until an API base is added. Not fixed in Phase 9.
+- Electron loads only its dev URL. `electron-builder.json` `extraResources` still names `../react-vite/dist`, which is never loaded. Not fixed in Phase 9.
+- `src-tauri/icons/icon.png` is a placeholder (a Tauri build stops without it). Replace it for a real app.
+
 ---
 
 ## 9. Engine files that must learn each new stack
 
-Read 2026-12-03. Each phase adds its stack to these; Phase 9 closes the desktop and Docker parts.
+Read 2026-12-03. Each phase adds its stack to these; Phase 9 (done 2026-12-09) closed the desktop and Docker parts.
 
 | File | Entry | Today |
 |---|---|---|
 | `export.js` | `BUILDER_MAP` | 15 entries (`vue`, `vue-inertia`, `svelte`, `angular`, `nuxt`, `sveltekit` added). A stack missing from it falls back to the Next.js builder silently (`lynx` has no entry today). |
 | `export.js` | `ENGINE_ONLY_FRONTEND` | lists watcher, builder and router files per stack by exact path |
-| `export.js` | `FRONTEND_DIR` | desktop exports use `react-vite` (hard wired) |
+| `export.js` | `FRONTEND_DIR`, `desktopWeb` | desktop exports use the web stack named by `--web=` (default `react-vite`); see section 8.1 |
 | `export.js` | `isNative` | `native`, `expo`, `react-native`, `lynx` |
 | `export.js` | `isInertia`, `isVueInertia` | `react-inertia` and `vue-inertia` are the monolith exports; `isVueInertia` switches the copied frontend (6.7). |
 | `export.js` | BACKEND_URL branch | one `if` per stack: `nextjs`, `react-vite` or desktop, `astro`, `tanstack-start`, `vue`, `svelte`. `react-vite`, desktop, `vue` and `svelte` share `patchEngineViteConfig()` (proxy to `BACKEND_URL`, engine-only Vite plugins removed). `angular` patches `proxy.conf.mjs` (port 8000 to 8001, then the same `backendEnvPatch()`). `nuxt` has no dev proxy file: the Nitro proxy reads `BACKEND_URL` at runtime, and export patches only the baked default in `nuxt.config.ts` (8000 to 8001) and writes `BACKEND_URL` to `.env`. |

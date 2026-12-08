@@ -37,6 +37,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { supportsDocker, dockerRejectionMessage, writeDockerFiles, writeDeployGuide } from './export-docker.js'
 import { exportOpenApi } from './export-openapi.js'
+import { tauriWebSupport, TAURI_WEB_STACKS } from './engine/frontend/tauri/web-stacks.mjs'
 
 const ROOT_DIR   = path.dirname(fileURLToPath(import.meta.url))
 const ENGINE_DIR = path.join(ROOT_DIR, 'engine')
@@ -46,16 +47,37 @@ const ENGINE_DIR = path.join(ROOT_DIR, 'engine')
 // live activeStack/activeAppStack used by `node start.js`)
 const arkzenJson  = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'arkzen.json'), 'utf-8'))
 const stackFlag   = process.argv.find(a => a.startsWith('--stack='))
-const activeStack = stackFlag
+const requestedStack = stackFlag
   ? stackFlag.slice('--stack='.length)
   : (arkzenJson.activeStack ?? 'nextjs')
+// Desktop shells wrap a web stack. --web=<stack> picks it (default react-vite, as before):
+//   node export.js <name> --stack=tauri --web=vue
+// With a web stack other than react-vite, activeStack becomes that web stack so every web-stack rule
+// below (copy filters, glue, build scripts) applies, and the shell is added on top (shellStack).
+const webFlag     = process.argv.find(a => a.startsWith('--web='))
+const shellStack  = requestedStack === 'tauri' || requestedStack === 'electron' ? requestedStack : null
+const desktopWeb  = shellStack ? (webFlag ? webFlag.slice('--web='.length) : 'react-vite') : null
+if (webFlag && !shellStack) {
+  console.error(`\n  ✗ --web=<stack> only applies to desktop exports (--stack=tauri or --stack=electron).\n`)
+  process.exit(1)
+}
+if (shellStack && desktopWeb !== 'react-vite') {
+  const support = tauriWebSupport(desktopWeb)
+  if (!support.ok) {
+    console.error(`\n  ✗ ${shellStack} cannot wrap ${desktopWeb}: ${support.reason}\n`)
+    process.exit(1)
+  }
+}
+const activeStack = shellStack && desktopWeb !== 'react-vite' ? desktopWeb : requestedStack
 const backendFlag = process.argv.find(a => a.startsWith('--backend='))
 const selectedBackend = backendFlag
   ? backendFlag.slice('--backend='.length)
   : undefined
-const isTauri    = activeStack === 'tauri'
-const isElectron = activeStack === 'electron'
+const isTauri    = shellStack === 'tauri'
+const isElectron = shellStack === 'electron'
 const isDesktop  = isTauri || isElectron
+// Desktop with the default React + Vite renderer: the original desktop path, unchanged.
+const isReactDesktop = isDesktop && desktopWeb === 'react-vite'
 
 // --docker: add Dockerfile(s) + docker-compose.yml. Web stacks only — mobile and desktop
 // are built with their own tools, so reject it BEFORE doing any work.
@@ -66,8 +88,8 @@ const wantsDocker = process.argv.includes('--docker')
 const wantsOpenApi = process.argv.includes('--openapi')
 const apiUrlFlag = process.argv.find(a => a.startsWith('--api-url='))
 const openApiServerUrl = apiUrlFlag ? apiUrlFlag.slice('--api-url='.length) : undefined
-if (wantsDocker && !supportsDocker(activeStack)) {
-  console.log(`\n  ✗ ${dockerRejectionMessage(activeStack)}\n`)
+if (wantsDocker && !supportsDocker(shellStack ?? activeStack)) {
+  console.log(`\n  ✗ ${dockerRejectionMessage(shellStack ?? activeStack)}\n`)
   process.exit(1)
 }
 
@@ -105,7 +127,7 @@ const isRust = activeBackend === 'rust'
 const SPRING_SERVER_CLASS = 'dev.pluff.Server'
 
 // Paths — backend is stack-aware
-const FRONTEND_DIR  = path.join(ENGINE_DIR, 'frontend', isDesktop ? 'react-vite' : activeStack)
+const FRONTEND_DIR  = path.join(ENGINE_DIR, 'frontend', isDesktop ? desktopWeb : activeStack)
 const BACKEND_DIR   = path.join(ENGINE_DIR, 'backend', activeBackend)
 const TATEMONOS_DIR = path.join(ROOT_DIR, 'tatemonos')
 // ASP.NET and Spring Boot execute jobs in-process; Go owns its worker in the API process.
@@ -520,8 +542,9 @@ console.log(`  Jobs:     ${hasJobs}`)
 if (isInertia) console.log(`  Mode:     Inertia monolith — backend IS the project (no frontend/ folder)`)
 if (isNative)  console.log(`  Mode:     React Native (frontend only, no backend)`)
 if (noBackend) console.log(`  Mode:     Frontend only (--backend=none)`)
-if (isTauri)    console.log(`  Mode:     Tauri desktop — React+Vite renderer`)
-if (isElectron) console.log(`  Mode:     Electron desktop — React+Vite renderer`)
+const desktopRenderer = isReactDesktop ? 'React+Vite' : desktopWeb
+if (isTauri)    console.log(`  Mode:     Tauri desktop — ${desktopRenderer} renderer`)
+if (isElectron) console.log(`  Mode:     Electron desktop — ${desktopRenderer} renderer`)
 
 // ─────────────────────────────────────────────
 // KEEP WHAT A PREVIOUS EXPORT ALREADY HOLDS
@@ -1010,7 +1033,7 @@ if (isInertia) {
   if (isTauri) {
     const engineTauriDir = path.join(ENGINE_DIR, 'frontend', 'tauri', 'src-tauri')
     const projectTauriDir = path.join(PROJ_FRONT, 'src-tauri')
-    fs.cpSync(engineTauriDir, projectTauriDir, { recursive: true })
+    fs.cpSync(engineTauriDir, projectTauriDir, { recursive: true, filter: src => !/[\\/](target|gen)([\\/]|$)/.test(src) })
 
     const configPath = path.join(projectTauriDir, 'tauri.conf.json')
     const tauriConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'))
@@ -1019,12 +1042,14 @@ if (isInertia) {
       ?.desktopConfig?.window ?? {}
     tauriConfig.productName = tatName
     tauriConfig.identifier = `com.pluff.${tatName.replace(/[^A-Za-z0-9.-]/g, '-')}`
+    // The renderer decides how the static bundle is made and where it lands (web-stacks.mjs)
+    const tauriWeb = isReactDesktop ? { buildScript: 'build', dist: 'dist' } : TAURI_WEB_STACKS[desktopWeb]
     tauriConfig.build = {
       ...tauriConfig.build,
       beforeDevCommand: { script: 'npm run dev', cwd: '..', wait: false },
       devUrl: 'http://localhost:3001',
-      beforeBuildCommand: { script: 'npm run build', cwd: '..' },
-      frontendDist: '../dist',
+      beforeBuildCommand: { script: `npm run ${tauriWeb.buildScript}`, cwd: '..' },
+      frontendDist: `../${tauriWeb.dist}`,
     }
     if (tauriConfig.app?.windows?.[0]) {
       const tauriWindow = tauriConfig.app.windows[0]
@@ -1228,7 +1253,7 @@ if (isInertia) {
   }
 
   // Patch vite.config.ts alias to point at local copy instead of ../../../shared
-  if (activeStack === 'react-vite' || activeStack === 'tanstack-start' || isDesktop) {
+  if (activeStack === 'react-vite' || activeStack === 'tanstack-start' || isReactDesktop) {
     const vcPath = path.join(PROJ_FRONT, 'vite.config.ts')
     if (fs.existsSync(vcPath)) {
       let vc = fs.readFileSync(vcPath, 'utf-8')
@@ -1850,7 +1875,7 @@ export default nextConfig
     success('.env.local (Reverb config)')
   }
 
-} else if (activeStack === 'react-vite' || isDesktop) {
+} else if (activeStack === 'react-vite' || isReactDesktop) {
 
   const pkgPath = path.join(PROJ_FRONT, 'package.json')
   if (fs.existsSync(pkgPath)) {
@@ -2442,6 +2467,20 @@ export const router = createRouter({
     success('package.json (name updated — run: npx expo start)')
   }
 
+}
+
+// ── Tauri on a web stack other than React + Vite: the stack's own scripts stay, the Tauri CLI is added.
+// (The React + Vite desktop export does the same inside its own glue above.) `beforeBuildCommand` in
+// src-tauri/tauri.conf.json runs the stack's static build (nuxt: generate, sveltekit: build:static).
+if (isTauri && !isReactDesktop) {
+  const tauriPkgPath = path.join(PROJ_FRONT, 'package.json')
+  if (fs.existsSync(tauriPkgPath)) {
+    const pkg = JSON.parse(fs.readFileSync(tauriPkgPath, 'utf-8'))
+    pkg.scripts = { ...pkg.scripts, 'tauri:dev': 'tauri dev', 'tauri:build': 'tauri build' }
+    pkg.devDependencies = { ...pkg.devDependencies, '@tauri-apps/cli': '^2.5.0' }
+    fs.writeFileSync(tauriPkgPath, JSON.stringify(pkg, null, 2))
+    success(`package.json (tauri:dev, tauri:build, @tauri-apps/cli added for ${desktopWeb})`)
+  }
 }
 
 // ── BACKEND_URL for the frontend (every web stack that proxies /api and /storage)

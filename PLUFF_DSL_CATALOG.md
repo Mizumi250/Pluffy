@@ -15,7 +15,7 @@ generator.
 | `@arkzen:meta:native` | Shared native app labels and supported Expo app metadata. |
 | `@arkzen:web:config` | Web runtime configuration. |
 | `@arkzen:native:config` | Native theme, fonts, and other native configuration. |
-| `@arkzen:desktop:config` | Shared desktop window settings used by Electron and Tauri shells. |
+| `@arkzen:desktop:config` | Shared desktop window settings used by Electron and Tauri shells. The shells wrap the active web stack: any web stack in dev, and for a Tauri build `react-vite`, `vue`, `svelte`, `angular`, `nuxt` (`generate`) or `sveltekit` (`build:static`). Stacks with no static output (`nextjs`, `tanstack-start`, `astro`, `react-inertia`, `vue-inertia`) are refused for a Tauri build. Pick the wrapped stack with `node mizumi.js export <name> tauri --web=<stack>`. |
 | `@arkzen:oauth` | Optional social sign-in (Google, GitHub, X, Apple, Microsoft, Facebook, Instagram, Discord). Requires `auth: true` in `@arkzen:meta`, is written once, and keeps provider secrets in the backend `.env`. |
 
 ## Data, APIs, and backend behavior

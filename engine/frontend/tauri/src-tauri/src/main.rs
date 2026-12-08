@@ -138,7 +138,7 @@ fn load_window_options(path: &Path) -> Result<DesktopWindowOptions, Box<dyn Erro
                 .as_str()
                 .filter(|title| !title.trim().is_empty())
                 .map(str::to_owned)
-                .ok_or_else(|| {
+                .ok_or_else(|| -> Box<dyn Error> {
                     "Invalid desktop window `title`: expected a non-empty string".into()
                 })
         })

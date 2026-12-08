@@ -40,6 +40,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { supportsDocker, dockerRejectionMessage } from './export-docker.js'
+import { tauriWebSupport, TAURI_WEB_STACKS } from './engine/frontend/tauri/web-stacks.mjs'
 import { cmdNew as scaffoldNew, cmdBlock as scaffoldBlock, cmdCheck as scaffoldCheck } from './scaffold.js'
 
 const ROOT_DIR  = path.dirname(fileURLToPath(import.meta.url))
@@ -689,7 +690,7 @@ function packageToolsInstalled() {
   return ['tsdown', 'typescript', 'tsx'].every(name => fs.existsSync(path.join(dir, name, 'package.json')))
 }
 
-async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, openapiFlag = false, apiUrlArg) {
+async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, openapiFlag = false, apiUrlArg, webArg) {
   const config = readConfig()
   if (stackArg === 'extension') stackArg = 'wxt'   // `export <tat> extension` builds with the wxt stack
 
@@ -763,6 +764,20 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
       )
       stack = chosenStack.value
 
+      // A desktop shell wraps a web stack: ask which one (default: the active web stack when it has static output).
+      if (platform.value === 'desktop' && !webArg) {
+        const activeWeb = config.activeStack ?? 'nextjs'
+        const defaultWeb = tauriWebSupport(activeWeb).ok ? activeWeb : 'react-vite'
+        divider()
+        const chosenWeb = await picker('レンダラー？ Which web stack does the desktop app wrap?',
+          Object.keys(TAURI_WEB_STACKS).map(key => ({
+            label: `${key === defaultWeb ? '→ ' : '  '}${WEB_LABELS[key] ?? key}`,
+            sub:   key === defaultWeb ? '(active web stack)' : key,
+            value: key,
+          })))
+        webArg = chosenWeb.value
+      }
+
       // Docker is only offered for stacks that can use it (web). Mobile/desktop never see this question.
       if (!dockerFlag && supportsDocker(stack)) {
         divider()
@@ -825,6 +840,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     tatName,
     `--stack=${stack}`,
     ...(backend && !gameStack && !extensionStack ? [`--backend=${backend}`] : []),
+    ...(webArg && (stack === 'tauri' || stack === 'electron') ? [`--web=${webArg}`] : []),
     ...(dockerFlag ? ['--docker'] : []),
     ...(openapiFlag && !gameStack && !extensionStack ? ['--openapi'] : []),
     ...(openapiFlag && !gameStack && !extensionStack && apiUrlArg ? [`--api-url=${apiUrlArg}`] : []),
@@ -915,7 +931,17 @@ async function cmdSwitchWeb(stackArg) {
     warn(`${stack} is a Laravel monolith. Backend runs as laravel-inertia while this stack is active (saved backend: ${config.activeBackend}).`)
   }
   hintIfMissing(stack)
+  warnDesktopNeedsStatic(config)
   info(`Restart: node mizumi.js start  (runs web + app together)`)
+}
+
+// Tauri packages static files. In dev it wraps whatever the web dev server serves, so this is a warning, and
+// the real stop is `npm run build` in engine/frontend/tauri (and the desktop export), which refuse these stacks.
+function warnDesktopNeedsStatic(config) {
+  if (config.activeDesktopStack !== 'tauri') return
+  const web = config.activeStack ?? 'nextjs'
+  const support = tauriWebSupport(web)
+  if (!support.ok) warn(`Tauri dev works with ${web}, but a Tauri build will be refused: ${support.reason}`)
 }
 
 async function cmdSwitchApp(stackArg) {
@@ -999,6 +1025,7 @@ async function cmdSwitchDesktop(stackArg) {
   writeConfig(config)
   success(`Desktop スタック切替完了！ ${paint(c.yellow, prev)} → ${paint(c.magenta + c.bold, stack)}`)
   hintIfMissing(stack)
+  warnDesktopNeedsStatic(config)
   info(`Restart: node mizumi.js start  (runs web + app + desktop together)`)
 }
 
@@ -1583,6 +1610,7 @@ function printHelp() {
     ['mizumi export <unity-tatemono> unity', '→ Generate isolated Unity project'],
     ['mizumi export <unreal-tatemono> unreal', '→ Generate isolated Unreal Engine 5 C++ project'],
     ['mizumi export <ext-tatemono> extension', '→ Build a browser extension for Chrome and Firefox (.zip + unpacked folders)'],
+    ['mizumi export <name> tauri --web=<stack>', '→ Desktop export that wraps a web stack (react-vite, vue, svelte, angular, nuxt, sveltekit; default react-vite)'],
     ['mizumi export <name> <stack> --docker', '→ Also write Dockerfile + docker-compose (web stacks only)'],
     ['mizumi export <name> <stack> --openapi', '→ Also write openapi.json + Swagger UI page (openapi/)'],
     ['mizumi openapi',          '→ OpenAPI docs for one tatemono (openapi.json + api-docs.html)'],
@@ -1650,7 +1678,9 @@ switch (command) {
       runPackageCli(['build', ...(positional[0] ? [positional[0]] : []), ...args.slice(1).filter(a => a.startsWith('--') && a !== '--docker')])
       break
     }
-    cmdExport(positional[0], positional[1], args.includes('--docker'), backendArg, args.includes('--openapi'), apiUrlArg)
+    const webFlag = args.find(a => a.startsWith('--web='))
+    const webArg = webFlag ? webFlag.slice('--web='.length) : undefined
+    cmdExport(positional[0], positional[1], args.includes('--docker'), backendArg, args.includes('--openapi'), apiUrlArg, webArg)
     break
   }
   case 'openapi': {
