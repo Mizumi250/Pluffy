@@ -25,7 +25,7 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 
 **One description, many places to run it.**
 
-- **Web:** Next.js, React + Vite, TanStack Start, Astro, React with Inertia, Vue, Svelte, Vue with Inertia
+- **Web:** Next.js, React + Vite, TanStack Start, Astro, React with Inertia, Vue, Svelte, Vue with Inertia, Sveltekit
 - **Mobile:** Expo, bare React Native, or Lynx
 - **Desktop:** Tauri or Electron
 - **Games:** Godot 4, Unity and Unreal Engine 5 projects generated from dedicated game DSLs
@@ -74,7 +74,7 @@ index from web screenshots already in `Shots/web/`, run
 
 ---
 
-## Made with Pluffy
+## DEPLOYED PROJECTS by pluffy
 
 V0 ARKZEN
 - [hw-coffee](https://hw-coffee.vercel.app/)
