@@ -88,6 +88,7 @@ V1
 - [Kotoba](https://kotoba-khaki.vercel.app/)
 - [Rubik-Solver](https://rubik-solver-gamma.vercel.app/)
 - [Kairo](https://kairo-delta-eight.vercel.app/)
+- [DeCode](https://decode-flax.vercel.app/)
 - [IbentoPackage](https://github.com/Mizumi250/IbentoPackage/)
 
 
