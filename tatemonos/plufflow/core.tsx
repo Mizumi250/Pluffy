@@ -270,7 +270,28 @@ export async function send(url: string, method: string, body?: unknown) {
   return res.json()
 }
 
-export async function findPlaces(area: string, kind: string, km: number, wide: boolean, pin?: { lat: number; lon: number } | null) {
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
+export async function overpass(query: string, onWait?: (m: string) => void) {
+  let last = 'Could not reach the map server'
+  for (let round = 0; round < 3; round++) {
+    for (const url of OVERPASS) {
+      try {
+        const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }) })
+        if (res.status === 400) throw new Error('The map query was rejected (400).')
+        if (res.ok) {
+          const j = await res.json()
+          if (!j.remark || (j.elements ?? []).length) return j
+          last = 'The map server timed out on this area'
+        } else last = res.status === 429 ? 'The map server is rate limiting you (429)' : `The map server answered ${res.status}`
+      } catch (e: any) { if (String(e?.message).includes('rejected')) throw e }
+    }
+    onWait?.(`${last}. Retrying ${round + 1} of 3`)
+    await sleep(4000 * (round + 1))
+  }
+  throw new Error(`${last}. Try a pin with a radius, a smaller area, or fewer business types.`)
+}
+
+export async function findPlaces(area: string, kind: string, km: number, wide: boolean, pin?: { lat: number; lon: number } | null, onWait?: (m: string) => void) {
   let center = pin ?? null
   let scope = '', where = ''
   if (center && !wide) {
@@ -285,10 +306,14 @@ export async function findPlaces(area: string, kind: string, km: number, wide: b
     scope = useArea ? `area(${3600000000 + Number(spot.osm_id)})->.a;` : ''
     where = useArea ? '(area.a)' : `(around:${km * 1000},${spot.lat},${spot.lon})`
   }
-  const query = `[out:json][timeout:90];${scope}nwr${KINDS[kind]}["name"]${where};out center 1000;`
-  const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: query }) })
-  if (!res.ok) throw new Error('The map server is busy or the area is too big. Wait a minute or pick a smaller area.')
-  const json = await res.json()
+  const build = (sc: string, wh: string) => `[out:json][timeout:60];${sc}(node${KINDS[kind]}["name"]${wh};way${KINDS[kind]}["name"]${wh};);out center 500;`
+  let json: any
+  try { json = await overpass(build(scope, where), onWait) }
+  catch (e) {
+    if (!scope) throw e
+    onWait?.('Area too heavy, searching 8 km around its center instead')
+    json = await overpass(build('', `(around:8000,${center!.lat},${center!.lon})`), onWait)
+  }
   const places = (json.elements ?? []).map((el: any) => {
     const t = el.tags ?? {}
     const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon
@@ -340,6 +365,40 @@ export const toLonLat = (x: number, y: number, cam: any) => {
   return { lat, lon: ((lon + 540) % 360) - 180 }
 }
 
+const ortho = (lon: number, lat: number, cam: any) => {
+  const p = lat * RAD, p0 = cam.lat * RAD, dl = (lon - cam.lon) * RAD
+  return { x: Math.cos(p) * Math.sin(dl), y: Math.cos(p0) * Math.sin(p) - Math.sin(p0) * Math.cos(p) * Math.cos(dl), z: Math.sin(p0) * Math.sin(p) + Math.cos(p0) * Math.cos(p) * Math.cos(dl) }
+}
+export function ringPath(ctx: any, ring: number[][], g: any) {
+  const v = ring.map(([lo, la]) => ortho(lo, la, g.cam))
+  const s0 = v.findIndex((q) => q.z > 0)
+  if (s0 < 0) return
+  const w = [...v.slice(s0), ...v.slice(0, s0)]
+  w.push(w[0])
+  const cross = (a: any, b: any) => { const t = a.z / (a.z - b.z), x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, m = Math.hypot(x, y) || 1; return { x: x / m, y: y / m } }
+  const X = (q: any) => g.cx + q.x * g.R, Y = (q: any) => g.cy - q.y * g.R
+  ctx.moveTo(X(w[0]), Y(w[0]))
+  let prev = w[0], exit = 0
+  for (let i = 1; i < w.length; i++) {
+    const cur = w[i]
+    if (prev.z > 0 && cur.z > 0) ctx.lineTo(X(cur), Y(cur))
+    else if (prev.z > 0) { const c = cross(prev, cur); ctx.lineTo(X(c), Y(c)); exit = Math.atan2(c.y, c.x) }
+    else if (cur.z > 0) {
+      const c = cross(cur, prev), enter = Math.atan2(c.y, c.x)
+      const d = ((enter - exit + Math.PI * 3) % (Math.PI * 2)) - Math.PI, steps = Math.max(1, Math.ceil(Math.abs(d) / 0.08))
+      for (let k = 1; k <= steps; k++) { const a = exit + (d * k) / steps; ctx.lineTo(g.cx + Math.cos(a) * g.R, g.cy - Math.sin(a) * g.R) }
+      ctx.lineTo(X(cur), Y(cur))
+    }
+    prev = cur
+  }
+  ctx.closePath()
+}
+export function paintLand(ctx: any, land: number[][][][], g: any) {
+  ctx.beginPath()
+  land.forEach((poly) => poly.forEach((rg) => ringPath(ctx, rg, g)))
+  ctx.fill('evenodd')
+}
+
 export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, selectedId, onPick, onPin }: any) => {
   const canvas = useRef<HTMLCanvasElement>(null)
   const world = useRef<any>(null)
@@ -385,7 +444,7 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
         c.z = Math.min(18.5, c.z + dir * 0.5)
         if (c.z < 4.3) { c.map = false; c.zoom = (256 * 2 ** c.z) / (2 * Math.PI) / base() }
       } else {
-        c.zoom = Math.max(0.7, c.zoom * (dir > 0 ? 1.15 : 0.87))
+        c.zoom = Math.max(0.7, c.zoom * 1.15 ** dir)
         if (c.zoom >= 3.5) { c.map = true; c.z = Math.log2((2 * Math.PI * base() * c.zoom) / 256) }
       }
     }
@@ -439,9 +498,7 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
         for (let lon = -180; lon < 180; lon += 30) { ctx.beginPath(); let on = false; for (let lat = -85; lat <= 85; lat += 5) { const p = pt(lon, lat, g); if (p.front) { on ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy); on = true } else on = false } ctx.stroke() }
         const wd = world.current
         if (wd) {
-          ctx.beginPath()
-          wd.land.forEach((poly: number[][][]) => poly.forEach((rg) => rg.forEach(([lo, la], i) => { const p = pt(lo, la, g, true); i ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy) })))
-          ctx.fillStyle = dark ? '#38403c' : '#fdfdfd'; ctx.fill('evenodd')
+          ctx.fillStyle = dark ? '#38403c' : '#fdfdfd'; paintLand(ctx, wd.land, g)
           ctx.strokeStyle = dark ? '#4b544f' : '#c9d6d0'; ctx.lineWidth = 0.7; ctx.beginPath()
           wd.countries.forEach((c: any) => c.polys.forEach((poly: number[][][]) => poly.forEach((rg) => { let on = false; rg.forEach(([lo, la]) => { const p = pt(lo, la, g); if (p.front) { on ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy); on = true } else on = false }) })))
           ctx.stroke()
@@ -513,7 +570,7 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
       const ll = g.cam.map ? unmerc(g.c.x + px - g.cx, g.c.y + py - g.cy, g.S) : toLonLat((px - g.cx) / g.R, -(py - g.cy) / g.R, g.cam)
       if (ll) live.current.onPin(ll)
     }
-    const wheel = (e: WheelEvent) => { e.preventDefault(); camRef.current.zoomBy(e.deltaY < 0 ? 1 : -1) }
+    const wheel = (e: WheelEvent) => { e.preventDefault(); camRef.current.zoomBy(-Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 120)) }
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('wheel', wheel, { passive: false })
     return () => { cancelAnimationFrame(frame); ro.disconnect(); el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('wheel', wheel) }
   }, [])
@@ -731,7 +788,7 @@ const DashboardPage = () => {
 
   const harvest = async (name: string, kind: string, known: Set<string>, usePin: any) => {
     setBusy(`Searching ${kind} in ${name || 'pin'}`)
-    const { places, center } = await findPlaces(name, kind, km, wide, usePin)
+    const { places, center } = await findPlaces(name, kind, km, wide, usePin, setBusy)
     const fresh = places.filter((p: any) => !known.has(p.osm_id))
     let saved = 0
     for (let i = 0; i < fresh.length; i += 6) {
@@ -741,7 +798,7 @@ const DashboardPage = () => {
     }
     fresh.forEach((p: any) => known.add(p.osm_id))
     if (center) camRef.current.goal = { lon: center.lon, lat: center.lat, z: wide ? 10.5 : 13 }
-    await sleep(1500)
+    await sleep(3000)
     return { found: places.length, saved }
   }
 
@@ -782,9 +839,10 @@ const DashboardPage = () => {
     run('Searching the map', async () => {
       const known = new Set(leads.map((l) => l.osm_id))
       let found = 0, saved = 0
-      for (const k of kinds) { const r = await harvest(area, k, known, pin); found += r.found; saved += r.saved }
+      const failed: string[] = []
+      for (const k of kinds) { try { const r = await harvest(area, k, known, pin); found += r.found; saved += r.saved } catch (err: any) { failed.push(k); setNote(err?.message ?? '') } }
       await load()
-      setNote(`${found} found, ${saved} new saved.`)
+      setNote(`${found} found, ${saved} new saved.${failed.length ? ` Failed: ${failed.join(', ')}. Try those again in a minute.` : ''}`)
     })
   }
   const autopilot = () => run('Autopilot running', async () => {
@@ -792,7 +850,7 @@ const DashboardPage = () => {
     if (places.length === 0 && !pin) throw new Error('Add at least one territory in the Autopilot panel first.')
     const known = new Set(leads.map((l) => l.osm_id))
     let found = 0, saved = 0
-    for (const p of places.length ? places : ['']) for (const k of kinds) { const r = await harvest(p, k, known, places.length ? null : pin); found += r.found; saved += r.saved }
+    for (const p of places.length ? places : ['']) for (const k of kinds) { try { const r = await harvest(p, k, known, places.length ? null : pin); found += r.found; saved += r.saved } catch {} }
     setNote(`Autopilot: ${found} found, ${saved} new. Sending now.`)
     setBusy(''); await cycle()
     setNote(`Autopilot finished. ${saved} new leads.`)
