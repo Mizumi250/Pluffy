@@ -1,7 +1,4 @@
-/* Pluffy Studio. Soft, warm and flat: cream surfaces, one coral accent, rounded corners, no outlines.
-   Depth comes from surface tone and gentle shadows, never from borders.
-   ink #212121 · surface #fbfbfd · primary #f99e9e · secondary #f3ebe9
-   Dark mode keeps the same pink: plum surfaces, a soft rose ink, the same coral primary. */
+/* Warm work surfaces frame Hana's character-first Home screen; coral marks active Studio controls. */
 
 @font-face { font-family: "Zen Maru Gothic"; font-weight: 500; font-display: swap; src: url("../node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-500-normal.woff2") format("woff2"); }
 @font-face { font-family: "Zen Maru Gothic"; font-weight: 700; font-display: swap; src: url("../node_modules/@fontsource/zen-maru-gothic/files/zen-maru-gothic-latin-700-normal.woff2") format("woff2"); }
@@ -32,6 +29,8 @@
   --toast-fg: #fffafb;
   --checker-a: #f7f1ef;
   --checker-b: #fff;
+  --hana-skin: #171717;
+  --hana-eyes: #f5f5f5;
 
   --shadow-1: 0 1px 2px rgba(74, 48, 42, .05), 0 6px 18px rgba(74, 48, 42, .07);
   --shadow-2: 0 14px 40px rgba(74, 48, 42, .18);
@@ -42,7 +41,6 @@
   --ui: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --display: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Yu Gothic UI", system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
-  --side-w: 264px;
   --dock-h: 280px;
   color-scheme: light;
 }
@@ -72,6 +70,8 @@
   --toast-fg: #fff0f3;
   --checker-a: #2d2328;
   --checker-b: #34282e;
+  --hana-skin: #f3e4e8;
+  --hana-eyes: #211a1e;
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .28), 0 6px 18px rgba(0, 0, 0, .3);
   --shadow-2: 0 14px 40px rgba(0, 0, 0, .55);
   color-scheme: dark;
@@ -100,12 +100,9 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .boot-title { font: 700 20px var(--display); }
 .boot-msg { color: var(--muted); font-size: 13px; max-width: 480px; text-align: center; }
 
-/* ---------- frame: the window is the cream, the main area is a floating card ---------- */
-.app { height: 100%; display: grid; grid-template-rows: 48px 1fr 28px; grid-template-columns: var(--side-w) 1fr; transition: grid-template-columns .18s ease; }
-.app.collapsed { grid-template-columns: 0 1fr; }
-.app.collapsed .sidebar { visibility: hidden; padding: 0; }
-/* the sidebar's own left padding is the gap on the left; with it gone the card needs the same 12px the right side has */
-.app.collapsed .main { padding-left: 12px; }
+/* ---------- Studio frame ---------- */
+.app { height: 100%; display: grid; grid-template-rows: 48px 1fr 28px; grid-template-columns: minmax(0, 1fr); }
+.sidebar { display: none; }
 
 .titlebar {
   grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; -webkit-app-region: drag;
@@ -173,11 +170,12 @@ body.mac .lights { display: none; }
 .popover hr { border: 0; height: 6px; margin: 0; }
 
 /* ---------- the sheet: the main floating card ---------- */
-.main { display: flex; min-width: 0; min-height: 0; padding: 0 12px 0 0; }
-.sheet { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-1); overflow: hidden; }
+.main { display: flex; min-width: 0; min-height: 0; padding: 0; }
+.sheet { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); overflow: hidden; }
 .views { flex: 1; min-height: 0; position: relative; }
 .view { position: absolute; inset: 0; overflow-y: auto; padding: 36px 44px 32px; }
 .view.full { padding: 0; overflow: hidden; }
+#view-home { padding: 0; background: var(--surface); }
 .col { max-width: 880px; margin: 0 auto; }
 
 h1 { margin: 0; font: 700 30px/1.25 var(--display); }
@@ -197,244 +195,158 @@ h3 { margin: 0; font: 700 15px/1.3 var(--display); }
 .chip:hover, .chip:focus-visible { background: var(--primary-soft); }
 .chip .ic { color: #e07a7a; }
 
-/* ---------- home ---------- */
-.hana-home {
-  min-height: 320px;
-  display: grid;
-  grid-template-columns: 220px minmax(220px, 1fr) 220px;
-  align-items: center;
-  gap: 24px;
-  padding: 28px;
-  margin: 6px 0 24px;
-  border-radius: 28px;
-  background: var(--secondary);
-  box-shadow: var(--shadow-1);
-}
-.hana-sigil {
-  width: 180px;
-  height: 180px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: var(--shadow-2);
-  justify-self: center;
-}
-.hana-sigil-face {
-  position: relative;
-  width: 118px;
-  height: 118px;
-  display: block;
-  border-radius: 50%;
-  background: #171717;
-  box-shadow: 0 10px 24px rgba(23, 23, 23, .16);
-  animation: hana-float 5s ease-in-out infinite;
-}
-.hana-sigil-eye,
-.hana-eye {
-  position: absolute;
-  width: 13px;
-  height: 18px;
-  top: 43px;
-  border-radius: 50%;
-  background: #fff;
-}
-.hana-sigil-eye.left { left: 32px; }
-.hana-sigil-eye.right { right: 32px; }
-.hana-sigil-eye { transition: transform .12s ease; }
-.hana-sigil-eye::after,
-.hana-eye::after {
-  content: "";
-  position: absolute;
-  width: 4px;
-  height: 5px;
-  left: 50%;
-  top: 50%;
-  border-radius: 50%;
-  background: #171717;
-  transform: translate(calc(-50% + var(--gaze-x, 0px)), calc(-50% + var(--gaze-y, 0px)));
-}
-.hana-sigil-mouth,
-.hana-mouth {
-  position: absolute;
-  left: 50%;
-  bottom: 26px;
-  width: 22px;
-  height: 9px;
-  transform: translateX(-50%);
-  border-radius: 0 0 12px 12px;
-  border-bottom: 3px solid #f99e9e;
-}
-.hana-kicker {
-  margin: 0 0 4px;
-  color: #e07a7a;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-}
-.hana-copy h1 { font-size: 34px; }
-.hana-copy .lede { max-width: 28ch; }
-.hana-orbit {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  justify-self: stretch;
-}
-.hana-orb {
-  min-height: 82px;
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 7px;
-  border-radius: 18px;
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-1);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.hana-orb:hover,
-.hana-orb:focus-visible { background: var(--primary-soft); }
-.hana-orb .ic { color: #e07a7a; }
-
+/* Hana is the Home screen; on work pages she becomes a draggable overlay. */
 .hana-overlay {
   position: fixed;
-  right: 22px;
-  bottom: 42px;
-  z-index: 18;
+  right: 84px;
+  bottom: 46px;
+  z-index: 32;
   width: 58px;
   height: 58px;
   touch-action: none;
+  pointer-events: none;
   --gaze-x: 0px;
   --gaze-y: 0px;
+  transition: left .3s cubic-bezier(.2, 1.25, .4, 1), top .3s cubic-bezier(.2, 1.25, .4, 1), width .3s, height .3s;
 }
-.hana-overlay:not(.thinking):not(.speaking):not(.listening) .hana-face { animation: hana-float 4s ease-in-out infinite; }
+.hana-overlay.home-anchor {
+  left: 50%;
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  width: clamp(190px, 32vw, 320px);
+  height: clamp(190px, 32vw, 320px);
+  transform: translate(-50%, -50%);
+}
 .hana-face {
   position: absolute;
   inset: 0;
+  pointer-events: auto;
   width: 58px;
   height: 58px;
   border-radius: 50%;
-  background: #171717;
-  box-shadow: var(--shadow-2);
+  background: var(--hana-skin);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .13);
   cursor: grab;
-  transition: box-shadow .2s, transform .2s;
+  transition: width .3s, height .3s, transform .24s cubic-bezier(.2, 1.3, .4, 1), background-color .18s;
 }
+.hana-overlay.home-anchor .hana-face { width: 100%; height: 100%; animation: hana-bob 4.5s ease-in-out infinite; cursor: pointer; }
 .hana-face:active { cursor: grabbing; }
-.hana-face:focus-visible { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--primary), var(--shadow-2); }
+.hana-face:hover { transform: scale(1.035, .98); }
+.hana-face:active { transform: scale(.96, 1.03); }
+.hana-face:focus-visible { outline: 3px solid var(--primary); outline-offset: 4px; }
 .hana-eye {
-  width: 7px;
-  height: 9px;
-  top: 21px;
+  position: absolute;
+  left: 33%;
+  top: 39%;
+  width: 12%;
+  height: 22%;
   border-radius: 50%;
-  background: #fff;
+  background: var(--hana-eyes);
   pointer-events: none;
+  transform: translate(var(--gaze-x), var(--gaze-y));
+  transition: transform .12s ease;
 }
-.hana-eye.left { left: 17px; }
-.hana-eye.right { right: 17px; }
-.hana-mouth { bottom: 13px; width: 12px; height: 5px; border-bottom-width: 2px; pointer-events: none; }
-.hana-eye { transition: height .08s, top .08s; }
-.hana-overlay.blinking .hana-eye { height: 2px; top: 24px; }
-.hana-overlay.speaking .hana-face { box-shadow: 0 0 0 4px rgba(224, 122, 122, .16), var(--shadow-2); }
-.hana-overlay.speaking .hana-mouth { animation: hana-talk .22s ease-in-out infinite alternate; }
-.hana-overlay.listening .hana-face { box-shadow: 0 0 0 4px rgba(110, 179, 150, .22), var(--shadow-2); }
-.hana-overlay.thinking .hana-face { box-shadow: 0 0 0 4px rgba(224, 122, 122, .12), var(--shadow-2); }
-.hana-menu-toggle {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  z-index: 1;
-  width: 24px;
-  height: 24px;
+.hana-eye.right { left: 57%; }
+.hana-overlay.blinking .hana-eye { transform: translate(var(--gaze-x), var(--gaze-y)) scaleY(.12); }
+.hana-overlay.speaking .hana-face { animation: hana-squish .28s ease-in-out infinite alternate; }
+.hana-overlay.listening .hana-face { transform: scale(1.06, .96); }
+.hana-overlay.thinking .hana-face { animation: hana-think 1.1s ease-in-out infinite; }
+.hana-overlay.home-anchor.speaking .hana-face { animation: hana-squish .28s ease-in-out infinite alternate; }
+.hana-overlay.home-anchor.thinking .hana-face { animation: hana-think 1.1s ease-in-out infinite; }
+.hana-overlay.home-anchor.listening .hana-face { animation: hana-listen 1s ease-in-out infinite alternate; }
+
+.hana-rail {
+  position: fixed;
+  z-index: 34;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
   display: grid;
-  place-items: center;
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-  background: var(--primary-soft);
-  color: var(--ink);
-}
-.hana-menu {
-  position: absolute;
-  right: 50%;
-  bottom: 68px;
-  width: 214px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  padding: 10px;
-  border-radius: 18px;
-  background: var(--surface);
-  box-shadow: var(--shadow-2);
-  transform: translateY(8px) scale(.96);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity .16s, transform .16s, visibility .16s;
-}
-.hana-overlay.open .hana-menu {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0) scale(1);
+  gap: 5px;
+  padding: 5px;
 }
 .hana-action {
-  width: 58px;
-  height: 58px;
+  position: relative;
+  width: 38px;
+  height: 38px;
   display: grid;
   place-items: center;
-  border-radius: 16px;
-  background: var(--secondary);
+  border-radius: 11px;
   color: var(--ink);
 }
 .hana-action:hover,
-.hana-action:focus-visible { background: var(--primary-soft); }
-.hana-talk {
-  position: absolute;
-  right: 72px;
-  bottom: 0;
-  width: min(390px, calc(100vw - 106px));
-  height: min(520px, calc(100vh - 100px));
-  min-height: 260px;
-  display: none;
-  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
-  gap: 10px;
-  padding: 14px;
-  border-radius: 22px;
+.hana-action:focus-visible,
+.hana-action.active { background: var(--primary-soft); }
+.hana-chat-button[data-pending="true"]::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary-press); }
+.hana-reply {
+  position: fixed;
+  z-index: 36;
+  max-height: 180px;
+  overflow: hidden;
+  padding: 12px 14px;
+  border: 1px solid var(--secondary-2);
+  border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  pointer-events: none;
+  transform: translateY(-100%);
 }
-.hana-talk.open { display: grid; }
-.hana-overlay.talk-left .hana-talk { right: auto; left: 72px; }
-.hana-overlay.talk-below .hana-talk { top: 72px; bottom: auto; }
-.hana-talk-head { display: flex; align-items: center; gap: 8px; }
-.hana-talk-identity { display: grid; gap: 2px; margin-right: auto; }
-.hana-model-link,
-.hana-talk-status,
-.hana-context-note { color: var(--muted); font-size: 12px; }
-.hana-model-link { padding: 0; background: none; text-align: left; cursor: pointer; }
-.hana-model-link:hover { color: var(--ink); text-decoration: underline; }
-.hana-talk-status { min-height: 16px; margin: 0; }
-.hana-context-note { margin: 0; font-size: 11px; }
-.hana-thread { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; overflow-y: auto; padding: 4px 2px; }
-.hana-bubble { max-width: 88%; margin: 0; padding: 9px 12px; border-radius: 14px; background: var(--secondary); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
-.hana-bubble.user { align-self: flex-end; background: var(--primary-soft); }
-.hana-composer { display: grid; grid-template-columns: minmax(0, 1fr) 34px 34px; align-items: end; gap: 6px; padding: 6px; border-radius: 16px; background: var(--secondary); }
-.hana-composer textarea { min-height: 34px; max-height: 100px; padding: 8px; resize: vertical; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13px; }
-.hana-composer .icon-btn { width: 34px; height: 34px; }
-.hana-send { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--primary); color: var(--on-primary); }
-.hana-send:disabled { opacity: .5; }
-.hana-composer button:disabled { cursor: not-allowed; opacity: .45; }
+.hana-picker {
+  position: fixed;
+  z-index: 39;
+  top: 50%;
+  right: 64px;
+  transform: translateY(-50%);
+  width: min(280px, calc(100vw - 120px));
+  max-height: 70vh;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+.hana-picker input { height: 36px; padding: 0 10px; border-radius: 8px; background: var(--secondary); }
+.hana-picker ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.hana-picker li button { width: 100%; padding: 9px 10px; border-radius: 8px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hana-picker li button:hover,
+.hana-picker li button:focus-visible { background: var(--secondary); }
+.hana-picker-empty { padding: 8px 10px; color: var(--muted); }
+
+.hana-chat-backdrop { position: fixed; inset: 0; z-index: 40; background: var(--scrim); }
+.hana-chat-window {
+  position: fixed;
+  z-index: 41;
+  inset: 6vh 6vw;
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+.hana-chat-head { display: flex; align-items: center; justify-content: space-between; padding: 0 14px 0 18px; background: var(--secondary); }
+.hana-chat-content { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.hana-chat-content .ch { height: 100%; }
 .hana-music {
-  position: absolute;
-  right: 78px;
-  bottom: 0;
-  width: min(420px, calc(100vw - 130px));
-  max-height: 560px;
+  position: fixed;
+  z-index: 38;
+  top: 50%;
+  right: 64px;
+  transform: translateY(-50%);
+  width: min(380px, calc(100vw - 120px));
+  max-height: 70vh;
   display: none;
   grid-template-rows: auto auto minmax(120px, 1fr) auto;
   gap: 10px;
   padding: 14px;
-  border-radius: 22px;
+  border-radius: 12px;
   background: var(--surface);
   box-shadow: var(--shadow-2);
   overflow: hidden;
@@ -442,9 +354,9 @@ h3 { margin: 0; font: 700 15px/1.3 var(--display); }
 .hana-music.open { display: grid; }
 .hana-music-head { display: flex; align-items: center; justify-content: space-between; }
 .hana-music-search { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-.hana-music-search input { height: 38px; min-width: 0; padding: 0 12px; border-radius: 999px; background: var(--secondary); }
+.hana-music-search input { height: 38px; min-width: 0; padding: 0 12px; border-radius: 8px; background: var(--secondary); }
 .hana-music-results { display: grid; align-content: start; gap: 4px; overflow-y: auto; }
-.hana-music-result { display: grid; gap: 2px; padding: 9px 12px; border-radius: 12px; text-align: left; }
+.hana-music-result { display: grid; gap: 2px; padding: 9px 12px; border-radius: 8px; text-align: left; }
 .hana-music-result:hover,
 .hana-music-result:focus-visible { background: var(--secondary); }
 .hana-music-result strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -647,9 +559,17 @@ h3 { margin: 0; font: 700 15px/1.3 var(--display); }
 .toast { max-width: 400px; padding: 11px 16px; border-radius: var(--r); background: var(--toast-bg); color: var(--toast-fg); font-size: 13px; box-shadow: var(--shadow-2); animation: rise .14s ease-out; }
 .toast.err { background: #b23a3a; }
 
-@media (max-width: 960px) { .group { grid-template-columns: 1fr; gap: 8px; } .items { grid-template-columns: 1fr; } .ws-body { grid-template-columns: 1fr; } .ws-rail { display: none; } .hana-home { grid-template-columns: 150px 1fr; } .hana-orbit { grid-column: 1 / -1; } .hana-sigil { width: 130px; height: 130px; } .hana-sigil-face { width: 88px; height: 88px; } }
-@keyframes hana-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-@keyframes hana-talk { from { height: 5px; } to { height: 11px; } }
+@media (max-width: 960px) { .group { grid-template-columns: 1fr; gap: 8px; } .items { grid-template-columns: 1fr; } .ws-body { grid-template-columns: 1fr; } .ws-rail { display: none; } }
+@media (max-width: 760px) {
+  .hana-rail { right: 4px; gap: 2px; padding: 2px; }
+  .hana-action { width: 34px; height: 34px; }
+  .hana-chat-window { inset: 54px 8px 34px; }
+  .hana-picker, .hana-music { right: 48px; width: min(340px, calc(100vw - 60px)); }
+}
+@keyframes hana-bob { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-7px) scale(1.015, .99); } }
+@keyframes hana-squish { from { transform: scale(1.025, .97); } to { transform: scale(.985, 1.025); } }
+@keyframes hana-think { 0%, 100% { transform: rotate(0) scale(1); } 50% { transform: rotate(2deg) scale(1.025, .98); } }
+@keyframes hana-listen { to { transform: scale(1.035, .97); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ---------- chat ---------- */

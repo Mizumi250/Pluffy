@@ -36,7 +36,6 @@
       <button class="light min" data-act="min" title="Minimize" aria-label="Minimize window"><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M1.4 4h5.2"/></svg></button>
       <button class="light max" data-act="max" title="Maximize" aria-label="Maximize window"><svg viewBox="0 0 8 8" aria-hidden="true"><path class="fill" d="M1.3 1.3h3.5L1.3 4.8zM6.7 6.7H3.2l3.5-3.5z"/></svg></button>
     </div>
-    <button class="icon-btn" id="btnSide" title="Show or hide the sidebar" aria-label="Toggle sidebar"><i data-icon="panel-left"></i></button>
     <div class="brand"><svg><use href="#mark"/></svg>Pluffy Studio</div>
     <div class="title-actions">
       <button class="ghost" id="btnCode" title="Open the Pluffy folder in VS Code (for engine work)"><i data-icon="code-xml"></i>VS Code</button>
@@ -45,11 +44,10 @@
     </div>
   </header>
 
-  <aside class="sidebar" id="sidebar">
+  <aside class="sidebar hidden" id="sidebar">
     <button class="new" id="btnNew"><i data-icon="plus"></i>New tatemono</button>
     <nav id="nav">
       <button data-view="home" class="active"><i data-icon="house"></i>Home</button>
-      <button data-view="chat"><i data-icon="message-square"></i>Chat</button>
       <button data-view="phone"><i data-icon="smartphone"></i>Phone</button>
       <button data-view="extensions"><i data-icon="puzzle"></i>Extensions</button>
       <button data-view="engine"><i data-icon="settings"></i>Engine</button>
@@ -67,7 +65,6 @@
     <div class="sheet">
       <div class="views">
         <section id="view-home" class="view"></section>
-        <section id="view-chat" class="view hidden full"></section>
         <section id="view-tatemono" class="view hidden full"></section>
         <section id="view-phone" class="view hidden"></section>
         <section id="view-extensions" class="view hidden"></section>
@@ -90,6 +87,15 @@
 
   <footer class="status" id="status"></footer>
 </div>
+
+<div id="hana-chat-backdrop" class="hana-chat-backdrop hidden"></div>
+<section id="hana-chat-window" class="hana-chat-window hidden" role="dialog" aria-modal="true" aria-label="Seol-ah Hana conversation">
+  <header class="hana-chat-head">
+    <strong>Seol-ah Hana</strong>
+    <button id="hana-chat-minimize" class="icon-btn" type="button" title="Minimize conversation" aria-label="Minimize conversation"><i data-icon="minus"></i></button>
+  </header>
+  <div id="view-chat" class="hana-chat-content"></div>
+</section>
 
 <div id="modal" class="overlay hidden"></div>
 <div id="palette" class="overlay top hidden"></div>

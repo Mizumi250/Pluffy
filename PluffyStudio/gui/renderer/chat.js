@@ -5,7 +5,7 @@
 
 window.StudioChat = (function () {
   const root = () => document.getElementById('view-chat')
-  const S = { sessions: [], currentId: null, messages: [], busy: new Set(), commands: [], settings: { agent: 'off' }, ais: [], kinds: {}, activeAi: '', query: '', sg: 0, approvals: [], inited: false, draft: [], voice: false, listening: false }
+  const S = { sessions: [], currentId: null, messages: [], busy: new Set(), commands: [], settings: { agent: 'off' }, ais: [], kinds: {}, activeAi: '', query: '', sg: 0, approvals: [], inited: false, starting: null, draft: [], voice: false, listening: false }
   let dom = {}
 
   const h = (tag, props, ...kids) => {
@@ -236,6 +236,9 @@ window.StudioChat = (function () {
     u.voice = voices.find((v) => /English.*(Female|Zira|Samantha|Google)/i.test(`${v.name} ${v.voiceURI}`))
       || voices.find((v) => /^en[-_]/i.test(v.lang))
       || null
+    u.onstart = () => window.HanaOverlay && HanaOverlay.setState('speaking')
+    u.onend = () => window.HanaOverlay && HanaOverlay.setState('idle')
+    u.onerror = () => window.HanaOverlay && HanaOverlay.setState('idle')
     window.speechSynthesis.speak(u)
   }
 
@@ -248,8 +251,8 @@ window.StudioChat = (function () {
     rec.continuous = false
     rec.interimResults = true
     rec.lang = 'en-US'
-    rec.onstart = () => { S.listening = true; dom.mic.classList.add('listening'); dom.mic.title = 'Listening' }
-    rec.onend = () => { S.listening = false; dom.mic.classList.remove('listening'); dom.mic.title = 'Speak to Hana' }
+    rec.onstart = () => { S.listening = true; dom.mic.classList.add('listening'); dom.mic.title = 'Listening'; window.HanaOverlay && HanaOverlay.setState('listening') }
+    rec.onend = () => { S.listening = false; dom.mic.classList.remove('listening'); dom.mic.title = 'Speak to Hana'; window.HanaOverlay && HanaOverlay.setState('idle') }
     rec.onresult = (e) => {
       let text = ''
       for (let i = e.resultIndex; i < e.results.length; i++) text += e.results[i][0].transcript
@@ -258,7 +261,7 @@ window.StudioChat = (function () {
       if (e.results[e.results.length - 1].isFinal) submit(text)
     }
     rec.onerror = (e) => {
-      S.listening = false; dom.mic.classList.remove('listening')
+      S.listening = false; dom.mic.classList.remove('listening'); window.HanaOverlay && HanaOverlay.setState('idle')
       say(e.error === 'not-allowed' ? 'Microphone permission was not granted.' : `Voice input stopped: ${e.error}`, true)
     }
     rec.start()
@@ -272,22 +275,60 @@ window.StudioChat = (function () {
     if (!S.inited) return
     const cur = (sid) => sid === S.currentId
     switch (e.type) {
-      case 'message': if (cur(e.message.session_id)) { addMessage(e.message); if (e.message.role === 'assistant') speak(e.message.content) } loadSessionsSoon(); break
-      case 'assistant:start': S.busy.add(e.message.session_id); if (cur(e.message.session_id)) addMessage(e.message); paintComposer(); break
-      case 'assistant:token': { if (!cur(e.sessionId)) break; const m = findMsg(e.id); if (!m) break; m.content += e.delta; schedule(e.id); break }
-      case 'assistant:done': { S.busy.delete(e.sessionId); if (cur(e.sessionId)) { const m = findMsg(e.id); if (m) { m.content = e.content; paintThread(false); speak(e.content) } } paintComposer(); loadSessionsSoon(); break }
-      case 'assistant:remove': S.busy.delete(e.sessionId); if (cur(e.sessionId)) { S.messages = S.messages.filter((m) => m.id !== e.id); paintThread(false) } paintComposer(); break
+      case 'message':
+        if (cur(e.message.session_id)) {
+          addMessage(e.message)
+          if (e.message.role === 'assistant') {
+            speak(e.message.content)
+            if (e.message.kind === 'text' && e.message.content) window.HanaOverlay && HanaOverlay.reply(e.message.content)
+            window.HanaOverlay && HanaOverlay.setState('idle')
+          }
+        }
+        loadSessionsSoon()
+        break
+      case 'assistant:start':
+        S.busy.add(e.message.session_id)
+        if (cur(e.message.session_id)) addMessage(e.message)
+        window.HanaOverlay && HanaOverlay.setState('thinking')
+        paintComposer()
+        break
+      case 'assistant:token': {
+        if (!cur(e.sessionId)) break
+        const m = findMsg(e.id); if (!m) break
+        m.content += e.delta; schedule(e.id)
+        window.HanaOverlay && HanaOverlay.setState('speaking')
+        break
+      }
+      case 'assistant:done': {
+        S.busy.delete(e.sessionId)
+        if (cur(e.sessionId)) {
+          const m = findMsg(e.id)
+          if (m) {
+            m.content = e.content
+            paintThread(false)
+            speak(e.content)
+            if (e.content) window.HanaOverlay && HanaOverlay.reply(e.content)
+          }
+        }
+        window.HanaOverlay && HanaOverlay.setState('idle')
+        paintComposer(); loadSessionsSoon()
+        break
+      }
+      case 'assistant:remove':
+        S.busy.delete(e.sessionId)
+        if (cur(e.sessionId)) { S.messages = S.messages.filter((m) => m.id !== e.id); paintThread(false) }
+        window.HanaOverlay && HanaOverlay.setState('idle')
+        paintComposer()
+        break
       case 'term:data': { if (!cur(e.sessionId)) break; const m = findMsg(e.id); if (!m) break; m.content = (m.content + e.text).slice(-30000); schedule(e.id); break }
       case 'term:progress': { if (!cur(e.sessionId)) break; const m = findMsg(e.id); if (!m) break; m.meta = { ...(m.meta || {}), progress: e.progress }; schedule(e.id); break }
       case 'term:end': { if (cur(e.sessionId)) { const m = findMsg(e.id); if (m) { m.meta = e.meta; schedule(e.id) } } loadSessionsSoon(); break }
     }
   }
-  // a dot on the Chat tab while the AI is waiting for an answer, so it is never missed from another view
+  // Mark the shared chat entry while an approval is waiting.
   function badge() {
-    const b = document.querySelector('#nav button[data-view="chat"]'); if (!b) return
-    let d = b.querySelector('.ch-dot')
-    if (S.approvals.length && !d) b.append(h('span', { class: 'ch-dot', title: 'Waiting for your approval' }))
-    if (!S.approvals.length && d) d.remove()
+    const b = document.querySelector('.hana-chat-button')
+    if (b) b.dataset.pending = S.approvals.length ? 'true' : 'false'
   }
 
   // ------------------------------------------------------------------ composer
@@ -333,8 +374,8 @@ window.StudioChat = (function () {
   // ------------------------------------------------------------------ AIs: picker, status, settings sheet
   const activeName = () => { const a = S.ais.find((x) => x.id === S.activeAi); return a ? a.name : 'AI' }
   function paintPicker() {
-    dom.model.replaceChildren(...S.ais.map((a) => { const o = h('option', { value: a.id }, a.name); return o }))
-    dom.model.value = S.activeAi
+    dom.model.textContent = activeName()
+    dom.model.title = 'The shared Studio assistant'
     dom.edit.setAttribute('aria-checked', S.settings.agent === 'on' ? 'true' : 'false')
     dom.edit.classList.toggle('on', S.settings.agent === 'on')
   }
@@ -347,7 +388,7 @@ window.StudioChat = (function () {
     const r = await call('server:health')
     const ok = r && r.ok
     dom.status.className = 'ch-status ' + (ok ? 'on' : 'off')
-    dom.statusText.textContent = ok ? (r.checked ? `${activeName()} online` : activeName()) : (r && r.error === 'No API key yet.' ? `${activeName()}: no key` : `${activeName()} offline`)
+    dom.statusText.textContent = ok ? (r.checked ? `${activeName()} online` : activeName()) : `${activeName()} offline`
     return r
   }
   window.addEventListener('hana:ai-selected', async () => {
@@ -356,41 +397,21 @@ window.StudioChat = (function () {
     if (!bad(r)) { applyAis(r); health() }
   })
   const field = (label, input) => h('div', { class: 'ch-field' }, h('label', null, label), input)
-  function aiCard(d, i) {
-    const kinds = S.kinds
-    const name = h('input', { class: 'ch-in', 'aria-label': 'AI name', placeholder: 'Name' }); name.value = d.name
-    const kind = h('select', { class: 'ch-in', 'aria-label': 'Provider' }, Object.entries(kinds).map(([k, v]) => h('option', { value: k }, v.label))); kind.value = d.kind
-    const del = h('button', { type: 'button', class: 'ch-mini' }, 'Remove')
-    const hint = h('p', { class: 'ch-hint' }, (kinds[d.kind] || {}).hint || '')
-    const url = h('input', { class: 'ch-in', spellcheck: 'false' }); url.value = d.baseUrl
-    const model = h('input', { class: 'ch-in', spellcheck: 'false', placeholder: 'model name' }); model.value = d.model
-    const key = h('input', { class: 'ch-in', type: 'password', spellcheck: 'false' }); key.value = ''
-    const holders = () => {
-      url.placeholder = d.kind === 'pluffy' ? 'https://something.trycloudflare.com' : 'https://.../v1'
-      key.placeholder = d.keySet ? 'Saved (encrypted). Leave empty to keep it' : ((kinds[d.kind] || {}).needsKey ? 'Paste your API key' : 'Optional')
-    }
-    holders()
-    const trained = h('input', { type: 'checkbox', class: 'ai-trained' }); trained.checked = !!d.trained
+  function aiCard(d) {
+    const hint = h('p', { class: 'ch-hint' }, 'Use the current Colab serving URL, or a local Ollama-compatible server. Colab URLs change when the runtime restarts.')
+    const url = h('input', { class: 'ch-in', spellcheck: 'false', 'aria-label': 'Hana server URL', placeholder: 'https://your-colab-server.example' }); url.value = d.baseUrl
+    const model = h('input', { class: 'ch-in', spellcheck: 'false', 'aria-label': 'Hana model name', placeholder: 'model name' }); model.value = d.model
     const msg = h('span', { class: 'ch-test-msg' })
-    const test = h('button', { type: 'button', class: 'ch-mini' }, 'Test this AI')
-    name.oninput = () => { d.name = name.value }; url.oninput = () => { d.baseUrl = url.value }; model.oninput = () => { d.model = model.value }; key.oninput = () => { d.key = key.value }
-    kind.onchange = () => {
-      const prev = kinds[d.kind] || {}, next = kinds[kind.value] || {}
-      if (!d.baseUrl || d.baseUrl === prev.url) { d.baseUrl = next.url || ''; url.value = d.baseUrl }
-      if (!d.model || d.model === prev.model) { d.model = next.model || ''; model.value = d.model }
-      if (d.name === 'New AI' && kind.value !== 'custom') { d.name = (next.label || '').split(' ')[0]; name.value = d.name }
-      d.kind = kind.value; hint.textContent = next.hint || ''; holders()
-    }
-    trained.onchange = () => { S.draft.forEach((x) => { x.trained = false }); d.trained = trained.checked; dom.sheet.querySelectorAll('.ai-trained').forEach((c) => { c.checked = false }); trained.checked = d.trained }
-    del.onclick = () => { if (S.draft.length <= 1) return sheetMsg('Keep at least one AI.', true); S.draft.splice(i, 1); paintCards(); sheetMsg('') }
+    const test = h('button', { type: 'button', class: 'ch-mini' }, 'Test connection')
+    url.oninput = () => { d.baseUrl = url.value }; model.oninput = () => { d.model = model.value }
     test.onclick = async () => {
       msg.className = 'ch-test-msg'; msg.textContent = 'Testing...'; test.disabled = true
-      const r = await call('ais:test', { id: d.id, kind: d.kind, baseUrl: d.baseUrl, model: d.model, key: d.key })
+      const r = await call('ais:test', { id: d.id, kind: 'pluffy', baseUrl: d.baseUrl, model: d.model })
       test.disabled = false; msg.textContent = (r && (r.message || r.error)) || 'No result.'; msg.className = 'ch-test-msg ' + (r && r.ok ? 'good' : 'bad')
     }
     return h('div', { class: 'ch-ai' },
-      h('div', { class: 'ch-ai-top' }, name, kind, del), hint, field('Server URL', url), field('Model name', model), field('API key', key),
-      h('label', { class: 'ch-check' }, trained, h('span', null, 'This is my trained Pluff model (it writes the DSL blocks and runs /ai)')),
+      h('strong', null, 'Seol-ah Hana'), hint,
+      field('Colab or local server URL', url), field('Model name', model),
       h('div', { class: 'ch-ai-row' }, test, msg))
   }
   const sheetMsg = (t, isBad) => { dom.sheetMsg.textContent = t; dom.sheetMsg.className = 'ch-sheet-msg' + (isBad ? ' bad' : '') }
@@ -403,7 +424,7 @@ window.StudioChat = (function () {
   }
   const closeSheet = () => dom.sheet.classList.add('hidden')
   async function saveSheet() {
-    const r = await call('ais:save', { list: S.draft.map((d) => ({ id: d.id, name: d.name, kind: d.kind, baseUrl: d.baseUrl, model: d.model, key: d.key, trained: d.trained })), active: S.activeAi })
+    const r = await call('ais:save', { list: S.draft.map((d) => ({ id: d.id, name: 'Seol-ah Hana', kind: 'pluffy', baseUrl: d.baseUrl, model: d.model, trained: true })), active: S.activeAi })
     if (!r || !r.ok) return sheetMsg((r && r.error) || 'Could not save.', true)
     applyAis(r); closeSheet(); health()
   }
@@ -412,7 +433,7 @@ window.StudioChat = (function () {
   function build() {
     dom.search = h('input', { class: 'ch-search-in', placeholder: 'Search chats', 'aria-label': 'Search chats', autocomplete: 'off', spellcheck: 'false' })
     dom.sessions = h('ul', { class: 'ch-sessions' })
-    dom.model = h('select', { class: 'ch-model', 'aria-label': 'Which AI answers' })
+    dom.model = h('span', { class: 'ch-model', 'aria-label': 'Selected AI' })
     dom.edit = h('button', { type: 'button', role: 'switch', class: 'ch-switch', 'aria-checked': 'false', 'aria-label': 'Let the AI edit tatemonos (it always asks first)' }, h('span', { class: 'ch-knob' }))
     dom.statusText = h('span')
     dom.status = h('button', { type: 'button', class: 'ch-status', title: 'AI settings' }, h('i', { class: 'ch-st-dot' }), dom.statusText)
@@ -433,11 +454,10 @@ window.StudioChat = (function () {
     dom.sheetMsg = h('span', { class: 'ch-sheet-msg' })
     dom.sheet = h('div', { class: 'ch-sheet hidden', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'AI settings' },
       h('div', { class: 'ch-sheet-card' },
-        h('h2', null, 'Your AIs'),
-        h('p', { class: 'ch-hint' }, 'Keys are stored encrypted on this computer. The AI can only read and change files inside tatemonos/, and you approve every change.'),
+        h('h2', null, 'Hana connection'),
+        h('p', { class: 'ch-hint' }, "Studio connects only to Hana's Colab or local Ollama-compatible server. No provider API keys are used."),
         dom.aiList,
         h('div', { class: 'ch-sheet-foot' },
-          h('button', { type: 'button', class: 'ch-mini', onclick: () => { S.draft.push({ id: '', name: 'New AI', kind: 'custom', baseUrl: '', model: '', key: '', keySet: false, trained: false }); paintCards(); sheetMsg('') } }, icon('plus', 14), 'Add an AI'),
           dom.sheetMsg,
           h('span', { class: 'grow' }),
           h('button', { type: 'button', class: 'ch-mini', onclick: closeSheet }, 'Cancel'),
@@ -450,7 +470,7 @@ window.StudioChat = (function () {
         dom.sessions),
       h('section', { class: 'ch-main' },
         h('header', { class: 'ch-top' },
-          h('div', { class: 'ch-top-l' }, h('label', { class: 'ch-lbl' }, 'Model', dom.model), dom.status),
+          h('div', { class: 'ch-top-l' }, h('span', { class: 'ch-lbl' }, dom.model), dom.status),
           h('div', { class: 'ch-top-r' },
             dom.voice,
             h('span', { class: 'ch-lbl' }, 'AI can edit tatemonos', dom.edit),
@@ -462,12 +482,6 @@ window.StudioChat = (function () {
       dom.sheet))
 
     dom.search.oninput = debounce((e) => { S.query = e.target.value; loadSessions() }, 200)
-    dom.model.onchange = async (e) => {
-      const id = e.target.value
-      const r = await call('ais:select', id)
-      if (!r || !r.ok) { paintPicker(); say((r && r.error) || 'Could not switch.', true); openSheet(); return }
-      applyAis(r); health()
-    }
     dom.edit.onclick = async () => {
       const r = await call('settings:set', { agent: S.settings.agent === 'on' ? 'off' : 'on' })
       if (r && r.ok) S.settings = r.settings
@@ -501,11 +515,18 @@ window.StudioChat = (function () {
     paintComposer(); autosize()
     const r = await health()
     if (!r || !r.ok) say(`${activeName()}: ${(r && r.error) || 'not reachable'}. Open the settings to fix it.`, true)
-    setInterval(() => { if (!root().classList.contains('hidden')) health() }, 20000)
+    setInterval(() => { if (root().getClientRects().length) health() }, 20000)
   }
 
   return {
     onEvent,
-    show() { if (!S.inited && !S.starting) { S.starting = true; init().finally(() => { S.starting = false }) } else if (S.inited) { badge(); dom.input && dom.input.focus() } },
+    show() {
+      if (!S.inited && !S.starting) S.starting = init().finally(() => { S.starting = null })
+      if (S.starting) return S.starting.then(() => { if (S.inited) { badge(); if (root().getClientRects().length) dom.input && dom.input.focus() } })
+      if (S.inited) { badge(); if (root().getClientRects().length) dom.input && dom.input.focus() }
+      return Promise.resolve()
+    },
+    listen() { return this.show().then(() => { if (S.inited && root().getClientRects().length) startListening() }) },
+    stopListening() { if (S.listening && S.recognition) S.recognition.stop() },
   }
 })()

@@ -31,18 +31,22 @@ let ctx = null                      // the tatemono open in the workspace (highl
 let current = 'home'
 
 // ======================================================= navigation
-const views = ['home', 'chat', 'tatemono', 'phone', 'extensions', 'engine']
-const onShow = { extensions: () => renderExtensions(), engine: () => renderEngine(), chat: () => StudioChat.show(), phone: () => StudioPhone.show() }
+const views = ['home', 'tatemono', 'phone', 'extensions', 'engine']
+const onShow = { extensions: () => renderExtensions(), engine: () => renderEngine(), phone: () => StudioPhone.show() }
 
 function show(name) {
+  if (name === 'chat') { HanaOverlay.openTalk(); return }
+  if (name === 'tatemono' && !ctx) { HanaOverlay.togglePicker(); return }
+  if (!views.includes(name)) { toast(`Unknown Studio page: ${name}`, true); return }
   current = name
   for (const v of views) $('#view-' + v).classList.toggle('hidden', v !== name)
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === name))
+  document.querySelectorAll('.hana-rail [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name))
+  if (window.HanaOverlay) HanaOverlay.setPage(name)
   if (name === 'home') renderHome()
   if (onShow[name]) onShow[name]()
 }
 $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.view) })
-$('#btnSide').onclick = () => { $('#app').classList.toggle('collapsed'); setTimeout(refit, 220) }
 $('#btnNew').onclick = () => activate(byId('new'))
 
 // ======================================================= sidebar: tatemonos
@@ -100,27 +104,7 @@ function itemButton(it, cls = 'item') {
 }
 
 function renderHome() {
-  const root = $('#view-home')
-  const col = el('div', { class: 'col' })
-  const shortcut = (id) => { const it = byId(id); return el('button', { class: 'chip', onclick: () => activate(it) }, icon(it.icon, 15), it.title) }
-  col.append(
-    el('section', { class: 'hana-home' },
-      el('div', { class: 'hana-sigil' }, el('span', { class: 'hana-sigil-face' }, '', el('span', { class: 'hana-sigil-eye left' }), el('span', { class: 'hana-sigil-eye right' }), el('span', { class: 'hana-sigil-mouth' }))),
-      el('div', { class: 'hana-copy' },
-        el('p', { class: 'hana-kicker' }, 'Studio guide'),
-        el('h1', {}, 'Seol-ah Hana'),
-        el('p', { class: 'lede' }, 'I am ready. Ask me to open a page, build with Pluffy, or work through a tatemono.')),
-      el('div', { class: 'hana-orbit' },
-        el('button', { class: 'hana-orb', onclick: () => HanaOverlay.openTalk() }, icon('message-square', 18), el('span', {}, 'Talk to Hana')),
-        el('button', { class: 'hana-orb', onclick: () => activate(byId('ai')) }, icon('pen-line', 18), el('span', {}, 'Create')),
-        el('button', { class: 'hana-orb', onclick: () => show('engine') }, icon('settings', 18), el('span', {}, 'Settings')))),
-    el('div', { class: 'quick' }, shortcut('start'), shortcut('new'), shortcut('setup'), shortcut('classic')))
-  if (envInfo) {
-    const missing = ['node', 'npm', 'git'].filter((k) => !envInfo[k])
-    if (missing.length) col.append(el('div', { class: 'warnline' }, icon('circle-alert', 16), `${missing.join(', ')} not found. Pluffy runs on Node, so install ${missing.includes('node') ? 'Node.js from nodejs.org' : missing.join(' and ')} and restart the app.`))
-  }
-
-  root.replaceChildren(col)
+  $('#view-home').replaceChildren()
 }
 
 async function refreshEnv() {
@@ -180,7 +164,7 @@ window.addEventListener('keydown', (e) => {
 })
 
 // ======================================================= top bar
-function openChat() { show('chat') }
+function openChat() { HanaOverlay.openTalk() }
 $('#btnCode').onclick = async () => fail(await pluffy.openVSCode())
 $('#btnCmd').onclick = async () => fail(await pluffy.openCmd())
 
@@ -518,7 +502,12 @@ function runHanaAction(action) {
   } else if (action.action === 'activate_control') {
     const label = String(action.label || '').trim().replace(/\s+/g, ' ')
     const view = $('#view-' + current)
-    const candidates = [...(view ? view.querySelectorAll('button,[role="button"]') : []), ...$('#nav').querySelectorAll('button')]
+    const chatWindow = $('#hana-chat-window')
+    const candidates = [
+      ...(view ? view.querySelectorAll('button,[role="button"]') : []),
+      ...(chatWindow && !chatWindow.classList.contains('hidden') ? chatWindow.querySelectorAll('button,[role="button"]') : []),
+      ...document.querySelectorAll('.hana-rail button, #status button, .titlebar button'),
+    ]
       .filter((node) => !node.disabled && node.getClientRects().length > 0)
       .filter((node) => {
         const name = (node.getAttribute('aria-label') || node.title || node.innerText || node.textContent || '').trim().replace(/\s+/g, ' ')
@@ -594,18 +583,26 @@ async function start() {
     navigate: show,
     terminal: () => newTerminal('Terminal'),
     talk: () => HanaOverlay.openTalk(),
+    tatemonos: () => (lists.tatemonos || []).slice(),
+    openTatemono: (name) => pickTatemono(name).catch((error) => toast(error.message || 'Could not open that tatemono.', true)),
+    newTatemono: () => activate(byId('new')),
+    palette: () => openPalette(),
     context: () => {
       const activeView = $('#view-' + current)
-      const visibleControls = activeView
-        ? Array.from(activeView.querySelectorAll('button,[role="button"]'))
+      const chatWindow = $('#hana-chat-window')
+      const chatOpen = chatWindow && !chatWindow.classList.contains('hidden')
+      const visibleControls = [
+        ...(activeView ? Array.from(activeView.querySelectorAll('button,[role="button"]')) : []),
+        ...(chatOpen ? Array.from(chatWindow.querySelectorAll('button,[role="button"]')) : []),
+        ...document.querySelectorAll('.hana-rail button, #status button, .titlebar button'),
+      ]
           .filter((node) => !node.disabled && node.getClientRects().length > 0)
           .map((node) => (node.getAttribute('aria-label') || node.title || node.innerText || node.textContent || '').trim().replace(/\s+/g, ' '))
           .filter(Boolean)
           .filter((label, index, all) => all.indexOf(label) === index)
           .slice(0, 30)
-        : []
       return {
-        page: current,
+        page: chatOpen ? 'chat' : current,
         selectedTatemono: ctx || null,
         theme: window.theme.get(),
         visibleControls,

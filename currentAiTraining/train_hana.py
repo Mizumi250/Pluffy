@@ -90,8 +90,19 @@ def next_version(drive):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--persona-dataset", required=True, help="Hana JSONL conversations")
-    parser.add_argument("--dsl-train", required=True, help="Pluff DSL training JSONL")
-    parser.add_argument("--dsl-validation", required=True, help="Held-out Pluff DSL JSONL")
+    parser.add_argument("--repo-dir", help="Repository clone to scan and merge with prior training data")
+    parser.add_argument("--dsl-train", help="Pluff DSL training JSONL (manual-data fallback)")
+    parser.add_argument("--dsl-validation", help="Held-out Pluff DSL JSONL (manual-data fallback)")
+    parser.add_argument(
+        "--scan-output-dir",
+        default="/content/hana-training-data",
+        help="Directory for the gathered scan train/validation JSONL files",
+    )
+    parser.add_argument(
+        "--skip-scan",
+        action="store_true",
+        help="Use committed scan outputs in --repo-dir without rerunning scan.js",
+    )
     parser.add_argument(
         "--persona-repeat",
         type=int,
@@ -104,8 +115,29 @@ def main():
         raise ValueError("--epochs must be between 1 and 10")
     if args.persona_repeat < 1 or args.persona_repeat > 50:
         raise ValueError("--persona-repeat must be between 1 and 50")
+    if args.repo_dir and (args.dsl_train or args.dsl_validation):
+        parser.error("--repo-dir cannot be combined with --dsl-train or --dsl-validation")
+    if not args.repo_dir and bool(args.dsl_train) != bool(args.dsl_validation):
+        parser.error("--dsl-train and --dsl-validation must be provided together")
+    if not args.repo_dir and not args.dsl_train:
+        parser.error("Provide --repo-dir or both --dsl-train and --dsl-validation")
     for label, path in (
         ("Persona dataset", args.persona_dataset),
+    ):
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"{label} not found: {path}")
+
+    if args.repo_dir:
+        if not os.path.isdir(args.repo_dir):
+            raise FileNotFoundError(f"Repository clone not found: {args.repo_dir}")
+        from prepare_hana_data import prepare_training_data
+
+        args.dsl_train, args.dsl_validation = prepare_training_data(
+            args.repo_dir,
+            output_dir=args.scan_output_dir,
+            run_fresh_scan=not args.skip_scan,
+        )
+    for label, path in (
         ("DSL training dataset", args.dsl_train),
         ("DSL validation dataset", args.dsl_validation),
     ):
@@ -257,8 +289,16 @@ def main():
     import shutil
     for path in candidates:
         shutil.copy2(path, gguf_dir)
+    training_data_dir = os.path.join(drive_dir, f"Hana-v{version}-TrainingData")
+    os.makedirs(training_data_dir, exist_ok=False)
+    shutil.copy2(args.dsl_train, os.path.join(training_data_dir, "pluff-train.jsonl"))
+    shutil.copy2(
+        args.dsl_validation,
+        os.path.join(training_data_dir, "pluff-validation.jsonl"),
+    )
     print(f"Hana adapter saved: {adapter_dir}")
     print(f"Hana GGUF saved: {gguf_dir}")
+    print(f"Gathered training data saved: {training_data_dir}")
     print("Next: restart the runtime and run the serving cell in hana-colab.ipynb to serve the unified Hana model.")
 
 

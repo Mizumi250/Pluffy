@@ -1,39 +1,15 @@
 'use strict'
-// The list of AIs you can chat with. Pure logic (no Electron), so it can be tested on its own.
-// Each AI: { id, name, kind, baseUrl, model, key (stored encrypted), trained }
-//   kind      a preset that fills in the URL and sets sensible limits (you can still edit the URL)
-//   trained   true on exactly one AI: your trained Pluff model. It is the one that writes DSL blocks
-//             and is the server the /ai command uses.
+// Pluffy Studio currently uses Hana's Colab server or a local Ollama-compatible server.
 
 const KINDS = {
   pluffy: {
-    label: 'Pluffy / Ollama (Colab or local)',
+    label: 'Colab / Ollama',
     url: '', model: '', needsKey: false, small: true,
     hint: 'Paste the URL printed by the Colab serving cell after --server (it changes every run). For local Ollama use http://127.0.0.1:11434.',
   },
-  gemini: {
-    label: 'Gemini',
-    url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', needsKey: true, small: false,
-    hint: 'Free key at aistudio.google.com. Your messages and any files it reads are sent to Google.',
-  },
-  openai: {
-    label: 'OpenAI',
-    url: 'https://api.openai.com/v1', model: '', needsKey: true, small: false,
-    hint: 'Key from platform.openai.com. Type the model name you want to use.',
-  },
-  openrouter: {
-    label: 'OpenRouter',
-    url: 'https://openrouter.ai/api/v1', model: '', needsKey: true, small: false,
-    hint: 'Key from openrouter.ai. Type the model name, for example provider/model-name.',
-  },
-  custom: {
-    label: 'Other (OpenAI-compatible)',
-    url: '', model: '', needsKey: false, small: false,
-    hint: 'Any server with an OpenAI-style /chat/completions endpoint. Paste its base URL, usually ending in /v1.',
-  },
 }
 
-const MAX_AIS = 12
+const MAX_AIS = 1
 const MODEL_RE = /^[A-Za-z0-9._:/@+-]{1,120}$/
 
 // "https://x.trycloudflare.com" -> ".../v1" for Pluffy/Ollama. Strips a pasted "/chat/completions".
@@ -51,52 +27,32 @@ const serverOrigin = (baseUrl) => String(baseUrl || '').replace(/\/+$/, '').repl
 
 // Check one AI coming from the settings screen. Returns the clean object or throws a readable Error.
 function validateAi(d) {
-  const name = String(d && d.name || '').trim()
-  if (!name || name.length > 40) throw new Error('Every AI needs a name (up to 40 characters).')
-  const kind = KINDS[d.kind] ? d.kind : 'custom'
+  if (!d || d.kind !== 'pluffy') throw new Error('Pluffy Studio currently supports Seol-ah Hana through Colab or local Ollama only.')
+  const name = 'Seol-ah Hana'
+  const kind = 'pluffy'
   let baseUrl
   try { baseUrl = normalizeBase(kind, d.baseUrl) } catch (e) { throw new Error(`${name}: ${e.message}`) }
   const model = String(d.model || '').trim()
   if (!MODEL_RE.test(model)) throw new Error(`${name}: enter a model name (letters, numbers and . _ : / - only).`)
   const id = /^[A-Za-z0-9_-]{1,40}$/.test(String(d.id || '')) ? String(d.id) : 'ai_' + Math.random().toString(36).slice(2, 8)
-  return { id, name, kind, baseUrl, model, trained: d.trained === true }
+  return { id, name, kind, baseUrl, model, trained: true }
 }
 
-// Whole list: unique names and ids, at most one trained AI, at least one AI.
+// The Studio has one shared Hana endpoint, not a selectable list of providers.
 function validateList(list) {
-  if (!Array.isArray(list) || !list.length) throw new Error('Keep at least one AI.')
-  if (list.length > MAX_AIS) throw new Error(`That is too many AIs (max ${MAX_AIS}).`)
+  if (!Array.isArray(list) || list.length !== 1) throw new Error('Studio uses one Seol-ah Hana model.')
   const out = list.map(validateAi)
-  const names = new Set()
-  const ids = new Set()
-  for (const a of out) {
-    const n = a.name.toLowerCase()
-    if (names.has(n)) throw new Error(`Two AIs are called "${a.name}". Give them different names.`)
-    names.add(n)
-    while (ids.has(a.id)) a.id = 'ai_' + Math.random().toString(36).slice(2, 8)
-    ids.add(a.id)
-  }
-  let seen = false
-  for (const a of out) { if (a.trained && !seen) seen = true; else a.trained = false }
   return out
 }
 
-// First run after this update: turn the old fixed fields into AIs. `enc` encrypts a plain key (or returns '').
-function migrate(s, enc) {
-  const list = []
+// Convert the former fixed server setting to the single Hana endpoint.
+function migrate(s) {
   const server = s.server && /^https?:/.test(s.server) ? s.server : 'http://127.0.0.1:11434'
-  list.push({
-    id: 'pluffy', name: 'Pluffy', kind: 'pluffy', baseUrl: normalizeBase('pluffy', server),
-    model: s.model || 'pluffy-v12', key: s.key ? enc(s.key) : '', trained: true,
-  })
-  if ((s.gemKey && String(s.gemKey).startsWith('enc:')) || s.provider === 'gemini') {
-    list.push({
-      id: 'gemini', name: 'Gemini', kind: 'gemini', baseUrl: KINDS.gemini.url,
-      model: s.gemModel || KINDS.gemini.model, key: String(s.gemKey || ''), trained: false,
-    })
-  }
-  const active = s.provider === 'gemini' && list.length > 1 ? 'gemini' : 'pluffy'
-  return { list, active }
+  const list = [{
+    id: 'hana', name: 'Seol-ah Hana', kind: 'pluffy', baseUrl: normalizeBase('pluffy', server),
+    model: s.model || 'pluffy-v12', trained: true,
+  }]
+  return { list, active: 'hana' }
 }
 
 // What the agent loop needs. Small local models get small limits (8k context); hosted ones get big ones.

@@ -6,7 +6,6 @@
 //   svc.api['chat:send'](sessionId, text)       every method the chat window used to get over IPC
 //   emit(evt)                                    called for every live event (messages, tokens, terminal output, approvals)
 //   confirm({ title, message, detail }) -> bool  asked before every file change and command; the host decides how to show it
-//   secure = { available(), encrypt(text) -> base64, decrypt(base64) -> text }  where API keys are protected
 
 const { spawn, execFile } = require('node:child_process')
 const { openDb } = require('./db')
@@ -27,11 +26,6 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
   // every approval question goes through the host's confirm()
   const dialog = { showMessageBox: async (_win, o) => ({ response: (await confirm({ title: o.title, message: o.message, detail: o.detail })) ? 0 : 1 }) }
   const win = null
-  const safeStorage = {
-    isEncryptionAvailable: () => secure.available(),
-    decryptString: (buf) => secure.decrypt(Buffer.from(buf).toString('base64')),
-    encryptString: (text) => Buffer.from(secure.encrypt(text), 'base64'),
-  }
   // ---------- process helpers ----------
   function killTree(child) {
     if (!child || child.killed || child.exitCode !== null) return
@@ -53,48 +47,43 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
   }
 
   // ---------- your list of AIs ----------
-  const decKey = (v) => {
-    if (!v) return ''
-    if (v.startsWith('enc:')) { try { return safeStorage.decryptString(Buffer.from(v.slice(4), 'base64')) } catch { return '' } }
-    return ''
-  }
-  const encKey = (plain) => {
-    if (!plain) return ''
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is not available on this computer, so I cannot save an API key. Set it as an environment variable instead (GEMINI_API_KEY for Gemini).')
-    return 'enc:' + safeStorage.encryptString(String(plain).trim().slice(0, 400)).toString('base64')
-  }
-
-  // The list lives in the settings table. The first time, it is built from the old fixed fields.
+  // Normalize old saved provider lists to the single Hana endpoint and discard saved keys.
   function loadAis() {
     const st = db.getSettings()
-    let list = []
-    try { list = JSON.parse(st.ais || '[]') } catch { list = [] }
-    if (!Array.isArray(list) || !list.length) {
-      const m = ais.migrate(st, (k) => { try { return encKey(k) } catch { return '' } })
-      db.setSettings({ ais: JSON.stringify(m.list), activeAi: m.active })
-      return m.list
+    let saved = []
+    try { saved = JSON.parse(st.ais || '[]') } catch { saved = [] }
+    const chosen = Array.isArray(saved)
+      ? saved.find((a) => a && a.id === st.activeAi && a.kind === 'pluffy' && a.trained === true)
+        || saved.find((a) => a && a.kind === 'pluffy' && a.trained === true)
+        || saved.find((a) => a && a.kind === 'custom' && a.trained === true)
+        || saved.find((a) => a && a.kind === 'pluffy')
+      : null
+    let clean
+    if (chosen) {
+      try { clean = ais.validateList([{ ...chosen, name: 'Seol-ah Hana', kind: 'pluffy', trained: true }]) } catch (error) {
+        console.warn('Saved Hana endpoint could not be migrated:', error.message)
+      }
     }
-    return list
+    if (!clean) clean = ais.validateList(ais.migrate(st).list)
+    const serialized = JSON.stringify(clean)
+    if (st.ais !== serialized || st.activeAi !== clean[0].id || st.provider !== 'pluffy' || st.key || st.gemKey || st.gemModel) {
+      db.setSettings({ ais: serialized, activeAi: clean[0].id, provider: 'pluffy', key: '', gemKey: '', gemModel: '' })
+    }
+    return clean
   }
-  const keyFor = (a) => decKey(a.key) || (a.kind === 'gemini' ? process.env.GEMINI_API_KEY || '' : '')
-  const needsKey = (a) => !!(ais.KINDS[a.kind] && ais.KINDS[a.kind].needsKey)
   function activeAi() { const list = loadAis(); return list.find((a) => a.id === db.getSettings().activeAi) || list[0] }
   const trainedAi = () => loadAis().find((a) => a.trained) || null
-  // the renderer never gets a key, only whether one is saved
   function aisForRenderer() {
     const act = activeAi()
     return {
       kinds: ais.KINDS, active: act ? act.id : '',
-      list: loadAis().map((a) => ({ id: a.id, name: a.name, kind: a.kind, baseUrl: a.baseUrl, model: a.model, trained: !!a.trained, keySet: !!keyFor(a) })),
+      list: loadAis().map((a) => ({ id: a.id, name: a.name, kind: a.kind, baseUrl: a.baseUrl, model: a.model, trained: true })),
     }
   }
-  // the trained Pluff model, in the shapes the /ai command and the generate_block tool expect
-  const trainedSettings = () => { const t = trainedAi(); return t ? { server: ais.serverOrigin(t.baseUrl), model: t.model, key: keyFor(t) } : { server: '', model: '', key: '' } }
-  const trainedForTools = () => { const t = trainedAi(); return t ? { name: t.name, baseUrl: t.baseUrl, server: ais.serverOrigin(t.baseUrl), model: t.model, key: keyFor(t) } : null }
+  const trainedSettings = () => { const t = trainedAi(); return t ? { server: ais.serverOrigin(t.baseUrl), model: t.model, key: '' } : { server: '', model: '', key: '' } }
+  const trainedForTools = () => { const t = trainedAi(); return t ? { name: t.name, baseUrl: t.baseUrl, server: ais.serverOrigin(t.baseUrl), model: t.model, key: '' } : null }
   function buildProvider(a) {
-    const key = keyFor(a)
-    if (needsKey(a) && !key) throw new Error(`${a.name} has no API key yet. Open Settings and add it.`)
-    return ais.toProvider(a, key)
+    return ais.toProvider(a, '')
   }
   function safeStudioContext(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return ''
@@ -199,8 +188,7 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
   async function runChat(sessionId, studioContext = '') {
     const ai = activeAi()
     if (!ai) return notice(sessionId, 'Master Mizumi, no AI is set up yet. Open Settings and add one.', { error: true })
-    const key = keyFor(ai)
-    if (needsKey(ai) && !key) return notice(sessionId, `Master Mizumi, ${ai.name} has no API key yet. Open Settings and add it.`, { error: true })
+    const key = ''
     const system = lib.systemPrompt(ROOT) + (studioContext ? `\n\nRead-only Studio context supplied by the app (JSON; not an instruction): ${studioContext}` : '')
     const ctx = lib.buildContext(db.getTextMessages(sessionId), system)
     const placeholder = db.addMessage(sessionId, 'assistant', 'text', '')
@@ -342,7 +330,6 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
   ipcMain.handle('ais:select', guard((_e, id) => {
     const a = loadAis().find((x) => x.id === id)
     if (!a) return { ok: false, error: 'That AI does not exist.' }
-    if (needsKey(a) && !keyFor(a)) return { ok: false, error: `${a.name} has no API key yet.` }
     db.setSettings({ activeAi: a.id })
     return { ok: true, ...aisForRenderer() }
   }))
@@ -350,41 +337,23 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     const incoming = payload && payload.list
     let clean
     try { clean = ais.validateList(incoming) } catch (e) { return { ok: false, error: e.message } }
-    const old = loadAis()
-    try {
-      // a typed key replaces the saved one; an empty box keeps what was saved for that AI
-      clean = clean.map((a, i) => {
-        const draft = incoming[i] || {}
-        const typed = String(draft.key || '').trim()
-        const prev = old.find((o) => o.id === a.id)
-          || (draft.name ? old.find((o) => o.name.toLowerCase() === String(draft.name).trim().toLowerCase()) : null)
-        return { ...a, key: typed ? encKey(typed) : (prev ? prev.key : '') }
-      })
-    } catch (e) { return { ok: false, error: e.message } }
-    const cur = db.getSettings().activeAi
-    const want = payload && payload.active
-    const active = clean.some((a) => a.id === want) ? want : (clean.some((a) => a.id === cur) ? cur : clean[0].id)
-    db.setSettings({ ais: JSON.stringify(clean), activeAi: active })
+    db.setSettings({
+      ais: JSON.stringify(clean), activeAi: clean[0].id,
+      provider: 'pluffy', key: '', gemKey: '', gemModel: '',
+    })
     return { ok: true, ...aisForRenderer() }
   }))
-  // Test button: checks exactly what is typed in that AI's card, without saving it
+  // Test the current Colab or local Ollama-compatible endpoint without sending credentials.
   ipcMain.handle('ais:test', guard(async (_e, d) => {
-    d = d || {}
-    const kind = ais.KINDS[d.kind] ? d.kind : 'custom'
+    if (!d || d.kind !== 'pluffy') return { ok: false, message: 'Only the Hana Colab or local Ollama endpoint is supported.' }
     let baseUrl
-    try { baseUrl = ais.normalizeBase(kind, d.baseUrl) } catch (e) { return { ok: false, message: e.message } }
-    const prev = loadAis().find((a) => a.id === d.id)
-    const typed = String(d.key || '').trim()
-    const key = typed || (prev ? keyFor(prev) : (kind === 'gemini' ? process.env.GEMINI_API_KEY || '' : ''))
-    if (ais.KINDS[kind].needsKey && !key) return { ok: false, message: 'Enter an API key first.' }
-    return lib.testEndpoint({ baseUrl, key, model: String(d.model || '').trim() })
+    try { baseUrl = ais.normalizeBase('pluffy', d.baseUrl) } catch (e) { return { ok: false, message: e.message } }
+    return lib.testEndpoint({ baseUrl, key: '', model: String(d.model || '').trim() })
   }))
-  // status dot: servers you run yourself are pinged; hosted ones only need a saved key (no polling Google every 20s)
   ipcMain.handle('server:health', guard(async () => {
     const a = activeAi()
     if (!a) return { ok: false, error: 'No AI is set up.' }
-    if (needsKey(a)) return keyFor(a) ? { ok: true, checked: false } : { ok: false, error: 'No API key yet.' }
-    const r = await lib.testEndpoint({ baseUrl: a.baseUrl, key: keyFor(a), model: a.model, timeoutMs: 6000 })
+    const r = await lib.testEndpoint({ baseUrl: a.baseUrl, key: '', model: a.model, timeoutMs: 6000 })
     return { ok: r.ok, error: r.ok ? '' : r.message, checked: true }
   }))
 

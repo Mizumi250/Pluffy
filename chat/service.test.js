@@ -7,6 +7,7 @@ const path = require('node:path')
 const test = require('node:test')
 const agent = require('./agent')
 const lib = require('./lib')
+const { openDb } = require('./db')
 const { createChatService } = require('./service')
 
 test('Actions mode routes the trained active Hana model through Studio tools', async (t) => {
@@ -43,7 +44,7 @@ test('Actions mode routes the trained active Hana model through Studio tools', a
     list: [{
       id: 'hana',
       name: 'Seol-ah Hana',
-      kind: 'custom',
+      kind: 'pluffy',
       baseUrl: 'http://127.0.0.1:11434/v1',
       model: 'hana-v1',
       trained: true,
@@ -51,6 +52,13 @@ test('Actions mode routes the trained active Hana model through Studio tools', a
     active: 'hana',
   })
   assert.equal(saved.ok, true)
+  assert.equal(saved.list.length, 1)
+  assert.equal(saved.list[0].name, 'Seol-ah Hana')
+  assert.equal(saved.list[0].keySet, undefined)
+  const rejected = await service.api['ais:save']({
+    list: [{ id: 'gemini', name: 'Gemini', kind: 'gemini', baseUrl: 'https://example.test/v1', model: 'model' }],
+  })
+  assert.equal(rejected.ok, false)
   await service.api['settings:set']({ agent: 'on' })
   const session = await service.api['sessions:create']()
 
@@ -65,4 +73,45 @@ test('Actions mode routes the trained active Hana model through Studio tools', a
   assert.equal(response.content, 'Hello, Master Mizumi.')
   assert.equal(observedProvider.model, 'hana-v1')
   assert.ok(observedTools.schemas.some((tool) => tool.function.name === 'studio_action'))
+})
+
+test('existing provider settings migrate to one Hana endpoint and clear stored keys', async (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-hana-migration-'))
+  const dbPath = path.join(tempDir, 'chat.sqlite')
+  const seeded = openDb(dbPath)
+  seeded.setSettings({
+    ais: JSON.stringify([
+      { id: 'hana', name: 'Hana', kind: 'custom', baseUrl: 'https://hana.trycloudflare.com/v1', model: 'hana-v1', trained: true, key: 'enc:old-key' },
+      { id: 'gemini', name: 'Gemini', kind: 'gemini', baseUrl: 'https://example.test/v1', model: 'gemini', trained: false, key: 'enc:old-gemini-key' },
+    ]),
+    activeAi: 'gemini',
+    provider: 'gemini',
+    key: 'legacy-key',
+    gemKey: 'enc:legacy-gemini-key',
+  })
+  seeded.close()
+
+  const service = createChatService({
+    root: path.resolve(__dirname, '..'),
+    dbPath,
+    emit: () => {},
+    confirm: async () => true,
+    secure: { available: () => true, encrypt: (value) => value, decrypt: (value) => value },
+  })
+  t.after(() => {
+    service.shutdown()
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  })
+
+  const configured = await service.api['ais:get']()
+  assert.equal(configured.list.length, 1)
+  assert.equal(configured.active, 'hana')
+  assert.equal(configured.list[0].kind, 'pluffy')
+  assert.equal(configured.list[0].baseUrl, 'https://hana.trycloudflare.com/v1')
+  const saved = openDb(dbPath)
+  const settings = saved.getSettings()
+  saved.close()
+  assert.equal(settings.provider, 'pluffy')
+  assert.equal(settings.key, '')
+  assert.equal(settings.gemKey, '')
 })

@@ -6,12 +6,12 @@ const { cap } = require('./lib')
 
 const DEFAULTS = {
   server: 'http://127.0.0.1:11434', model: 'pluffy-v12', key: '',
-  // chosen under the message box: which model answers, and whether it may edit files / run commands
+  // Whether Hana may edit files / run commands; she still asks before every change.
   agent: 'off',                 // 'on' = the model can use tools, always with your approval
-  ais: '[]',                    // JSON list of your AIs (keys inside are encrypted by main.js)
-  activeAi: '',                 // id of the AI picked under the message box
-  // old fixed fields, only read once to build the list above
-  provider: 'colab', gemModel: 'gemini-2.5-flash', gemKey: '',
+  ais: '[]',
+  activeAi: '',
+  // Legacy provider fields are retained only so startup can clear old credentials.
+  provider: 'pluffy', gemModel: '', gemKey: '',
 }
 const now = () => Date.now()
 const like = (s) => '%' + String(s).replace(/[\\%_]/g, '\\$&') + '%'
