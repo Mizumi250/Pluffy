@@ -25,7 +25,7 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 
 **One description, many places to run it.**
 
-- **Web:** Next.js, React + Vite, TanStack Start, Astro, React with Inertia, Vue, Svelte, Vue with Inertia, Sveltekit
+- **Web:** Next.js, React + Vite, TanStack Start, Astro, React with Inertia, Vue, Svelte, Vue with Inertia, Sveltekit, Angular
 - **Mobile:** Expo, bare React Native, or Lynx
 - **Desktop:** Tauri or Electron
 - **Games:** Godot 4, Unity and Unreal Engine 5 projects generated from dedicated game DSLs
