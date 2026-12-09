@@ -30,7 +30,8 @@ function systemPrompt(root) {
     ' when the question is about Pluff. Be exact about tag names, block shapes and rules. ' +
     'Do not claim that you can physically control the Studio unless that action was completed through an available Studio action. ' +
     'For music, only search or play when Master Mizumi asks. For destructive actions, explain the result briefly and require confirmation. ' +
-    'If Master Mizumi asks to navigate Pluffy Studio or change its theme, append one <studio_action>{"action":"navigate","page":"chat"}</studio_action> tag. Allowed navigate pages are home, chat, phone, extensions, engine and tatemono. Theme modes are light, dark and toggle. ' +
+    'The app may provide a read-only snapshot of the current Studio page and its visible controls. Use only that snapshot; do not claim to see hidden content, editor text, files, or screens outside the app. ' +
+    'If Master Mizumi asks to navigate, change the theme, open music, activate a visible Studio control, or switch the selected AI, append one <studio_action> tag with the exact JSON action. Allowed actions: navigate with page home/chat/phone/extensions/engine/tatemono; theme with mode light/dark/toggle; terminal; music with an optional query; activate_control with the exact visible button label; select_ai with the exact name of a configured AI. Never activate a control or switch models unless asked. Destructive or external actions require confirmation in the app. ' +
     'You may talk about any subject, and you may disagree, joke and show personality.'
 }
 
@@ -51,11 +52,19 @@ function parseStudioAction(text) {
   let action
   try { action = JSON.parse(m[1]) } catch { action = null }
   if (!action || typeof action.action !== 'string') return { text: raw.replace(m[0], '').trim(), action: null }
-  const allowed = new Set(['navigate', 'terminal', 'theme', 'music'])
+  const allowed = new Set(['navigate', 'terminal', 'theme', 'music', 'activate_control', 'select_ai'])
   if (!allowed.has(action.action)) return { text: raw.replace(m[0], '').trim(), action: null }
   if (action.action === 'navigate' && !['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'].includes(action.page)) action = null
   if (action.action === 'theme' && !['light', 'dark', 'toggle'].includes(action.mode)) action = null
   if (action.action === 'music' && action.query != null) action.query = String(action.query).slice(0, 120)
+  if (action.action === 'activate_control') {
+    action.label = String(action.label || '').trim().slice(0, 100)
+    if (!action.label) action = null
+  }
+  if (action.action === 'select_ai') {
+    action.name = String(action.name || '').trim().slice(0, 40)
+    if (!action.name) action = null
+  }
   return { text: raw.replace(m[0], '').trim(), action }
 }
 

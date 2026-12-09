@@ -298,8 +298,8 @@ const fn = (name, description, properties, required) => ({
 })
 
 const SCHEMAS = [
-  fn('studio_action', 'Change a safe part of Pluffy Studio. Needs no file approval. Supported actions: navigate to home/chat/phone/extensions/engine/tatemono, open terminal, toggle/set light/dark theme, or open the audio-only music panel.',
-    { action: { type: 'string', enum: ['navigate', 'terminal', 'theme', 'music'] }, page: { type: 'string', enum: ['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'] }, mode: { type: 'string', enum: ['light', 'dark', 'toggle'] }, query: { type: 'string' } }, ['action']),
+  fn('studio_action', 'Control an allow-listed part of Pluffy Studio. Supported actions: navigate to home/chat/phone/extensions/engine/tatemono, open terminal, toggle/set light/dark theme, open audio-only music, activate one exact visible UI control label, or select a configured AI by name. Destructive or external controls require confirmation.',
+    { action: { type: 'string', enum: ['navigate', 'terminal', 'theme', 'music', 'activate_control', 'select_ai'] }, page: { type: 'string', enum: ['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'] }, mode: { type: 'string', enum: ['light', 'dark', 'toggle'] }, query: { type: 'string' }, label: { type: 'string', description: 'Exact accessible label of a visible control in the current Studio view' }, name: { type: 'string', description: 'Exact name of an AI already configured in Studio' } }, ['action']),
   fn('list_dir', 'List the files and folders in a repo folder. Use "." for the repo root.',
     { path: { type: 'string', description: 'Folder path relative to the repo root' } }, ['path']),
   fn('read_file', 'Read a text file inside tatemonos/ or a PLUFF*.md guideline document. Big files are cut off, so use start_line and end_line to read in pieces.',
@@ -617,9 +617,17 @@ function createTools({ root, confirm, runCommand, getColab, runStudioAction }) {
       payload = { action: 'theme', mode: a.mode }
     } else if (action === 'music') {
       payload = { action: 'music', query: String(a.query || '').trim() }
+    } else if (action === 'activate_control') {
+      const label = String(a.label || '').trim()
+      if (!label || label.length > 100) return 'Error: provide the exact visible control label (up to 100 characters).'
+      payload = { action: 'activate_control', label }
+    } else if (action === 'select_ai') {
+      const name = String(a.name || '').trim()
+      if (!name || name.length > 40) return 'Error: provide the exact name of a configured AI.'
+      payload = { action: 'select_ai', name }
     } else return 'Error: unknown Studio action.'
     runStudioAction(payload)
-    ctx.report(`Studio action: ${action}${payload.page ? ' ' + payload.page : payload.mode ? ' ' + payload.mode : ''}.`)
+    ctx.report(`Studio action: ${action}${payload.page ? ' ' + payload.page : payload.mode ? ' ' + payload.mode : payload.label ? ' ' + payload.label : payload.name ? ' ' + payload.name : ''}.`)
     return `OK: Studio ${action} action sent.`
   }
 

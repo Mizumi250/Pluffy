@@ -111,9 +111,8 @@ function renderHome() {
         el('h1', {}, 'Seol-ah Hana'),
         el('p', { class: 'lede' }, 'I am ready. Ask me to open a page, build with Pluffy, or work through a tatemono.')),
       el('div', { class: 'hana-orbit' },
-        el('button', { class: 'hana-orb', onclick: () => show('chat') }, icon('message-square', 18), el('span', {}, 'Talk')),
+        el('button', { class: 'hana-orb', onclick: () => HanaOverlay.openTalk() }, icon('message-square', 18), el('span', {}, 'Talk to Hana')),
         el('button', { class: 'hana-orb', onclick: () => activate(byId('ai')) }, icon('pen-line', 18), el('span', {}, 'Create')),
-        el('button', { class: 'hana-orb', onclick: () => openPalette('') }, icon('square-terminal', 18), el('span', {}, 'Commands')),
         el('button', { class: 'hana-orb', onclick: () => show('engine') }, icon('settings', 18), el('span', {}, 'Settings')))),
     el('div', { class: 'quick' }, shortcut('start'), shortcut('new'), shortcut('setup'), shortcut('classic')))
   if (envInfo) {
@@ -121,13 +120,6 @@ function renderHome() {
     if (missing.length) col.append(el('div', { class: 'warnline' }, icon('circle-alert', 16), `${missing.join(', ')} not found. Pluffy runs on Node, so install ${missing.includes('node') ? 'Node.js from nodejs.org' : missing.join(' and ')} and restart the app.`))
   }
 
-  const index = el('div', { class: 'index' })
-  for (const g of MENU.groups) {
-    const items = MENU.items.filter((i) => i.group === g.id)
-    if (!items.length) continue
-    index.append(el('section', { class: 'group' }, el('header', {}, el('h3', {}, g.title), el('p', {}, g.sub)), el('div', { class: 'items' }, items.map((i) => itemButton(i)))))
-  }
-  col.append(index)
   root.replaceChildren(col)
 }
 
@@ -502,46 +494,56 @@ async function renderEngine() {
 }
 
 // ======================================================= events
+function runHanaAction(action) {
+  if (!action) return
+  if (action.action === 'navigate') show(action.page)
+  else if (action.action === 'terminal') newTerminal('Terminal')
+  else if (action.action === 'theme') {
+    const mode = action.mode === 'toggle' ? (window.theme.get() === 'dark' ? 'light' : 'dark') : action.mode
+    window.theme.set(mode)
+  } else if (action.action === 'music') {
+    if (action.query && window.HanaOverlay) window.HanaOverlay.searchMusic(action.query).catch((error) => toast(error.message || 'Music search failed.', true))
+    else if (window.HanaStudio) window.HanaStudio.music()
+  } else if (action.action === 'select_ai') {
+    pluffy.chat('ais:get').then((ais) => {
+      if (!ais || !Array.isArray(ais.list)) throw new Error(ais && ais.error || 'Could not load configured AIs.')
+      const selected = ais.list.find((ai) => ai.name.toLowerCase() === String(action.name || '').trim().toLowerCase())
+      if (!selected) throw new Error(`No configured AI is named "${action.name}".`)
+      return pluffy.chat('ais:select', selected.id).then((result) => {
+        if (!result || !result.ok) throw new Error(result && result.error || 'Could not select that AI.')
+        window.dispatchEvent(new CustomEvent('hana:ai-selected', { detail: { name: selected.name } }))
+        toast(`Hana selected ${selected.name}.`)
+      })
+    }).catch((error) => toast(error.message || 'Could not select an AI.', true))
+  } else if (action.action === 'activate_control') {
+    const label = String(action.label || '').trim().replace(/\s+/g, ' ')
+    const view = $('#view-' + current)
+    const candidates = [...(view ? view.querySelectorAll('button,[role="button"]') : []), ...$('#nav').querySelectorAll('button')]
+      .filter((node) => !node.disabled && node.getClientRects().length > 0)
+      .filter((node) => {
+        const name = (node.getAttribute('aria-label') || node.title || node.innerText || node.textContent || '').trim().replace(/\s+/g, ' ')
+        return name.toLowerCase() === label.toLowerCase()
+      })
+    if (candidates.length !== 1) {
+      toast(candidates.length ? `More than one visible control is called "${label}".` : `No visible control called "${label}" was found.`, true)
+      return
+    }
+    if (/\b(delete|remove|reset|clear|overwrite|install|uninstall|update|submit|send|publish|push)\b/i.test(label) &&
+      !window.confirm(`Allow Hana to activate "${label}"?`)) return
+    candidates[0].click()
+    toast(`Hana activated "${label}".`)
+  }
+}
+
 pluffy.onEvent((e) => {
   switch (e.type) {
     case 'chat':
       if (e.evt && e.evt.type === 'hana:action') {
-        const action = e.evt.action
-        if (action.action === 'navigate') show(action.page)
-        if (action.action === 'terminal') newTerminal('Terminal')
-        if (action.action === 'theme') {
-          const mode = action.mode === 'toggle' ? (window.theme.get() === 'dark' ? 'light' : 'dark') : action.mode
-          window.theme.set(mode)
-        }
-        if (action.action === 'music') {
-          const panel = document.querySelector('.hana-music')
-          if (panel) {
-            panel.classList.add('open')
-            if (action.query) {
-              const input = panel.querySelector('input')
-              if (input) input.value = action.query
-            }
-          }
-        }
+        runHanaAction(e.evt.action)
       } else StudioChat.onEvent(e.evt)
       break
     case 'hana:action':
-      if (e.action && e.action.action === 'navigate') show(e.action.page)
-      if (e.action && e.action.action === 'terminal') newTerminal('Terminal')
-      if (e.action && e.action.action === 'theme') {
-        const mode = e.action.mode === 'toggle' ? (window.theme.get() === 'dark' ? 'light' : 'dark') : e.action.mode
-        window.theme.set(mode)
-      }
-      if (e.action && e.action.action === 'music') {
-        const panel = document.querySelector('.hana-music')
-        if (panel) {
-          panel.classList.add('open')
-          if (e.action.query) {
-            const input = panel.querySelector('input')
-            if (input) input.value = e.action.query
-          }
-        }
-      }
+      runHanaAction(e.action)
       break
     case 'phone': StudioPhone.onStatus(e.status); break
     case 'term:adopt': newTerminal(e.title, { id: e.id, log: true }); break      // a terminal or command started on the phone
@@ -591,6 +593,24 @@ async function start() {
   window.HanaStudio = {
     navigate: show,
     terminal: () => newTerminal('Terminal'),
+    talk: () => HanaOverlay.openTalk(),
+    context: () => {
+      const activeView = $('#view-' + current)
+      const visibleControls = activeView
+        ? Array.from(activeView.querySelectorAll('button,[role="button"]'))
+          .filter((node) => !node.disabled && node.getClientRects().length > 0)
+          .map((node) => (node.getAttribute('aria-label') || node.title || node.innerText || node.textContent || '').trim().replace(/\s+/g, ' '))
+          .filter(Boolean)
+          .filter((label, index, all) => all.indexOf(label) === index)
+          .slice(0, 30)
+        : []
+      return {
+        page: current,
+        selectedTatemono: ctx || null,
+        theme: window.theme.get(),
+        visibleControls,
+      }
+    },
     music: (query) => {
       const panel = document.querySelector('.hana-music')
       if (panel) {

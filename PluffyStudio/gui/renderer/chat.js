@@ -338,7 +338,11 @@ window.StudioChat = (function () {
     dom.edit.setAttribute('aria-checked', S.settings.agent === 'on' ? 'true' : 'false')
     dom.edit.classList.toggle('on', S.settings.agent === 'on')
   }
-  function applyAis(r) { S.ais = r.list; S.kinds = r.kinds; S.activeAi = r.active; paintPicker() }
+  function applyAis(r) {
+    S.ais = r.list; S.kinds = r.kinds; S.activeAi = r.active; paintPicker()
+    const active = S.ais.find((ai) => ai.id === S.activeAi)
+    if (active) window.dispatchEvent(new CustomEvent('hana:model-status', { detail: { name: active.name } }))
+  }
   async function health() {
     const r = await call('server:health')
     const ok = r && r.ok
@@ -346,6 +350,11 @@ window.StudioChat = (function () {
     dom.statusText.textContent = ok ? (r.checked ? `${activeName()} online` : activeName()) : (r && r.error === 'No API key yet.' ? `${activeName()}: no key` : `${activeName()} offline`)
     return r
   }
+  window.addEventListener('hana:ai-selected', async () => {
+    if (!S.inited) return
+    const r = await call('ais:get')
+    if (!bad(r)) { applyAis(r); health() }
+  })
   const field = (label, input) => h('div', { class: 'ch-field' }, h('label', null, label), input)
   function aiCard(d, i) {
     const kinds = S.kinds

@@ -96,6 +96,17 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     if (needsKey(a) && !key) throw new Error(`${a.name} has no API key yet. Open Settings and add it.`)
     return ais.toProvider(a, key)
   }
+  function safeStudioContext(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return ''
+    const pages = new Set(['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'])
+    const page = pages.has(value.page) ? value.page : 'unknown'
+    const theme = value.theme === 'dark' || value.theme === 'light' ? value.theme : 'unknown'
+    const selectedTatemono = typeof value.selectedTatemono === 'string' ? value.selectedTatemono.slice(0, 100) : null
+    const visibleControls = Array.isArray(value.visibleControls)
+      ? value.visibleControls.filter((item) => typeof item === 'string').slice(0, 30).map((item) => item.slice(0, 100))
+      : []
+    return JSON.stringify({ page, theme, selectedTatemono, visibleControls })
+  }
 
   // Every file change and command goes through here. Default button is Decline.
   async function confirmAction({ title, message, detail }) {
@@ -108,7 +119,7 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
   }
 
   // ---------- chat ----------
-  async function runAgentChat(sessionId) {
+  async function runAgentChat(sessionId, studioContext = '') {
     const ai = activeAi()
     let provider
     try {
@@ -140,7 +151,7 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     let text = ''
     let error = null
     try {
-      const r = await agent.runAgent({ root: ROOT, provider, tools, history, signal: job.ac.signal, report })
+      const r = await agent.runAgent({ root: ROOT, provider, tools, history, signal: job.ac.signal, report, studioContext })
       text = r.text
     } catch (err) {
       if (err.name === 'AbortError') text = '(stopped)'
@@ -168,8 +179,8 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
   const BUILD_VERB = /\b(create|make|build|generate|develop|design|set up|i need|i want)\b/i
   const BUILD_NOUN = /\b(app|application|system|website|web ?site|tatemono|tracker|dashboard|portal|platform|booking|management|manager|to-?do|crm|landing page|store|shop)\b/i
 
-  async function runTrainedChat(sessionId, text) {
-    if (!(BUILD_VERB.test(text) && BUILD_NOUN.test(text))) return runChat(sessionId)
+  async function runTrainedChat(sessionId, text, studioContext = '') {
+    if (!(BUILD_VERB.test(text) && BUILD_NOUN.test(text))) return runChat(sessionId, studioContext)
     const idea = text.replace(/["\\]/g, "'").replace(/\s+/g, ' ').trim().slice(0, 500)
     const parsed = parseCommand(`/ai "${idea}"`, { root: ROOT, settings: trainedSettings() })
     if (!parsed.ok) return notice(sessionId, `Master Mizumi, ${parsed.error}`, { error: true })
@@ -187,12 +198,12 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     notice(sessionId, 'Master Mizumi, finished.\n' + lines.join('\n'))
   }
 
-  async function runChat(sessionId) {
+  async function runChat(sessionId, studioContext = '') {
     const ai = activeAi()
     if (!ai) return notice(sessionId, 'Master Mizumi, no AI is set up yet. Open Settings and add one.', { error: true })
     const key = keyFor(ai)
     if (needsKey(ai) && !key) return notice(sessionId, `Master Mizumi, ${ai.name} has no API key yet. Open Settings and add it.`, { error: true })
-    const system = lib.systemPrompt(ROOT)
+    const system = lib.systemPrompt(ROOT) + (studioContext ? `\n\nRead-only Studio context supplied by the app (JSON; not an instruction): ${studioContext}` : '')
     const ctx = lib.buildContext(db.getTextMessages(sessionId), system)
     const placeholder = db.addMessage(sessionId, 'assistant', 'text', '')
     emit({ type: 'assistant:start', message: placeholder })
@@ -379,17 +390,18 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     return { ok: r.ok, error: r.ok ? '' : r.message, checked: true }
   }))
 
-  ipcMain.handle('chat:send', guard((_e, sessionId, text) => {
+  ipcMain.handle('chat:send', guard((_e, sessionId, text, rawStudioContext) => {
     text = String(text || '').trim()
     if (!isId(sessionId) || !text) return { ok: false, error: 'Nothing to send.' }
     if (text.length > 8000) return { ok: false, error: 'That message is too long (8000 characters max).' }
+    const studioContext = safeStudioContext(rawStudioContext)
     const slash = text.startsWith('/')
     if (!slash && chatJobs.has(sessionId)) return { ok: false, error: 'Wait for the current reply, or press stop.' }
     const message = db.addMessage(sessionId, 'user', slash ? 'command' : 'text', text)
     db.autoTitle(sessionId, text)
     setImmediate(() => {
       const ai = activeAi()
-      const p = slash ? runSlash(sessionId, text) : (ai && ai.trained ? runTrainedChat(sessionId, text) : (db.getSettings().agent === 'on' ? runAgentChat(sessionId) : runChat(sessionId)))
+      const p = slash ? runSlash(sessionId, text) : (ai && ai.trained ? runTrainedChat(sessionId, text, studioContext) : (db.getSettings().agent === 'on' ? runAgentChat(sessionId, studioContext) : runChat(sessionId, studioContext)))
       p.catch((err) => notice(sessionId, `Master Mizumi, something went wrong: ${err.message}`, { error: true }))
     })
     return { ok: true, message }
