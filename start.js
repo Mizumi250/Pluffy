@@ -26,6 +26,8 @@ const hasAppStack    = !!arkzenJson.activeAppStack
 const DESKTOP_STACKS = ['tauri', 'electron']
 const isDesktop = activeDesktopStack !== null && DESKTOP_STACKS.includes(activeDesktopStack)
 const hasDesktopStack = isDesktop
+const KT_STACKS = ['android', 'compose-desktop']
+const isKtDesktop = activeDesktopStack === 'compose-desktop'
 
 // ── PLATFORM SELECTION (CLI flags, does NOT touch arkzen.json) ─
 //   node start.js                    → everything configured in arkzen.json
@@ -76,6 +78,7 @@ if (runTerminal) {
 let runWeb     = wanted('web')
 const runApp     = wanted('app')     && hasAppStack
 const runDesktop = wanted('desktop') && hasDesktopStack
+const runKtDesktop = wanted('desktop') && isKtDesktop
 
 // Desktop shells (Tauri / Electron) just wrap the running web dev server,
 // so desktop cannot run without web.
@@ -86,7 +89,7 @@ if (runDesktop && !runWeb) {
 if (onlyList && onlyList.includes('app') && !hasAppStack) {
   console.log('  ⚠ --only=app requested but no app stack is set. Run: node mizumi.js app <stack>')
 }
-if (!runWeb && !runApp && !runDesktop && !runTerminal) {
+if (!runWeb && !runApp && !runDesktop && !runKtDesktop && !runTerminal) {
   console.log('\n  ✗ Nothing to start — no selected platform is configured.\n')
   process.exit(1)
 }
@@ -363,6 +366,11 @@ function checkSetup() {
 
   if (runDesktop && activeDesktopStack === 'electron' && !fs.existsSync(path.join(ELECTRON_DIR, 'node_modules'))) {
     console.log('\n  ✗ Electron packages not installed. Run: node setup.js\n')
+    process.exit(1)
+  }
+
+  if (runKtDesktop && !fs.existsSync(path.join(STACKS_DIR, 'compose-desktop', 'node_modules'))) {
+    console.log('\n  ✗ Compose Desktop packages not installed. Run: node setup.js\n')
     process.exit(1)
   }
 
@@ -676,6 +684,11 @@ function startAppStack() {
   })
   pipeLog('app', '[Watcher]', watcher)
 
+  if (KT_STACKS.includes(activeAppStack)) {
+    log('app', `${activeAppStack}: the watcher writes a Gradle project to engine/frontend/${activeAppStack}/generated/`)
+    return [watcher]
+  }
+
   // Process 2: platform bundler / dev server — command differs per app stack
   // Expo:               `npx expo start`        (Metro — scan QR with Expo Go)
   // React Native (bare): `npx react-native start` (plain Metro — launch the
@@ -774,10 +787,22 @@ if (runDesktop) {
   desktop = startDesktopStack()
 }
 
+let ktDesktop = null
+if (runKtDesktop) {
+  console.log('  ✓ Starting desktop stack: compose-desktop (generator watcher)')
+  const watcher = spawnCli('npm', ['run', 'dev'], {
+    cwd: path.join(STACKS_DIR, 'compose-desktop'),
+    stdio: 'pipe',
+    env: { ...process.env, FORCE_COLOR: '1' },
+  })
+  pipeLog('desktop', '[Watcher]', watcher)
+  ktDesktop = [watcher]
+}
+
 // ── SHUTDOWN ──────────────────────────────────────────────────
 process.on('SIGINT', () => {
   console.log('\n\n  Shutting down Pluff...')
-  ;[backend, queue, reverb, web, app, desktop, terminalWatcher].flat().filter(Boolean).forEach(p => p?.kill())
+  ;[backend, queue, reverb, web, app, desktop, ktDesktop, terminalWatcher].flat().filter(Boolean).forEach(p => p?.kill())
   process.exit(0)
 })
 
@@ -787,7 +812,7 @@ if (runWeb) console.log(`  Web stack:        ${activeStack}  → engine/frontend
 if (runApp) {
   console.log(`  App stack:        ${activeAppStack}  → engine/frontend/${activeAppStack}/`)
 }
-if (runDesktop) {
+if (runDesktop || runKtDesktop) {
   console.log(`  Desktop stack:    ${activeDesktopStack}  → engine/frontend/${activeDesktopStack}/`)
 }
 console.log('  Export project:   node export.js project-name')

@@ -19,8 +19,8 @@ import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 
 export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia', 'vue', 'vue-inertia', 'svelte', 'angular', 'nuxt', 'sveltekit']
-export const MOBILE_STACKS = ['expo', 'react-native', 'lynx', 'native']
-export const DESKTOP_STACKS = ['tauri', 'electron']
+export const MOBILE_STACKS = ['expo', 'react-native', 'lynx', 'native', 'android']
+export const DESKTOP_STACKS = ['tauri', 'electron', 'compose-desktop']
 
 export const supportsDocker = stack => DOCKER_STACKS.includes(stack)
 export const stackKind = stack =>

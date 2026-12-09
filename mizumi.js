@@ -140,10 +140,12 @@ const APP_STACKS = {
   'expo':         'engine/frontend/expo',
   'react-native': 'engine/frontend/react-native',
   'lynx':         'engine/frontend/lynx',
+  'android':      'engine/frontend/android',
 }
 const DESKTOP_STACKS = {
   'tauri':    'engine/frontend/tauri',
   'electron': 'engine/frontend/electron',
+  'compose-desktop': 'engine/frontend/compose-desktop',
 }
 const EXTENSION_STACKS = {
   'wxt': 'engine/frontend/wxt',
@@ -165,10 +167,12 @@ const APP_LABELS = {
   'expo':         'Expo (SDK 58, Expo Go)',
   'react-native': 'React Native (bare)',
   'lynx':         'Lynx (Rspeedy / ReactLynx)',
+  'android':      'Android (Kotlin, Jetpack Compose, Gradle project)',
 }
 const DESKTOP_LABELS = {
   'tauri':    'Tauri desktop (wraps the running web stack)',
   'electron': 'Electron desktop (wraps the running web stack)',
+  'compose-desktop': 'Compose Desktop (Kotlin, Gradle project, no web wrap)',
 }
 const EXTENSION_LABELS = {
   'wxt': 'WXT browser extension toolchain',
@@ -819,7 +823,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
       }
 
       // OpenAPI is offered only when the tatemono actually declares an API (or auth).
-      if (!openapiFlag && tatemonoDeclaresApi(tatName)) {
+      if (!openapiFlag && !['android', 'compose-desktop'].includes(stack) && tatemonoDeclaresApi(tatName)) {
         divider()
         const withOpenApi = await picker('OpenAPI？ Also generate API docs (openapi.json + Swagger UI page)?', [
           { label: 'No',  sub: 'skip',                                         value: false },
@@ -838,7 +842,9 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
   let backend = backendArg
   const gameStack = stack === 'godot' || stack === 'unity' || stack === 'unreal'
   const extensionStack = stack === 'wxt'   // no backend, docker or openapi (an extension is built on its own)
-  const backendEligible = stack && !gameStack && !extensionStack && !APP_STACKS[stack] && stack !== 'expo' && stack !== 'react-native' && stack !== 'lynx' && stack !== 'native'
+  const kotlinStack = stack === 'android' || stack === 'compose-desktop'
+  if (kotlinStack && backend) warn('Kotlin exports are frontend-only; the selected backend is ignored. Export it separately.')
+  const backendEligible = stack && !gameStack && !extensionStack && !kotlinStack && !APP_STACKS[stack] && stack !== 'expo' && stack !== 'react-native' && stack !== 'lynx' && stack !== 'native'
   if (backendEligible && !INERTIA_STACKS.includes(stack)) {
     if (!backend) {
       divider()
@@ -874,12 +880,13 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     'export.js',
     tatName,
     `--stack=${stack}`,
-    ...(backend && !gameStack && !extensionStack ? [`--backend=${backend}`] : []),
+    ...(backend && !gameStack && !extensionStack && !kotlinStack ? [`--backend=${backend}`] : []),
     ...(webArg && (stack === 'tauri' || stack === 'electron') ? [`--web=${webArg}`] : []),
     ...(dockerFlag ? ['--docker'] : []),
     ...(openapiFlag && !gameStack && !extensionStack ? ['--openapi'] : []),
-    ...(openapiFlag && !gameStack && !extensionStack && apiUrlArg ? [`--api-url=${apiUrlArg}`] : []),
+    ...(openapiFlag && !gameStack && !extensionStack && !kotlinStack && apiUrlArg ? [`--api-url=${apiUrlArg}`] : []),
     ...(extensionStack && apiUrlArg ? [`--api-url=${apiUrlArg}`] : []),   // the backend an extension talks to
+    ...(kotlinStack && apiUrlArg ? [`--api-url=${apiUrlArg}`] : []),
   ]
   const child = spawn(process.execPath, exportArgs, { cwd: ROOT_DIR, stdio: 'inherit' })
   child.on('exit', async code => {
@@ -896,6 +903,11 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
       } else if (stack === 'wxt') {
         success(`Built → projects/extension/${tatName}/  ${paint(c.gray, '(browser extension)')}`)
         info(`See projects/extension/${tatName}/INSTALL.md to load it in Chrome or Firefox. The .zip files next to it are for the stores.`)
+      } else if (kotlinStack) {
+        success(`Generated → projects/${stack}/${tatName}/  ${paint(c.gray, `(${stack})`)}`)
+        info(stack === 'android'
+          ? 'Open the project in Android Studio or build it with gradlew.bat assembleDebug (Windows) / ./gradlew assembleDebug.'
+          : 'Run gradlew.bat run (Windows) / ./gradlew run from the generated project folder.')
       } else {
         success(`Exported → projects/${tatName}/  ${paint(c.gray, `(${stack})`)}`)
         info(`Deploy steps: projects/${tatName}/DEPLOY.md${dockerFlag ? '   Docker: docker compose --env-file deploy.env up -d --build' : ''}`)
@@ -1015,6 +1027,10 @@ async function cmdSwitchApp(stackArg) {
   const prev   = config.activeAppStack ?? 'none'
   if (prev === stack) { warn(`すでに ${stack} です — Already on app stack: ${stack}`); return }
   config.activeAppStack = stack
+  if (stack === 'android') {
+    config.stacks = config.stacks ?? {}
+    config.stacks.android = APP_STACKS.android
+  }
   writeConfig(config)
   success(`App スタック切替完了！ ${paint(c.yellow, prev)} → ${paint(c.green + c.bold, stack)}`)
   hintIfMissing(stack)
@@ -1057,6 +1073,10 @@ async function cmdSwitchDesktop(stackArg) {
   const prev   = config.activeDesktopStack ?? 'none'
   if (prev === stack) { warn(`すでに ${stack} です — Already on desktop stack: ${stack}`); return }
   config.activeDesktopStack = stack
+  if (stack === 'compose-desktop') {
+    config.stacks = config.stacks ?? {}
+    config.stacks['compose-desktop'] = DESKTOP_STACKS['compose-desktop']
+  }
   writeConfig(config)
   success(`Desktop スタック切替完了！ ${paint(c.yellow, prev)} → ${paint(c.magenta + c.bold, stack)}`)
   hintIfMissing(stack)
@@ -1730,8 +1750,8 @@ function printHelp() {
   })
   console.log()
   console.log(`  ${paint(c.gray, 'Web:')} nextjs, react-vite, react-inertia, astro, tanstack-start, vue, vue-inertia`)
-  console.log(`  ${paint(c.gray, 'App:')} expo, react-native, lynx`)
-  console.log(`  ${paint(c.gray, 'Desktop:')} tauri, electron`)
+  console.log(`  ${paint(c.gray, 'App:')} expo, react-native, lynx, android`)
+  console.log(`  ${paint(c.gray, 'Desktop:')} tauri, electron, compose-desktop`)
   console.log(`  ${paint(c.gray, 'Backend:')} laravel, express, fastapi, spring-boot, aspnet, go, rust  (laravel-inertia is automatic with react-inertia and vue-inertia)`)
   console.log()
 }

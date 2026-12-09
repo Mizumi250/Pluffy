@@ -1,0 +1,4 @@
+node_modules
+generated
+compose-desktop-registry.json
+arkzen/core/native-kt

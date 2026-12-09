@@ -122,7 +122,7 @@ From the export work of 2026-12-02 (commit `2d92fab9`, unpushed): every web stac
 
 Notes:
 - Nuxt and Angular need a newer Node than the other tools. Check `setup.js` before promising them.
-- Kotlin, Compose, Gradle, Flutter, Dart, Swift and Xcode versions were NOT checked. The sandbox network does not reach Maven Central, Google Maven or pub.dev.
+- Kotlin/Compose/Gradle and Flutter/Dart/Swift/Xcode versions remain UNVERIFIED. JDK 25 is available here, but there is no system Gradle or configured Android SDK; the Gradle wrapper's download was blocked by the sandbox. Maven dependency resolution and live backend fetches remain UNVERIFIED.
 - Nothing was installed or built. Versions are registry metadata only. Recheck before Phase 3.
 
 ---
@@ -580,9 +580,10 @@ Done when: Tauri wraps `vue` and `svelte`, Electron wraps all new web stacks in 
 
 Result: see contract section 8.1. The Docker image build is UNVERIFIED (the sandbox has the Docker CLI but no daemon).
 
-### Phase 10: `android` and `compose-desktop`
+### Phase 10: `android` and `compose-desktop` (implementation merged; Gradle builds UNVERIFIED)
 Kotlin emitter in `engine/shared/arkzen/native-kt`, `android` generator and watcher, then `compose-desktop` reusing it.
 Done when: `android-notes` and `compose-desktop-notes` build with Gradle and fetch data from a running backend.
+The implementation and CLI wiring are present. This environment has JDK 25, but no system Gradle or configured Android SDK; the bundled Gradle wrapper could not download Gradle because the sandbox denied network access. The Gradle builds and live backend fetches remain open.
 
 ### Phase 11: `flutter`
 One stack for `app` and `desktop`.
@@ -609,7 +610,7 @@ Add the Java, Kotlin and Swift layer to the OS plan using the `kt` and `swift` t
 - `export.js` does not pass `--backend` to the engine build it triggers, so exporting with a backend other than `arkzen.json` `activeBackend` parses the wrong backend variant unless `PLUFF_BACKEND` is set (found 2026-12-04, pre-existing, same for React stacks, not fixed).
 - The React web stacks' sitemap lists every module's pages, Vue-only tatemonos included (pre-existing behavior of the shared sitemap).
 - `node mizumi.js new` has no Vue or Svelte template yet (Phase 12).
-- Kotlin, Compose, Gradle, Flutter, Dart, Swift and Xcode versions and APIs were not checked. No JDK, Gradle, Android SDK, Flutter or Xcode is available in the sandbox.
+- Kotlin, Compose, Gradle, Flutter, Dart, Swift and Xcode versions and APIs remain UNVERIFIED. JDK 25 is available, but there is no system Gradle or configured Android SDK in this environment.
 - About 60 new markers plus six frames is a large parser change. It must be one pass with `ext`, `pkg`, `term` and `os`.
 - Reserved page names can clash with a React page named like a token. The same risk for `lynx` pages is unchecked.
 - The `@@file` separator is a new convention inside code blocks. It avoids one block per component but must not collide with real code.
@@ -661,7 +662,7 @@ NOT checked: native toolchain versions, Inertia Vue adapter details, Astro islan
 
 Paste into the new Claude session along with the repo URL:
 
-> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md` (sections 2.2, 2.3, 5, 6, 7.3, 7.6, 8.3, 8.4, 11, phase 10, the risks and the progress log) and `Documentation/Frontend-Stack-Contract.md` in full (section 10 is the native toolkit stacks, section 8.1 the desktop wrappers). Then read `engine/frontend/expo/` and `engine/frontend/react-native/` (the existing native stacks: builder, watcher, generator, registry, how a `native:` block becomes a screen, how `native:frame` and `meta:native` are used), `engine/shared/arkzen/` (parser `scanFrameworkBlocks` and the `kt` family, `shared-sync.ts`), and the native parts of `export.js`, `export-docker.js`, `setup.js`, `mizumi.js`, `start.js` and the hub. Phases 1 to 9 are done. Do Phase 10 only: the Kotlin emitter in `engine/shared/arkzen/native-kt`, the `android` generator and watcher, then `compose-desktop` reusing it, so `android-notes` and `compose-desktop-notes` build with Gradle and fetch data from a running backend. First check what the sandbox has (`java -version`, `gradle`, an Android SDK, network access to Maven repositories) and stop and tell me if a Gradle build cannot run; do not report a build as passing that you did not run. Mark anything you could not run as UNVERIFIED. Existing stacks must generate exactly as before. Show complete files, not diffs.
+> Read `PLUFFY_FRONTEND_EXTEND_PLAN.md` (sections 2.2, 2.3, 5, 6, 7.3, 7.6, 8.3, 8.4, 11, phase 10, the risks and the progress log) and `Documentation/Frontend-Stack-Contract.md` in full (section 10 is the native toolkit stacks, section 8.1 the desktop wrappers). Then read `engine/frontend/android/`, `engine/frontend/compose-desktop/`, `engine/shared/arkzen/native-kt/` and the Phase 10 wiring in `export.js`, `export-docker.js`, `setup.js`, `mizumi.js` and `start.js`. Phase 10 implementation is merged, but its Gradle builds and live backend fetches are still UNVERIFIED. First rerun `projects/compose-desktop/compose-desktop-notes/gradlew.bat compileKotlin`, then `projects/android/android-notes/gradlew.bat assembleDebug` when sandbox network access and the Android SDK are available; test API reads against a running backend. Keep anything that cannot run marked UNVERIFIED. After Phase 10 verification, proceed to Phase 11 (`flutter`). Java stays backend only until the OS plan says otherwise.
 
 Constraints Mizumi has stated for this work: direct and decisive answers instead of option lists, complete file outputs instead of snippets or diffs, no unsolicited feature suggestions, read the actual source files before suggesting fixes, no em dashes. Java stays backend only until the OS plan says otherwise.
 
@@ -669,7 +670,7 @@ Constraints Mizumi has stated for this work: direct and decisive answers instead
 
 ## 16. Progress log
 
-Phases 0 to 9 done. Phase 10 (`android` and `compose-desktop`) is next.
+Phases 0 to 9 done. Phase 10 (`android` and `compose-desktop`) is implemented; Gradle builds and live backend fetches remain UNVERIFIED.
 
 - 2026-12-02: plan rewritten with the final stack list, phases and the full DSL plan. Placeholder folders for 11 stacks exist in `engine/frontend/` (local commit, unpushed).
 - 2026-12-03: Phase 1 done (DSL registration). Parser, validator, the 8 existing stack types files, all stack core copies, `scaffold.js` and the VS Code extension know the `vue|svelte|angular` and `dart|kt|swift` block families and the six new frames. New-family blocks are scanned first and masked out of the React parsers, so existing tatemonos are unaffected. Verified: parser output identical on all 90 tatemonos in 5 stacks (450/450), validator identical (270/270), scaffold lint identical (90/90), every new catalog block and frame lints with zero errors, no new TypeScript errors in any stack. NOT verified: the VS Code extension inside a live VS Code (syntax checked, grammar regexes tested, snippets not run in the editor).
@@ -731,3 +732,7 @@ Phases 0 to 9 done. Phase 10 (`android` and `compose-desktop`) is next.
   - Fixed (pre-existing): `src-tauri/src/main.rs` E0283 compile error; missing `src-tauri/icons/icon.png` (placeholder added).
   - Verified: default `--stack=tauri` and `--stack=electron` exports (no `--web`) are identical to the old `export.js`; web exports of `react-vite`, `nextjs`, `vue`, `svelte`, `sveltekit`, `nuxt` and `angular` are identical apart from timestamps and the sitemap date. Bad `--web` values, a refused stack, `--web` without a shell and `--docker` on a desktop export all exit 1 with a message. Static outputs produced and checked: `vue` and `svelte` `dist`, `nuxt` `.output/public`, `sveltekit` `build-static`. Tauri 2 (WebKitGTK, Xvfb): the dev window rendered the studio for `vue`, `svelte`, `nuxt`, `sveltekit` and `angular`; `scripts/build.mjs` built a release binary for `vue`, `svelte`, `nuxt`, `sveltekit` and `angular`, and each rendered its own bundle with no dev server; an exported `vue-notes` Tauri project passed `npm install` and `npm run tauri:build`. Electron 45 (Xvfb) rendered the studio against the dev server of all five new web stacks (`vue`, `svelte`, `nuxt`, `sveltekit`, `angular`). Exported Electron projects for `svelte`, `nuxt`, `sveltekit` and `angular` have the shell and each stack's own scripts. `export-docker.js` and `export-openapi.js` list every new web stack (done in Phases 3 to 8).
   - UNVERIFIED: any Docker image build (no daemon); Electron packaging with `electron-builder`; Tauri on Windows and macOS; Tauri bundles (`--no-bundle` only); a packaged Tauri app reaching a backend (not possible today, see section 13); the exported Tauri projects of `svelte`, `nuxt`, `sveltekit` and `angular` beyond their config and scripts (only `vue` was built from an export); Laravel as the backend for any of these.
+- 2026-12-09: Phase 10 implementation merged (`android` and `compose-desktop`); Gradle builds and live backend fetches remain UNVERIFIED.
+  - Added the shared Kotlin emitter, templates and Gradle wrapper, both stack folders, and the `android-notes` / `compose-desktop-notes` fixtures. Wired setup, stack selection, watcher startup, export and Docker rejection without changing the existing shared parser or sync profile.
+  - Verified: `npm ci`, shared sync, strict TypeScript checks for both stack entry points, fixture lint, and exports (36 Android files, 34 Compose Desktop files).
+  - UNVERIFIED: Compose Desktop `compileKotlin` (the wrapper download was blocked by sandbox network permission to `services.gradle.org`), Android Gradle/SDK build, dependency/version resolution, emulator run, and API reads from Laravel or Express.

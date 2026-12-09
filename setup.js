@@ -147,8 +147,10 @@ const FRONTEND_STACKS = {
   'expo':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'expo') },
   'react-native':   { category: 'app',     dir: path.join(FRONTEND_DIR, 'react-native') },
   'lynx':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'lynx') },
+  'android':        { category: 'app',     dir: path.join(FRONTEND_DIR, 'android') },
   'tauri':          { category: 'desktop', dir: path.join(FRONTEND_DIR, 'tauri') },
   'electron':       { category: 'desktop', dir: path.join(FRONTEND_DIR, 'electron') },
+  'compose-desktop':{ category: 'desktop', dir: path.join(FRONTEND_DIR, 'compose-desktop') },
   'wxt':            { category: 'extension', dir: path.join(FRONTEND_DIR, 'wxt') },
 }
 
@@ -1293,6 +1295,8 @@ function initRegistry() {
         'electron':       'engine/frontend/electron',
         'expo':           'engine/frontend/expo',
         'react-native':   'engine/frontend/react-native',
+        'android':        'engine/frontend/android',
+        'compose-desktop':'engine/frontend/compose-desktop',
       },
     }
     fs.writeFileSync(arkzenJsonPath, JSON.stringify(registry, null, 2))

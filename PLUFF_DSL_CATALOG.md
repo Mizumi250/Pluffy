@@ -172,6 +172,12 @@ The same `svelte` blocks also build on the `sveltekit` stack (SvelteKit 3, serve
 
 Built-in components (`<ark-modal>`, `<ark-table>`, ...), guard layouts, the `a[arkLink]` directive and local `@@file` components are added to `imports` automatically when the template uses them. Named content is `<ng-template arkSlot="header">`; outputs keep short names (`closed`, `confirmed`, `pageChange`, `saved`, ...); two-way props use `[(open)]`, `[(value)]`, `[(items)]`. Data hooks (`useQuery`, `useMutation`, `useWebSocket`, `useCRDT`) return signals and run in an injection context (field initializers). Shared blocks are used unchanged as on the `vue` stack. A tatemono with only `angular` pages shows as "Angular" in the hub.
 
+### Kotlin (`kt` token, `android` and `compose-desktop` stacks)
+
+Page bodies define `@Composable fun <Pascal>Screen(...)`; layouts define `<Pascal>Layout(..., content: @Composable () -> Unit)`. Error blocks define `NotFoundScreen` and `ErrorScreen(reset)`. Parameters typed `Api`, `Nav`, `AuthStore` or `Toasts` are injected; other parameters need defaults. Imports at the top of a block are merged into its generated file. Inline page layout and guard use the native form `@arkzen:native:page:layout:+auth:app`.
+
+`native:config` becomes the `C` theme object. Android reads `android:` fields from `meta:native`; Compose Desktop reads the window from `desktop:config`. `native:frame:android` defines `@Composable fun Frame(content: @Composable () -> Unit)`; `desktop:frame:compose` defines `fun frame(window: FrameWindowScope, app: ApplicationScope)`. Screens receive an `Api`; call `api.get("/api/<tat>/...")`, `post`, `put`, `patch` or `delete`. `rememberQuery` caches requests, while `rememberMutation` can invalidate query paths after a successful write. See contract section 10.1. Gradle builds are UNVERIFIED.
+
 New frames (opt-in, same rules as the frames above):
 
 | DSL marker | Purpose |

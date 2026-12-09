@@ -2973,6 +2973,10 @@
   | `@arkzen:native:frame:lynx` | TSX | Written to `src/arkzen/generated/frames/{tatemono}.frame.tsx`, read by `App.tsx` | `export` a `Frame` component |
   | `@arkzen:desktop:frame:electron` | JavaScript (ESM) | Runs in the Electron main process | `export` `setup` and/or `windowOptions`, or a default function |
   | `@arkzen:desktop:frame:tauri` | Rust | Compiled into the Tauri shell by `build.rs` | `pub fn frame(app: &mut tauri::App) -> Result<(), Box<dyn Error>>` |
+  | `@arkzen:native:frame:android` | Kotlin | Written to `FrameImpl.kt` in the generated Android app | `@Composable fun Frame(content: @Composable () -> Unit)` |
+  | `@arkzen:desktop:frame:compose` | Kotlin | Runs inside the Compose Desktop window | `fun frame(window: FrameWindowScope, app: ApplicationScope)` |
+
+  **Kotlin (`android`, `compose-desktop`).** Screens receive an `Api`; call `api.get("/api/<tat>/...")`, `post`, `put`, `patch` or `delete` (suspending functions that return `JsonElement` and add a Bearer token while signed in). `rememberQuery(api, path, params)` exposes `data`, `isLoading`, `isError`, `error` and `refetch`; it caches for five minutes by default, retries network/server failures three times, and does not retry 4xx responses. `rememberMutation(api, "POST", invalidates = listOf(path))` exposes `mutate(path, body)`. The backend address is a build setting: Android uses `arkzenBackendUrl` in `gradle.properties`, while desktop reads `ARKZEN_BACKEND_URL`. Gradle builds are UNVERIFIED.
 
   **Tag shape (Shape C).** `*/` on the opening line and a closing `:end */`, like the other code blocks. At most one block per target per Tatemono. An empty body, a missing `:end`, or a duplicate block is a parser error; a body that lacks its target's required export is a validator error. Every body brings its own imports.
 
