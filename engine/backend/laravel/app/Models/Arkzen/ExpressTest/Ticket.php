@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Ticket
 // Tatemono: express-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:58.245439Z
+// Generated: 2026-12-09T07:37:28.147254Z
 // ============================================================
 
 namespace App\Models\Arkzen\ExpressTest;

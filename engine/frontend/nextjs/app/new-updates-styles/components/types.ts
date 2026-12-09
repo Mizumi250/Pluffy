@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — new-updates-styles
 // Source: @arkzen:components (new-updates-styles)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:33.890Z
+// Generated: 2026-12-09T07:38:13.142Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

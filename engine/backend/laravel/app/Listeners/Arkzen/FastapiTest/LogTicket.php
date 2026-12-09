@@ -5,7 +5,7 @@
 // Tatemono: fastapi-test
 // Listens to: App\Events\Arkzen\FastapiTest\TicketCreated
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:05.638462Z
+// Generated: 2026-12-09T07:37:43.643427Z
 // ============================================================
 
 namespace App\Listeners\Arkzen\FastapiTest;

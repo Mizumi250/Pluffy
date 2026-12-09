@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — LeadController
 // Tatemono: plufflow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:58.481948Z
+// Generated: 2026-12-09T07:51:36.456325Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Plufflow;
@@ -42,7 +42,9 @@ class LeadController extends Controller
             'address' => 'nullable|string|max:255',
             'phone' => 'nullable|string|max:80',
             'email' => 'nullable|string|max:160',
-            'website' => 'nullable|string|max:255'
+            'website' => 'nullable|string|max:255',
+            'lat' => 'nullable|numeric',
+            'lon' => 'nullable|numeric'
         ]);
 
         $lead = Lead::create($validated);
@@ -58,6 +60,7 @@ class LeadController extends Controller
         $validated = $request->validate([
             'status' => 'sometimes|in:new,contacted,replied,client,skip',
             'starred' => 'sometimes|boolean',
+            'follow_sent' => 'sometimes|boolean',
             'follow_up' => 'nullable|string|max:10',
             'notes' => 'nullable|string',
             'phone' => 'nullable|string|max:80',

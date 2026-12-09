@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Note
 // Tatemono: spring-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:50:14.207419Z
+// Generated: 2026-12-09T07:39:03.416938Z
 // ============================================================
 
 namespace App\Models\Arkzen\SpringTest;

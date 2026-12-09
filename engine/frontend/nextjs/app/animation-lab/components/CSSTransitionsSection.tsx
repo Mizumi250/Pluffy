@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — CSSTransitionsSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:29.089Z
+// Generated: 2026-12-09T07:36:50.422Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

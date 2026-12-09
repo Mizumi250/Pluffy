@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Lead
 // Tatemono: plufflow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:58.433291Z
+// Generated: 2026-12-09T07:51:36.193497Z
 // ============================================================
 
 namespace App\Models\Arkzen\Plufflow;
@@ -28,6 +28,9 @@ class Lead extends Model
         'phone',
         'email',
         'website',
+        'lat',
+        'lon',
+        'follow_sent',
         'status',
         'starred',
         'follow_up',
@@ -36,6 +39,9 @@ class Lead extends Model
 
     protected $casts = [
         'id' => 'integer',
+        'lat' => 'decimal:2',
+        'lon' => 'decimal:2',
+        'follow_sent' => 'boolean',
         'starred' => 'boolean'
     ];
 

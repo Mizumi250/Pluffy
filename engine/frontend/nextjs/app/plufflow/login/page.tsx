@@ -3,11 +3,13 @@
 // ARKZEN GENERATED PAGE — plufflow/login
 // Layout: +guest | Auth guard: false | Guest-only: true
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:57.185Z
+// Generated: 2026-12-09T07:51:31.762Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
+import { Acc } from '../components/Acc'
+import { GlobeView } from '../components/GlobeView'
 import { LeadDrawer } from '../components/LeadDrawer'
 import { OutreachPanel } from '../components/OutreachPanel'
 import { useArkzenRouter } from '@/arkzen/core/adapters/router'
@@ -32,8 +34,8 @@ const LoginPage = () => {
     }
   }
   return (
-    <div className="pf" style={{ display: 'grid', placeItems: 'center', padding: 16 }}>
-      <form onSubmit={submit} style={{ width: 'min(320px, 100%)', display: 'grid', gap: 12 }}>
+    <div className="pf pf-frame" style={{ display: 'grid', placeItems: 'center' }}>
+      <form onSubmit={submit} className="pf-login">
         <h1 style={{ fontSize: 28, fontWeight: 600 }}>Plufflow</h1>
         <label>Email<input className="pf-input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
         <label>Password<input className="pf-input" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>

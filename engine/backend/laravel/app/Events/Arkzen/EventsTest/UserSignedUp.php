@@ -4,7 +4,7 @@
 // ARKZEN GENERATED EVENT — UserSignedUp
 // Tatemono: events-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:57.568067Z
+// Generated: 2026-12-09T07:37:24.877770Z
 // ============================================================
 
 namespace App\Events\Arkzen\EventsTest;

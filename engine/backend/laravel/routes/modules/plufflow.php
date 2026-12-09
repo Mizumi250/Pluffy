@@ -66,13 +66,14 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/plufflow/auth')->group(
 // ============================================================
 // ARKZEN GENERATED ROUTES — plufflow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:58.517289Z
-// Resources: Lead, MailLog
+// Generated: 2026-12-09T07:51:37.625598Z
+// Resources: Lead, CvFile, MailLog
 // Custom controllers: 
 // ============================================================
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Arkzen\Plufflow\LeadController;
+use App\Http\Controllers\Arkzen\Plufflow\CvFileController;
 use App\Http\Controllers\Arkzen\Plufflow\MailLogController;
 use App\Http\Middleware\Arkzen\Plufflow\CheckRole;
 
@@ -108,6 +109,25 @@ Route::middleware(['api', 'auth:sanctum', 'role:admin'])
 
         // Delete a lead
         Route::delete('/{lead}', [LeadController::class, 'destroy']);
+
+    });
+
+// ── CvFile ─────────────────────────────
+Route::middleware(['api', 'auth:sanctum', 'role:admin'])
+    ->prefix('/api/plufflow/cv')
+    ->group(function () {
+
+        // List uploaded CV files
+        Route::get('/files', [CvFileController::class, 'index']);
+
+        // Upload a CV
+        Route::post('/files', [CvFileController::class, 'store']);
+
+        // Delete a CV
+        Route::delete('/files/{cvFile}', [CvFileController::class, 'destroy']);
+
+        // Download or public URL for a CV
+        Route::get('/files/{cvFile}/url', [CvFileController::class, 'fileUrl']);
 
     });
 

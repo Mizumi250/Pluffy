@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ResetBtn
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:28.803Z
+// Generated: 2026-12-09T07:36:50.202Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

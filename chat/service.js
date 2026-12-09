@@ -173,9 +173,7 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     if (error) notice(sessionId, `Master Mizumi, ${error}`, { error: true })
   }
 
-  // ---------- the trained Pluff model cannot use tools, so code drives it (same pipeline as /ai) ----------
-  // A fine-tuned block writer does not decide things, it only writes blocks. So for that AI the chat decides in code:
-  // an app request runs the /ai pipeline (after you approve), anything else is plain chat with no pretend tools.
+  // With Actions off, route build requests through /ai after confirmation and keep other chats as plain conversation.
   const BUILD_VERB = /\b(create|make|build|generate|develop|design|set up|i need|i want)\b/i
   const BUILD_NOUN = /\b(app|application|system|website|web ?site|tatemono|tracker|dashboard|portal|platform|booking|management|manager|to-?do|crm|landing page|store|shop)\b/i
 
@@ -401,7 +399,8 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     db.autoTitle(sessionId, text)
     setImmediate(() => {
       const ai = activeAi()
-      const p = slash ? runSlash(sessionId, text) : (ai && ai.trained ? runTrainedChat(sessionId, text, studioContext) : (db.getSettings().agent === 'on' ? runAgentChat(sessionId, studioContext) : runChat(sessionId, studioContext)))
+      const useAgent = db.getSettings().agent === 'on'
+      const p = slash ? runSlash(sessionId, text) : (useAgent ? runAgentChat(sessionId, studioContext) : (ai && ai.trained ? runTrainedChat(sessionId, text, studioContext) : runChat(sessionId, studioContext)))
       p.catch((err) => notice(sessionId, `Master Mizumi, something went wrong: ${err.message}`, { error: true }))
     })
     return { ok: true, message }

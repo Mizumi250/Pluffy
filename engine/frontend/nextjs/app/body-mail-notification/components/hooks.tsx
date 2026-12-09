@@ -3,7 +3,7 @@
 // ARKZEN GENERATED HOOKS — body-mail-notification
 // Source: @arkzen:components (body-mail-notification)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:42.359Z
+// Generated: 2026-12-09T07:36:57.227Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

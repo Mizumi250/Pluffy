@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — NoteArkzenSeeder
 // Tatemono: spring-test  |  Connection: spring_test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:50:14.259100Z
+// Generated: 2026-12-09T07:39:03.465040Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\SpringTest;

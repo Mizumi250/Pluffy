@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — DockHead
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:50:00.715Z
+// Generated: 2026-12-09T07:38:33.710Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

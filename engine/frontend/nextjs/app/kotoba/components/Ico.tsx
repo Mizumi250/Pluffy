@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Ico
 // Source: @arkzen:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:19.232Z
+// Generated: 2026-12-09T07:38:01.458Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

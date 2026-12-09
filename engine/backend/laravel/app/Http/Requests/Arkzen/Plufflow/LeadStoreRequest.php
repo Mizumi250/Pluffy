@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — LeadStoreRequest
 // Tatemono: plufflow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:58.441624Z
+// Generated: 2026-12-09T07:51:36.266729Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\Plufflow;
@@ -25,6 +25,8 @@ class LeadStoreRequest extends FormRequest
             'phone' => 'nullable|string|max:80',
             'email' => 'nullable|string|max:160',
             'website' => 'nullable|string|max:255',
+            'lat' => 'nullable|numeric',
+            'lon' => 'nullable|numeric',
         ];
     }
 

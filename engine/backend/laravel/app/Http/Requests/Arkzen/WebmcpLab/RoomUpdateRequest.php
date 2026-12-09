@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — RoomUpdateRequest
 // Tatemono: webmcp-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:50:36.358172Z
+// Generated: 2026-12-09T07:39:33.553083Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\WebmcpLab;

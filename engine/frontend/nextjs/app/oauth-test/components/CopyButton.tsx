@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — CopyButton
 // Source: @arkzen:components (oauth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:37.450Z
+// Generated: 2026-12-09T07:38:17.715Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

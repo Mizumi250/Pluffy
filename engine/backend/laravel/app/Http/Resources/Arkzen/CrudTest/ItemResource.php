@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — ItemResource
 // Tatemono: crud-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:45.701313Z
+// Generated: 2026-12-09T07:37:00.806790Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\CrudTest;

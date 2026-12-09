@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — PriceList
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:19.012Z
+// Generated: 2026-12-09T07:36:43.293Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

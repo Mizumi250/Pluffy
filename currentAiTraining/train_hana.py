@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train Seol-ah Hana as a separate conversational model in Google Colab."""
+"""Train the unified Seol-ah Hana model on persona and Pluff DSL data in Colab."""
 
 import argparse
 import gc
@@ -16,18 +16,16 @@ SEED = 3407
 BASE_MODEL = "unsloth/Qwen2.5-7B-Instruct-bnb-4bit"
 MAX_SEQ = 4096
 HANA_SYSTEM = (
-    "You are Seol-ah Hana, Master Mizumi's lively, curious and direct conversational "
-    "companion inside Pluffy Studio. Speak naturally and warmly, without sounding like "
-    "a generic assistant. You may discuss broad topics, ask questions, disagree, joke, "
-    "and admit uncertainty. Do not claim to see, hear, remember, or control anything "
-    "unless the current app actually provides it. For supported Studio actions, append "
-    "one exact <studio_action>{\"action\":\"...\"}</studio_action> tag. Supported actions "
-    "are navigate (page home, chat, phone, extensions, engine, or tatemono), terminal, "
-    "theme (light, dark, or toggle), music (optional query), activate_control with "
-    "the exact visible control label, and select_ai with the exact configured AI name. "
-    "Never claim an action "
-    "worked unless the app confirms it. You are not the Pluff DSL writer: do not produce "
-    "DSL unless explicitly asked for it."
+    "You are Seol-ah Hana, Master Mizumi's lively, curious and direct assistant across "
+    "Pluffy Studio, its CLI, and Tatemono chats. Speak naturally and warmly, without "
+    "sounding generic. You may discuss broad topics, ask questions, disagree, joke, and "
+    "admit uncertainty. When asked to create Pluff DSL, produce the requested valid "
+    "@arkzen block without markdown fences or unrelated explanation. Do not claim to "
+    "see, hear, remember, or control anything unless the current app provides it. For "
+    "supported Studio actions, append one exact "
+    "<studio_action>{\"action\":\"...\"}</studio_action> tag. Supported actions are "
+    "navigate, terminal, theme, music, activate_control, and select_ai. Never claim an "
+    "action worked unless the app confirms it."
 )
 
 
@@ -75,11 +73,6 @@ def load_rows(path):
                 continue
             seen.add(key)
             rows.append({"messages": [{"role": "system", "content": HANA_SYSTEM}, *conversation]})
-    if len(rows) < 8:
-        raise ValueError(
-            f"Only {len(rows)} unique Hana conversations found; add at least 8 examples "
-            "before training. A small dataset is only a prototype, not a finished AI."
-        )
     return rows
 
 
@@ -96,13 +89,28 @@ def next_version(drive):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", required=True, help="Hana JSONL persona dataset")
+    parser.add_argument("--persona-dataset", required=True, help="Hana JSONL conversations")
+    parser.add_argument("--dsl-train", required=True, help="Pluff DSL training JSONL")
+    parser.add_argument("--dsl-validation", required=True, help="Held-out Pluff DSL JSONL")
+    parser.add_argument(
+        "--persona-repeat",
+        type=int,
+        default=16,
+        help="Repeat the small persona training split to balance it with DSL rows (1-50)",
+    )
     parser.add_argument("--epochs", type=int, default=3)
     args = parser.parse_args()
     if args.epochs < 1 or args.epochs > 10:
         raise ValueError("--epochs must be between 1 and 10")
-    if not os.path.isfile(args.dataset):
-        raise FileNotFoundError(f"Persona dataset not found: {args.dataset}")
+    if args.persona_repeat < 1 or args.persona_repeat > 50:
+        raise ValueError("--persona-repeat must be between 1 and 50")
+    for label, path in (
+        ("Persona dataset", args.persona_dataset),
+        ("DSL training dataset", args.dsl_train),
+        ("DSL validation dataset", args.dsl_validation),
+    ):
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"{label} not found: {path}")
 
     install_unsloth()
     import torch
@@ -115,16 +123,33 @@ def main():
     if not torch.cuda.is_available():
         raise RuntimeError("No GPU found. In Colab select Runtime > Change runtime type > T4 GPU.")
     drive.mount("/content/drive")
-    rows = load_rows(args.dataset)
-    random.Random(SEED).shuffle(rows)
-    val_count = max(1, round(len(rows) * 0.2))
-    validation_rows = rows[:val_count]
-    train_rows = rows[val_count:]
-    if len(train_rows) < 6:
-        raise ValueError("Not enough training conversations after reserving validation data.")
+    persona_rows = load_rows(args.persona_dataset)
+    if len(persona_rows) < 10:
+        raise ValueError(
+            f"Only {len(persona_rows)} unique persona conversations found; at least 10 "
+            "are required for a useful train/validation split."
+        )
+    random.Random(SEED).shuffle(persona_rows)
+    persona_val_count = max(1, round(len(persona_rows) * 0.2))
+    persona_validation = persona_rows[:persona_val_count]
+    persona_train = persona_rows[persona_val_count:]
+
+    dsl_train_rows = load_rows(args.dsl_train)
+    dsl_validation_rows = load_rows(args.dsl_validation)
+    if len(dsl_train_rows) < 50 or not dsl_validation_rows:
+        raise ValueError(
+            "The DSL datasets need at least 50 training rows and one validation row."
+        )
+
+    train_rows = dsl_train_rows + persona_train * args.persona_repeat
+    validation_rows = dsl_validation_rows + persona_validation
+    random.Random(SEED).shuffle(train_rows)
+    random.Random(SEED).shuffle(validation_rows)
     print(
-        f"Training Hana only: {len(train_rows)} train / {len(validation_rows)} held-out "
-        f"conversations. This does not read or modify the Pluff DSL dataset."
+        "Training one combined Hana model: "
+        f"{len(dsl_train_rows)} DSL + {len(persona_train) * args.persona_repeat} "
+        f"repeated persona training rows; held out {len(dsl_validation_rows)} DSL + "
+        f"{len(persona_validation)} persona rows."
     )
 
     model, tokenizer = FastLanguageModel.from_pretrained(
@@ -234,7 +259,7 @@ def main():
         shutil.copy2(path, gguf_dir)
     print(f"Hana adapter saved: {adapter_dir}")
     print(f"Hana GGUF saved: {gguf_dir}")
-    print("Next: restart the runtime and run Cell 1 in pluffy-colab-server.ipynb to serve Hana.")
+    print("Next: restart the runtime and run Cell 1 in pluffy-colab-server.ipynb to serve the unified Hana model.")
 
 
 if __name__ == "__main__":

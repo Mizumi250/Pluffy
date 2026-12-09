@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ComposeBox
 // Source: @arkzen:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:19.250Z
+// Generated: 2026-12-09T07:38:01.476Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

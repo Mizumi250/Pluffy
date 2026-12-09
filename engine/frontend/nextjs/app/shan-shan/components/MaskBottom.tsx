@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — MaskBottom
 // Source: @arkzen:components (shan-shan)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:50:11.155Z
+// Generated: 2026-12-09T07:38:55.522Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

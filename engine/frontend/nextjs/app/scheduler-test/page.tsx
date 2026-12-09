@@ -2,7 +2,7 @@
 // ARKZEN GENERATED ROOT REDIRECT — scheduler-test
 // Visiting /scheduler-test redirects to /scheduler-test/dashboard
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:50:09.251Z
+// Generated: 2026-12-09T07:38:51.506Z
 // ============================================================
 
 import { redirect } from 'next/navigation'

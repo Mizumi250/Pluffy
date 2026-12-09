@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — ItemStoreRequest
 // Tatemono: crud-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:45.626673Z
+// Generated: 2026-12-09T07:37:00.766484Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\CrudTest;

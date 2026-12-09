@@ -5,7 +5,7 @@
 // Tatemono: aspnet-test
 // Type: Custom Route Controller (no model/resource)
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:routes block in the tatemono instead.
-// Generated: 2026-12-09T06:48:35.769156Z
+// Generated: 2026-12-09T07:36:52.759408Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\AspnetTest;

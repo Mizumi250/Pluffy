@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Bag
 // Source: @arkzen:components (pay-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:52.899Z
+// Generated: 2026-12-09T07:38:27.658Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

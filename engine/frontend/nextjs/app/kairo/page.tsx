@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — kairo/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:16.539Z
+// Generated: 2026-12-09T07:37:57.991Z
 // ============================================================
 
 import React, { useEffect, useRef } from 'react'

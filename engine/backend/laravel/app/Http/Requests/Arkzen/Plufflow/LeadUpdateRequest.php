@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — LeadUpdateRequest
 // Tatemono: plufflow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:49:58.447511Z
+// Generated: 2026-12-09T07:51:36.275687Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\Plufflow;
@@ -20,6 +20,7 @@ class LeadUpdateRequest extends FormRequest
         return [
             'status' => 'sometimes|in:new,contacted,replied,client,skip',
             'starred' => 'sometimes|boolean',
+            'follow_sent' => 'sometimes|boolean',
             'follow_up' => 'nullable|string|max:10',
             'notes' => 'nullable|string',
             'phone' => 'nullable|string|max:80',

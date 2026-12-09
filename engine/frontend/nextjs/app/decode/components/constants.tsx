@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — decode
 // Source: @arkzen:components (decode)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:47.401Z
+// Generated: 2026-12-09T07:37:03.426Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

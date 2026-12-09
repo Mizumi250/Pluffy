@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — PairPhone
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:50:00.794Z
+// Generated: 2026-12-09T07:38:33.776Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — ethereane
 // Source: @arkzen:components (ethereane)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:48:55.345Z
+// Generated: 2026-12-09T07:37:21.675Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED HOOKS — queue-flow
 // Source: @arkzen:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T06:50:02.000Z
+// Generated: 2026-12-09T07:38:36.618Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
