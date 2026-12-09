@@ -4705,7 +4705,7 @@
   | Browser extension (Chrome and Firefox) | `ext-tab-notes`, `ext-page-overlay`, `ext-focus-guard` |
   | Terminal program (command line, terminal UI, game) | `term-create-site`, `term-tui-notes`, `term-cli-data` |
 
-  Full index of 102 tatemonos (title · description · block families · stacks · size · raw URL):
+  Full index of 105 tatemonos (title · description · block families · stacks · size · raw URL):
 
   - **a2ui-lab** — (no description in meta)
     families: api, database, endpoint · stacks: web · M (~18k tokens, 55 KB) · has assets/
@@ -4896,6 +4896,12 @@
   - **os-scheduler** — (no description in meta)
     families: os · stacks: - · S (~1k tokens, 3 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-scheduler/core.tsx
+  - **os-shell** — A kernel shell with a line editor, history, filesystem commands, user programs and commands of your own
+    families: os · stacks: - · S (~2k tokens, 8 KB) · has assets/
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-shell/core.tsx
+  - **os-shell-min** — The smallest shell, with no heap, a read-only filesystem, a polled keyboard, no editing or history, and a builtin of your own replacing echo
+    families: os · stacks: - · S (~1k tokens, 2 KB) · has assets/
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-shell-min/core.tsx
   - **os-tiny-iso** — (no description in meta)
     families: os · stacks: - · S (~0k tokens, 1 KB)
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/os-tiny-iso/core.tsx
@@ -4908,6 +4914,9 @@
   - **pay-lab** — (no description in meta)
     families: api, database, endpoint · stacks: web · M (~10k tokens, 31 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/pay-lab/core.tsx
+  - **plufflow** — Private lead finder and follow-up list for one person
+    families: api, database, mail · stacks: web · M (~20k tokens, 63 KB)
+    https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/plufflow/core.tsx
   - **pluffy-showcase** — (no description in meta)
     families: UI only (no backend blocks) · stacks: web · M (~24k tokens, 75 KB) · has assets/
     https://raw.githubusercontent.com/Mizumi250/Pluffy/main/tatemonos/pluffy-showcase/core.tsx

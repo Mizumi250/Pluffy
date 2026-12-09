@@ -1,7 +1,7 @@
 {
   "a2ui-lab": {
     "description": "Test of the \"agent drops the interface\" pattern. A bicycle workshop assistant that can only show three registered screens (booking form, price list, repair status) and falls back to plain words plus starter choices when nothing fits.",
-    "meta_description": "Test of the \"agent drops the interface\" pattern. A bicycle workshop assistant that can only show three registered screens (booking form, price list, repair status) and falls back to plain words plus starter choices when nothing fits.",
+    "meta_description": "Test of the \"agent drops the interface\" pattern, now with a real conversation. A bicycle workshop counter where you can simply talk to the assistant, and it may also drop one of three registered screens (booking form, price list, repair status) into the chat. The assistant is told which screen is on the page and hears about what you do inside it.",
     "blocks": [
       "meta",
       "meta:web",
@@ -13,13 +13,40 @@
       "api:repair_tickets",
       "api:bookings",
       "api:unmet_requests",
-      "endpoint:py:plan",
+      "endpoint:py:chat",
       "web:components:shared",
       "web:style",
       "web:page:index"
     ],
-    "lines": 761,
-    "estimated_tokens": 9653
+    "lines": 1124,
+    "estimated_tokens": 18679
+  },
+  "angular-notes": {
+    "description": "Angular stack fixture: auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "meta_description": "Angular stack fixture: auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "blocks": [
+      "meta",
+      "meta:web",
+      "web:config",
+      "database:notes",
+      "api:notes",
+      "web:layout:angular:shell",
+      "web:layout:angular:app",
+      "web:components:angular:shared",
+      "web:style:angular",
+      "web:style:angular:NoteCard",
+      "web:animation:angular",
+      "web:script:angular",
+      "web:script:angular:format",
+      "web:page:angular:login",
+      "web:page:angular:register",
+      "web:page:angular:dashboard",
+      "web:page:angular:widgets",
+      "web:error:404:angular",
+      "web:error:500:angular"
+    ],
+    "lines": 635,
+    "estimated_tokens": 8287
   },
   "animation-lab": {
     "description": "Create an animation playground that lets me preview and compare common web and mobile animation patterns, including entrances, exits, scroll effects, staggered motion, gestures, timelines, and 3D transforms.",
@@ -119,24 +146,6 @@
     ],
     "lines": 597,
     "estimated_tokens": 6499
-  },
-  "atelier": {
-    "description": "Create a social platform for artists where creators can share ongoing projects, find supporters and collaborators, and receive commission requests.",
-    "meta_description": "Atelier — A Home for Creative Journeys. Social platform for artists, supporters, commissioners, and collaborators. Centered on creative continuations rather than isolated posts.",
-    "blocks": [
-      "meta",
-      "meta:web",
-      "meta:native",
-      "web:config",
-      "native:config",
-      "web:style",
-      "web:components:shared",
-      "web:page:index",
-      "native:components:shared",
-      "native:page:index"
-    ],
-    "lines": 3766,
-    "estimated_tokens": 48234
   },
   "auth-test": {
     "description": "Build a small authentication app with registration, login, logout, and a protected dashboard, using separate public and signed-in pages.",
@@ -293,12 +302,12 @@
       "mail:rs:receipt",
       "mail:rs:alert"
     ],
-    "lines": 2870,
-    "estimated_tokens": 35077
+    "lines": 2877,
+    "estimated_tokens": 35157
   },
   "broadcast-test": {
     "description": "Create a real-time messaging demo that shows public, private, and presence-based updates, including the current participant list.",
-    "meta_description": "Tests all three Laravel Reverb channel types end-to-end. Public channel (no auth), private channel (user-scoped), and presence channel (member roster). Each panel is independently testable.",
+    "meta_description": "Tests all three realtime channel types end-to-end. Public channel (no auth), private channel (user-scoped), and presence channel (member roster). Each panel is independently testable.",
     "blocks": [
       "meta",
       "web:config",
@@ -323,8 +332,8 @@
       "native:page:lynx:register",
       "native:page:lynx:dashboard"
     ],
-    "lines": 1565,
-    "estimated_tokens": 21121
+    "lines": 1665,
+    "estimated_tokens": 22553
   },
   "cafe-teresita": {
     "description": "Design a polished landing page for Cafe Teresita in Calubo, Kinoguitan, with a warm cream-and-dark palette, cafe imagery, menu highlights, location details, and social links.",
@@ -368,8 +377,74 @@
       "policy:rs:update",
       "policy:rs:delete"
     ],
-    "lines": 1144,
-    "estimated_tokens": 13748
+    "lines": 1148,
+    "estimated_tokens": 13676
+  },
+  "decode": {
+    "description": "A visual page builder that turns editable sections into React and CSS.",
+    "meta_description": "A visual page builder that turns editable sections into React and CSS.",
+    "blocks": [
+      "meta",
+      "meta:web",
+      "web:config",
+      "database:projects",
+      "database:feedback",
+      "database:workspaces",
+      "database:workspace_members",
+      "database:workspace_invites",
+      "api:projects",
+      "api:workspaces",
+      "realtime:decode.{id}",
+      "realtime:project-collaboration",
+      "api:workspaceMemberModel",
+      "api:workspaceInviteModel",
+      "api:feedback",
+      "endpoint:php:list",
+      "endpoint:php:submit",
+      "endpoint:php:index",
+      "endpoint:php:store",
+      "endpoint:php:show",
+      "endpoint:php:update",
+      "endpoint:php:collaboration",
+      "endpoint:php:destroy",
+      "endpoint:php:moveWorkspace",
+      "endpoint:php:listWorkspaces",
+      "endpoint:php:createWorkspace",
+      "endpoint:php:getWorkspace",
+      "endpoint:php:getCanvas",
+      "endpoint:php:saveCanvas",
+      "endpoint:php:editWorkspace",
+      "endpoint:php:deleteWorkspace",
+      "endpoint:php:members",
+      "endpoint:php:invites",
+      "endpoint:php:invite",
+      "endpoint:php:updateMemberRole",
+      "endpoint:php:removeMember",
+      "endpoint:php:revokeInvite",
+      "routes",
+      "handler:php:publicProject",
+      "handler:php:acceptInvite",
+      "web:components:shared",
+      "web:style",
+      "web:page:editor",
+      "web:page:index",
+      "web:page:projects",
+      "web:page:dashboard",
+      "web:page:templates",
+      "web:page:assets",
+      "web:page:workspaces",
+      "web:page:canvas",
+      "web:page:activity",
+      "web:page:feedback",
+      "web:page:settings",
+      "web:page:profile",
+      "web:page:login",
+      "web:page:register",
+      "web:page:invite",
+      "web:page:share"
+    ],
+    "lines": 6974,
+    "estimated_tokens": 117972
   },
   "dino-runner": {
     "description": "Unity SVG dinosaur runner game. Jump over cactus obstacles and survive as long as possible.",
@@ -684,7 +759,7 @@
       "ext:export"
     ],
     "lines": 182,
-    "estimated_tokens": 1664
+    "estimated_tokens": 1764
   },
   "ext-page-overlay": {
     "description": "A browser extension that shows a small word count badge in the bottom right corner of every web page. A keyboard shortcut or a right-click menu item hides and shows it, a Recount button updates the number, and a side panel explains how to use it. It builds for Chrome and Firefox.",
@@ -701,7 +776,7 @@
       "ext:export"
     ],
     "lines": 121,
-    "estimated_tokens": 1173
+    "estimated_tokens": 1256
   },
   "ext-side-journal": {
     "description": "A browser extension with a side panel notebook that is backed by a server. People create an account or sign in, add entries with a title and text, see the list of entries and delete them. Everyone who signs in shares the same notebook. It includes the database table and the API with sign-in protection, and the extension builds for Chrome and Firefox.",
@@ -715,7 +790,7 @@
       "ext:export"
     ],
     "lines": 208,
-    "estimated_tokens": 2486
+    "estimated_tokens": 2589
   },
   "ext-tab-notes": {
     "description": "A browser extension with a toolbar popup that holds one note. The note is saved in the browser's extension storage, so it is still there after the popup is closed and opened again, and a dot appears on the toolbar icon while a note exists. It builds for Chrome and Firefox.",
@@ -728,7 +803,7 @@
       "ext:export"
     ],
     "lines": 85,
-    "estimated_tokens": 737
+    "estimated_tokens": 820
   },
   "fastapi-test": {
     "description": "Exercises the FastAPI backend (:py variants) end to end: auth, CRUD, policy, middleware, custom endpoint, custom route, job, event/listener, console command, mail, notification and realtime.",
@@ -821,10 +896,11 @@
   },
   "godot-block-arena": {
     "description": "Godot 4 arena prototype built from plain meshes. A checkered floor, four walls and a capsule player, with optional ENet multiplayer.",
-    "meta_description": "Godot 4 arena prototype built from plain meshes. A checkered floor, four walls and a capsule player, with optional ENet multiplayer.",
+    "meta_description": "Godot 4 neon block arena. A walled arena with a central ziggurat, corner towers you climb by crate stairs, pillars, cover and a glowing robot fighter, with optional ENet multiplayer.",
     "blocks": [
       "meta",
       "godot:project",
+      "godot:world",
       "godot:input",
       "godot:assets",
       "godot:scene:arena",
@@ -834,26 +910,27 @@
       "godot:multiplayer",
       "godot:export"
     ],
-    "lines": 202,
-    "estimated_tokens": 1453
+    "lines": 1232,
+    "estimated_tokens": 9608
   },
   "godot-crystal-cave": {
     "description": "Godot 4 cave exploration game. Wander a dim crystal cave, talk to the miners who still work there and follow the glow of the crystals.",
-    "meta_description": "Godot 4 cave exploration game. Wander a dim crystal cave, talk to the miners who still work there and follow the glow of the crystals.",
+    "meta_description": "Godot 4 cave exploration game. Walk a glowing crystal cavern with real point lights from every crystal and mushroom, mining lamps, ore boulders and talkative miners.",
     "blocks": [
       "meta",
       "godot:project",
       "godot:world",
       "godot:input",
       "godot:assets",
-      "godot:scene:cave",
-      "godot:scene:explorer",
+      "godot:scene:main",
+      "godot:scene:player",
       "godot:behavior:player",
       "godot:behavior:camera",
+      "godot:multiplayer",
       "godot:export"
     ],
-    "lines": 226,
-    "estimated_tokens": 1626
+    "lines": 384,
+    "estimated_tokens": 2936
   },
   "godot-game": {
     "description": "Godot 4 game Tatemono DSL. Defines project settings, scenes, nodes, input, assets, and gameplay behavior for the Godot project generator.",
@@ -876,21 +953,22 @@
   },
   "godot-sky-islands": {
     "description": "Godot 4 flying exploration game. Glide between floating islands above the clouds with a top-down orthographic camera and no gravity.",
-    "meta_description": "Godot 4 flying exploration game. Glide between floating islands above the clouds with a top-down orthographic camera and no gravity.",
+    "meta_description": "Godot 4 floating-island exploration game. Walk bridges between grassy islands that hang in a golden-hour sky with a cloud sea below, lantern posts, trees, flowers and friendly locals.",
     "blocks": [
       "meta",
       "godot:project",
+      "godot:world",
       "godot:input",
       "godot:assets",
-      "godot:world",
-      "godot:scene:sky",
-      "godot:scene:pilot",
+      "godot:scene:main",
+      "godot:scene:player",
       "godot:behavior:player",
       "godot:behavior:camera",
+      "godot:multiplayer",
       "godot:export"
     ],
-    "lines": 213,
-    "estimated_tokens": 1488
+    "lines": 340,
+    "estimated_tokens": 2582
   },
   "hello-native": {
     "description": "Create a simple native mobile starter app with a home screen and an about screen, reusable UI components, and straightforward navigation.",
@@ -921,6 +999,28 @@
     ],
     "lines": 1952,
     "estimated_tokens": 28142
+  },
+  "ibento": {
+    "description": "Mobile and desktop behaviors for the web: swipe, long press, double tap, pinch, pull to refresh, hotkeys, file drop, haptics, and React hooks",
+    "meta_description": "Mobile and desktop behaviors for the web: swipe, long press, double tap, pinch, pull to refresh, hotkeys, file drop, haptics, and React hooks",
+    "blocks": [
+      "meta",
+      "pkg:source:ts:listen",
+      "pkg:source:ts:gestures",
+      "pkg:source:ts:desktop",
+      "pkg:source:ts:index",
+      "pkg:source:ts:react",
+      "file:test-helpers",
+      "pkg:test:ts:listen",
+      "pkg:test:ts:gestures",
+      "pkg:test:ts:desktop",
+      "pkg:test:ts:react",
+      "file:demo",
+      "file:changelog",
+      "pkg:readme"
+    ],
+    "lines": 1843,
+    "estimated_tokens": 28460
   },
   "inventory-management": {
     "description": "Build an inventory management app to browse products, track stock levels, record changes, and quickly identify items that need restocking.",
@@ -1054,7 +1154,7 @@
       "jobs:rs:always-fails"
     ],
     "lines": 974,
-    "estimated_tokens": 10505
+    "estimated_tokens": 10533
   },
   "kairo": {
     "description": "Kairo, a 3D circuit board. Wire NAND gates, save the result as a chip, and reuse that chip as a part in bigger circuits.",
@@ -1069,8 +1169,8 @@
       "web:components:board",
       "web:page:index"
     ],
-    "lines": 993,
-    "estimated_tokens": 12571
+    "lines": 2299,
+    "estimated_tokens": 33694
   },
   "kotoba": {
     "description": "Kotoba — a social language-learning network. Learn by using the language: daily missions, a community feed with native-speaker corrections, spaced-repetition vocab built from what you actually read and write, short lessons, partner matching, 1:1 and group chat with in-message corrections, and honest progress tracking.",
@@ -1508,7 +1608,19 @@
       "native:page:lynx:index"
     ],
     "lines": 801,
-    "estimated_tokens": 9186
+    "estimated_tokens": 9195
+  },
+  "mizumi-try": {
+    "description": "Web page tatemono",
+    "meta_description": "Web page tatemono",
+    "blocks": [
+      "meta",
+      "web:page:index",
+      "web:page:about",
+      "web:page:projects"
+    ],
+    "lines": 44,
+    "estimated_tokens": 253
   },
   "mobile-sdui": {
     "description": "Mobile-only server-driven UI demo. Admins publish safe button definitions now or at a scheduled time; the user screen refreshes without an app update. Shared database/API DSL supports Laravel, Express, FastAPI, Spring Boot, ASP.NET, Go, and Rust.",
@@ -1621,8 +1733,35 @@
       "notifications:rs:broadcast-ping-public",
       "notifications:rs:all-channels"
     ],
-    "lines": 2037,
-    "estimated_tokens": 24515
+    "lines": 2035,
+    "estimated_tokens": 24396
+  },
+  "nuxt-notes": {
+    "description": "Nuxt 4 stack fixture (server rendered Vue): auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "meta_description": "Nuxt 4 stack fixture (server rendered Vue): auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "blocks": [
+      "meta",
+      "meta:web",
+      "web:config",
+      "database:notes",
+      "api:notes",
+      "web:layout:vue:shell",
+      "web:layout:vue:app",
+      "web:components:vue:shared",
+      "web:style:vue",
+      "web:style:vue:NoteCard",
+      "web:animation:vue",
+      "web:script:vue",
+      "web:script:vue:format",
+      "web:page:vue:login",
+      "web:page:vue:register",
+      "web:page:vue:dashboard",
+      "web:page:vue:widgets",
+      "web:error:404:vue",
+      "web:error:500:vue"
+    ],
+    "lines": 565,
+    "estimated_tokens": 6882
   },
   "oauth-test": {
     "description": "End to end test for social sign-in (@arkzen:oauth) on every web, mobile and desktop frontend, against every backend.",
@@ -1664,6 +1803,171 @@
     "lines": 184,
     "estimated_tokens": 2606
   },
+  "os-blinker-firmware": {
+    "description": "Blink an LED on a microcontroller (board and chip names are placeholders)",
+    "meta_description": "Blink an LED on a microcontroller (board and chip names are placeholders)",
+    "blocks": [
+      "meta",
+      "os:source:rs:main"
+    ],
+    "lines": 53,
+    "estimated_tokens": 363
+  },
+  "os-console": {
+    "description": "A kernel that writes to the VGA text console and checks what is on the screen",
+    "meta_description": "A kernel that writes to the VGA text console and checks what is on the screen",
+    "blocks": [
+      "meta",
+      "os:source:rs:main"
+    ],
+    "lines": 126,
+    "estimated_tokens": 1124
+  },
+  "os-fs": {
+    "description": "A kernel with a ram filesystem filled from assets, several mounts and file descriptors",
+    "meta_description": "A kernel with a ram filesystem filled from assets, several mounts and file descriptors",
+    "blocks": [
+      "meta",
+      "os:source:rs:main"
+    ],
+    "lines": 189,
+    "estimated_tokens": 2528
+  },
+  "os-hello-module": {
+    "description": "A Linux kernel module (built only, load it in a virtual machine)",
+    "meta_description": "A Linux kernel module (built only, load it in a virtual machine)",
+    "blocks": [
+      "meta",
+      "os:source:c:hello"
+    ],
+    "lines": 44,
+    "estimated_tokens": 314
+  },
+  "os-interrupts": {
+    "description": "A kernel with an IDT, exception handlers, the PIC and a timer",
+    "meta_description": "A kernel with an IDT, exception handlers, the PIC and a timer",
+    "blocks": [
+      "meta",
+      "os:source:rs:main",
+      "os:source:rs:handlers"
+    ],
+    "lines": 127,
+    "estimated_tokens": 1044
+  },
+  "os-kernel-features": {
+    "description": "Every os block a full operating system can declare",
+    "meta_description": "Every os block a full operating system can declare",
+    "blocks": [
+      "meta",
+      "os:source:rs:main",
+      "os:source:rs:interrupts",
+      "os:source:rs:syscalls",
+      "os:source:rs:hello"
+    ],
+    "lines": 284,
+    "estimated_tokens": 1628
+  },
+  "os-keyboard": {
+    "description": "A kernel that reads typed characters from the PS/2 keyboard",
+    "meta_description": "A kernel that reads typed characters from the PS/2 keyboard",
+    "blocks": [
+      "meta",
+      "os:source:rs:main",
+      "os:source:rs:handlers"
+    ],
+    "lines": 119,
+    "estimated_tokens": 915
+  },
+  "os-kiosk-distro": {
+    "description": "A minimal Linux image for a kiosk",
+    "meta_description": "A minimal Linux image for a kiosk",
+    "blocks": [
+      "meta"
+    ],
+    "lines": 26,
+    "estimated_tokens": 179
+  },
+  "os-memory": {
+    "description": "A kernel with a memory map, a frame allocator, a heap and guard pages",
+    "meta_description": "A kernel with a memory map, a frame allocator, a heap and guard pages",
+    "blocks": [
+      "meta",
+      "os:source:rs:main",
+      "os:source:rs:handlers"
+    ],
+    "lines": 171,
+    "estimated_tokens": 1805
+  },
+  "os-scheduler": {
+    "description": "A preemptive round robin scheduler where three tasks that never yield share the CPU",
+    "meta_description": "A preemptive round robin scheduler where three tasks that never yield share the CPU",
+    "blocks": [
+      "meta",
+      "os:source:rs:main"
+    ],
+    "lines": 118,
+    "estimated_tokens": 984
+  },
+  "os-shell": {
+    "description": "A kernel shell with a line editor, history, filesystem commands, user programs and commands of your own",
+    "meta_description": "A kernel shell with a line editor, history, filesystem commands, user programs and commands of your own",
+    "blocks": [
+      "meta",
+      "os:source:rs:main",
+      "os:source:rs:custom",
+      "os:source:rs:syscalls",
+      "os:source:rs:hello"
+    ],
+    "lines": 273,
+    "estimated_tokens": 2735
+  },
+  "os-shell-min": {
+    "description": "The smallest shell, with no heap, a read-only filesystem, a polled keyboard, no editing or history, and a builtin of your own replacing echo",
+    "meta_description": "The smallest shell, with no heap, a read-only filesystem, a polled keyboard, no editing or history, and a builtin of your own replacing echo",
+    "blocks": [
+      "meta",
+      "os:source:rs:main",
+      "os:source:rs:mine"
+    ],
+    "lines": 101,
+    "estimated_tokens": 881
+  },
+  "os-tiny-iso": {
+    "description": "The same kernel booted from a BIOS CD image made with GRUB",
+    "meta_description": "The same kernel booted from a BIOS CD image made with GRUB",
+    "blocks": [
+      "meta",
+      "os:source:rs:main"
+    ],
+    "lines": 84,
+    "estimated_tokens": 542
+  },
+  "os-tiny-kernel": {
+    "description": "A kernel that prints a line, checks the boot hand-off and exits QEMU",
+    "meta_description": "A kernel that prints a line, checks the boot hand-off and exits QEMU",
+    "blocks": [
+      "meta",
+      "os:source:rs:main"
+    ],
+    "lines": 84,
+    "estimated_tokens": 552
+  },
+  "os-userland": {
+    "description": "Ring 3 programs that make syscalls, with isolation from the kernel",
+    "meta_description": "Ring 3 programs that make syscalls, with isolation from the kernel",
+    "blocks": [
+      "meta",
+      "os:source:rs:main",
+      "os:source:rs:syscalls",
+      "os:source:rs:hello",
+      "os:source:rs:badptr",
+      "os:source:rs:crash",
+      "os:source:rs:illegal",
+      "os:source:rs:privileged"
+    ],
+    "lines": 262,
+    "estimated_tokens": 1851
+  },
   "pay-lab": {
     "description": "Test of a payment gateway done as custom code, not as a DSL block. A coffee roaster shop where the server works out the price, the customer pays on the provider's hosted page, and a signed webhook marks the order paid.",
     "meta_description": "Test of a payment gateway done as custom code, not as a DSL block. A coffee roaster shop where the server works out the price, the customer pays on the provider's hosted page, and a signed webhook marks the order paid.",
@@ -1686,6 +1990,41 @@
     ],
     "lines": 757,
     "estimated_tokens": 10589
+  },
+  "plufflow": {
+    "description": "Private lead finder and follow-up list for one person",
+    "meta_description": "Private lead finder and follow-up list for one person",
+    "blocks": [
+      "meta",
+      "meta:web",
+      "database:leads",
+      "database:mail_logs",
+      "api:leads",
+      "database:cv_files",
+      "api:cv_files",
+      "api:mail_logs",
+      "mail:outreach",
+      "web:style",
+      "web:components:shared",
+      "web:page:login",
+      "web:page:dashboard"
+    ],
+    "lines": 1000,
+    "estimated_tokens": 21694
+  },
+  "pluffy-showcase": {
+    "description": "Static portfolio site that tells the story of Pluffy and Pluffy Studio and links the v1.0.8 download",
+    "meta_description": "Static portfolio site that tells the story of Pluffy and Pluffy Studio and links the v1.0.8 download",
+    "blocks": [
+      "meta",
+      "meta:web",
+      "web:style",
+      "web:components:shared",
+      "web:animation",
+      "web:page:index"
+    ],
+    "lines": 1050,
+    "estimated_tokens": 25307
   },
   "portfolio-test": {
     "description": "Create a polished personal portfolio to introduce a creative professional, showcase selected projects and skills, and provide contact links.",
@@ -1968,6 +2307,251 @@
     "lines": 184,
     "estimated_tokens": 2313
   },
+  "svelte-notes": {
+    "description": "Svelte 5 + Vite stack fixture: auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "meta_description": "Svelte 5 + Vite stack fixture: auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "blocks": [
+      "meta",
+      "meta:web",
+      "web:config",
+      "database:notes",
+      "api:notes",
+      "web:layout:svelte:shell",
+      "web:layout:svelte:app",
+      "web:components:svelte:shared",
+      "web:style:svelte",
+      "web:style:svelte:NoteCard",
+      "web:animation:svelte",
+      "web:script:svelte",
+      "web:script:svelte:format",
+      "web:page:svelte:login",
+      "web:page:svelte:register",
+      "web:page:svelte:dashboard",
+      "web:page:svelte:widgets",
+      "web:error:404:svelte",
+      "web:error:500:svelte"
+    ],
+    "lines": 557,
+    "estimated_tokens": 6805
+  },
+  "sveltekit-notes": {
+    "description": "SvelteKit stack fixture (server rendered Svelte 5): auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "meta_description": "SvelteKit stack fixture (server rendered Svelte 5): auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "blocks": [
+      "meta",
+      "meta:web",
+      "web:config",
+      "database:notes",
+      "api:notes",
+      "web:layout:svelte:shell",
+      "web:layout:svelte:app",
+      "web:components:svelte:shared",
+      "web:style:svelte",
+      "web:style:svelte:NoteCard",
+      "web:animation:svelte",
+      "web:script:svelte",
+      "web:script:svelte:format",
+      "web:page:svelte:login",
+      "web:page:svelte:register",
+      "web:page:svelte:dashboard",
+      "web:page:svelte:widgets",
+      "web:error:404:svelte",
+      "web:error:500:svelte"
+    ],
+    "lines": 561,
+    "estimated_tokens": 6927
+  },
+  "term-cli-data": {
+    "description": "A task list that keeps its data and settings in files",
+    "meta_description": "A task list that keeps its data and settings in files",
+    "blocks": [
+      "meta",
+      "term:project",
+      "term:runtime:ts",
+      "term:config",
+      "term:data:tasks",
+      "term:command:add",
+      "term:command:list",
+      "term:command:done",
+      "term:command:settings",
+      "term:handler:ts:add",
+      "term:handler:ts:list",
+      "term:handler:ts:done",
+      "term:handler:ts:settings"
+    ],
+    "lines": 119,
+    "estimated_tokens": 859
+  },
+  "term-cli-features": {
+    "description": "A command line program that uses every command feature",
+    "meta_description": "A command line program that uses every command feature",
+    "blocks": [
+      "meta",
+      "term:project",
+      "term:runtime:ts",
+      "term:command:status",
+      "term:command:sum",
+      "term:command:greet",
+      "term:command:upper",
+      "term:command:fail",
+      "term:command:die",
+      "term:command:old",
+      "term:command:deploy",
+      "term:command:people",
+      "term:command:db",
+      "term:command:db.migrate",
+      "term:command:db.seed",
+      "term:command:db.seed.run",
+      "term:command:completion",
+      "term:handler:ts:status",
+      "term:handler:ts:sum",
+      "term:handler:ts:greet",
+      "term:handler:ts:upper",
+      "term:handler:ts:fail",
+      "term:handler:ts:die",
+      "term:handler:ts:old",
+      "term:handler:ts:deploy",
+      "term:handler:ts:people",
+      "term:handler:ts:db.migrate",
+      "term:handler:ts:db.seed.run",
+      "term:script:ts:text",
+      "term:test:ts:text"
+    ],
+    "lines": 270,
+    "estimated_tokens": 1990
+  },
+  "term-cli-prompts": {
+    "description": "A command line program that asks every kind of question",
+    "meta_description": "A command line program that asks every kind of question",
+    "blocks": [
+      "meta",
+      "term:project",
+      "term:runtime:ts",
+      "term:prompt:survey",
+      "term:command:survey",
+      "term:handler:ts:survey"
+    ],
+    "lines": 124,
+    "estimated_tokens": 887
+  },
+  "term-create-site": {
+    "description": "Prompt-only site scaffolder",
+    "meta_description": "Prompt-only site scaffolder",
+    "blocks": [
+      "meta",
+      "term:project",
+      "term:prompt:site",
+      "term:command:create",
+      "term:assets"
+    ],
+    "lines": 64,
+    "estimated_tokens": 458
+  },
+  "term-hybrid-shelf": {
+    "description": "A book shelf with commands and a terminal UI over the same data",
+    "meta_description": "A book shelf with commands and a terminal UI over the same data",
+    "blocks": [
+      "meta",
+      "term:project",
+      "term:runtime:ts",
+      "term:data:books",
+      "term:command:add",
+      "term:command:list",
+      "term:screen:main",
+      "term:keymap:main",
+      "term:handler:ts:add",
+      "term:handler:ts:list"
+    ],
+    "lines": 93,
+    "estimated_tokens": 637
+  },
+  "term-shelf": {
+    "description": "Book shelf record manager",
+    "meta_description": "Book shelf record manager",
+    "blocks": [
+      "meta",
+      "term:project",
+      "term:runtime:ts",
+      "term:runtime:rs",
+      "term:theme",
+      "term:data:books",
+      "term:screen:main",
+      "term:keymap:main",
+      "term:export"
+    ],
+    "lines": 105,
+    "estimated_tokens": 562
+  },
+  "term-snake": {
+    "description": "Snake in the terminal",
+    "meta_description": "Snake in the terminal",
+    "blocks": [
+      "meta",
+      "term:project",
+      "term:runtime:ts",
+      "term:theme",
+      "term:keymap",
+      "term:loop:snake",
+      "term:view:ts:snake"
+    ],
+    "lines": 106,
+    "estimated_tokens": 1080
+  },
+  "term-todo-cli": {
+    "description": "Command line todo list",
+    "meta_description": "Command line todo list",
+    "blocks": [
+      "meta",
+      "term:project",
+      "term:runtime:ts",
+      "term:config",
+      "term:command:add",
+      "term:command:list",
+      "term:command:tag",
+      "term:command:tag.add",
+      "term:command:version",
+      "term:command:completion",
+      "term:handler:ts:add",
+      "term:handler:ts:list",
+      "term:handler:ts:tag.add",
+      "term:script:ts:format",
+      "term:test:ts:add",
+      "term:export",
+      "term:readme"
+    ],
+    "lines": 139,
+    "estimated_tokens": 911
+  },
+  "term-tui-notes": {
+    "description": "Notes in a terminal, with two screens",
+    "meta_description": "Notes in a terminal, with two screens",
+    "blocks": [
+      "meta",
+      "term:project",
+      "term:runtime:ts",
+      "term:data:notes",
+      "term:screen:main",
+      "term:screen:edit",
+      "term:keymap"
+    ],
+    "lines": 95,
+    "estimated_tokens": 528
+  },
+  "text-slug": {
+    "description": "Turn any text into a clean URL slug",
+    "meta_description": "Turn any text into a clean URL slug",
+    "blocks": [
+      "meta",
+      "pkg:source:ts:index",
+      "pkg:test:ts:index",
+      "pkg:source:py:index",
+      "pkg:test:py:index",
+      "file:changelog",
+      "pkg:readme"
+    ],
+    "lines": 217,
+    "estimated_tokens": 2224
+  },
   "unity-fox-hurdles": {
     "description": "Unity SVG runner game. A fox sprints through a forest and jumps over fallen logs.",
     "meta_description": "Unity SVG runner game. A fox sprints through a forest and jumps over fallen logs.",
@@ -2111,23 +2695,74 @@
     "lines": 2669,
     "estimated_tokens": 33439
   },
-  "webmcp-lab": {
-    "description": "Test of WebMCP, where a website tells the browser's own AI agent what it can do. A bicycle workshop desk with a normal booking page that also registers three tools for browser agents. Reading tools answer directly. The booking tool always waits for the customer to confirm on the page.",
-    "meta_description": "Test of WebMCP, where a website tells the browser's own AI agent what it can do. A bicycle workshop desk with a normal booking page that also registers three tools for browser agents. Reading tools answer directly. The booking tool always waits for the customer to confirm on the page.",
+  "vue-inertia-notes": {
+    "description": "Vue 3 + Inertia stack fixture: auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "meta_description": "Vue 3 + Inertia stack fixture: auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
     "blocks": [
       "meta",
       "meta:web",
-      "database:services",
-      "database:repair_tickets",
-      "database:bookings",
-      "api:services",
-      "api:repair_tickets",
-      "api:bookings",
+      "web:config",
+      "database:notes",
+      "api:notes",
+      "web:layout:vue:shell",
+      "web:layout:vue:app",
+      "web:components:vue:shared",
+      "web:style:vue",
+      "web:style:vue:NoteCard",
+      "web:animation:vue",
+      "web:script:vue",
+      "web:script:vue:format",
+      "web:page:vue:login",
+      "web:page:vue:register",
+      "web:page:vue:dashboard",
+      "web:page:vue:widgets",
+      "web:page:vue:about",
+      "web:error:404:vue",
+      "web:error:500:vue"
+    ],
+    "lines": 581,
+    "estimated_tokens": 7082
+  },
+  "vue-notes": {
+    "description": "Vue 3 + Vite stack fixture: auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "meta_description": "Vue 3 + Vite stack fixture: auth, notes CRUD over the shared database:notes / api:notes data layer, layouts with parent, both error blocks, named styles, animation and scripts.",
+    "blocks": [
+      "meta",
+      "meta:web",
+      "web:config",
+      "database:notes",
+      "api:notes",
+      "web:layout:vue:shell",
+      "web:layout:vue:app",
+      "web:components:vue:shared",
+      "web:style:vue",
+      "web:style:vue:NoteCard",
+      "web:animation:vue",
+      "web:script:vue",
+      "web:script:vue:format",
+      "web:page:vue:login",
+      "web:page:vue:register",
+      "web:page:vue:dashboard",
+      "web:page:vue:widgets",
+      "web:error:404:vue",
+      "web:error:500:vue"
+    ],
+    "lines": 555,
+    "estimated_tokens": 6733
+  },
+  "webmcp-lab": {
+    "description": "Test of WebMCP, where a website tells the browser's own AI agent what it can do. A bicycle workshop desk with a normal booking page that also registers three tools for browser agents. Reading tools answer directly. The booking tool always waits for the customer to confirm on the page.",
+    "meta_description": "Test of WebMCP, where a website tells the browser's own AI agent what it can do. A smart office control panel (floor plan, lights, climate, door locks) that works fine with a mouse and also registers five tools for browser agents. Reading and lighting tools run at once, unlocking a door always waits for a human to confirm on the page.",
+    "blocks": [
+      "meta",
+      "meta:web",
+      "database:rooms",
+      "api:rooms",
       "web:components:shared",
       "web:style",
       "web:page:index"
     ],
-    "lines": 606,
-    "estimated_tokens": 8517
+    "lines": 688,
+    "estimated_tokens": 12059
   }
 }
