@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — EpHeader
 // Source: @arkzen:components (ethan-pool)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:18.169Z
+// Generated: 2026-12-09T15:22:42.791Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — queue-flow/admin
 // Layout: app | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:38:39.431Z
+// Generated: 2026-12-09T15:23:12.786Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — queue-flow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:38:40.063503Z
+// Generated: 2026-12-09T15:23:13.038042Z
 // Resources: Queue, Ticket
 // Custom controllers: QueueController
 // ============================================================

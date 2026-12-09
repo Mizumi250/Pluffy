@@ -5,7 +5,7 @@
 // Tatemono: queue-flow
 // Type: Custom Route Controller (no model/resource)
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:routes block in the tatemono instead.
-// Generated: 2026-12-09T07:38:39.916410Z
+// Generated: 2026-12-09T15:23:13.026913Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\QueueFlow;

@@ -5,7 +5,7 @@
 // Tatemono: events-test
 // Listens to: App\Events\Arkzen\EventsTest\OrderPlaced
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:24.963258Z
+// Generated: 2026-12-09T15:22:43.826323Z
 // ============================================================
 
 namespace App\Listeners\Arkzen\EventsTest;

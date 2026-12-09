@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteUpdateRequest
 // Tatemono: go-backend-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:45.386974Z
+// Generated: 2026-12-09T15:22:49.283368Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\GoBackendTest;

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Stepper
 // Source: @arkzen:components (pay-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:38:27.704Z
+// Generated: 2026-12-09T15:23:09.741Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

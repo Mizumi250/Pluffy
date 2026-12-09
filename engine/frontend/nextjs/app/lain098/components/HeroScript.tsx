@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — HeroScript
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:38:06.853Z
+// Generated: 2026-12-09T15:22:58.840Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

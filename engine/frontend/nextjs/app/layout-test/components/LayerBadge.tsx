@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — LayerBadge
 // Source: @arkzen:components (layout-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:38:07.634Z
+// Generated: 2026-12-09T15:22:59.234Z
 // ============================================================
 
 import React, { useEffect, useRef } from 'react'

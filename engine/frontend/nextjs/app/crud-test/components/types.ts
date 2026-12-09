@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — crud-test
 // Source: @arkzen:components (crud-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:00.579Z
+// Generated: 2026-12-09T15:22:36.307Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -5,7 +5,7 @@
 // Tatemono: crud-test
 // v6.0: Methods may include injected logic from @arkzen:policy:methodName blocks
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:00.779894Z
+// Generated: 2026-12-09T15:22:36.520970Z
 // ============================================================
 
 namespace App\Policies\Arkzen\CrudTest;

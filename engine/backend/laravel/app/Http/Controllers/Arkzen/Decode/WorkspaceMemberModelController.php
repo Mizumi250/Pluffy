@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — WorkspaceMemberModelController
 // Tatemono: decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:06.934704Z
+// Generated: 2026-12-09T15:22:40.320211Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Decode;

@@ -5,7 +5,7 @@
 // Tatemono: express-test-2
 // Subject: Welcome to Express parity
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:38.089516Z
+// Generated: 2026-12-09T15:22:45.679556Z
 // ============================================================
 
 namespace App\Mail\Arkzen\ExpressTest2;

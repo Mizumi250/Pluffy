@@ -2,7 +2,7 @@
 // ARKZEN GENERATED UTILITIES — plufflow
 // Source: @arkzen:components (plufflow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:51:31.541Z
+// Generated: 2026-12-09T15:23:10.625Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -11,7 +11,7 @@ import { useArkzenRouter } from '@/arkzen/core/adapters/router'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
 import { Bell, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, FileText, Filter, Globe as GlobeIcon, LogOut, Mail, MapPin, Maximize, Minus, Moon, Plus, Plus as PlusIcon, Radar, Search, Send, Star, Sun, Upload, Zap } from 'lucide-react'
 
-import { DEFAULTS, FOOTER, KINDS, RAD, TINTS } from './constants'
+import { DEFAULTS, FOOTER, KINDS, OVERPASS, RAD, TINTS } from './constants'
 
 export const tint = (s: string) => TINTS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length]
 
@@ -36,7 +36,27 @@ export async function send(url: string, method: string, body?: unknown) {
   return res.json()
 }
 
-export async function findPlaces(area: string, kind: string, km: number, wide: boolean, pin?: { lat: number; lon: number } | null) {
+export async function overpass(query: string, onWait?: (m: string) => void) {
+  let last = 'Could not reach the map server'
+  for (let round = 0; round < 3; round++) {
+    for (const url of OVERPASS) {
+      try {
+        const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }) })
+        if (res.status === 400) throw new Error('The map query was rejected (400).')
+        if (res.ok) {
+          const j = await res.json()
+          if (!j.remark || (j.elements ?? []).length) return j
+          last = 'The map server timed out on this area'
+        } else last = res.status === 429 ? 'The map server is rate limiting you (429)' : `The map server answered ${res.status}`
+      } catch (e: any) { if (String(e?.message).includes('rejected')) throw e }
+    }
+    onWait?.(`${last}. Retrying ${round + 1} of 3`)
+    await sleep(4000 * (round + 1))
+  }
+  throw new Error(`${last}. Try a pin with a radius, a smaller area, or fewer business types.`)
+}
+
+export async function findPlaces(area: string, kind: string, km: number, wide: boolean, pin?: { lat: number; lon: number } | null, onWait?: (m: string) => void) {
   let center = pin ?? null
   let scope = '', where = ''
   if (center && !wide) {
@@ -51,10 +71,14 @@ export async function findPlaces(area: string, kind: string, km: number, wide: b
     scope = useArea ? `area(${3600000000 + Number(spot.osm_id)})->.a;` : ''
     where = useArea ? '(area.a)' : `(around:${km * 1000},${spot.lat},${spot.lon})`
   }
-  const query = `[out:json][timeout:90];${scope}nwr${KINDS[kind]}["name"]${where};out center 1000;`
-  const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: query }) })
-  if (!res.ok) throw new Error('The map server is busy or the area is too big. Wait a minute or pick a smaller area.')
-  const json = await res.json()
+  const build = (sc: string, wh: string) => `[out:json][timeout:60];${sc}(node${KINDS[kind]}["name"]${wh};way${KINDS[kind]}["name"]${wh};);out center 500;`
+  let json: any
+  try { json = await overpass(build(scope, where), onWait) }
+  catch (e) {
+    if (!scope) throw e
+    onWait?.('Area too heavy, searching 8 km around its center instead')
+    json = await overpass(build('', `(around:8000,${center!.lat},${center!.lon})`), onWait)
+  }
   const places = (json.elements ?? []).map((el: any) => {
     const t = el.tags ?? {}
     const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon
@@ -106,6 +130,42 @@ export const toLonLat = (x: number, y: number, cam: any) => {
   const lat = r === 0 ? cam.lat : Math.asin(Math.cos(c) * Math.sin(p0) + (y * Math.sin(c) * Math.cos(p0)) / r) / RAD
   const lon = cam.lon + Math.atan2(x * Math.sin(c), r * Math.cos(p0) * Math.cos(c) - y * Math.sin(p0) * Math.sin(c)) / RAD
   return { lat, lon: ((lon + 540) % 360) - 180 }
+}
+
+export const ortho = (lon: number, lat: number, cam: any) => {
+  const p = lat * RAD, p0 = cam.lat * RAD, dl = (lon - cam.lon) * RAD
+  return { x: Math.cos(p) * Math.sin(dl), y: Math.cos(p0) * Math.sin(p) - Math.sin(p0) * Math.cos(p) * Math.cos(dl), z: Math.sin(p0) * Math.sin(p) + Math.cos(p0) * Math.cos(p) * Math.cos(dl) }
+}
+
+export function ringPath(ctx: any, ring: number[][], g: any) {
+  const v = ring.map(([lo, la]) => ortho(lo, la, g.cam))
+  const s0 = v.findIndex((q) => q.z > 0)
+  if (s0 < 0) return
+  const w = [...v.slice(s0), ...v.slice(0, s0)]
+  w.push(w[0])
+  const cross = (a: any, b: any) => { const t = a.z / (a.z - b.z), x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, m = Math.hypot(x, y) || 1; return { x: x / m, y: y / m } }
+  const X = (q: any) => g.cx + q.x * g.R, Y = (q: any) => g.cy - q.y * g.R
+  ctx.moveTo(X(w[0]), Y(w[0]))
+  let prev = w[0], exit = 0
+  for (let i = 1; i < w.length; i++) {
+    const cur = w[i]
+    if (prev.z > 0 && cur.z > 0) ctx.lineTo(X(cur), Y(cur))
+    else if (prev.z > 0) { const c = cross(prev, cur); ctx.lineTo(X(c), Y(c)); exit = Math.atan2(c.y, c.x) }
+    else if (cur.z > 0) {
+      const c = cross(cur, prev), enter = Math.atan2(c.y, c.x)
+      const d = ((enter - exit + Math.PI * 3) % (Math.PI * 2)) - Math.PI, steps = Math.max(1, Math.ceil(Math.abs(d) / 0.08))
+      for (let k = 1; k <= steps; k++) { const a = exit + (d * k) / steps; ctx.lineTo(g.cx + Math.cos(a) * g.R, g.cy - Math.sin(a) * g.R) }
+      ctx.lineTo(X(cur), Y(cur))
+    }
+    prev = cur
+  }
+  ctx.closePath()
+}
+
+export function paintLand(ctx: any, land: number[][][][], g: any) {
+  ctx.beginPath()
+  land.forEach((poly) => poly.forEach((rg) => ringPath(ctx, rg, g)))
+  ctx.fill('evenodd')
 }
 
 export const toCsv = (rows: any[]) => {

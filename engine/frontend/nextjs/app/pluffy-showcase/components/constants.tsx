@@ -2,12 +2,12 @@
 // ARKZEN GENERATED SHARED CONSTANTS — pluffy-showcase
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:38:33.591Z
+// Generated: 2026-12-09T15:23:11.742Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { ArrowUpRight, Building2, ChevronDown, CircleCheck, CodeXml, Copy, Download, Home, Laptop, ListChecks, MessageSquare, Plus, Puzzle, RefreshCw, Search, Settings, Terminal, Upload } from 'lucide-react'
+import { ArrowUpRight, Building2, ChevronDown, CircleCheck, CodeXml, Copy, Download, Home, Laptop, ListChecks, ListTree, Mic, Moon, Music2, Plus, Puzzle, RefreshCw, Search, Send, Settings, Smartphone, Terminal, Upload } from 'lucide-react'
 
 
 export const REPO_URL = 'https://github.com/Mizumi250/Pluffy'
@@ -25,8 +25,6 @@ export const IMG_BASE = '/tatemonos/pluffy-showcase/assets/images/'
 export const AZ = '@' + 'arkzen'
 
 export const PETAL = 'M0 -2.5 C -6.5 -7 -6.5 -13 -3 -14.5 L 0 -12 L 3 -14.5 C 6.5 -13 6.5 -7 0 -2.5 Z'
-
-export const SIDE_NAMES = ['kairo', 'kotoba', 'cafe-teresita', 'rubik-solver', 'shan-shan', 'jo-payroll']
 
 export const RAIL = [['meta', 'Shared', 1, '#b0642f'], ['web:page:index', 'Web', 8, '#c2415b'], ['web:page:menu', 'Web', 19, '#c2415b'], ['web:page:booking', 'Web', 34, '#c2415b']]
 

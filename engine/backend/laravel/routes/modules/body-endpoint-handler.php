@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — body-endpoint-handler
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:56.279755Z
+// Generated: 2026-12-09T15:22:31.960418Z
 // Resources: ProbeResult
 // Custom controllers: ProbeUtilController
 // ============================================================

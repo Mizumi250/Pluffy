@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — cafe-teresita
 // Source: @arkzen:components (cafe-teresita)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:00.156Z
+// Generated: 2026-12-09T15:22:34.970Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -1,7 +1,7 @@
 // ============================================================
 // ARKZEN GENERATED ANIMATIONS — ethan-pool
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:17.835Z
+// Generated: 2026-12-09T15:22:42.762Z
 // ============================================================
 
 import { gsap } from 'gsap'

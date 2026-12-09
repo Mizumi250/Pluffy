@@ -5,7 +5,7 @@
 // Tatemono: decode
 // Type: Custom Route Controller (no model/resource)
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:routes block in the tatemono instead.
-// Generated: 2026-12-09T07:37:07.019610Z
+// Generated: 2026-12-09T15:22:40.423102Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Decode;

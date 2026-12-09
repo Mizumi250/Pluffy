@@ -56,47 +56,73 @@ twitter:
 .pf-win { position:absolute; left:0; top:0; width:1120px; height:690px; transform-origin:0 0; transform:scale(var(--s,1)); background:var(--sec); border-radius:var(--r-lg); box-shadow:var(--shadow-2); overflow:hidden; font:14px/1.5 var(--ui); color:var(--ink); text-align:left; }
 .pf-w-title { position:absolute; left:0; right:0; top:0; height:48px; display:flex; align-items:center; gap:8px; padding:0 18px; }
 .pf-w-title i { width:13px; height:13px; border-radius:50%; }
-.pf-w-brand { display:flex; align-items:center; gap:8px; margin-left:14px; font:700 15px var(--display); }
+.pf-w-brand { position:absolute; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:8px; font:700 15px var(--display); }
 .pf-w-brand svg { width:20px; height:20px; }
 .pf-w-ta { margin-left:auto; display:flex; gap:4px; }
 .pf-w-g { display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 12px; border-radius:999px; font-size:13px; font-weight:500; }
 .pf-win svg { width:16px; height:16px; flex:none; }
-.pf-w-side { position:absolute; left:16px; top:56px; width:212px; bottom:16px; display:flex; flex-direction:column; gap:6px; }
-.pf-w-new { align-self:flex-start; height:34px; padding:0 16px 0 12px; margin-bottom:8px; border-radius:999px; background:var(--primary); display:inline-flex; align-items:center; gap:8px; font-weight:700; }
-.pf-w-nav { height:36px; display:flex; align-items:center; gap:11px; padding:0 12px; border-radius:12px; }
-.pf-w-nav.on { background:var(--surface); box-shadow:var(--shadow-1); font-weight:600; }
-.pf-w-lab { margin:12px 0 2px 12px; font-size:12px; font-weight:600; color:var(--muted); }
-.pf-w-list { display:flex; flex-direction:column; gap:2px; }
-.pf-side-new { visibility:hidden; opacity:0; }
-.pf-side-new.pf-vis { visibility:visible; opacity:1; }
-.pf-w-sheet { position:absolute; left:244px; right:12px; top:48px; bottom:12px; background:var(--surface); border-radius:var(--r-lg); box-shadow:var(--shadow-1); overflow:hidden; }
-.pf-v { position:absolute; inset:0; padding:36px 44px; }
+.pf-w-theme { width:32px; padding:0; }
+.pf-w-sheet { position:absolute; left:0; right:0; top:48px; bottom:40px; background:var(--surface); overflow:hidden; }
+.pf-v { position:absolute; inset:0; padding:22px 72px 28px 24px; }
 .pf-v-ed { visibility:hidden; opacity:0; }
 .pf-v-ed.pf-static { visibility:visible; opacity:1; }
-.pf-w-h2 { font:700 28px/1.2 var(--display); }
-.pf-w-prompt { position:relative; margin-top:24px; height:150px; padding:20px 22px; border-radius:var(--r-lg); background:var(--surface); box-shadow:var(--shadow-1); font-size:17px; }
+.pf-w-nav { position:absolute; z-index:5; top:50%; right:8px; transform:translateY(-50%); display:grid; gap:4px; padding:5px; }
+.pf-w-nav button { position:relative; display:grid; place-items:center; width:38px; height:38px; border-radius:11px; color:var(--ink-2); }
+.pf-w-nav button.on, .pf-w-nav button:hover { background:var(--soft); }
+.pf-w-nav button.on::before { content:''; position:absolute; inset:0; border-radius:inherit; background:var(--soft); }
+.pf-w-nav button svg { position:relative; z-index:1; }
+.pf-v-home { display:grid; grid-template-columns:300px minmax(0,1fr); gap:28px; padding:22px 64px 22px 24px; }
+.pf-home-chat { min-width:0; display:flex; flex-direction:column; min-height:0; }
+.pf-home-chat-head { display:flex; align-items:center; justify-content:space-between; height:34px; font-weight:700; }
+.pf-home-online { display:inline-flex; align-items:center; gap:6px; color:var(--ok); font-size:11px; font-weight:500; }
+.pf-home-online i { width:7px; height:7px; border-radius:50%; background:var(--ok); }
+.pf-home-thread { flex:1; min-height:0; padding-top:18px; color:var(--ink-2); font-size:13px; }
+.pf-home-thread strong { display:block; margin-bottom:5px; color:var(--ink); font-size:17px; }
+.pf-home-idea { display:block; margin-top:9px; padding:8px 10px; border-radius:11px; background:var(--sec); font-size:12px; }
+.pf-w-prompt { position:relative; margin-top:auto; min-height:84px; padding:12px 12px 40px; border-radius:16px; background:var(--surface); box-shadow:var(--shadow-1); font-size:13px; }
 .pf-typed:empty::before, .pf-ab-ty:empty::before { content:attr(data-ph); color:var(--muted); }
-.pf-typed::after { content:''; display:inline-block; width:2px; height:19px; margin-left:1px; background:var(--ink); vertical-align:-3px; }
-.pf-w-write { position:absolute; right:16px; bottom:14px; height:34px; padding:0 18px; border-radius:999px; background:var(--primary); display:inline-flex; align-items:center; font-weight:700; }
+.pf-typed::after { content:''; display:inline-block; width:2px; height:15px; margin-left:1px; background:var(--ink); vertical-align:-3px; }
+.pf-w-write { position:absolute; right:8px; bottom:7px; width:28px; height:28px; border-radius:50%; background:var(--primary); display:grid; place-items:center; }
+.pf-home-stage { position:relative; min-width:0; display:grid; place-items:center; }
+.pf-hana-status { position:absolute; left:50%; top:calc(50% - 146px); transform:translateX(-50%); display:flex; align-items:center; gap:7px; white-space:nowrap; color:var(--muted); font-size:12px; }
+.pf-hana-status i { width:7px; height:7px; border-radius:50%; background:var(--faint); }
+.pf-hana-status.thinking { color:var(--muted); }
+.pf-hana-status.thinking i { background:#b36200; }
+.pf-hana-status.speaking { color:var(--press); }
+.pf-hana-status.speaking i { background:var(--press); }
+.pf-hana-face { position:relative; width:clamp(150px,22vw,230px); aspect-ratio:1; border-radius:50%; background:#171717; box-shadow:0 30px 45px rgba(0,0,0,.14); animation:pf-hana-bob 4.5s ease-in-out infinite; }
+.pf-hana-face i { position:absolute; top:39%; left:33%; width:12%; height:22%; border-radius:50%; background:#f5f5f5; }
+.pf-hana-face i:last-child { left:57%; }
+.pf-hana-float { position:absolute; z-index:5; right:80px; bottom:54px; width:58px; height:58px; border-radius:50%; background:#171717; box-shadow:0 12px 30px rgba(0,0,0,.18); }
+.pf-hana-float i { position:absolute; top:39%; left:33%; width:12%; height:22%; border-radius:50%; background:#f5f5f5; }
+.pf-hana-float i:last-child { left:57%; }
+.pf-music { position:absolute; z-index:3; top:14px; right:54px; width:300px; height:48px; display:flex; align-items:center; gap:8px; padding:5px 8px; border-radius:14px; background:var(--surface); box-shadow:var(--shadow-1); }
+.pf-music audio { width:100%; height:36px; }
+.pf-composer-text { position:absolute; left:42px; right:42px; top:13px; overflow:hidden; white-space:nowrap; }
+.pf-home-mic { position:absolute; left:10px; bottom:11px; color:var(--muted); }
+.pf-w-write svg { width:15px; height:15px; }
+.pf-hana-busy .pf-hana-face { animation:pf-hana-think 1s ease-in-out infinite; }
+@keyframes pf-hana-bob { 50% { transform:translateY(-7px) scale(1.015,.99); } }
+@keyframes pf-hana-think { 50% { transform:translateY(-4px) scale(.98,1.02); } }
 .pf-w-bar { display:flex; align-items:flex-start; justify-content:space-between; }
 .pf-w-bar h3 { font:700 24px/1.2 var(--display); }
 .pf-w-btns { display:flex; gap:8px; }
 .pf-w-b { display:inline-flex; align-items:center; gap:7px; height:34px; padding:0 16px; border-radius:999px; background:var(--sec); font-weight:500; }
 .pf-w-b.p { background:var(--primary); font-weight:700; }
 .pf-w-tab { display:inline-block; margin-top:14px; padding:4px 14px; border-radius:999px; background:var(--soft); font-weight:600; }
-.pf-w-rail { position:absolute; left:44px; top:138px; width:172px; display:flex; flex-direction:column; gap:4px; }
+.pf-w-rail { position:absolute; left:24px; top:124px; width:172px; display:flex; flex-direction:column; gap:4px; }
 .pf-w-rail > div { display:flex; flex-direction:column; padding:6px 8px 6px 28px; position:relative; border-radius:12px; }
 .pf-w-rail > div::before { content:''; position:absolute; left:8px; top:12px; width:12px; height:12px; border-radius:50%; background:var(--fam); }
 .pf-w-rail b { font:600 13px var(--mono); }
 .pf-w-rail span { font-size:12px; color:var(--muted); }
-.pf-w-code { position:absolute; left:236px; right:36px; top:138px; bottom:36px; padding:16px 0; border-radius:var(--r); background:var(--surface); box-shadow:var(--shadow-1); font:13px/1.7 var(--mono); overflow:hidden; }
+.pf-w-code { position:absolute; left:216px; right:22px; top:124px; bottom:36px; padding:16px 0; border-radius:var(--r); background:var(--surface); box-shadow:var(--shadow-1); font:13px/1.7 var(--mono); overflow:hidden; }
 .pf-code-l { display:flex; white-space:pre; }
 .pf-code-l u { width:44px; text-align:right; padding-right:16px; text-decoration:none; color:var(--faint); flex:none; }
 .pf-code-l .t { color:#b0642f; font-weight:700; } .pf-code-l .k { color:#5a4a9c; } .pf-code-l .v { color:var(--ok); }
 .pf-rail-i, .pf-code-l, .pf-t-l, .pf-rail-x, .pf-to { visibility:hidden; opacity:0; }
 .pf-static .pf-rail-i, .pf-static .pf-code-l { visibility:visible; opacity:1; }
 .pf-static .pf-rail-x { visibility:hidden; opacity:0; }
-.pf-dock { position:absolute; left:244px; right:12px; bottom:12px; height:200px; background:var(--sunk); border-radius:var(--r-lg); box-shadow:var(--shadow-1); transform:translateY(212px); z-index:4; }
+.pf-dock { position:absolute; left:24px; right:52px; bottom:12px; height:200px; background:var(--sunk); border-radius:var(--r-lg); box-shadow:var(--shadow-1); transform:translateY(212px); z-index:4; }
 .pf-dock.pf-xl { height:372px; transform:translateY(384px); }
 .pf-dock.pf-xl.pf-open { transform:none; }
 .pf-w-dh { height:40px; display:flex; align-items:center; justify-content:space-between; padding:0 10px 0 14px; }
@@ -337,7 +363,7 @@ twitter:
 'use client'
 
 import React, { useState, useEffect, useRef } from 'react'
-import { Download, Copy, ArrowUpRight, Home, Puzzle, Settings, Plus, Search, Building2, CodeXml, Terminal, MessageSquare, ChevronDown, CircleCheck, Upload, ListChecks, Laptop, RefreshCw } from 'lucide-react'
+import { Download, Copy, ArrowUpRight, Home, Puzzle, Settings, Plus, Search, Building2, CodeXml, Terminal, ChevronDown, CircleCheck, Upload, ListChecks, Laptop, RefreshCw, Moon, ListTree, Smartphone, Music2, Mic, Send } from 'lucide-react'
 
 export const REPO_URL = 'https://github.com/Mizumi250/Pluffy'
 export const RELEASE_URL = 'https://github.com/Mizumi250/Pluffy/releases/tag/v1.0.8'
@@ -365,7 +391,6 @@ export const Chip = ({ id, label }: { id: string; label: string }) => (
   <span className="pf-chip"><Logo id={id} />{label}</span>
 )
 
-const SIDE_NAMES = ['kairo', 'kotoba', 'cafe-teresita', 'rubik-solver', 'shan-shan', 'jo-payroll']
 const RAIL = [['meta', 'Shared', 1, '#b0642f'], ['web:page:index', 'Web', 8, '#c2415b'], ['web:page:menu', 'Web', 19, '#c2415b'], ['web:page:booking', 'Web', 34, '#c2415b']]
 const CODE: Array<Array<[string, string]>> = [
   [['t', '/* ' + AZ + ':meta']], [['k', 'name: '], ['v', 'warung-sore']], [['k', 'version: '], ['v', '1.0.0']],
@@ -379,21 +404,20 @@ export const Frame = ({ children, dock, modal, active = 'home' }: { children: Re
     <div className="pf-w-title">
       <i style={{ background: '#ff5f57' }} /><i style={{ background: '#febc2e' }} /><i style={{ background: '#28c840' }} />
       <div className="pf-w-brand"><Mark />Pluffy Studio</div>
-      <div className="pf-w-ta"><span className="pf-w-g"><CodeXml />VS Code</span><span className="pf-w-g"><Terminal />CMD</span><span className="pf-w-g"><MessageSquare />Chat</span></div>
+      <div className="pf-w-ta"><span className="pf-w-g"><CodeXml />VS Code</span><span className="pf-w-g"><Terminal />CMD</span><span className="pf-w-g pf-w-theme"><Moon /></span></div>
     </div>
-    <div className="pf-w-side">
-      <span className="pf-w-new"><Plus />New tatemono</span>
-      <span className={'pf-w-nav pf-nav-home' + (active === 'home' ? ' on' : '')}><Home />Home</span>
-      <span className="pf-w-nav"><Puzzle />Extensions</span>
-      <span className="pf-w-nav"><Settings />Engine</span>
-      <div className="pf-w-lab">TATEMONOS (66)</div>
-      <div className="pf-w-nav"><Search />Search tatemonos</div>
-      <div className="pf-w-list">
-        <span className={'pf-w-nav pf-side-new' + (active === 'new' ? ' pf-vis on' : '')}><Building2 />warung-sore</span>
-        {SIDE_NAMES.map((n) => <span className="pf-w-nav" key={n}><Building2 />{n}</span>)}
-      </div>
+    <div className="pf-w-nav" aria-hidden="true">
+      <button title="Mizumi JS menu"><ListTree /></button>
+      <button className={'pf-side-new' + (active === 'new' ? ' on' : '')} title="Tatemonos"><Building2 /></button>
+      <button title="New tatemono"><Plus /></button>
+      <button className={'pf-nav-home' + (active === 'home' ? ' on' : '')} title="Home"><Home /></button>
+      <button title="Phone"><Smartphone /></button>
+      <button title="Extensions"><Puzzle /></button>
+      <button title="Engine"><Settings /></button>
+      <button title="Terminal"><Terminal /></button>
     </div>
     <div className="pf-w-sheet">{children}</div>
+    {active !== 'home' && <div className="pf-hana-float" aria-hidden="true"><i /><i /></div>}
     {dock}
     {modal}
     <svg className="pf-cursor" viewBox="0 0 24 24"><path d="M4 2 L4 19 L8.6 14.8 L11.6 21.6 L14.4 20.4 L11.5 13.8 L18 13.6 Z" fill="#212121" stroke="#fbfbfd" strokeWidth="1.5" strokeLinejoin="round" /></svg>
@@ -402,9 +426,25 @@ export const Frame = ({ children, dock, modal, active = 'home' }: { children: Re
 
 export const HomeView = () => (
   <div className="pf-v pf-v-home">
-    <div className="pf-w-h2">What are we building?</div>
-    <p style={{ color: 'var(--muted)', marginTop: 8, maxWidth: 520 }}>Pick a tatemono in the sidebar to edit it, or describe a new one.</p>
-    <div className="pf-w-prompt"><span className="pf-typed" data-ph="Describe an app, or type / for commands" /><span className="pf-w-write">Write tatemono</span></div>
+    <div className="pf-home-chat">
+      <div className="pf-home-chat-head"><span>Seol-ah Hana</span><span className="pf-home-online"><i />Online</span></div>
+      <div className="pf-home-thread">
+        <strong>Hi, I'm Hana.</strong>
+        Tell me what you want to make, or ask me to help with Pluffy Studio.
+        <span className="pf-home-idea">Build a web app from an idea</span>
+        <span className="pf-home-idea">Help me find a Tatemono</span>
+      </div>
+      <div className="pf-w-prompt">
+        <Mic className="pf-home-mic" />
+        <div className="pf-composer-text"><span className="pf-typed" data-ph="Ask Hana or describe an app..." /></div>
+        <span className="pf-w-write"><Send /></span>
+      </div>
+    </div>
+    <div className="pf-home-stage">
+      <div className="pf-hana-status"><i /><span>Double-click to talk</span></div>
+      <div className="pf-hana-face" aria-hidden="true"><i /><i /></div>
+    </div>
+    <div className="pf-music"><Music2 /><span>Music player</span><span className="pf-muted">Search or paste a link</span><Search /></div>
   </div>
 )
 
@@ -623,18 +663,21 @@ const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement | null
       const { q, at } = tools(hero)
       const prompt = at('.pf-w-prompt', 0.3, 0.3), write = at('.pf-w-write'), check = at('.pf-w-check'), chev = at('.pf-w-chev'), home = at('.pf-nav-home', 0.4)
       const typed = hero.querySelector<HTMLElement>('.pf-typed')
+      const status = hero.querySelector<HTMLElement>('.pf-hana-status')
+      const hana = hero.querySelector<HTMLElement>('.pf-home-stage')
       const o = { n: 0 }
       const tl = gsap.timeline({ repeat: -1, repeatDelay: 1.6, defaults: { ease: 'power2.inOut' } })
-      tl.set(q('.pf-v-home'), { autoAlpha: 1 }, 0).set(q('.pf-v-ed, .pf-side-new'), { autoAlpha: 0 }, 0)
+      tl.set(q('.pf-v-home'), { autoAlpha: 1 }, 0).set(q('.pf-v-ed'), { autoAlpha: 0 }, 0)
         .set(q('.pf-rail-i, .pf-code-l, .pf-t-l'), { autoAlpha: 0 }, 0).set(q('.pf-dock'), { y: 212 }, 0)
         .set(q('.pf-cursor'), { display: 'block', autoAlpha: 0, x: prompt.x + 160, y: prompt.y + 110 }, 0)
-        .call(() => { if (typed) typed.textContent = ''; setActive(hero, 'home') }, [], 0)
+        .call(() => { if (typed) typed.textContent = ''; if (status) { status.classList.remove('thinking'); status.querySelector('span')!.textContent = 'Double-click to talk' }; hana?.classList.remove('pf-hana-busy'); setActive(hero, 'home') }, [], 0)
         .to(q('.pf-cursor'), { autoAlpha: 1, x: prompt.x, y: prompt.y, duration: 0.9 }, 0.4)
         .fromTo(o, { n: 0 }, { n: PROMPT.length, duration: 2.4, ease: 'none', onUpdate: () => { if (typed) typed.textContent = PROMPT.slice(0, Math.round(o.n)) } }, 1.5)
         .to(q('.pf-cursor'), { x: write.x, y: write.y, duration: 0.8 }, 4.2)
         .add(() => press(q('.pf-w-write')), 5.1)
+        .call(() => { if (status) { status.classList.add('thinking'); status.querySelector('span')!.textContent = 'Hana is thinking' }; hana?.classList.add('pf-hana-busy') }, [], 5.2)
         .to(q('.pf-v-home'), { autoAlpha: 0, duration: 0.3 }, 5.4).to(q('.pf-v-ed'), { autoAlpha: 1, duration: 0.3 }, 5.4)
-        .call(() => setActive(hero, 'new'), [], 5.4).to(q('.pf-side-new'), { autoAlpha: 1, duration: 0.3 }, 5.4)
+        .call(() => setActive(hero, 'new'), [], 5.4)
         .to(q('.pf-rail-i'), { autoAlpha: 1, stagger: 0.16, duration: 0.25 }, 5.7)
         .to(q('.pf-code-l'), { autoAlpha: 1, stagger: 0.15, duration: 0.15, ease: 'none' }, 5.8)
         .to(q('.pf-cursor'), { x: check.x, y: check.y, duration: 0.8 }, 7.8)
@@ -646,7 +689,7 @@ const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement | null
         .to(q('.pf-dock'), { y: 212, duration: 0.5 }, 12.7)
         .to(q('.pf-cursor'), { x: home.x, y: home.y, duration: 0.8 }, 13.6)
         .to(q('.pf-v-ed'), { autoAlpha: 0, duration: 0.3 }, 14.5).to(q('.pf-v-home'), { autoAlpha: 1, duration: 0.3 }, 14.5)
-        .call(() => { if (typed) typed.textContent = ''; setActive(hero, 'home') }, [], 14.5)
+        .call(() => { if (typed) typed.textContent = ''; if (status) { status.classList.remove('thinking'); status.querySelector('span')!.textContent = 'Double-click to talk' }; hana?.classList.remove('pf-hana-busy'); setActive(hero, 'home') }, [], 14.5)
         .to(q('.pf-cursor'), { autoAlpha: 0, duration: 0.3 }, 14.8)
       ScrollTrigger.create({ trigger: '#hero-win', start: 'top bottom', end: 'bottom top', onToggle: (s) => tl.paused(!s.isActive) })
     }

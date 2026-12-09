@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — NoteArkzenSeeder
 // Tatemono: vue-inertia-notes  |  Connection: vue_inertia_notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:39:29.155994Z
+// Generated: 2026-12-09T15:23:24.921393Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\VueInertiaNotes;

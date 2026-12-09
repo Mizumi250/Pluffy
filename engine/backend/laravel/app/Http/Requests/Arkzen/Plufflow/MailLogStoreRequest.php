@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — MailLogStoreRequest
 // Tatemono: plufflow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:51:36.394012Z
+// Generated: 2026-12-09T15:23:10.977894Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\Plufflow;

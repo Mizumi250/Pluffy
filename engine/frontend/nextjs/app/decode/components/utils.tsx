@@ -2,7 +2,7 @@
 // ARKZEN GENERATED UTILITIES — decode
 // Source: @arkzen:components (decode)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:03.464Z
+// Generated: 2026-12-09T15:22:37.751Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

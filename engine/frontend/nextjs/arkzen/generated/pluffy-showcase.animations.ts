@@ -1,7 +1,7 @@
 // ============================================================
 // ARKZEN GENERATED ANIMATIONS — pluffy-showcase
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:38:33.522Z
+// Generated: 2026-12-09T15:23:11.720Z
 // ============================================================
 
 import { gsap } from 'gsap'
@@ -73,18 +73,21 @@ export const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement
       const { q, at } = tools(hero)
       const prompt = at('.pf-w-prompt', 0.3, 0.3), write = at('.pf-w-write'), check = at('.pf-w-check'), chev = at('.pf-w-chev'), home = at('.pf-nav-home', 0.4)
       const typed = hero.querySelector<HTMLElement>('.pf-typed')
+      const status = hero.querySelector<HTMLElement>('.pf-hana-status')
+      const hana = hero.querySelector<HTMLElement>('.pf-home-stage')
       const o = { n: 0 }
       const tl = gsap.timeline({ repeat: -1, repeatDelay: 1.6, defaults: { ease: 'power2.inOut' } })
-      tl.set(q('.pf-v-home'), { autoAlpha: 1 }, 0).set(q('.pf-v-ed, .pf-side-new'), { autoAlpha: 0 }, 0)
+      tl.set(q('.pf-v-home'), { autoAlpha: 1 }, 0).set(q('.pf-v-ed'), { autoAlpha: 0 }, 0)
         .set(q('.pf-rail-i, .pf-code-l, .pf-t-l'), { autoAlpha: 0 }, 0).set(q('.pf-dock'), { y: 212 }, 0)
         .set(q('.pf-cursor'), { display: 'block', autoAlpha: 0, x: prompt.x + 160, y: prompt.y + 110 }, 0)
-        .call(() => { if (typed) typed.textContent = ''; setActive(hero, 'home') }, [], 0)
+        .call(() => { if (typed) typed.textContent = ''; if (status) { status.classList.remove('thinking'); status.querySelector('span')!.textContent = 'Double-click to talk' }; hana?.classList.remove('pf-hana-busy'); setActive(hero, 'home') }, [], 0)
         .to(q('.pf-cursor'), { autoAlpha: 1, x: prompt.x, y: prompt.y, duration: 0.9 }, 0.4)
         .fromTo(o, { n: 0 }, { n: PROMPT.length, duration: 2.4, ease: 'none', onUpdate: () => { if (typed) typed.textContent = PROMPT.slice(0, Math.round(o.n)) } }, 1.5)
         .to(q('.pf-cursor'), { x: write.x, y: write.y, duration: 0.8 }, 4.2)
         .add(() => press(q('.pf-w-write')), 5.1)
+        .call(() => { if (status) { status.classList.add('thinking'); status.querySelector('span')!.textContent = 'Hana is thinking' }; hana?.classList.add('pf-hana-busy') }, [], 5.2)
         .to(q('.pf-v-home'), { autoAlpha: 0, duration: 0.3 }, 5.4).to(q('.pf-v-ed'), { autoAlpha: 1, duration: 0.3 }, 5.4)
-        .call(() => setActive(hero, 'new'), [], 5.4).to(q('.pf-side-new'), { autoAlpha: 1, duration: 0.3 }, 5.4)
+        .call(() => setActive(hero, 'new'), [], 5.4)
         .to(q('.pf-rail-i'), { autoAlpha: 1, stagger: 0.16, duration: 0.25 }, 5.7)
         .to(q('.pf-code-l'), { autoAlpha: 1, stagger: 0.15, duration: 0.15, ease: 'none' }, 5.8)
         .to(q('.pf-cursor'), { x: check.x, y: check.y, duration: 0.8 }, 7.8)
@@ -96,7 +99,7 @@ export const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement
         .to(q('.pf-dock'), { y: 212, duration: 0.5 }, 12.7)
         .to(q('.pf-cursor'), { x: home.x, y: home.y, duration: 0.8 }, 13.6)
         .to(q('.pf-v-ed'), { autoAlpha: 0, duration: 0.3 }, 14.5).to(q('.pf-v-home'), { autoAlpha: 1, duration: 0.3 }, 14.5)
-        .call(() => { if (typed) typed.textContent = ''; setActive(hero, 'home') }, [], 14.5)
+        .call(() => { if (typed) typed.textContent = ''; if (status) { status.classList.remove('thinking'); status.querySelector('span')!.textContent = 'Double-click to talk' }; hana?.classList.remove('pf-hana-busy'); setActive(hero, 'home') }, [], 14.5)
         .to(q('.pf-cursor'), { autoAlpha: 0, duration: 0.3 }, 14.8)
       ScrollTrigger.create({ trigger: '#hero-win', start: 'top bottom', end: 'bottom top', onToggle: (s) => tl.paused(!s.isActive) })
     }

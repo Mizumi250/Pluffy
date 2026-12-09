@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — inventory-management
 // Source: @arkzen:components (inventory-management)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:50.232Z
+// Generated: 2026-12-09T15:22:51.961Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

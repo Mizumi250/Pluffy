@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/angular-notes/auth')->g
 // ============================================================
 // ARKZEN GENERATED ROUTES — angular-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:48.299987Z
+// Generated: 2026-12-09T15:22:27.750205Z
 // Resources: Note
 // Custom controllers: 
 // ============================================================

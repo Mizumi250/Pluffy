@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — plufflow
 // Source: @arkzen:components (plufflow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:51:31.529Z
+// Generated: 2026-12-09T15:23:10.620Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -43,5 +43,7 @@ export const DEFAULTS = { cap: 30, delay: 20, days: 5, sender: 'Mizumi', contact
   followup: 'Hello {name},\n\nA quick follow-up on my earlier message about a website for your business. If it is not useful, tell me and I will not write again.\n\n{sender}\n{contact}' }
 
 export const FOOTER = "\n\nIf you do not want to hear from me, reply 'no' and I will not message you again."
+
+export const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
 
 export const RAD = Math.PI / 180

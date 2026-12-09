@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — LeadDrawer
 // Source: @arkzen:components (plufflow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:51:31.569Z
+// Generated: 2026-12-09T15:23:10.640Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

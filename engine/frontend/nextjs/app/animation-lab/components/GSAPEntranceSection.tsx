@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — GSAPEntranceSection
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:50.225Z
+// Generated: 2026-12-09T15:22:28.466Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — SendLog
 // Tatemono: body-mail-notification
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:57.690385Z
+// Generated: 2026-12-09T15:22:33.310533Z
 // ============================================================
 
 namespace App\Models\Arkzen\BodyMailNotification;

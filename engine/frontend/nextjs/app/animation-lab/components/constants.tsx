@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — animation-lab
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:50.143Z
+// Generated: 2026-12-09T15:22:28.446Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

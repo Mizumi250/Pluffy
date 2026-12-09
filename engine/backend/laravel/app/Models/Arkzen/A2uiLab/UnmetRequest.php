@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — UnmetRequest
 // Tatemono: a2ui-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:44.236259Z
+// Generated: 2026-12-09T15:22:24.360693Z
 // ============================================================
 
 namespace App\Models\Arkzen\A2uiLab;

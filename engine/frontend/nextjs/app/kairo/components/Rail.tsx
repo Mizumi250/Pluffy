@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Rail
 // Source: @arkzen:components (kairo)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:57.812Z
+// Generated: 2026-12-09T15:22:54.011Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

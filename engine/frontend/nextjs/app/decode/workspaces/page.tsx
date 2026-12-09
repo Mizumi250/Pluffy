@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — decode/workspaces
 // Layout: +auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:04.479Z
+// Generated: 2026-12-09T15:22:38.842Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

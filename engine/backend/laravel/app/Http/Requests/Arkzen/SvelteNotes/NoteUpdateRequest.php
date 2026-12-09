@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteUpdateRequest
 // Tatemono: svelte-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:39:07.306390Z
+// Generated: 2026-12-09T15:23:18.302753Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\SvelteNotes;

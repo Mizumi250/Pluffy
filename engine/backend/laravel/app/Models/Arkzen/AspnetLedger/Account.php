@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Account
 // Tatemono: aspnet-ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:51.404245Z
+// Generated: 2026-12-09T15:22:28.875814Z
 // ============================================================
 
 namespace App\Models\Arkzen\AspnetLedger;

@@ -5,7 +5,7 @@
 // Tatemono: kotoba
 // Channel: kotoba.{id} (private)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:38:06.289304Z
+// Generated: 2026-12-09T15:22:58.430793Z
 // ============================================================
 
 namespace App\Events\Arkzen\Kotoba\Broadcast;

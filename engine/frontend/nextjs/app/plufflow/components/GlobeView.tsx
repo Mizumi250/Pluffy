@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — GlobeView
 // Source: @arkzen:components (plufflow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:51:31.552Z
+// Generated: 2026-12-09T15:23:10.632Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -12,7 +12,7 @@ import { useArkzenRouter } from '@/arkzen/core/adapters/router'
 import { arkzenFetch, setActiveTatemono, useAuthStore } from '@/arkzen/core/stores/authStore'
 import { Bell, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, FileText, Filter, Globe as GlobeIcon, LogOut, Mail, MapPin, Maximize, Minus, Moon, Plus, Plus as PlusIcon, Radar, Search, Send, Star, Sun, Upload, Zap } from 'lucide-react'
 import { CITIES, DOT, LAND, RAD, TILE } from './constants'
-import { decodeWorld, fill, merc, toLonLat, toXY, unmerc } from './utils'
+import { decodeWorld, fill, merc, paintLand, toLonLat, toXY, unmerc } from './utils'
 
 export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, selectedId, onPick, onPin }: any) => {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -59,7 +59,7 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
         c.z = Math.min(18.5, c.z + dir * 0.5)
         if (c.z < 4.3) { c.map = false; c.zoom = (256 * 2 ** c.z) / (2 * Math.PI) / base() }
       } else {
-        c.zoom = Math.max(0.7, c.zoom * (dir > 0 ? 1.15 : 0.87))
+        c.zoom = Math.max(0.7, c.zoom * 1.15 ** dir)
         if (c.zoom >= 3.5) { c.map = true; c.z = Math.log2((2 * Math.PI * base() * c.zoom) / 256) }
       }
     }
@@ -113,9 +113,7 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
         for (let lon = -180; lon < 180; lon += 30) { ctx.beginPath(); let on = false; for (let lat = -85; lat <= 85; lat += 5) { const p = pt(lon, lat, g); if (p.front) { on ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy); on = true } else on = false } ctx.stroke() }
         const wd = world.current
         if (wd) {
-          ctx.beginPath()
-          wd.land.forEach((poly: number[][][]) => poly.forEach((rg) => rg.forEach(([lo, la], i) => { const p = pt(lo, la, g, true); i ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy) })))
-          ctx.fillStyle = dark ? '#38403c' : '#fdfdfd'; ctx.fill('evenodd')
+          ctx.fillStyle = dark ? '#38403c' : '#fdfdfd'; paintLand(ctx, wd.land, g)
           ctx.strokeStyle = dark ? '#4b544f' : '#c9d6d0'; ctx.lineWidth = 0.7; ctx.beginPath()
           wd.countries.forEach((c: any) => c.polys.forEach((poly: number[][][]) => poly.forEach((rg) => { let on = false; rg.forEach(([lo, la]) => { const p = pt(lo, la, g); if (p.front) { on ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy); on = true } else on = false }) })))
           ctx.stroke()
@@ -187,7 +185,7 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
       const ll = g.cam.map ? unmerc(g.c.x + px - g.cx, g.c.y + py - g.cy, g.S) : toLonLat((px - g.cx) / g.R, -(py - g.cy) / g.R, g.cam)
       if (ll) live.current.onPin(ll)
     }
-    const wheel = (e: WheelEvent) => { e.preventDefault(); camRef.current.zoomBy(e.deltaY < 0 ? 1 : -1) }
+    const wheel = (e: WheelEvent) => { e.preventDefault(); camRef.current.zoomBy(-Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 120)) }
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('wheel', wheel, { passive: false })
     return () => { cancelAnimationFrame(frame); ro.disconnect(); el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('wheel', wheel) }
   }, [])

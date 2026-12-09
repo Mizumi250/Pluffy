@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/sveltekit-notes/auth')-
 // ============================================================
 // ARKZEN GENERATED ROUTES — sveltekit-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:39:11.716062Z
+// Generated: 2026-12-09T15:23:18.980381Z
 // Resources: Note
 // Custom controllers: 
 // ============================================================

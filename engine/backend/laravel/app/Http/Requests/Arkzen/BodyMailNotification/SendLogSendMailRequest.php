@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — SendLogSendMailRequest
 // Tatemono: body-mail-notification
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:57.696673Z
+// Generated: 2026-12-09T15:22:33.314471Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\BodyMailNotification;

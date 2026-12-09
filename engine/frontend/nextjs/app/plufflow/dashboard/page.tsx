@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — plufflow/dashboard
 // Layout: +auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:51:32.080Z
+// Generated: 2026-12-09T15:23:10.800Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -112,7 +112,7 @@ const DashboardPage = () => {
 
   const harvest = async (name: string, kind: string, known: Set<string>, usePin: any) => {
     setBusy(`Searching ${kind} in ${name || 'pin'}`)
-    const { places, center } = await findPlaces(name, kind, km, wide, usePin)
+    const { places, center } = await findPlaces(name, kind, km, wide, usePin, setBusy)
     const fresh = places.filter((p: any) => !known.has(p.osm_id))
     let saved = 0
     for (let i = 0; i < fresh.length; i += 6) {
@@ -122,7 +122,7 @@ const DashboardPage = () => {
     }
     fresh.forEach((p: any) => known.add(p.osm_id))
     if (center) camRef.current.goal = { lon: center.lon, lat: center.lat, z: wide ? 10.5 : 13 }
-    await sleep(1500)
+    await sleep(3000)
     return { found: places.length, saved }
   }
 
@@ -163,9 +163,10 @@ const DashboardPage = () => {
     run('Searching the map', async () => {
       const known = new Set(leads.map((l) => l.osm_id))
       let found = 0, saved = 0
-      for (const k of kinds) { const r = await harvest(area, k, known, pin); found += r.found; saved += r.saved }
+      const failed: string[] = []
+      for (const k of kinds) { try { const r = await harvest(area, k, known, pin); found += r.found; saved += r.saved } catch (err: any) { failed.push(k); setNote(err?.message ?? '') } }
       await load()
-      setNote(`${found} found, ${saved} new saved.`)
+      setNote(`${found} found, ${saved} new saved.${failed.length ? ` Failed: ${failed.join(', ')}. Try those again in a minute.` : ''}`)
     })
   }
   const autopilot = () => run('Autopilot running', async () => {
@@ -173,7 +174,7 @@ const DashboardPage = () => {
     if (places.length === 0 && !pin) throw new Error('Add at least one territory in the Autopilot panel first.')
     const known = new Set(leads.map((l) => l.osm_id))
     let found = 0, saved = 0
-    for (const p of places.length ? places : ['']) for (const k of kinds) { const r = await harvest(p, k, known, places.length ? null : pin); found += r.found; saved += r.saved }
+    for (const p of places.length ? places : ['']) for (const k of kinds) { try { const r = await harvest(p, k, known, places.length ? null : pin); found += r.found; saved += r.saved } catch {} }
     setNote(`Autopilot: ${found} found, ${saved} new. Sending now.`)
     setBusy(''); await cycle()
     setNote(`Autopilot finished. ${saved} new leads.`)

@@ -5,7 +5,7 @@
 // Tatemono: job-test
 // Queue: default | Tries: 3 | Timeout: 30s
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:37:56.998975Z
+// Generated: 2026-12-09T15:22:53.627701Z
 // ============================================================
 
 namespace App\Jobs\Arkzen\JobTest;

@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — middleware-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:38:09.733130Z
+// Generated: 2026-12-09T15:23:00.679713Z
 // Resources: PingLog
 // Custom controllers: 
 // ============================================================

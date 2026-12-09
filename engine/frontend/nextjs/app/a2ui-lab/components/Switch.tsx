@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Switch
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:43.266Z
+// Generated: 2026-12-09T15:22:22.496Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
