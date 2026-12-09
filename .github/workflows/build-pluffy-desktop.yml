@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: gui/package-lock.json
+          cache-dependency-path: PluffyStudio/gui/package-lock.json
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -28,17 +28,17 @@ jobs:
           python-version: '3.12'
 
       - name: Install dependencies
-        working-directory: gui
+        working-directory: PluffyStudio/gui
         run: npm ci
 
       - name: Build Pluffy Desktop
-        working-directory: gui
+        working-directory: PluffyStudio/gui
         run: npm run dist
 
       - name: Upload desktop build
         uses: actions/upload-artifact@v4
         with:
           name: Pluffy-Desktop-Windows-x64
-          path: gui/dist/
+          path: PluffyStudio/gui/dist/
           if-no-files-found: error
           retention-days: 7
