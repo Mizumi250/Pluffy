@@ -9,7 +9,7 @@ const KINDS = {
   pluffy: {
     label: 'Pluffy / Ollama (Colab or local)',
     url: '', model: '', needsKey: false, small: true,
-    hint: 'Paste the URL Colab Cell 1 prints after --server (it changes every run). For local Ollama use http://127.0.0.1:11434.',
+    hint: 'Paste the URL printed by the Colab serving cell after --server (it changes every run). For local Ollama use http://127.0.0.1:11434.',
   },
   gemini: {
     label: 'Gemini',

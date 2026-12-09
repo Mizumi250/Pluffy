@@ -259,7 +259,7 @@ def main():
         shutil.copy2(path, gguf_dir)
     print(f"Hana adapter saved: {adapter_dir}")
     print(f"Hana GGUF saved: {gguf_dir}")
-    print("Next: restart the runtime and run Cell 1 in pluffy-colab-server.ipynb to serve the unified Hana model.")
+    print("Next: restart the runtime and run the serving cell in hana-colab.ipynb to serve the unified Hana model.")
 
 
 if __name__ == "__main__":
