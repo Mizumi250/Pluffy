@@ -129,16 +129,16 @@ const THEME = {
   ],
 }
 
-// The same theme in the pink dark palette (plum surface, rose ink, same coral accent).
-const DARK_INK = '#f3e4e8'
-const DARK_SURFACE = '#2a2025'
-const DARK_RAISED = '#34272d'
-const DARK_SELECTED = '#44292f'
+// The same theme in a neutral charcoal palette with the same coral accent.
+const DARK_INK = '#f0f1f3'
+const DARK_SURFACE = '#292b2f'
+const DARK_RAISED = '#34363b'
+const DARK_SELECTED = '#414349'
 const DARK_TOKEN = {
-  '#a39793': '#85727a', '#c7b8b3': '#6f5d65', '#c2415b': '#ff8aa3', '#2d7a58': '#7fd4a8', '#b0642f': '#f0a56f',
-  '#6a4fb0': '#b9a6f2', '#1f7a8c': '#7fd0e0', '#a65f00': '#f2b765', '#8a6f68': '#c4a39b', '#b5476a': '#f59ab6',
+  '#a39793': '#91959c', '#c7b8b3': '#787d85', '#c2415b': '#ff8aa3', '#2d7a58': '#7fd4a8', '#b0642f': '#f0a56f',
+  '#6a4fb0': '#b9a6f2', '#1f7a8c': '#7fd0e0', '#a65f00': '#f2b765', '#8a6f68': '#c4c8ce', '#b5476a': '#f59ab6',
   '#3a7d4f': '#8fd8a4', '#b36200': '#f2b765', '#5b4bb0': '#b7a8f5', '#1f6fa8': '#8cc4f2', '#3d5a86': '#a9c0ec',
-  '#8a4a3a': '#e6a38f', '#8a5a00': '#f2c46b', '#7d706c': '#a8949b', '#d04545': '#ff8a8a',
+  '#8a4a3a': '#e6a38f', '#8a5a00': '#f2c46b', '#7d706c': '#a3a7af', '#d04545': '#ff8a8a',
 }
 const DARK = {
   name: 'pluffy-dark',
@@ -147,21 +147,21 @@ const DARK = {
     ...THEME.colors,
     'editor.background': DARK_SURFACE,
     'editor.foreground': DARK_INK,
-    'editorLineNumber.foreground': '#6f5d65',
-    'editorLineNumber.activeForeground': '#bfaab1',
-    'editor.lineHighlightBackground': '#382b3188',
+    'editorLineNumber.foreground': '#898d95',
+    'editorLineNumber.activeForeground': '#c3c6cc',
+    'editor.lineHighlightBackground': '#3a3c4088',
     'editor.selectionBackground': '#f99e9e44',
     'editor.inactiveSelectionBackground': '#f99e9e26',
     'editor.selectionHighlightBackground': '#f99e9e22',
-    'editor.wordHighlightBackground': '#382b31',
-    'editor.wordHighlightStrongBackground': '#382b31',
+    'editor.wordHighlightBackground': '#3a3c40',
+    'editor.wordHighlightStrongBackground': '#3a3c40',
     'editor.findMatchBackground': '#f99e9e77',
     'editor.findMatchHighlightBackground': '#f99e9e3a',
     'editorCursor.foreground': '#f99e9e',
     'editorGutter.background': DARK_SURFACE,
-    'editorIndentGuide.background1': '#372a30',
-    'editorIndentGuide.activeBackground1': '#52414a',
-    'editorWhitespace.foreground': '#3d2f36',
+    'editorIndentGuide.background1': '#3a3c40',
+    'editorIndentGuide.activeBackground1': '#55585f',
+    'editorWhitespace.foreground': '#45484e',
     'editorBracketMatch.background': '#f99e9e33',
     'editorError.foreground': '#ff8a8a',
     'editorWarning.foreground': '#f2b765',
@@ -174,15 +174,15 @@ const DARK = {
     'editorSuggestWidget.highlightForeground': '#f99e9e',
     'editorHoverWidget.background': DARK_RAISED,
     'editorHoverWidget.foreground': DARK_INK,
-    'list.hoverBackground': '#44292f88',
+    'list.hoverBackground': '#41434988',
     'list.activeSelectionBackground': DARK_SELECTED,
     'list.activeSelectionForeground': DARK_INK,
     'list.focusBackground': DARK_SELECTED,
-    'input.background': '#382b31',
+    'input.background': '#3a3c40',
     'inputOption.activeBackground': '#f99e9e44',
-    'scrollbarSlider.background': '#85727a44',
-    'scrollbarSlider.hoverBackground': '#85727a88',
-    'scrollbarSlider.activeBackground': '#85727aaa',
+    'scrollbarSlider.background': '#898d9544',
+    'scrollbarSlider.hoverBackground': '#898d9588',
+    'scrollbarSlider.activeBackground': '#898d95aa',
     'minimap.background': DARK_SURFACE,
     'widget.shadow': '#00000055',
   },

@@ -191,8 +191,7 @@ window.StudioChat = (function () {
     th.replaceChildren()
     if (!S.messages.length && !S.approvals.length) {
       th.append(h('div', { class: 'ch-hello' },
-        h('h2', null, 'What are we building, Master Mizumi?'),
-        h('p', null, 'Describe an app and I will write the tatemono. I can read and change files inside tatemonos/ only, and I ask before every change.'),
+        h('h2', null, 'What shall we make?'),
         h('div', { class: 'ch-ideas' }, ['Make me a clinic booking app', 'List my tatemonos', 'Check my newest tatemono'].map((t) => h('button', { type: 'button', class: 'ch-idea', onclick: () => submit(t) }, t)))))
       return
     }
@@ -226,6 +225,18 @@ window.StudioChat = (function () {
   }
 
   // ------------------------------------------------------------------ Hana voice
+  function setHanaState(state) {
+    if (dom.activity) {
+      const active = state === 'listening' || state === 'speaking'
+      dom.activity.className = 'ch-activity' + (active ? ' ' + state : ' hidden')
+      dom.activity.replaceChildren()
+      if (active) {
+        dom.activity.append(icon(state === 'listening' ? 'mic' : 'volume-2', 13), document.createTextNode(state === 'listening' ? 'Listening' : 'Speaking'))
+      }
+    }
+    if (window.HanaOverlay) HanaOverlay.setState(state)
+  }
+
   function speak(text) {
     if (!S.voice || !('speechSynthesis' in window)) return
     window.speechSynthesis.cancel()
@@ -236,9 +247,9 @@ window.StudioChat = (function () {
     u.voice = voices.find((v) => /English.*(Female|Zira|Samantha|Google)/i.test(`${v.name} ${v.voiceURI}`))
       || voices.find((v) => /^en[-_]/i.test(v.lang))
       || null
-    u.onstart = () => window.HanaOverlay && HanaOverlay.setState('speaking')
-    u.onend = () => window.HanaOverlay && HanaOverlay.setState('idle')
-    u.onerror = () => window.HanaOverlay && HanaOverlay.setState('idle')
+    u.onstart = () => setHanaState('speaking')
+    u.onend = () => setHanaState('idle')
+    u.onerror = () => setHanaState('idle')
     window.speechSynthesis.speak(u)
   }
 
@@ -251,8 +262,8 @@ window.StudioChat = (function () {
     rec.continuous = false
     rec.interimResults = true
     rec.lang = 'en-US'
-    rec.onstart = () => { S.listening = true; dom.mic.classList.add('listening'); dom.mic.title = 'Listening'; window.HanaOverlay && HanaOverlay.setState('listening') }
-    rec.onend = () => { S.listening = false; dom.mic.classList.remove('listening'); dom.mic.title = 'Speak to Hana'; window.HanaOverlay && HanaOverlay.setState('idle') }
+    rec.onstart = () => { S.listening = true; dom.mic.classList.add('listening'); dom.mic.title = 'Listening'; setHanaState('listening') }
+    rec.onend = () => { S.listening = false; dom.mic.classList.remove('listening'); dom.mic.title = 'Speak to Hana'; setHanaState('idle') }
     rec.onresult = (e) => {
       let text = ''
       for (let i = e.resultIndex; i < e.results.length; i++) text += e.results[i][0].transcript
@@ -261,7 +272,7 @@ window.StudioChat = (function () {
       if (e.results[e.results.length - 1].isFinal) submit(text)
     }
     rec.onerror = (e) => {
-      S.listening = false; dom.mic.classList.remove('listening'); window.HanaOverlay && HanaOverlay.setState('idle')
+      S.listening = false; dom.mic.classList.remove('listening'); setHanaState('idle')
       say(e.error === 'not-allowed' ? 'Microphone permission was not granted.' : `Voice input stopped: ${e.error}`, true)
     }
     rec.start()
@@ -270,8 +281,8 @@ window.StudioChat = (function () {
   // ------------------------------------------------------------------ live events from the main process
   function onEvent(e) {
     if (!e) return
-    if (e.type === 'approval') { if (!S.approvals.some((a) => a.id === e.id)) { S.approvals.push(e); if (S.inited) paintThread(true); badge() } return }
-    if (e.type === 'approval:done') { S.approvals = S.approvals.filter((a) => a.id !== e.id); if (S.inited) paintThread(false); badge(); return }
+    if (e.type === 'approval') { if (!S.approvals.some((a) => a.id === e.id)) { S.approvals.push(e); if (S.inited) paintThread(true) } return }
+    if (e.type === 'approval:done') { S.approvals = S.approvals.filter((a) => a.id !== e.id); if (S.inited) paintThread(false); return }
     if (!S.inited) return
     const cur = (sid) => sid === S.currentId
     switch (e.type) {
@@ -280,8 +291,7 @@ window.StudioChat = (function () {
           addMessage(e.message)
           if (e.message.role === 'assistant') {
             speak(e.message.content)
-            if (e.message.kind === 'text' && e.message.content) window.HanaOverlay && HanaOverlay.reply(e.message.content)
-            window.HanaOverlay && HanaOverlay.setState('idle')
+            setHanaState('idle')
           }
         }
         loadSessionsSoon()
@@ -289,14 +299,14 @@ window.StudioChat = (function () {
       case 'assistant:start':
         S.busy.add(e.message.session_id)
         if (cur(e.message.session_id)) addMessage(e.message)
-        window.HanaOverlay && HanaOverlay.setState('thinking')
+        setHanaState('thinking')
         paintComposer()
         break
       case 'assistant:token': {
         if (!cur(e.sessionId)) break
         const m = findMsg(e.id); if (!m) break
         m.content += e.delta; schedule(e.id)
-        window.HanaOverlay && HanaOverlay.setState('speaking')
+        setHanaState('speaking')
         break
       }
       case 'assistant:done': {
@@ -307,17 +317,16 @@ window.StudioChat = (function () {
             m.content = e.content
             paintThread(false)
             speak(e.content)
-            if (e.content) window.HanaOverlay && HanaOverlay.reply(e.content)
           }
         }
-        window.HanaOverlay && HanaOverlay.setState('idle')
+        setHanaState('idle')
         paintComposer(); loadSessionsSoon()
         break
       }
       case 'assistant:remove':
         S.busy.delete(e.sessionId)
         if (cur(e.sessionId)) { S.messages = S.messages.filter((m) => m.id !== e.id); paintThread(false) }
-        window.HanaOverlay && HanaOverlay.setState('idle')
+        setHanaState('idle')
         paintComposer()
         break
       case 'term:data': { if (!cur(e.sessionId)) break; const m = findMsg(e.id); if (!m) break; m.content = (m.content + e.text).slice(-30000); schedule(e.id); break }
@@ -325,12 +334,6 @@ window.StudioChat = (function () {
       case 'term:end': { if (cur(e.sessionId)) { const m = findMsg(e.id); if (m) { m.meta = e.meta; schedule(e.id) } } loadSessionsSoon(); break }
     }
   }
-  // Mark the shared chat entry while an approval is waiting.
-  function badge() {
-    const b = document.querySelector('.hana-chat-button')
-    if (b) b.dataset.pending = S.approvals.length ? 'true' : 'false'
-  }
-
   // ------------------------------------------------------------------ composer
   function paintComposer() {
     const busy = S.busy.has(S.currentId)
@@ -376,8 +379,6 @@ window.StudioChat = (function () {
   function paintPicker() {
     dom.model.textContent = activeName()
     dom.model.title = 'The shared Studio assistant'
-    dom.edit.setAttribute('aria-checked', S.settings.agent === 'on' ? 'true' : 'false')
-    dom.edit.classList.toggle('on', S.settings.agent === 'on')
   }
   function applyAis(r) {
     S.ais = r.list; S.kinds = r.kinds; S.activeAi = r.active; paintPicker()
@@ -388,7 +389,8 @@ window.StudioChat = (function () {
     const r = await call('server:health')
     const ok = r && r.ok
     dom.status.className = 'ch-status ' + (ok ? 'on' : 'off')
-    dom.statusText.textContent = ok ? (r.checked ? `${activeName()} online` : activeName()) : `${activeName()} offline`
+    dom.statusText.textContent = ok ? 'Online' : 'Offline'
+    dom.status.setAttribute('aria-label', `Hana server ${ok ? 'online' : 'offline'}; open Engine settings`)
     return r
   }
   window.addEventListener('hana:ai-selected', async () => {
@@ -414,29 +416,14 @@ window.StudioChat = (function () {
       field('Colab or local server URL', url), field('Model name', model),
       h('div', { class: 'ch-ai-row' }, test, msg))
   }
-  const sheetMsg = (t, isBad) => { dom.sheetMsg.textContent = t; dom.sheetMsg.className = 'ch-sheet-msg' + (isBad ? ' bad' : '') }
-  const paintCards = () => dom.aiList.replaceChildren(...S.draft.map(aiCard))
-  function openSheet() {
-    S.draft = S.ais.map((a) => ({ ...a, key: '' }))
-    paintCards(); sheetMsg('')
-    dom.sheet.classList.remove('hidden')
-    const first = dom.aiList.querySelector('input'); if (first) first.focus()
-  }
-  const closeSheet = () => dom.sheet.classList.add('hidden')
-  async function saveSheet() {
-    const r = await call('ais:save', { list: S.draft.map((d) => ({ id: d.id, name: 'Seol-ah Hana', kind: 'pluffy', baseUrl: d.baseUrl, model: d.model, trained: true })), active: S.activeAi })
-    if (!r || !r.ok) return sheetMsg((r && r.error) || 'Could not save.', true)
-    applyAis(r); closeSheet(); health()
-  }
-
   // ------------------------------------------------------------------ build the view once
   function build() {
     dom.search = h('input', { class: 'ch-search-in', placeholder: 'Search chats', 'aria-label': 'Search chats', autocomplete: 'off', spellcheck: 'false' })
     dom.sessions = h('ul', { class: 'ch-sessions' })
     dom.model = h('span', { class: 'ch-model', 'aria-label': 'Selected AI' })
-    dom.edit = h('button', { type: 'button', role: 'switch', class: 'ch-switch', 'aria-checked': 'false', 'aria-label': 'Let the AI edit tatemonos (it always asks first)' }, h('span', { class: 'ch-knob' }))
     dom.statusText = h('span')
-    dom.status = h('button', { type: 'button', class: 'ch-status', title: 'AI settings' }, h('i', { class: 'ch-st-dot' }), dom.statusText)
+    dom.status = h('button', { type: 'button', class: 'ch-status', title: 'Open Hana connection settings in Engine', 'aria-label': 'Hana server status; open Engine settings' }, h('i', { class: 'ch-st-dot' }), dom.statusText)
+    dom.activity = h('span', { class: 'ch-activity hidden', role: 'status', 'aria-live': 'polite' })
     dom.thread = h('div', { class: 'ch-thread', role: 'log', 'aria-live': 'polite' })
     dom.scroll = h('div', { class: 'ch-scroll' }, dom.thread)
     dom.input = h('textarea', { class: 'ch-input', rows: '1', placeholder: 'Ask, describe an app, or type / for a command', 'aria-label': 'Message' })
@@ -450,19 +437,6 @@ window.StudioChat = (function () {
     } }, icon('volume-2', 16))
     dom.send = h('button', { type: 'button', class: 'ch-send', 'aria-label': 'Send' })
     dom.suggest = h('div', { class: 'ch-suggest hidden', role: 'listbox' })
-    dom.aiList = h('div', { class: 'ch-ai-list' })
-    dom.sheetMsg = h('span', { class: 'ch-sheet-msg' })
-    dom.sheet = h('div', { class: 'ch-sheet hidden', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'AI settings' },
-      h('div', { class: 'ch-sheet-card' },
-        h('h2', null, 'Hana connection'),
-        h('p', { class: 'ch-hint' }, "Studio connects only to Hana's Colab or local Ollama-compatible server. No provider API keys are used."),
-        dom.aiList,
-        h('div', { class: 'ch-sheet-foot' },
-          dom.sheetMsg,
-          h('span', { class: 'grow' }),
-          h('button', { type: 'button', class: 'ch-mini', onclick: closeSheet }, 'Cancel'),
-          h('button', { type: 'button', class: 'ch-approve', onclick: saveSheet }, 'Save'))))
-
     root().replaceChildren(h('div', { class: 'ch' },
       h('aside', { class: 'ch-side' },
         h('button', { type: 'button', class: 'ch-new', onclick: newSession }, icon('plus', 16), 'New chat'),
@@ -470,24 +444,16 @@ window.StudioChat = (function () {
         dom.sessions),
       h('section', { class: 'ch-main' },
         h('header', { class: 'ch-top' },
-          h('div', { class: 'ch-top-l' }, h('span', { class: 'ch-lbl' }, dom.model), dom.status),
+          h('div', { class: 'ch-top-l' }, h('span', { class: 'ch-lbl' }, dom.model), dom.status, dom.activity),
           h('div', { class: 'ch-top-r' },
-            dom.voice,
-            h('span', { class: 'ch-lbl' }, 'AI can edit tatemonos', dom.edit),
-            h('button', { type: 'button', class: 'icon-btn', title: 'AI settings', 'aria-label': 'AI settings', onclick: openSheet }, icon('settings', 17)))),
+            dom.voice)),
         dom.scroll,
         h('div', { class: 'ch-composer' }, dom.suggest,
           h('div', { class: 'ch-box' }, dom.mic, dom.input, dom.send),
-          h('p', { class: 'ch-scope' }, 'Only tatemonos/ is in reach. Every change asks you first, and /undo brings the last one back.'))),
-      dom.sheet))
+            h('p', { class: 'ch-scope' }, 'Hana asks before changing your tatemonos.')))))
 
     dom.search.oninput = debounce((e) => { S.query = e.target.value; loadSessions() }, 200)
-    dom.edit.onclick = async () => {
-      const r = await call('settings:set', { agent: S.settings.agent === 'on' ? 'off' : 'on' })
-      if (r && r.ok) S.settings = r.settings
-      paintPicker()
-    }
-    dom.status.onclick = openSheet
+    dom.status.onclick = () => window.HanaStudio && window.HanaStudio.navigate('engine')
     dom.send.onclick = () => { if (S.busy.has(S.currentId)) call('chat:stop', S.currentId); else submit() }
     dom.input.addEventListener('input', () => { autosize(); paintComposer(); showSuggest() })
     dom.input.addEventListener('keydown', (e) => {
@@ -497,8 +463,6 @@ window.StudioChat = (function () {
       if (e.key === 'Escape') { hideSuggest(); return }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() }
     })
-    dom.sheet.addEventListener('mousedown', (e) => { if (e.target === dom.sheet) closeSheet() })
-    dom.sheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet() })
   }
 
   async function init() {
@@ -513,19 +477,87 @@ window.StudioChat = (function () {
     await loadSessions()
     if (S.sessions.length) await selectSession(S.sessions[0].id); else await newSession()
     paintComposer(); autosize()
-    const r = await health()
-    if (!r || !r.ok) say(`${activeName()}: ${(r && r.error) || 'not reachable'}. Open the settings to fix it.`, true)
+    health().then((r) => {
+      if (!r || !r.ok) say(`${activeName()}: ${(r && r.error) || 'not reachable'}. Check the Engine page for connection settings.`, true)
+    })
     setInterval(() => { if (root().getClientRects().length) health() }, 20000)
+  }
+
+  function initialize() {
+    if (!S.inited && !S.starting) S.starting = init().finally(() => { S.starting = null })
+    return S.starting || Promise.resolve()
+  }
+
+  async function engineSettings() {
+    await initialize()
+    const section = h('section', { class: 'engine-hana-settings' },
+      h('h3', null, 'Hana settings'),
+      h('p', { class: 'ch-hint' }, "Configure Hana's access to tatemonos and connect to her Colab or local server."))
+    if (!S.inited) {
+      section.append(h('p', { class: 'note warn' }, 'Hana connection settings could not be loaded.'))
+      return section
+    }
+
+    const edit = h('button', { type: 'button', role: 'switch', class: 'ch-switch', 'aria-label': 'Allow AI to edit tatemonos' }, h('span', { class: 'ch-knob' }))
+    const editMessage = h('span', { class: 'ch-setting-msg', 'aria-live': 'polite' })
+    const syncEdit = () => {
+      const enabled = S.settings.agent === 'on'
+      edit.setAttribute('aria-checked', enabled ? 'true' : 'false')
+      edit.classList.toggle('on', enabled)
+    }
+    edit.onclick = async () => {
+      const agent = S.settings.agent === 'on' ? 'off' : 'on'
+      edit.disabled = true
+      editMessage.classList.remove('bad')
+      editMessage.textContent = 'Saving...'
+      const result = await call('settings:set', { agent })
+      edit.disabled = false
+      if (bad(result)) {
+        editMessage.classList.add('bad')
+        editMessage.textContent = result && result.error || 'Could not update the AI edit setting.'
+        return
+      }
+      S.settings = result.settings
+      syncEdit()
+      editMessage.textContent = 'Setting saved.'
+    }
+    syncEdit()
+    section.append(
+      h('div', { class: 'engine-edit-setting' },
+        h('div', {}, h('strong', null, 'Allow AI to edit tatemonos'), h('p', { class: 'ch-hint' }, 'Hana will still ask before applying changes.')),
+        edit),
+      editMessage)
+
+    S.draft = S.ais.map((ai) => ({ ...ai, key: '' }))
+    const list = h('div', { class: 'ch-ai-list' }, S.draft.map(aiCard))
+    const message = h('span', { class: 'ch-setting-msg', 'aria-live': 'polite' })
+    const save = h('button', { type: 'button', class: 'primary', onclick: async () => {
+      save.disabled = true
+      message.textContent = 'Saving...'
+      const result = await call('ais:save', {
+        list: S.draft.map((ai) => ({ id: ai.id, name: 'Seol-ah Hana', kind: 'pluffy', baseUrl: ai.baseUrl, model: ai.model, trained: true })),
+        active: S.activeAi,
+      })
+      save.disabled = false
+      if (bad(result)) {
+        message.textContent = result && result.error || 'Could not save the Hana connection.'
+        message.classList.add('bad')
+        return
+      }
+      applyAis(result)
+      message.classList.remove('bad')
+      message.textContent = 'Hana connection saved.'
+      health()
+    } }, 'Save connection')
+    section.append(list, h('div', { class: 'engine-hana-actions' }, save, message))
+    return section
   }
 
   return {
     onEvent,
-    show() {
-      if (!S.inited && !S.starting) S.starting = init().finally(() => { S.starting = null })
-      if (S.starting) return S.starting.then(() => { if (S.inited) { badge(); if (root().getClientRects().length) dom.input && dom.input.focus() } })
-      if (S.inited) { badge(); if (root().getClientRects().length) dom.input && dom.input.focus() }
-      return Promise.resolve()
-    },
+    initialize,
+    engineSettings,
+    show() { return initialize().then(() => { if (S.inited && root().getClientRects().length) dom.input && dom.input.focus() }) },
     listen() { return this.show().then(() => { if (S.inited && root().getClientRects().length) startListening() }) },
     stopListening() { if (S.listening && S.recognition) S.recognition.stop() },
   }

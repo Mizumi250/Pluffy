@@ -44,61 +44,43 @@
     </div>
   </header>
 
-  <aside class="sidebar hidden" id="sidebar">
-    <button class="new" id="btnNew"><i data-icon="plus"></i>New tatemono</button>
-    <nav id="nav">
-      <button data-view="home" class="active"><i data-icon="house"></i>Home</button>
-      <button data-view="phone"><i data-icon="smartphone"></i>Phone</button>
-      <button data-view="extensions"><i data-icon="puzzle"></i>Extensions</button>
-      <button data-view="engine"><i data-icon="settings"></i>Engine</button>
-    </nav>
-    <div class="side-head">Tatemonos <span id="tCount"></span></div>
-    <label class="side-search"><i data-icon="search"></i><input id="tsearch" placeholder="Search tatemonos" autocomplete="off" spellcheck="false"></label>
-    <ul id="recent" class="recent"></ul>
-    <div class="side-foot">
-      <div id="account" class="popover hidden"></div>
-      <button class="account" id="btnAccount"><span class="dot" id="engineDot"></span><span class="grow" id="engineLabel">Engine</span><i data-icon="ellipsis"></i></button>
-    </div>
-  </aside>
-
   <main class="main">
     <div class="sheet">
       <div class="views">
-        <section id="view-home" class="view"></section>
+        <section id="view-home" class="view home-view">
+          <section class="home-dialogue" aria-label="Conversation with Hana">
+            <div id="view-chat" class="home-chat-content"></div>
+          </section>
+          <div id="home-stage" class="home-stage" aria-hidden="true"></div>
+          <div id="home-music" class="home-music-slot"></div>
+        </section>
         <section id="view-tatemono" class="view hidden full"></section>
         <section id="view-phone" class="view hidden"></section>
         <section id="view-extensions" class="view hidden"></section>
         <section id="view-engine" class="view hidden"></section>
       </div>
 
-      <div id="dockResize" class="dock-resize" title="Drag to resize"></div>
-      <section id="dock" class="dock" aria-label="Terminal">
-        <div class="dock-head">
-          <div id="termTabs" class="term-tabs" role="tablist"></div>
-          <div class="dock-tools">
-            <button class="icon-btn" id="termNew" title="New terminal" aria-label="New terminal"><i data-icon="plus"></i></button>
-            <button class="icon-btn" id="termToggle" title="Hide or show the terminal" aria-label="Toggle terminal"><i data-icon="chevron-down"></i></button>
-          </div>
-        </div>
-        <div id="termBody" class="term-body"></div>
-      </section>
     </div>
   </main>
+
+  <div id="dockResize" class="dock-resize" title="Drag to resize terminal"></div>
+  <section id="dock" class="dock collapsed" aria-label="Terminal">
+    <div class="dock-head">
+      <div id="termTabs" class="term-tabs" role="tablist"></div>
+      <div class="dock-tools">
+        <button class="icon-btn" id="termNew" title="New terminal" aria-label="New terminal"><i data-icon="plus"></i></button>
+        <button class="icon-btn" id="termToggle" title="Hide or show the terminal" aria-label="Toggle terminal"><i data-icon="chevron-down"></i></button>
+      </div>
+    </div>
+    <div id="termBody" class="term-body"></div>
+  </section>
 
   <footer class="status" id="status"></footer>
 </div>
 
-<div id="hana-chat-backdrop" class="hana-chat-backdrop hidden"></div>
-<section id="hana-chat-window" class="hana-chat-window hidden" role="dialog" aria-modal="true" aria-label="Seol-ah Hana conversation">
-  <header class="hana-chat-head">
-    <strong>Seol-ah Hana</strong>
-    <button id="hana-chat-minimize" class="icon-btn" type="button" title="Minimize conversation" aria-label="Minimize conversation"><i data-icon="minus"></i></button>
-  </header>
-  <div id="view-chat" class="hana-chat-content"></div>
-</section>
-
 <div id="modal" class="overlay hidden"></div>
 <div id="palette" class="overlay top hidden"></div>
+<div id="commandMenu" class="overlay command-overlay hidden"></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 
 <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>

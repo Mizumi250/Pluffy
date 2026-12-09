@@ -3,16 +3,12 @@
 window.HanaOverlay = (function () {
   let root
   let face
+  let homeStatus
   let rail
-  let replyBox
   let picker
   let musicPanel
-  let chatWindow
-  let chatBackdrop
   let searchMusicFn = null
-  let replyTimer = null
   let drag = null
-  let dragged = false
   let blinkTimer = null
 
   const $ = (selector, parent = document) => parent.querySelector(selector)
@@ -30,15 +26,23 @@ window.HanaOverlay = (function () {
     } catch { return null }
   }
 
+  function anchorHome() {
+    const home = $('#view-home')
+    if (!root || !home) return
+    const rect = home.getBoundingClientRect()
+    root.style.left = rect.left + rect.width / 2 + 'px'
+    root.style.top = rect.top + rect.height / 2 + 'px'
+    root.style.right = 'auto'
+    root.style.bottom = 'auto'
+    root.style.transform = 'translate(-50%, -50%)'
+  }
+
   function applyPage(name) {
     if (!root) return
+    document.body.classList.toggle('hana-home-page', name === 'home')
     if (name === 'home') {
       root.classList.add('home-anchor')
-      root.style.left = '50%'
-      root.style.top = '50%'
-      root.style.right = 'auto'
-      root.style.bottom = 'auto'
-      root.style.transform = 'translate(-50%, -50%)'
+      anchorHome()
       return
     }
     root.classList.remove('home-anchor')
@@ -60,63 +64,42 @@ window.HanaOverlay = (function () {
   function setState(state) {
     if (!root) return
     root.classList.remove('thinking', 'speaking', 'listening')
-    if (['thinking', 'speaking', 'listening'].includes(state)) root.classList.add(state)
-  }
-
-  function placeReply() {
-    if (!root || !replyBox) return
-    const rect = root.getBoundingClientRect()
-    const width = Math.min(320, window.innerWidth - 24)
-    replyBox.style.width = width + 'px'
-    replyBox.style.left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left + rect.width / 2 - width / 2)) + 'px'
-    replyBox.style.top = Math.max(12, rect.top - 10) + 'px'
-  }
-
-  function showReply(text) {
-    if (!replyBox || !chatWindow || !chatWindow.classList.contains('hidden')) return
-    const value = String(text || '').trim()
-    if (!value) return
-    replyBox.textContent = value.length > 260 ? value.slice(0, 257) + '...' : value
-    placeReply()
-    replyBox.classList.remove('hidden')
-    clearTimeout(replyTimer)
-    replyTimer = setTimeout(() => replyBox.classList.add('hidden'), 6500)
+    const activeState = ['thinking', 'speaking', 'listening'].includes(state) ? state : 'idle'
+    if (activeState !== 'idle') root.classList.add(activeState)
+    if (homeStatus) {
+      homeStatus.className = 'hana-home-status ' + activeState
+      homeStatus.querySelector('span').textContent = {
+        idle: 'Double-click to talk',
+        listening: 'Listening',
+        thinking: 'Hana is thinking',
+        speaking: 'Hana is responding',
+      }[activeState]
+    }
   }
 
   function closePanels() {
     if (picker) picker.classList.add('hidden')
-    if (musicPanel) musicPanel.classList.remove('open')
-  }
-
-  function minimizeTalk() {
-    if (!chatWindow || !chatBackdrop) return
-    if (window.StudioChat) window.StudioChat.stopListening()
-    chatWindow.classList.add('hidden')
-    chatBackdrop.classList.add('hidden')
-    if (face) face.focus()
-  }
-
-  function openTalk() {
-    if (!chatWindow || !chatBackdrop) return Promise.resolve()
-    closePanels()
-    chatWindow.classList.remove('hidden')
-    chatBackdrop.classList.remove('hidden')
-    if (replyBox) replyBox.classList.add('hidden')
-    return window.StudioChat ? window.StudioChat.show() : Promise.resolve()
+    if (musicPanel) {
+      const search = musicPanel.querySelector('.hana-music-search')
+      if (search) {
+        search.classList.add('hidden')
+        musicPanel.querySelector('.hana-music-toggle').setAttribute('aria-expanded', 'false')
+      }
+    }
   }
 
   function openTatemonoPicker() {
-    if (musicPanel) musicPanel.classList.remove('open')
     picker.classList.toggle('hidden')
     if (!picker.classList.contains('hidden')) {
       paintPicker()
       picker.querySelector('input').focus()
     }
 
-    function navigateTo(page) {
-      closePanels()
-      window.HanaStudio.navigate(page)
-    }
+  }
+
+  function navigateTo(page) {
+    closePanels()
+    if (window.HanaStudio) window.HanaStudio.navigate(page)
   }
 
   function paintPicker() {
@@ -157,77 +140,124 @@ window.HanaOverlay = (function () {
   }
 
   function buildMusic() {
-    const panel = make('section', 'hana-music')
-    panel.setAttribute('aria-label', 'Hana music player')
-    const head = make('div', 'hana-music-head')
-    const title = make('strong', '', 'Hana Music')
-    const close = make('button', 'icon-btn')
-    close.type = 'button'
-    close.title = 'Close music'
-    close.setAttribute('aria-label', 'Close music')
-    close.append(icon('x', 16))
-    close.addEventListener('click', () => panel.classList.remove('open'))
-    head.append(title, close)
-
-    const search = make('div', 'hana-music-search')
-    const input = make('input')
-    input.placeholder = 'Search a song or artist'
-    input.setAttribute('aria-label', 'Search music')
-    const go = make('button', 'ch-mini', 'Search')
-    go.type = 'button'
-    search.append(input, go)
-
-    const results = make('div', 'hana-music-results')
-    const message = make('p', 'hana-music-message', 'Audio-only playback. Install yt-dlp to search YouTube.')
-    results.append(message)
+    const panel = make('section', 'hana-music home-music open')
+    panel.setAttribute('aria-label', 'Music player')
+    const controls = make('div', 'hana-music-controls')
     const audio = make('audio', 'hana-audio')
     audio.controls = true
+    audio.preload = 'metadata'
+
+    const searchButton = make('button', 'hana-music-toggle')
+    searchButton.type = 'button'
+    searchButton.title = 'Search or paste a video or playlist link'
+    searchButton.setAttribute('aria-label', 'Open music search')
+    searchButton.setAttribute('aria-expanded', 'false')
+    searchButton.append(icon('search', 17))
+
+    const search = make('form', 'hana-music-search hidden')
+    const input = make('input')
+    input.type = 'text'
+    input.placeholder = 'Paste a video or playlist link'
+    input.setAttribute('aria-label', 'Paste a video or playlist link, or search for music')
+    input.autocomplete = 'off'
+    input.spellcheck = false
+    const message = make('span', 'hana-music-message')
+    message.setAttribute('aria-live', 'polite')
+    search.append(input, message)
+
+    const queue = []
+    let queueIndex = 0
+    function playbackError() {
+      const code = audio.error && audio.error.code
+      if (code === 1) return 'Audio loading was cancelled.'
+      if (code === 2) return 'The audio stream could not be loaded.'
+      if (code === 3) return 'This audio stream could not be decoded.'
+      if (code === 4) return 'This audio format or stream is not supported.'
+      return 'Audio playback failed.'
+    }
+
+    audio.addEventListener('error', () => { message.textContent = playbackError() })
+
+    async function playNext() {
+      queueIndex += 1
+      if (queueIndex >= queue.length) return
+      audio.src = queue[queueIndex]
+      audio.load()
+      try {
+        await audio.play()
+      } catch (error) {
+        message.textContent = error.name === 'NotAllowedError' ? 'Next track is ready. Press play to continue.' : playbackError()
+      }
+    }
+    audio.addEventListener('ended', () => { playNext() })
+
+    function setSearchOpen(open) {
+      search.classList.toggle('hidden', !open)
+      searchButton.setAttribute('aria-expanded', open ? 'true' : 'false')
+      if (open) input.focus()
+    }
 
     async function searchMusic() {
       const query = input.value.trim()
-      if (!query) return
-      go.disabled = true
-      message.textContent = 'Searching...'
-      let result
-      try { result = await pluffy.hanaMusicSearch(query) } catch (error) {
-        go.disabled = false
-        message.textContent = error.message || 'Search failed.'
-        return
-      }
-      go.disabled = false
-      if (!result || !result.ok) { message.textContent = result && result.error || 'Search failed.'; return }
-      message.textContent = result.items.length ? '' : 'No results.'
-      results.replaceChildren(message)
-      for (const item of result.items) {
-        const row = make('button', 'hana-music-result')
-        row.type = 'button'
-        row.append(make('strong', '', item.title), make('span', '', item.channel))
-        row.addEventListener('click', async () => {
-          message.textContent = 'Loading audio...'
-          results.append(message)
-          let stream
-          try { stream = await pluffy.hanaMusicPlay(item.url) } catch (error) {
-            message.textContent = error.message || 'Could not play.'
-            return
-          }
-          if (!stream || !stream.ok) { message.textContent = stream && stream.error || 'Could not play.'; return }
-          audio.src = stream.stream
-          try { await audio.play(); message.textContent = 'Now playing: ' + item.title } catch { message.textContent = 'Audio is ready. Press play.' }
-          results.append(message)
-        })
-        results.append(row)
+      if (!query) { setSearchOpen(true); return }
+      searchButton.disabled = true
+      message.textContent = 'Loading audio...'
+      try {
+        let url = query
+        let title = query
+        if (!/^https?:\/\//i.test(query)) {
+          const found = await pluffy.hanaMusicSearch(query)
+          if (!found || !found.ok) throw new Error(found && found.error || 'Music search failed.')
+          if (!found.items || !found.items.length) throw new Error('No matching music found.')
+          url = found.items[0].url
+          title = found.items[0].title
+        }
+        const result = await pluffy.hanaMusicPlay(url)
+        if (!result || !result.ok) throw new Error(result && result.error || 'Could not play this link.')
+        const streams = Array.isArray(result.streams) ? result.streams : [result.stream]
+        queue.splice(0, queue.length, ...streams.filter((stream) => typeof stream === 'string' && /^https?:\/\//i.test(stream)))
+        if (!queue.length) throw new Error('No audio stream was found.')
+        queueIndex = 0
+        audio.src = queue[0]
+        audio.title = title
+        audio.load()
+        try {
+          await audio.play()
+          message.textContent = ''
+          setSearchOpen(false)
+        } catch (error) {
+          message.textContent = error.name === 'NotAllowedError'
+            ? 'Audio is ready. Press play to start.'
+            : playbackError()
+        }
+      } catch (error) {
+        message.textContent = error.message || 'Music could not be played.'
+      } finally {
+        searchButton.disabled = false
       }
     }
 
-    go.addEventListener('click', searchMusic)
-    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') searchMusic() })
+    search.addEventListener('submit', (event) => {
+      event.preventDefault()
+      searchMusic()
+    })
+    input.addEventListener('input', () => { message.textContent = '' })
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') setSearchOpen(false)
+    })
+    searchButton.addEventListener('click', () => {
+      if (search.classList.contains('hidden')) setSearchOpen(true)
+      else if (input.value.trim()) searchMusic()
+      else setSearchOpen(false)
+    })
     searchMusicFn = async (query) => {
       if (query) input.value = query
-      panel.classList.add('open')
-      await searchMusic()
+      setSearchOpen(true)
+      if (query) return searchMusic()
     }
-    panel.append(head, search, results, audio)
-    document.body.append(panel)
+    controls.append(audio, searchButton)
+    panel.append(controls, search)
+    $('#home-music').replaceChildren(panel)
     musicPanel = panel
   }
 
@@ -249,46 +279,44 @@ window.HanaOverlay = (function () {
   function buildRail() {
     rail = make('nav', 'hana-rail')
     rail.setAttribute('aria-label', 'Studio navigation')
-    railButton('Chat with Hana', 'message-square', openTalk).classList.add('hana-chat-button')
-    railButton('Home', 'house', () => navigateTo('home'), 'home')
-    railButton('Tatemonos', 'building-2', openTatemonoPicker)
+    railButton('Mizumi JS menu', 'list-tree', () => { closePanels(); window.HanaStudio.menu() })
+    const pickerButton = railButton('Tatemonos', 'building-2', openTatemonoPicker)
     railButton('New tatemono', 'plus', () => { closePanels(); window.HanaStudio.newTatemono() })
+    railButton('Home', 'house', () => navigateTo('home'), 'home')
     railButton('Phone', 'smartphone', () => navigateTo('phone'), 'phone')
     railButton('Extensions', 'puzzle', () => navigateTo('extensions'), 'extensions')
     railButton('Engine', 'settings', () => navigateTo('engine'), 'engine')
     railButton('Terminal', 'square-terminal', () => { closePanels(); window.HanaStudio.terminal() })
-    railButton('Commands', 'command', () => { closePanels(); window.HanaStudio.palette() })
-    railButton('Music', 'music', () => { picker.classList.add('hidden'); musicPanel.classList.add('open') })
     document.body.append(rail)
+    document.addEventListener('pointerdown', (event) => {
+      if (!picker || picker.classList.contains('hidden')) return
+      if (picker.contains(event.target) || pickerButton.contains(event.target)) return
+      picker.classList.add('hidden')
+    })
   }
 
   function buildFace() {
     root = make('aside', 'hana-overlay')
     root.setAttribute('aria-label', 'Seol-ah Hana avatar')
+    homeStatus = make('div', 'hana-home-status idle')
+    homeStatus.setAttribute('role', 'status')
+    homeStatus.setAttribute('aria-live', 'polite')
+    homeStatus.append(make('i', 'hana-home-status-dot'), make('span', '', 'Double-click to talk'))
     face = make('button', 'hana-face')
     face.type = 'button'
-    face.title = 'Double-click Hana to speak'
-    face.setAttribute('aria-label', 'Open Hana conversation. Double-click to speak.')
+    face.title = 'Seol-ah Hana'
+    face.setAttribute('aria-label', 'Seol-ah Hana avatar')
     const left = make('span', 'hana-eye left')
     const right = make('span', 'hana-eye right')
     face.append(left, right)
 
-    replyBox = make('div', 'hana-reply hidden')
-    replyBox.setAttribute('role', 'status')
-    replyBox.setAttribute('aria-live', 'polite')
-    root.append(face)
+    root.append(homeStatus, face)
     document.body.append(root)
-    document.body.append(replyBox)
 
-    face.addEventListener('click', (event) => {
-      if (event.detail > 1) return
-      if (dragged) { dragged = false; return }
-      if (chatWindow && !chatWindow.classList.contains('hidden')) minimizeTalk()
-      else openTalk()
-    })
     face.addEventListener('dblclick', () => {
-      openTalk().then(() => window.StudioChat && window.StudioChat.listen())
+      if (root.classList.contains('home-anchor') && window.HanaStudio) window.HanaStudio.listen()
     })
+
     face.addEventListener('pointerdown', (event) => {
       if (root.classList.contains('home-anchor')) return
       const rect = root.getBoundingClientRect()
@@ -299,7 +327,6 @@ window.HanaOverlay = (function () {
       if (!drag) return
       if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) return
       drag.moved = true
-      dragged = true
       const maxX = Math.max(12, window.innerWidth - root.offsetWidth - 12)
       const maxY = Math.max(12, window.innerHeight - root.offsetHeight - 12)
       root.style.left = Math.max(12, Math.min(maxX, event.clientX - drag.x)) + 'px'
@@ -311,7 +338,6 @@ window.HanaOverlay = (function () {
       if (drag && drag.moved) {
         event.preventDefault()
         try { localStorage.setItem('hanaPosition', JSON.stringify({ x: parseInt(root.style.left, 10), y: parseInt(root.style.top, 10) })) } catch {}
-        setTimeout(() => { dragged = false }, 80)
       }
       drag = null
     })
@@ -328,28 +354,24 @@ window.HanaOverlay = (function () {
     document.addEventListener('pointermove', (event) => {
       if (reducedMotion.matches || root.classList.contains('home-anchor') && document.hidden) return
       const rect = face.getBoundingClientRect()
-      const dx = Math.max(-5, Math.min(5, (event.clientX - (rect.left + rect.width / 2)) / 28))
-      const dy = Math.max(-5, Math.min(5, (event.clientY - (rect.top + rect.height / 2)) / 28))
+      const gaze = (distance, size) => Math.max(-1, Math.min(1, distance / (size * 1.5))) * size * .12
+      const dx = gaze(event.clientX - (rect.left + rect.width / 2), rect.width)
+      const dy = gaze(event.clientY - (rect.top + rect.height / 2), rect.height)
       root.style.setProperty('--gaze-x', dx + 'px')
       root.style.setProperty('--gaze-y', dy + 'px')
     }, { passive: true })
     window.addEventListener('resize', () => {
-      if (root.classList.contains('home-anchor')) return
+      if (root.classList.contains('home-anchor')) { anchorHome(); return }
       const rect = root.getBoundingClientRect()
       const maxX = Math.max(12, window.innerWidth - rect.width - 12)
       const maxY = Math.max(12, window.innerHeight - rect.height - 12)
       if (root.style.left) root.style.left = Math.max(12, Math.min(maxX, rect.left)) + 'px'
       if (root.style.top) root.style.top = Math.max(12, Math.min(maxY, rect.top)) + 'px'
-      placeReply()
     })
   }
 
   function build() {
     if (root) return
-    chatWindow = $('#hana-chat-window')
-    chatBackdrop = $('#hana-chat-backdrop')
-    $('#hana-chat-minimize').addEventListener('click', minimizeTalk)
-    chatBackdrop.addEventListener('click', minimizeTalk)
     buildFace()
     buildPicker()
     buildMusic()
@@ -362,11 +384,16 @@ window.HanaOverlay = (function () {
     init: build,
     setPage: applyPage,
     setState,
-    openTalk,
-    minimizeTalk,
-    reply: showReply,
     togglePicker: openTatemonoPicker,
-    music: () => musicPanel && musicPanel.classList.add('open'),
+    music: () => {
+      const input = musicPanel && musicPanel.querySelector('input')
+      const search = musicPanel && musicPanel.querySelector('.hana-music-search')
+      if (search) {
+        search.classList.remove('hidden')
+        musicPanel.querySelector('.hana-music-toggle').setAttribute('aria-expanded', 'true')
+      }
+      if (input) input.focus()
+    },
     searchMusic(query) {
       if (!searchMusicFn) return Promise.resolve(false)
       return searchMusicFn(query)

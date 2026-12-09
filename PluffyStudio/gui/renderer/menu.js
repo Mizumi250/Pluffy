@@ -4,7 +4,7 @@
 //
 //   run:   [args]            runs straight away
 //   form:  { fields, build } asks first; build(values) returns [args] or [[args], [args], ...]
-//   action: 'chat'           handled by the app (opens the chat window)
+//   action: 'chat'           handled by the app (opens Hana's Home conversation)
 
 ;(function () {
   const WEB = ['nextjs', 'react-vite', 'react-inertia', 'astro', 'tanstack-start']
@@ -164,7 +164,7 @@
       form: { fields: [{ id: 'idea', type: 'textarea', label: 'Describe your app (leave empty for the guided options)', placeholder: 'A clinic booking app with patients, doctors and appointments' }], build: (v) => ['ai', ...(v.idea.trim() ? [v.idea.trim()] : [])] },
     },
     { id: 'review', group: 'ai', icon: 'search-check', title: 'Review', desc: 'A second AI pass reads the project and suggests edits.', cli: 'mizumi review', run: ['review'] },
-    { id: 'chat', group: 'ai', icon: 'message-square', title: 'Chat', desc: 'Open the Pluffy chat window.', cli: 'mizumi chat', action: 'chat' },
+    { id: 'chat', group: 'ai', icon: 'message-square', title: 'Chat with Hana', desc: "Open Hana's conversation on Home.", cli: 'mizumi chat', action: 'chat' },
     { id: 'scan', group: 'ai', icon: 'database', title: 'Scan training data', desc: 'Turn the tatemonos into training data.', cli: 'mizumi scan', run: ['scan'] },
     { id: 'index', group: 'ai', icon: 'list-tree', title: 'Update tatemono index', desc: 'Refresh the examples list in the language reference.', cli: 'mizumi index', run: ['index'] },
 

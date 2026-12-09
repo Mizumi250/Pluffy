@@ -197,14 +197,14 @@ function startStudio() {
 
   h('hana:music-play', async (url) => {
     const u = String(url || '').trim()
-    if (!/^https?:\/\//i.test(u)) return { ok: false, error: 'Choose a valid YouTube result.' }
+    if (!/^https?:\/\//i.test(u)) return { ok: false, error: 'Paste a valid video or playlist link.' }
     return await new Promise((resolve) => {
       ensureYtDlp().then((bin) => {
-        execFile(bin, ['-g', '-f', 'bestaudio', u], { windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, out, stdErr) => {
+        execFile(bin, ['-g', '-f', 'bestaudio[ext=m4a]/bestaudio', '--ignore-errors', u], { windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, out, stdErr) => {
         if (err) resolve({ ok: false, error: ((stdErr || err.message || '').trim().slice(0, 500) || 'Could not resolve audio.') })
         else {
-          const stream = out.split(/\r?\n/).find((line) => /^https?:\/\//i.test(line))
-          resolve(stream ? { ok: true, stream } : { ok: false, error: 'yt-dlp returned no audio stream.' })
+          const streams = out.split(/\r?\n/).map((line) => line.trim()).filter((line) => /^https?:\/\//i.test(line))
+          resolve(streams.length ? { ok: true, stream: streams[0], streams } : { ok: false, error: 'yt-dlp returned no audio stream.' })
         }
         })
       }).catch((err) => resolve({ ok: false, error: err.message || 'Could not prepare yt-dlp.' }))

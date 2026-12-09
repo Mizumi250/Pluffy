@@ -27,7 +27,7 @@ const byId = (id) => MENU.items.find((i) => i.id === id)
 // ======================================================= state
 let envInfo = null
 let lists = { tatemonos: [], projects: [] }
-let ctx = null                      // the tatemono open in the workspace (highlighted in the sidebar)
+let ctx = null                      // the tatemono open in the workspace
 let current = 'home'
 
 // ======================================================= navigation
@@ -35,31 +35,15 @@ const views = ['home', 'tatemono', 'phone', 'extensions', 'engine']
 const onShow = { extensions: () => renderExtensions(), engine: () => renderEngine(), phone: () => StudioPhone.show() }
 
 function show(name) {
-  if (name === 'chat') { HanaOverlay.openTalk(); return }
+  if (name === 'chat') { show('home'); return StudioChat.show() }
   if (name === 'tatemono' && !ctx) { HanaOverlay.togglePicker(); return }
   if (!views.includes(name)) { toast(`Unknown Studio page: ${name}`, true); return }
   current = name
   for (const v of views) $('#view-' + v).classList.toggle('hidden', v !== name)
-  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === name))
   document.querySelectorAll('.hana-rail [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name))
   if (window.HanaOverlay) HanaOverlay.setPage(name)
-  if (name === 'home') renderHome()
   if (onShow[name]) onShow[name]()
 }
-$('#nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.view) })
-$('#btnNew').onclick = () => activate(byId('new'))
-
-// ======================================================= sidebar: tatemonos
-function renderRecent() {
-  const q = $('#tsearch').value.trim().toLowerCase()
-  const all = lists.tatemonos || []
-  const shown = all.filter((n) => !q || n.toLowerCase().includes(q))
-  $('#tCount').textContent = all.length ? `(${all.length})` : ''
-  $('#recent').replaceChildren(...(shown.length
-    ? shown.map((n) => el('li', {}, el('button', { 'aria-current': n === ctx ? 'true' : false, onclick: () => pickTatemono(n) }, icon('building-2', 15), el('span', {}, n))))
-    : [el('li', { class: 'none' }, q ? 'No tatemono matches.' : 'None yet. Create one with New tatemono.')]))
-}
-$('#tsearch').addEventListener('input', renderRecent)
 
 // Picking a tatemono opens it in its own editor. Unsaved edits are never dropped silently.
 async function pickTatemono(n) {
@@ -67,29 +51,11 @@ async function pickTatemono(n) {
   const WS = WS_API.WS
   if (WS.name && WS.name !== n && !(await WS_API.guardDirty())) return
   ctx = n
-  renderRecent()
   show('tatemono')
   await WS_API.openWorkspace(n)
 }
 
-async function refreshLists() { const r = await pluffy.lists(); if (!fail(r)) { lists = r; renderRecent() } }
-
-// account menu (bottom of the sidebar, like Qoder's avatar menu)
-const account = $('#account')
-$('#btnAccount').onclick = (e) => {
-  e.stopPropagation()
-  if (!account.classList.toggle('hidden')) {
-    const item = (ic, label, fn) => el('button', { onclick: () => { account.classList.add('hidden'); fn() } }, icon(ic, 16), label)
-    account.replaceChildren(
-      item('settings', 'Engine settings', () => show('engine')),
-      item('puzzle', 'Extensions', () => show('extensions')),
-      item('refresh-cw', 'Update engine', () => show('engine')),
-      el('hr'),
-      item('folder-open', 'Open Pluffy folder', () => pluffy.openFolder()),
-      item('external-link', 'Pluffy on GitHub', () => window.open('https://github.com/Mizumi250/Pluffy')))
-  }
-}
-document.addEventListener('click', (e) => { if (!account.contains(e.target)) account.classList.add('hidden') })
+async function refreshLists() { const r = await pluffy.lists(); if (!fail(r)) lists = r }
 
 // ======================================================= home
 function activate(it) {
@@ -102,25 +68,16 @@ function activate(it) {
 function itemButton(it, cls = 'item') {
   return el('button', { class: cls, onclick: () => activate(it) }, icon(it.icon, 18), el('div', {}, el('b', {}, it.title), el('span', {}, it.desc)))
 }
-
-function renderHome() {
-  $('#view-home').replaceChildren()
-}
-
 async function refreshEnv() {
   const r = await pluffy.env()
   if (fail(r)) return
   envInfo = r
   renderStatus()
-  if (current === 'home') renderHome()
 }
 
 function renderStatus() {
   const e = envInfo || {}
   const eng = e.engine || {}
-  const ok = e.node && e.npm && e.git
-  $('#engineLabel').textContent = 'Engine ' + (eng.commit || eng.source || '')
-  $('#engineDot').className = 'dot ' + (envInfo ? (ok ? 'ok' : 'warn') : '')
   const st = (txt, warn) => el('span', { style: warn ? 'color:var(--warn)' : '' , class: 'grow-none' }, txt)
   $('#status').replaceChildren(
     el('button', { onclick: () => show('engine'), title: 'Engine settings' }, icon('git-branch', 13), eng.commit ? `${eng.commit}  ${eng.source || ''}` : (eng.source || 'engine')),
@@ -130,6 +87,8 @@ function renderStatus() {
 
 // ======================================================= command palette (Ctrl+K, or "/" in the command bar)
 function openPalette(initial = '') {
+  $('#commandMenu').classList.add('hidden')
+  $('#commandMenu').replaceChildren()
   const box = $('#palette')
   let sel = 0
   let hits = []
@@ -158,13 +117,52 @@ function openPalette(initial = '') {
   box.classList.remove('hidden')
   paint(); input.focus()
 }
+
+function openCommandMenu(initial = '') {
+  $('#palette').classList.add('hidden')
+  $('#palette').replaceChildren()
+  const box = $('#commandMenu')
+  const search = el('input', { type: 'search', placeholder: 'Find a Mizumi command', 'aria-label': 'Find a Mizumi command', spellcheck: 'false' })
+  const groups = el('div', { class: 'command-groups' })
+  const close = () => { box.classList.add('hidden'); box.replaceChildren() }
+  const choose = (it) => { close(); activate(it) }
+  function paint() {
+    const query = search.value.trim().toLowerCase()
+    const sections = MENU.groups.map((group) => {
+      const items = MENU.items.filter((it) => it.group === group.id &&
+        (!query || `${it.title} ${it.desc} ${it.cli}`.toLowerCase().includes(query)))
+      if (!items.length) return null
+      return el('section', { class: 'command-group' },
+        el('header', {}, el('div', {}, el('h3', {}, group.title), el('p', {}, group.sub))),
+        el('div', { class: 'command-cards' }, items.map((it) =>
+          el('button', { type: 'button', class: 'command-card', onclick: () => choose(it) },
+            icon(it.icon, 18),
+            el('div', { class: 'command-card-copy' }, el('b', {}, it.title), el('span', {}, it.desc)),
+            el('code', {}, it.cli)))))
+    }).filter(Boolean)
+    groups.replaceChildren(...(sections.length ? sections : [el('p', { class: 'command-empty' }, 'No commands match.')]))
+  }
+  search.value = initial
+  search.addEventListener('input', paint)
+  box.onmousedown = (event) => { if (event.target === box) close() }
+  box.onkeydown = (event) => { if (event.key === 'Escape') close() }
+  box.replaceChildren(el('section', { class: 'command-browser', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Mizumi commands' },
+    el('header', { class: 'command-browser-head' }, el('div', {}, el('h2', {}, 'Mizumi commands'), el('p', {}, 'Choose a command to run it in the terminal.')),
+      el('button', { type: 'button', class: 'icon-btn', title: 'Close commands', 'aria-label': 'Close commands', onclick: close }, icon('x', 18))),
+    search,
+    groups))
+  box.classList.remove('hidden')
+  paint()
+  search.focus()
+}
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette('') }
   if (e.key === 'Escape' && !$('#palette').classList.contains('hidden')) { $('#palette').classList.add('hidden'); $('#palette').replaceChildren() }
+  if (e.key === 'Escape' && !$('#commandMenu').classList.contains('hidden')) { $('#commandMenu').classList.add('hidden'); $('#commandMenu').replaceChildren() }
 })
 
 // ======================================================= top bar
-function openChat() { HanaOverlay.openTalk() }
+function openChat() { show('home'); return StudioChat.show() }
 $('#btnCode').onclick = async () => fail(await pluffy.openVSCode())
 $('#btnCmd').onclick = async () => fail(await pluffy.openCmd())
 
@@ -268,10 +266,10 @@ const XTERM_LIGHT = {
   brightBlack: '#6c625f', brightRed: '#de4d4d', brightGreen: '#38916c', brightYellow: '#a86d00', brightBlue: '#5176cc', brightMagenta: '#b85093', brightCyan: '#2a8fa3', brightWhite: '#1a1414',
 }
 const XTERM_DARK = {
-  // the same terminal in the pink dark palette. ANSI white is a light ink here, so mizumi.js headings stay readable.
-  background: '#231a1e', foreground: '#f0dfe4', cursor: '#f99e9e', cursorAccent: '#231a1e', selectionBackground: '#f99e9e55',
-  black: '#3a2c32', red: '#ff8a8a', green: '#7fd4a8', yellow: '#f2c46b', blue: '#8fb0f2', magenta: '#f0a0cf', cyan: '#7fd0e0', white: '#ead9de',
-  brightBlack: '#a8949b', brightRed: '#ffa3a3', brightGreen: '#9be6bf', brightYellow: '#f8d58a', brightBlue: '#a9c2f8', brightMagenta: '#f7b8dc', brightCyan: '#9be0ec', brightWhite: '#fff2f5',
+  // ANSI white is a light ink here, so mizumi.js headings stay readable.
+  background: '#222427', foreground: '#f0f1f3', cursor: '#f99e9e', cursorAccent: '#222427', selectionBackground: '#f99e9e55',
+  black: '#191a1c', red: '#ff8a8a', green: '#7fd4a8', yellow: '#f2c46b', blue: '#8fb0f2', magenta: '#f0a0cf', cyan: '#7fd0e0', white: '#d3d5d9',
+  brightBlack: '#898d95', brightRed: '#ffa3a3', brightGreen: '#9be6bf', brightYellow: '#f8d58a', brightBlue: '#a9c2f8', brightMagenta: '#f7b8dc', brightCyan: '#9be0ec', brightWhite: '#fff',
 }
 const xtermTheme = () => (window.theme.get() === 'dark' ? XTERM_DARK : XTERM_LIGHT)
 
@@ -382,11 +380,19 @@ async function runRepo(op) {
   if (!r.error) toast(`${t.title}: done`)
 }
 
-function openDock() { dock.classList.remove('collapsed'); localStorage.setItem('dockOpen', '1'); refit() }
+function openDock() {
+  dock.classList.remove('collapsed')
+  document.body.classList.add('terminal-open')
+  document.body.classList.remove('terminal-collapsed')
+  localStorage.setItem('dockOpen', '1')
+  refit()
+}
 function refit() { requestAnimationFrame(() => { const t = terms.get(activeTerm); if (t) try { t.fit.fit() } catch { /* ignore */ } }) }
 $('#termNew').onclick = () => newTerminal()
 function toggleDock() {
   const collapsed = dock.classList.toggle('collapsed')
+  document.body.classList.toggle('terminal-open', !collapsed)
+  document.body.classList.toggle('terminal-collapsed', collapsed)
   localStorage.setItem('dockOpen', collapsed ? '0' : '1')
   if (!collapsed) { if (terms.size) refit(); else newTerminal('Terminal') }
 }
@@ -396,12 +402,32 @@ new ResizeObserver(refit).observe($('#termBody'))
 {
   const handle = $('#dockResize')
   document.documentElement.style.setProperty('--dock-h', (parseInt(localStorage.getItem('dockH') || '300', 10)) + 'px')
-  handle.addEventListener('mousedown', (e) => {
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return
     e.preventDefault()
+    if (dock.classList.contains('collapsed')) {
+      if (!terms.size) { newTerminal('Terminal'); return }
+      dock.classList.remove('collapsed')
+      document.body.classList.add('terminal-open')
+      document.body.classList.remove('terminal-collapsed')
+      localStorage.setItem('dockOpen', '1')
+    }
     const startY = e.clientY, startH = dock.offsetHeight
-    const move = (m) => document.documentElement.style.setProperty('--dock-h', Math.min(Math.max(startH + (startY - m.clientY), 120), window.innerHeight - 220) + 'px')
-    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); localStorage.setItem('dockH', String(dock.offsetHeight)); refit() }
-    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up)
+    const move = (m) => {
+      const max = Math.max(120, window.innerHeight - 220)
+      const height = Math.min(Math.max(startH + startY - m.clientY, 120), max)
+      document.documentElement.style.setProperty('--dock-h', height + 'px')
+    }
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', stop)
+      localStorage.setItem('dockH', String(dock.offsetHeight))
+      refit()
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', stop)
   })
 }
 
@@ -453,6 +479,7 @@ async function renderEngine() {
   const root = $('#view-engine')
   const i = await pluffy.engineInfo()
   if (fail(i)) return
+  const hanaSettings = await StudioChat.engineSettings()
   const row = (k, v) => el('div', { class: 'row' }, el('div', { class: 'grow' }, el('div', { class: 'k' }, k), el('div', { class: 'v' }, v || 'unknown')))
   const status = el('p', { class: 'note', id: 'engineStatus' })
   const busy = (b) => root.querySelectorAll('button').forEach((x) => { x.disabled = b })
@@ -473,6 +500,7 @@ async function renderEngine() {
       const it = byId('repo-' + op)
       return el('button', { class: 'btn', title: it.desc, onclick: () => runRepo(op) }, icon(it.icon, 15), REPO_TEXT[op].title)
     })),
+    hanaSettings,
     status,
     el('p', { class: 'note' }, i.live ? 'This is a git checkout, so the app never overwrites it. Update it with git pull.' : 'Updating keeps your tatemonos, arkzen.json and AI settings. Only engine files are replaced.')))
 }
@@ -486,8 +514,7 @@ function runHanaAction(action) {
     const mode = action.mode === 'toggle' ? (window.theme.get() === 'dark' ? 'light' : 'dark') : action.mode
     window.theme.set(mode)
   } else if (action.action === 'music') {
-    if (action.query && window.HanaOverlay) window.HanaOverlay.searchMusic(action.query).catch((error) => toast(error.message || 'Music search failed.', true))
-    else if (window.HanaStudio) window.HanaStudio.music()
+    if (window.HanaStudio) window.HanaStudio.music(action.query)
   } else if (action.action === 'select_ai') {
     pluffy.chat('ais:get').then((ais) => {
       if (!ais || !Array.isArray(ais.list)) throw new Error(ais && ais.error || 'Could not load configured AIs.')
@@ -502,10 +529,8 @@ function runHanaAction(action) {
   } else if (action.action === 'activate_control') {
     const label = String(action.label || '').trim().replace(/\s+/g, ' ')
     const view = $('#view-' + current)
-    const chatWindow = $('#hana-chat-window')
     const candidates = [
       ...(view ? view.querySelectorAll('button,[role="button"]') : []),
-      ...(chatWindow && !chatWindow.classList.contains('hidden') ? chatWindow.querySelectorAll('button,[role="button"]') : []),
       ...document.querySelectorAll('.hana-rail button, #status button, .titlebar button'),
     ]
       .filter((node) => !node.disabled && node.getClientRects().length > 0)
@@ -582,18 +607,17 @@ async function start() {
   window.HanaStudio = {
     navigate: show,
     terminal: () => newTerminal('Terminal'),
-    talk: () => HanaOverlay.openTalk(),
+    talk: openChat,
+    listen: () => StudioChat.listen().catch((error) => toast(error.message || 'Could not start voice input.', true)),
     tatemonos: () => (lists.tatemonos || []).slice(),
     openTatemono: (name) => pickTatemono(name).catch((error) => toast(error.message || 'Could not open that tatemono.', true)),
     newTatemono: () => activate(byId('new')),
     palette: () => openPalette(),
+    menu: () => openCommandMenu(),
     context: () => {
       const activeView = $('#view-' + current)
-      const chatWindow = $('#hana-chat-window')
-      const chatOpen = chatWindow && !chatWindow.classList.contains('hidden')
       const visibleControls = [
         ...(activeView ? Array.from(activeView.querySelectorAll('button,[role="button"]')) : []),
-        ...(chatOpen ? Array.from(chatWindow.querySelectorAll('button,[role="button"]')) : []),
         ...document.querySelectorAll('.hana-rail button, #status button, .titlebar button'),
       ]
           .filter((node) => !node.disabled && node.getClientRects().length > 0)
@@ -602,30 +626,29 @@ async function start() {
           .filter((label, index, all) => all.indexOf(label) === index)
           .slice(0, 30)
       return {
-        page: chatOpen ? 'chat' : current,
+        page: current,
         selectedTatemono: ctx || null,
         theme: window.theme.get(),
         visibleControls,
       }
     },
     music: (query) => {
-      const panel = document.querySelector('.hana-music')
-      if (panel) {
-        panel.classList.add('open')
-        if (query) { const input = panel.querySelector('input'); if (input) input.value = query }
-      }
+      show('home')
+      if (query) HanaOverlay.searchMusic(query).catch((error) => toast(error.message || 'Music search failed.', true))
+      else HanaOverlay.music()
     },
   }
+  show(current)
   paintTheme()
-  renderHome()
   const r = await pluffy.ready()
   $('#boot').classList.add('gone')
   setTimeout(() => $('#boot').remove(), 400)
   if (r && r.error) toast(r.error, true)
   refreshLists(); refreshEnv()
+  StudioChat.initialize().catch((error) => toast(error.message || 'Hana chat could not start.', true))
   WS_API.initEditor()                       // warm up Monaco and the grammar in the background
   if (localStorage.getItem('dockOpen') === '1') newTerminal('Terminal')
-  else { dock.classList.add('collapsed'); syncPlaceholder() }
+  else { dock.classList.add('collapsed'); document.body.classList.add('terminal-collapsed'); syncPlaceholder() }
 }
 start()
 

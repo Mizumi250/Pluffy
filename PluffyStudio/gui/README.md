@@ -3,8 +3,10 @@
 A GUI skin over the Pluffy CLI. The CLI is still the engine: every card builds a
 `node mizumi.js ...` command and types it into a real terminal you can see.
 
-- **Home**: every mizumi.js command as a card or form (live command preview)
-- **Tatemono workspace**: pick a tatemono in the sidebar and it opens in its own editor
+- **Home**: Hana anchors in the center, with her shared conversation on the left and an audio-only music player on the right
+- **Mizumi commands**: a dedicated Hana rail button opens all CLI commands as searchable, interactive cards and forms; Quick commands remains a separate shortcut
+- **Navigation**: Home, Phone, Extensions, Engine, Tatemonos, and the Mizumi JS menu are available from Hana's right-side rail
+- **Tatemono workspace**: pick a tatemono from Hana's right-side picker and it opens in its own editor
   - Monaco, highlighted with the Pluff Tatemono extension's own TextMate grammar
   - the same problems as `mizumi check` (live), completions, hover docs and folding, all taken from the extension
   - go to definition (F12 / Ctrl+click) for layouts, handlers, listeners and endpoints, and quick fixes (lightbulb / Ctrl+.): add the missing closing marker, set `auth: true`, rename a block to the suggested name
@@ -15,10 +17,12 @@ A GUI skin over the Pluffy CLI. The CLI is still the engine: every card builds a
   - Check, Export, Screenshot and OpenAPI for that tatemono; Export pre-selects Godot/Unity/Unreal for game tatemonos and Extension for browser extension tatemonos
 - **Terminal dock**: real shell (node-pty + xterm.js), one tab per command
 - **Extensions**: the bundled `pluff-tatemono` .vsix installs into your VS Code; import any other .vsix
-- **Engine**: bundled Pluffy snapshot, unpacked to Documents/Pluffy; one-click update from GitHub
-- **Repo**: Install, Push, Pull and Uninstall cards (the same four commands as `mz.cmd`), on Home and on the Engine page. They always work on `Documents/Pluffy`. Output shows in a text-only terminal tab. Pull asks you to type YES and Uninstall asks you to type DELETE.
+- **Engine**: bundled Pluffy snapshot, unpacked to Documents/Pluffy; one-click update from GitHub, Hana's Colab/Ollama connection, and AI tatemono-edit permission settings
+- **Repo**: Install, Push, Pull and Uninstall cards (the same four commands as `mz.cmd`), in Mizumi commands and on the Engine page. They always work on `Documents/Pluffy`. Output shows in a text-only terminal tab. Pull asks you to type YES and Uninstall asks you to type DELETE.
 - **Window**: the red / yellow / green dots are drawn by the app (frameless window; a Mac keeps its own). A sun / moon button in the top bar switches light and dark.
-- **Top bar**: VS Code, CMD and Chat buttons. Engine work (generators, the CLI itself) belongs in VS Code; this app is for tatemonos.
+- **Hana**: large on Home and small/draggable on other pages. Chat stays on Home; double-clicking her does not open a chat modal.
+- **Terminal**: floats above the workspace and can be resized without changing the layout of other components.
+- **Top bar**: VS Code, CMD and theme controls. Engine work (generators, the CLI itself) belongs in VS Code; this app is for Tatemonos.
 
 ## The editor and the .vsix
 
@@ -66,6 +70,4 @@ stay as they are. `Push repo` is `git add -A`, commit, push. `Pull repo` is `git
 ## Notes
 
 - Updating the engine keeps your tatemonos, `arkzen.json` and `.mizumi-ai.json`.
-- Chat opens in its own window (same exe, `--pluffy-chat`). Embedding it in the main window means
-  exporting a `createChat()` from chat/main.js: small refactor, not done yet.
 - Without node-pty (or if `conpty.node` is missing or built for another Electron) the app falls back to piped output, with the reason printed in the terminal tab. Fix it with `npm run fix-pty` in `PluffyStudio/gui/`.

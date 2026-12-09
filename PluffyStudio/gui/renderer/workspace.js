@@ -1,6 +1,6 @@
 'use strict'
 /* global PluffEditor, pluffy, icon, el, $, toast, fail, runCli, openForm, byId, show */
-// The tatemono workspace: picking a tatemono in the sidebar opens it here, in its own editor.
+// The tatemono workspace: picking a tatemono from Hana's right-side picker opens it here.
 //
 //   Monaco + the Pluff Tatemono .vsix (highlighting, problems, completions, hover, folding, blocks)
 //   a timeline of the tatemono's blocks, an "Add block" dialog, save / autosave, file tabs,

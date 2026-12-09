@@ -50,7 +50,7 @@ window.StudioPhone = (function () {
         : [h('div', { class: 'ph-none' }, on ? 'No phone is paired yet.' : 'Turn the link on to pair a phone.')])),
       h('p', { class: 'note' }, 'The phone reaches this computer over your Wi-Fi or Tailscale, in plain HTTP. API keys are only ever typed here, never on the phone.'),
     ]
-    box.replaceChildren(...kids)
+    box.replaceChildren(h('div', { class: 'col phone-page' }, ...kids))
   }
 
   return {
