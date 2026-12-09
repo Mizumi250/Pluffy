@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — PingLogStoreRequest
 // Tatemono: middleware-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:52.131193Z
+// Generated: 2026-12-09T06:49:31.275901Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\MiddlewareTest;

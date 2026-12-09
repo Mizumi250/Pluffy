@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — webmcp-lab
 // Source: @arkzen:components (webmcp-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:06:37.507Z
+// Generated: 2026-12-09T06:50:35.760Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

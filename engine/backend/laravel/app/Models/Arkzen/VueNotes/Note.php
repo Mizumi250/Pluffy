@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Note
 // Tatemono: vue-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:06:36.522840Z
+// Generated: 2026-12-09T06:50:34.843655Z
 // ============================================================
 
 namespace App\Models\Arkzen\VueNotes;

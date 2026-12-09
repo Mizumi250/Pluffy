@@ -4,7 +4,7 @@
 // ARKZEN GENERATED EVENT — RecordCreated
 // Tatemono: express-test-2
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:27.678731Z
+// Generated: 2026-12-09T06:49:01.454027Z
 // ============================================================
 
 namespace App\Events\Arkzen\ExpressTest2;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — JobOrderStoreRequest
 // Tatemono: jo-payroll
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:38.172052Z
+// Generated: 2026-12-09T06:49:14.827437Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\JoPayroll;

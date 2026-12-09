@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — ProductArkzenSeeder
 // Tatemono: pay-lab  |  Connection: pay_lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:06:07.031345Z
+// Generated: 2026-12-09T06:49:55.782702Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\PayLab;

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — scheduler-test
 // Source: @arkzen:components (scheduler-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:06:16.660Z
+// Generated: 2026-12-09T06:50:09.177Z
 // ============================================================
 
 import React, { useEffect, useRef } from 'react'

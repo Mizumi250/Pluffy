@@ -1,10 +1,10 @@
 # Pluffy Operating System Development Plan
 
-Status: plan only. Nothing here is implemented. Written 2026-11-26 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the full DSL catalog and `FUTURE_PLANS.md`, checked the tools available in the author's sandbox, and checked current Rust OS crates on crates.io.
+Status: design and implementation log. The x86_64 Rust `kind: kernel` and `kind: os` path is implemented through Phase 6 Step 4; later OS steps remain planned. Written 2026-11-26 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the full DSL catalog and `FUTURE_PLANS.md`, checked the tools available in the author's sandbox, and checked current Rust OS crates on crates.io.
 
 This is Phase 6 of `FUTURE_PLANS.md`. The roadmap text is: "The final and most ambitious stage of Pluffy's evolution. Introduce operating system development capabilities. Expand into system-level software creation. Explore kernel, driver, and operating system development. Establish OS development as the final major expansion of Pluffy." The wording is "explore", so this document defines what the phase means.
 
-All DSL names, header keys and CLI commands below are PROPOSALS. "Verified" means read in the repo, run in the sandbox, or checked against a registry. Everything about how operating systems work, and about the tools named below other than the crate versions, is from general knowledge and has not been tested. Unverified items are listed in section 13.
+Some DSL names, header keys and CLI commands were proposals when this plan was written. Section 17 records the implementation and verification status. "Verified" means read in the repo, run in the sandbox, or checked against a registry; unverified design assumptions are listed in section 13.
 
 Scope: the FULL scope Mizumi asked for, not filtered into versions. Section 12 gives a work order, which is order only.
 
@@ -771,7 +771,7 @@ What exists (`engine/os/rs/drivers.js`, plus changes in `interrupts.js`, `genera
 - Generated files now always use LF (a CRLF checkout on Windows used to leak into the Rust and shell files).
 - Fixtures `os-keyboard` and `os-console`. The scaffold `os:driver` block gives keyboard or framebuffer defaults when it is named `keyboard` or `screen`.
 
-Verified by booting:
+The Phase 4 archive reports these boot-verification scenarios:
 - Real keystrokes injected through the monitor: `h`, `i`, `shift-1`, `shift-a`, `ret` arrive as `hi!A`, and the driver and the user handler both count the same 14 events (5 keys, shift pressed and released twice, so shift tracking works). Caps lock gives `AbcD` for `caps_lock a shift-b caps_lock c shift-d`. A polling keyboard with no interrupts types `ok1`. An invalid key name fails the test with a clear reason and never reaches the emulator.
 - The console's video memory holds the banner, the mirrored `kprintln!`, colour attributes (yellow on blue is `0x1e`), 30 lines scrolled so the first visible row is `line 6`, and a cleared screen.
 - A real screenshot (`screendump` through the monitor, 720x400 pixels) confirms what is drawn: row 0 yellow text on a blue background, row 1 white text on black, a grey cursor bar on row 2 and nothing below.
@@ -881,4 +881,42 @@ Limits:
 - A mount hides the files under its path. Mounts do not nest into each other's contents. A malformed entry while filling a ramfs is skipped silently.
 - `os:assets` `embed: false` is ignored: the files always go into the archive. Files from `include` appear under `dest` plus their path relative to `assets/`.
 
-Next: the shell (`os:shell`), which finishes step 4.
+### Step 4, part 4 (done): the shell. Step 4 is finished.
+
+Built on GitHub `de02d2269` (your push of step 4 part 3).
+
+What exists (`engine/os/rs/shell.js`, plus small changes in `generate.js`, `drivers.js` and `templates.js`):
+- **`shell.rs`**, generated from `os:shell` (`prompt`, `history`, `line_edit`, `builtins`). `shell::run()` reads lines forever, `shell::exec(line)` runs one and returns its status, `shell::last_status()`. It runs in the kernel. Nothing in `engine/shared` was changed.
+- **Input** comes from two places at once. The serial port (new `serial::try_read_byte()`, polled) with a small decoder for CR, CR LF (one Enter), DEL and BS, Ctrl-C, Ctrl-U and the arrow, Home, End and Delete escape sequences. The PS/2 keyboard: when `os:shell` and a keyboard driver are both declared, the keyboard driver calls `crate::shell::on_key(&event)` before your own `handler`, and the keys wait in a 32 entry ring.
+- **Waiting.** `yield_now()` keeps interrupts off except for a couple of instructions, so a loop of yields starved the keyboard interrupt (found by booting). Waiting is now a yield (with a scheduler) followed by `sti; hlt` (with a timer), or a short spin with interrupts on (interrupts but no timer), or a plain spin.
+- **Editor.** A line is at most `79 - prompt length` characters so it always fits one row, which lets every edit redraw with `\r` alone (backspace erases on the VGA console and only moves on a terminal, so `\b` tricks would be wrong on one of them). `line_edit` adds Left, Right, Home, End, Delete and insertion in the middle. `history` keeps 16 lines (no empty ones, no repeat of the newest), Up and Down walk them, and the line being typed comes back when you press Down past the newest.
+- **Command language.** Words, with `"` and `'` quotes. At most 16 words and 256 bytes. No escapes, pipes, redirection or `;`.
+- **Builtins.** Generated: `help echo clear halt shutdown history uptime mem pwd cd ls cat mkdir rm touch write append run`. Each is refused when the kernel lacks what it needs (a history flag, a timer, memory, a filesystem, a ramfs mount, userland). Your own: `pub fn shell_<name>(args: &[&str]) -> i32` in any kernel source, found by the planner, and it replaces a generated builtin of that name. The file commands resolve `.` and `..` and relative paths themselves with fixed buffers, so they work on a tarfs with no heap.
+- Fixtures `os-shell` and `os-shell-min`.
+
+Verified by booting:
+- `os-shell` (interrupt keyboard, VGA mirror, scheduler, timer, heap, ramfs plus a read only tarfs, a user program): 36 direct `shell::exec` checks (quoting, unterminated quote, too many words, `cd` with `..` and relative paths, every error message, `cat` of two files, `write` and `append` and `touch` and `rm`, a read only mount, `mem`, `uptime`, `run` with its exit code 7, command not found is 127). Then about 180 keys typed through the QEMU monitor: inserting in the middle, Home, Delete, End, Backspace in the middle, Ctrl-U, Ctrl-C, history, Up and Down, a recalled draft, `cat` of a path with slashes, and `shutdown`, which ends the run with status 33.
+- **The screen is checked, not only the serial output.** A builtin of the fixture prints the 25 VGA rows, and the test requires each edited line to read exactly as typed (`> echo beta` after a middle insert, `> echo epsilon` after Ctrl-U, `> echo zeta^C` after Ctrl-C). Wrong redraws would leave stale characters there.
+- `os-shell-min` (polled keyboard, no interrupts, no heap, tarfs only, no editing and no history): Left and Up are ignored, Backspace works, `touch` is not a command, and `echo` is replaced by the fixture's own `shell_echo`.
+- Typing in the terminal: the test starts QEMU the way `run.sh` does and writes to its standard input: `echo`, CR LF as one Enter, an arrow escape for Left, Up and DEL, Ctrl-C and Ctrl-U in one line, `history`, and `shutdown` (status 33).
+- 11 generator tests: constants, the keyboard hook order, the three waiting variants, every refusal, your own and replaced builtins, no heap in the file commands, a source named `shell`.
+
+Findings from running it:
+- The waiting loop starved interrupts, as written above. The serial path worked and the keyboard path did not, which is how it showed.
+- My expectations again: the `clear` escape sequence shares a line with the next print, and `^C` is echoed on the line being cancelled.
+- `kind: os` requires `os:interrupts`, `os:syscall` and `os:userland` (and a scheduler), so the smallest shell fixture is `kind: kernel`, where `os:shell` is accepted.
+
+Limits:
+- The shell is in the kernel. A shell as a ring 3 program (with its own libc) belongs to the `os` distribution work in a later step.
+- A line cannot be longer than one row, and there is no tab completion, no pipes, no redirection, no variables, no scripts, no `;` and no job control.
+- Serial input is polled. A kernel with neither a timer nor a scheduler spins while it waits. A kernel that sits in a long builtin does not read keys until it returns (they wait in the 32 key ring, serial bytes wait in the UART FIFO, 16 bytes).
+- History is 16 lines of the line length, and is lost at reboot.
+- `cat` shows bytes outside printable ASCII as `.` and drops CR. `write` and `append` take at most 255 characters.
+- `os:shell` is not mentioned in `PLUFF_GUIDELINES_v14.md` or `PLUFF_DSL_CATALOG.md` yet (step 10).
+
+Next: step 5 (`aarch64` and `riscv64`).
+
+Local verification of this selective merge:
+- All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.
+- The full OS suite reported 231 passed, 2 failed and 47 skipped. Boot tests were skipped because this Windows environment lacks a Rust toolchain and `qemu-system-x86_64`.
+- The two failures were in unrelated image-path and QEMU monitor-input harness tests; the shell generator tests passed.

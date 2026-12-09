@@ -1283,3 +1283,162 @@ test('filesystem: a source named fs clashes only when the filesystem is generate
   assert.deepEqual(plan(kernel({ clash: named })).errors, [])
   for (const [rel, { text }] of withAssets(fsKernel('type: ramfs\n')).gen().contents as Map<string, { text: any }>) if (typeof text === 'string') assert.ok(!/pluffy|arkzen|mizumi/i.test(text), rel)
 })
+
+// ── Step 4, part 4: the shell ────────────────────────────
+const SHELL = (body = '') => `/* @arkzen:os:shell\n${body}*/\n`
+const IRQ = '/* @arkzen:os:interrupts\ncontroller: pic\ntimer:\n  source: pit\n  hz: 100\n*/\n'
+const KBD_INT = '/* @arkzen:os:driver:keyboard\nclass: keyboard\nbus: platform\nports: [0x60, 0x64]\nirq: 1\nmodel: interrupt\nexposes: keyboard\n*/\n'
+const KBD_POLL = '/* @arkzen:os:driver:keyboard\nclass: keyboard\nbus: platform\nports: [0x60, 0x64]\nmodel: polling\nexposes: keyboard\n*/\n'
+const SCHED = '/* @arkzen:os:scheduler\npolicy: round_robin\npreemptive: false\nmax_tasks: 4\n*/\n'
+const shellKernel = (body = '', extra: Record<string, string | null> = {}) => kernel({ shell: SHELL(body), ...extra })
+
+test('shell: a declared shell generates src/shell.rs, declared after the serial driver, with the defaults', () => {
+  const g = generate(shellKernel())
+  assert.equal(g.ok, true, JSON.stringify(g.errors))
+  assert.ok(g.files.includes('src/shell.rs'))
+  const main = text(g, 'src/main.rs')
+  assert.match(main, /mod shell;/)
+  assert.ok(main.indexOf('mod serial;') < main.indexOf('mod shell;'), 'the serial macros come first')
+  const rs = text(g, 'src/shell.rs')
+  assert.match(rs, /pub const PROMPT: &str = "> ";/)
+  assert.match(rs, /const LINE_MAX: usize = 77;/)
+  assert.match(rs, /const LINE_EDIT: bool = false;/)
+  assert.match(rs, /const HISTORY: bool = false;/)
+  assert.match(rs, /\("help", "list the commands"\),\n\s+\("echo", "print the arguments"\),\n\s+\("halt", "stop the CPU"\),/)
+  assert.match(rs, /"help" => cmd_help\(args\),\n\s+"echo" => cmd_echo\(args\),\n\s+"halt" => cmd_halt\(args\),/)
+  assert.ok(!/fn cmd_ls|fn cmd_cat|fn cmd_run|fn cmd_history/.test(rs), 'only the declared builtins are generated')
+  assert.ok(!/pub fn on_key/.test(rs), 'no keyboard driver, no key hook')
+  assert.match(g.notes.join('\n'), /no keyboard driver is declared, so the shell reads the serial port only/)
+  assert.match(g.notes.join('\n'), /Call shell::run\(\) from kernel_main/)
+})
+
+test('shell: history, line editing and the prompt change the generated constants', () => {
+  const rs = text(generate(shellKernel('prompt: "kernel$ "\nhistory: true\nline_edit: true\n')), 'src/shell.rs')
+  assert.match(rs, /pub const PROMPT: &str = "kernel\$ ";/)
+  assert.match(rs, /const LINE_MAX: usize = 71;/)
+  assert.match(rs, /const LINE_EDIT: bool = true;/)
+  assert.match(rs, /const HISTORY: bool = true;/)
+  assert.match(rs, /"history" => cmd_history\(args\),/, 'history joins the default builtins when it is on')
+})
+
+test('shell: the keyboard driver hands every key to the shell, before your own handler', () => {
+  const withShell = generate(shellKernel('', { driver: KBD_INT, interrupts: IRQ }))
+  assert.equal(withShell.ok, true, JSON.stringify(withShell.errors))
+  assert.match(text(withShell, 'src/keyboard.rs'), /crate::shell::on_key\(&event\);/)
+  assert.match(text(withShell, 'src/shell.rs'), /pub fn on_key\(event: &crate::keyboard::KeyEvent\)/)
+  const handler = KBD_INT.replace('exposes: keyboard\n', 'exposes: keyboard\nhandler: mine::on_key\n')
+  const both = generate(shellKernel('', { driver: handler, interrupts: IRQ, mine: sourceBlock('rs', 'mine', 'part: kernel\n', 'pub fn on_key(_e: &crate::keyboard::KeyEvent) {}') }))
+  assert.equal(both.ok, true, JSON.stringify(both.errors))
+  const k = text(both, 'src/keyboard.rs')
+  assert.ok(k.indexOf('crate::shell::on_key(&event);') < k.indexOf('crate::mine::on_key(&event);'))
+  const without = generate(kernel({ driver: KBD_INT, interrupts: IRQ }))
+  assert.ok(!/shell/.test(text(without, 'src/keyboard.rs')), 'no shell, no hook')
+})
+
+test('shell: the serial driver can always read a byte, and the shell reads the polled keyboard itself', () => {
+  assert.match(text(generate(kernel()), 'src/serial.rs'), /pub fn try_read_byte\(\) -> Option<u8>/)
+  const polled = text(generate(shellKernel('', { driver: KBD_POLL })), 'src/shell.rs')
+  assert.match(polled, /while crate::keyboard::poll\(\) \{\}/)
+  assert.ok(!/while crate::keyboard::poll/.test(text(generate(shellKernel('', { driver: KBD_INT, interrupts: IRQ })), 'src/shell.rs')))
+})
+
+test('shell: waiting for input yields, halts or spins, depending on what the kernel has', () => {
+  const wait = (extra: Record<string, string | null>) => text(generate(shellKernel('', extra)), 'src/shell.rs').match(/fn wait\(\) \{\n([\s\S]*?)\n\}\n/)![1]
+  assert.match(wait({}), /spin_loop/)
+  assert.ok(!/hlt|yield_now/.test(wait({})))
+  assert.match(wait({ interrupts: IRQ }), /"sti", "hlt"/)
+  assert.ok(!/yield_now/.test(wait({ interrupts: IRQ })))
+  const sched = wait({ interrupts: IRQ, scheduler: SCHED })
+  assert.ok(sched.indexOf('yield_now') < sched.indexOf('"hlt"'), 'a yield alone never lets an interrupt in, so a halt follows it')
+  assert.match(wait({ driver: KBD_INT, interrupts: '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n' }), /for _ in 0\.\.2000/)
+})
+
+test('shell: builtins need what they use, and the plan says what is missing', () => {
+  const heapFs = (t: string) => withAssets(shellKernel('builtins: [' + t + ']\n', { memory: HEAP, fs: fsBlock('type: ramfs\nroot: rootfs\n') }), { 'rootfs/a': 'x' }).plan()
+  const cases: [string, string, string][] = [
+    ['builtins: [history]\n', 'needs history: true in os:shell', ''],
+    ['builtins: [uptime]\n', 'needs an os:interrupts timer', ''],
+    ['builtins: [mem]\n', 'needs an os:memory block', 'noMemory'],
+    ['builtins: [ls]\n', 'needs an os:fs block', ''],
+    ['builtins: [cd, cat, pwd]\n', 'needs an os:fs block', ''],
+    ['builtins: [run]\n', 'needs os:userland programs', ''],
+    ['builtins: [mkdir]\n', 'needs an os:fs ramfs mount', 'tar'],
+    ['builtins: [write, append, rm, touch]\n', 'needs an os:fs ramfs mount', 'tar'],
+    ['builtins: [nothing]\n', 'is not a built-in command and no kernel source defines pub fn shell_nothing(args: &[&str]) -> i32', ''],
+    ['prompt: "naïve> "\n', 'prompt must be printable ASCII text', ''],
+    ['prompt: "' + 'x'.repeat(41) + '"\n', 'The most this shell allows is 40', ''],
+    ['builtins: [a-b, a_b]\n', 'would both be the function shell_a_b', ''],
+  ]
+  for (const [body, needle, mode] of cases) {
+    const src = mode === 'tar' ? shellKernel(body, { fs: fsBlock('type: tarfs\nroot: rootfs\n') }) : mode === 'noMemory' ? shellKernel(body, { memory: null }) : shellKernel(body)
+    const p = mode === 'tar' ? withAssets(src, { 'rootfs/a': 'x' }).plan() : plan(src)
+    assert.ok(p.errors.some((e: string) => e.includes(needle)), `expected "${needle}", got ${JSON.stringify(p.errors)}`)
+  }
+  // with what they need, the same builtins are accepted
+  assert.deepEqual(heapFs('ls, cat, cd, pwd, mkdir, rm, touch, write, append, mem').errors, [])
+})
+
+test('shell: your own builtins are functions named shell_<name>, found in any kernel source, and win over generated ones', () => {
+  const mine = sourceBlock('rs', 'mine', 'part: kernel\n', 'pub fn shell_my_tool(_args: &[&str]) -> i32 { 0 }\npub fn shell_echo(_args: &[&str]) -> i32 { 0 }')
+  const entry = `/* @arkzen:os:source:rs:main\npart: kernel\nentry: true\n*/\n${'pub fn shell_root_cmd(_a: &[&str]) -> i32 { 0 }\n'}${'#[no_mangle]\npub extern "C" fn kernel_main() -> ! { shell::run() }'}\n/* @arkzen:os:source:rs:main:end */\n`
+  const g = generate(shellKernel('builtins: [help, echo, my-tool, root-cmd]\n', { mine, source: entry }))
+  assert.equal(g.ok, true, JSON.stringify(g.errors))
+  const rs = text(g, 'src/shell.rs')
+  assert.match(rs, /"echo" => crate::mine::shell_echo\(args\),/)
+  assert.match(rs, /"my-tool" => crate::mine::shell_my_tool\(args\),/)
+  assert.match(rs, /"root-cmd" => crate::shell_root_cmd\(args\),/)
+  assert.ok(!/fn cmd_echo/.test(rs), 'the generated echo is not built when yours replaces it')
+  assert.match(rs, /\("my-tool", "defined in your code"\)/)
+  assert.match(g.notes.join('\n'), /builtin "echo" is replaced by your shell_echo/)
+  assert.ok(!/Call shell::run/.test(g.notes.join('\n')), 'the entry source already uses the shell')
+  // a private function cannot be called from shell.rs, so it does not count
+  const priv = sourceBlock('rs', 'mine', 'part: kernel\n', 'fn shell_hidden(_args: &[&str]) -> i32 { 0 }')
+  assert.ok(plan(shellKernel('builtins: [hidden]\n', { mine: priv })).errors.some((e: string) => e.includes('no kernel source defines pub fn shell_hidden')))
+})
+
+test('shell: the file builtins use fixed buffers, not the heap, and write ones exist only for a ramfs', () => {
+  const ro = withAssets(shellKernel('builtins: [ls, cat, cd, pwd]\n', { fs: fsBlock('type: tarfs\nroot: rootfs\n') }), { 'rootfs/a': 'x' }).gen()
+  assert.equal(ro.ok, true, JSON.stringify(ro.errors))
+  const rs = text(ro, 'src/shell.rs')
+  assert.match(rs, /struct PathBuf/)
+  assert.ok(!/alloc|String|Vec/.test(rs), 'nothing from alloc')
+  assert.ok(!/fs::write_file|fs::mkdir|fs::remove|fs::append_file/.test(rs))
+  const rw = withAssets(shellKernel('builtins: [write, append, touch, mkdir, rm]\n', { memory: HEAP, fs: fsBlock('type: ramfs\nroot: rootfs\n') }), { 'rootfs/a': 'x' }).gen()
+  assert.equal(rw.ok, true, JSON.stringify(rw.errors))
+  const w = text(rw, 'src/shell.rs')
+  assert.equal(w.split('fn text_of').length - 1, 1, 'the shared helpers appear once')
+  assert.match(w, /fn cmd_write/)
+  assert.match(w, /fn cmd_append/)
+  const appendOnly = withAssets(shellKernel('builtins: [append]\n', { memory: HEAP, fs: fsBlock('type: ramfs\nroot: rootfs\n') }), { 'rootfs/a': 'x' }).gen()
+  assert.equal(appendOnly.ok, true, JSON.stringify(appendOnly.errors))
+  assert.ok(/fn write_text/.test(text(appendOnly, 'src/shell.rs')) && !/fn cmd_write/.test(text(appendOnly, 'src/shell.rs')))
+})
+
+test('shell: halt, shutdown, uptime and mem use what the kernel generated', () => {
+  const rs = text(generate(shellKernel('builtins: [halt, shutdown, uptime, mem, clear]\n', { memory: HEAP, interrupts: IRQ, config: '/* @arkzen:os:config\nfeatures: [serial_log]\n*/\n' })), 'src/shell.rs')
+  assert.match(rs, /crate::platform::halt\(\)/)
+  assert.match(rs, /exit_qemu\(crate::platform::QemuExit::Success\)/)
+  assert.match(rs, /ticks at 100 Hz/)
+  assert.match(rs, /crate::memory::free_frames\(\)/)
+  assert.match(rs, /crate::heap::used\(\)/)
+  assert.ok(!/crate::vga::clear/.test(rs), 'no screen, no screen clear')
+  const noHeap = text(generate(shellKernel('builtins: [mem]\n')), 'src/shell.rs')
+  assert.ok(!/crate::heap::/.test(noHeap))
+})
+
+test('shell: a source named shell clashes only when the shell is generated, and nothing mentions Pluffy', () => {
+  const named = sourceBlock('rs', 'shell', 'part: lib\n', 'pub fn x() {}')
+  assert.ok(plan(shellKernel('', { clash: named })).errors.some((e: string) => e.includes('the module "shell"')))
+  assert.deepEqual(plan(kernel({ clash: named })).errors, [])
+  const g = generate(shellKernel('history: true\nline_edit: true\nbuiltins: [help, echo, clear, halt, shutdown, history]\n'))
+  for (const [rel, { text: t }] of g.contents as Map<string, { text: any }>) if (typeof t === 'string') assert.ok(!/pluffy|arkzen|mizumi/i.test(t), rel)
+})
+
+test('shell: the editor is the same for any prompt, and its line always fits one 80 column row', () => {
+  for (const prompt of ['', '$ ', 'a-much-longer-prompt# ', 'x'.repeat(40)]) {
+    const rs = text(generate(shellKernel(`prompt: "${prompt}"\n`)), 'src/shell.rs')
+    const max = Number(rs.match(/const LINE_MAX: usize = (\d+);/)![1])
+    assert.ok(prompt.length + max <= 79, `${prompt.length} + ${max}`)
+    assert.ok(max >= 39)
+  }
+})

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — ProjectResource
 // Tatemono: decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:17.583113Z
+// Generated: 2026-12-09T06:48:50.880516Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\Decode;

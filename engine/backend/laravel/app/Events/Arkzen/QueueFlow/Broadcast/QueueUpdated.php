@@ -5,7 +5,7 @@
 // Tatemono: queue-flow
 // Channel: queue-flow.{queueId} (public)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:06:12.504527Z
+// Generated: 2026-12-09T06:50:03.034790Z
 // ============================================================
 
 namespace App\Events\Arkzen\QueueFlow\Broadcast;

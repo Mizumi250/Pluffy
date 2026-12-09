@@ -5,7 +5,7 @@
 // Tatemono: errors-test
 // Type: Custom Route Controller (no model/resource)
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:routes block in the tatemono instead.
-// Generated: 2026-12-08T17:05:21.852925Z
+// Generated: 2026-12-09T06:48:53.925435Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\ErrorsTest;

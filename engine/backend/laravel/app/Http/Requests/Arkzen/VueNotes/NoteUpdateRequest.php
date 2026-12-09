@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteUpdateRequest
 // Tatemono: vue-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:06:36.538593Z
+// Generated: 2026-12-09T06:50:34.850935Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\VueNotes;

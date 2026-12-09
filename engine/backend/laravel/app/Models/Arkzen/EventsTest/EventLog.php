@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — EventLog
 // Tatemono: events-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:24.016414Z
+// Generated: 2026-12-09T06:48:57.451008Z
 // ============================================================
 
 namespace App\Models\Arkzen\EventsTest;

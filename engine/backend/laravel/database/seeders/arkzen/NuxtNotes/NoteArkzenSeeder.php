@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — NoteArkzenSeeder
 // Tatemono: nuxt-notes  |  Connection: nuxt_notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:56.745796Z
+// Generated: 2026-12-09T06:49:36.161354Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\NuxtNotes;

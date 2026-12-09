@@ -248,6 +248,17 @@ pub fn write_byte(byte: u8) {
     unsafe { outb(BASE, byte) }
 }
 
+/// The next byte the UART has received, or None when nothing is waiting (polling, never blocks).
+pub fn try_read_byte() -> Option<u8> {
+    unsafe {
+        if inb(BASE + 5) & 0x01 != 0 {
+            Some(inb(BASE))
+        } else {
+            None
+        }
+    }
+}
+
 pub fn write_str(text: &str) {
     for byte in text.bytes() {
         write_byte(byte);

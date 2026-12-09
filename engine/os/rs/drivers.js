@@ -502,7 +502,7 @@ export function driverFiles(drv) {
       HANDLER_DOC: handler ? ` and passed to ${k.handler}` : '',
       DATA: `0x${k.dataPort.toString(16).toUpperCase()}`, STATUS: `0x${k.statusPort.toString(16).toUpperCase()}`,
       BASE: rustTable(base), SHIFTED: rustTable(shifted),
-      CALL: handler ? `    ${handler}(&event);\n` : '    let _ = event;\n',
+      CALL: (drv.shell ? '    crate::shell::on_key(&event);\n' : '') + (handler ? `    ${handler}(&event);\n` : (drv.shell ? '' : '    let _ = event;\n')),
       IRQ: k.irq,
     }))
   }

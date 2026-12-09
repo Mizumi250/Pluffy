@@ -5,7 +5,7 @@
 // Tatemono: fastapi-test
 // Channel: fastapi-test-public (public)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:31.146036Z
+// Generated: 2026-12-09T06:49:05.648601Z
 // ============================================================
 
 namespace App\Events\Arkzen\FastapiTest\Broadcast;

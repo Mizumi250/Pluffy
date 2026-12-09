@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Order
 // Tatemono: pay-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:06:06.986418Z
+// Generated: 2026-12-09T06:49:55.671011Z
 // ============================================================
 
 namespace App\Models\Arkzen\PayLab;

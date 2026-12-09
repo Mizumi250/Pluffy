@@ -2,7 +2,7 @@
 // ARKZEN GENERATED — layout-test/not-found.tsx
 // Next.js segment-scoped 404 handler.
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:error:404 block in the tatemono instead.
-// Generated: 2026-12-08T17:05:50.170Z
+// Generated: 2026-12-09T06:49:28.212Z
 // ============================================================
 
 import React from 'react'

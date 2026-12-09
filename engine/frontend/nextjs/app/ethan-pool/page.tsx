@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — ethan-pool/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:22.500Z
+// Generated: 2026-12-09T06:48:54.612Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

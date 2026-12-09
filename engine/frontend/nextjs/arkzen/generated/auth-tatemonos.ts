@@ -24,5 +24,6 @@ export const AUTH_TATEMONOS: string[] = [
   "svelte-notes",
   "vue-inertia-notes",
   "vue-notes",
-  "sveltekit-notes"
+  "sveltekit-notes",
+  "plufflow"
 ];

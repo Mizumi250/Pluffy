@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 // @ts-ignore: plain JavaScript modules
 import { exportOs } from '../export.js'
@@ -20,6 +20,7 @@ const missing: string[] = []
 if (!rust.ok) missing.push(`a Rust toolchain that can build core (${rust.missing.join(', ')})`)
 if (!hasTool('qemu-system-x86_64')) missing.push('qemu-system-x86_64')
 if (!hasTool('objcopy')) missing.push('objcopy')
+if (!hasTool('sh')) missing.push('sh (to run generated build.sh and run.sh)')
 const skip = process.env.PLUFFY_OS_SKIP_BOOT ? 'PLUFFY_OS_SKIP_BOOT is set' : missing.length ? `not installed: ${missing.join(', ')}` : false
 const skipIso = skip || (hasTool('grub-mkrescue') ? false : 'grub-mkrescue is not installed')
 
@@ -940,4 +941,67 @@ test('a missing assets folder is refused before anything is built', { timeout: 1
   const p = only(await exportOs(writeTatemono(src).dir, { outRoot: out('noassets'), build: false }))
   assert.equal(p.status, 'UNSUPPORTED')
   assert.match(p.errors.join('\n'), /os:fs root "rootfs" does not exist/)
+})
+
+// ── Step 4, part 4: the shell ────────────────────────────
+
+test('os-shell: line editing, history, every builtin and your own, driven by direct calls and the keyboard', { skip, timeout: 900000 }, async () => {
+  const p = only(await exportOs(fixture('os-shell'), opts('shell')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  const rs = fs.readFileSync(path.join(p.dir, 'src', 'shell.rs'), 'utf-8')
+  assert.match(rs, /pub fn on_key/)
+  assert.ok(!/pluffy|arkzen|mizumi/i.test(rs), 'the exported project stays free of Pluffy')
+})
+
+test('os-shell-min: no heap, a read-only filesystem, a polled keyboard, no editing, and a replaced echo', { skip, timeout: 900000 }, async () => {
+  const p = only(await exportOs(fixture('os-shell-min'), opts('shellmin')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  const rs = fs.readFileSync(path.join(p.dir, 'src', 'shell.rs'), 'utf-8')
+  assert.ok(!/alloc/.test(rs) && !/fn cmd_echo/.test(rs))
+})
+
+// The shell also reads the serial port, which is how it is used when run.sh shows no window: bytes written to
+// the terminal, with escape sequences for the arrow keys. Boot tests cannot send serial input, so this one
+// starts QEMU itself, the way run.sh does, and types into its standard input.
+test('os-shell: typing in the terminal works (serial input, arrow escape sequences, history, shutdown)', { skip, timeout: 900000 }, async () => {
+  const p = only(await exportOs(fixture('os-shell'), opts('shellserial', { test: false })))
+  assert.equal(p.status, 'BUILT', JSON.stringify(p.errors))
+  const child = spawn('sh', [path.join(p.dir, 'run.sh')], { stdio: ['pipe', 'pipe', 'pipe'] })
+  let output = ''
+  child.stdout.on('data', d => { output += d.toString('latin1') })
+  const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+  const waitFor = async (re: RegExp, ms = 60000) => {
+    const end = Date.now() + ms
+    while (Date.now() < end) { if (re.test(output)) return; await sleep(100) }
+    throw new Error(`never saw ${re}; output ended with ${JSON.stringify(output.slice(-300))}`)
+  }
+  const exited = new Promise<number | null>(r => child.on('exit', code => r(code)))
+  try {
+    await waitFor(/clear row0 len 0\n> /)
+    child.stdin.write('echo serial-one\r')
+    await waitFor(/^serial-one$/m)
+    // CR LF counts as one Enter, so no empty line is run between these two
+    child.stdin.write('echo serial-two\r\n')
+    await waitFor(/^serial-two$/m)
+    // echo ac, Left, b: the line becomes echo abc
+    child.stdin.write('echo ac\x1b[Db\r')
+    await waitFor(/^abc$/m)
+    // Up recalls the last line, Backspace edits it: echo ab
+    child.stdin.write('\x1b[A\x7f\r')
+    await waitFor(/^ab$/m)
+    // a typed line is cancelled by Ctrl-C and cleared by Ctrl-U
+    child.stdin.write('echo dropped\x03echo cleared\x15echo kept\r')
+    await waitFor(/^kept$/m)
+    child.stdin.write('history\r')
+    await waitFor(/^ {2}1 {2}echo serial-one$/m)
+    child.stdin.write('shutdown\r')
+    const code = await Promise.race([exited, sleep(20000).then(() => 'timeout' as const)])
+    assert.equal(code, 33, 'isa-debug-exit success is status 33')
+    assert.ok(!/^dropped$/m.test(output) && !/^cleared$/m.test(output), 'cancelled and cleared lines never run')
+    assert.ok(!/command not found\n.*command not found/s.test(output.slice(output.indexOf('serial-one'))), 'no stray empty or broken lines')
+    assert.match(output, /^ {2}2 {2}echo serial-two$/m)
+    assert.match(output, /^ {2}3 {2}echo abc$/m)
+  } finally {
+    child.kill('SIGKILL')
+  }
 })

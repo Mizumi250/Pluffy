@@ -1,13 +1,14 @@
 // Rust x86_64 kernel generator. Turns the os blocks of one project into a standalone Cargo project that
 // builds with plain Rust tools and no Pluffy files.
 //
-// Supported in this step (anything else is refused with a clear message, never silently ignored):
+// Supported (anything else is refused with a clear message, never silently ignored):
 //   kind kernel, arch x86_64, language rs, target x86_64-unknown-none,
 //   boot: firmware direct with loader custom or none (QEMU -kernel, Multiboot),
 //         firmware bios with loader grub (BIOS CD image through GRUB),
-//   a kernel identity mapped in the first GiB (no higher half yet), a polling 16550 serial driver.
+//   a kernel identity mapped in the first GiB (no higher half yet), a polling 16550 serial driver,
+//   and the optional os:shell kernel shell.
 // Declared but not generated yet (reported as notes): interrupts, scheduler, syscalls, other drivers,
-// heap and region handling, filesystem, userland, shell, assets.
+// heap and region handling, filesystem, userland, assets.
 import fs from 'node:fs'
 import path from 'node:path'
 import { osNumber, hex, GIB, KIB } from '../common/units.js'
@@ -18,13 +19,14 @@ import { BOOT_RS, PLATFORM_RS, SERIAL_RS, PANIC_RS, PANIC_ACTION, BUILD_RS, fill
 import { planInterrupts, interruptFiles } from './interrupts.js'
 import { planMemory, memoryFiles } from './memory.js'
 import { planDrivers, driverFiles } from './drivers.js'
+import { planShell, shellRs } from './shell.js'
 import { planScheduler, schedulerFile } from './scheduler.js'
 import { planFilesystem, fsRs } from './fs.js'
 import { planUserland, syscallRs, userlandRs, USER_LD, USER_BUILD_RS, userSysRs, USER_RT_RS, USER_BASE } from './userland.js'
 
 export const TRIPLE = 'x86_64-unknown-none'
 const RESERVED_CRATES = ['test', 'core', 'std', 'alloc', 'proc_macro', 'self', 'super', 'crate']
-const GENERATED_MODULES = ['boot', 'serial', 'platform', 'panic_handler', 'config']   // plus gdt, idt and time when os:interrupts is declared
+const GENERATED_MODULES = ['boot', 'serial', 'platform', 'panic_handler', 'config']   // plus shell when os:shell is declared; gdt, idt and time with os:interrupts
 const KERNEL_PARTS = ['kernel', 'lib', 'driver', 'boot']
 
 const baseName = (project, meta) => project.data.name ?? meta?.name ?? 'kernel'
@@ -100,7 +102,7 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
   errors.push(...mem.errors)
   notes.push(...mem.notes)
   if (mem.guard && !ir.enabled) N('os:memory guard_pages is on but there is no os:interrupts block, so touching a guard page ends in a CPU reset instead of a message.')
-  const reserved = [...GENERATED_MODULES, ...(drv.keyboard ? ['keyboard'] : []), ...(drv.vga ? ['vga'] : []), ...(sched.enabled ? ['scheduler'] : []), ...(user.enabled ? ['syscall', 'userland'] : []), ...(fsPlan.enabled ? ['fs'] : []), ...(ir.enabled ? ['gdt', 'idt', ...(ir.hz ? ['time'] : [])] : []), ...(mem.enabled ? ['memory'] : []), ...(mem.heap ? ['heap'] : []), ...(mem.guard ? ['paging'] : [])]
+  const reserved = [...GENERATED_MODULES, ...(drv.keyboard ? ['keyboard'] : []), ...(drv.vga ? ['vga'] : []), ...(sched.enabled ? ['scheduler'] : []), ...(user.enabled ? ['syscall', 'userland'] : []), ...(fsPlan.enabled ? ['fs'] : []), ...(os.shell ? ['shell'] : []), ...(ir.enabled ? ['gdt', 'idt', ...(ir.hz ? ['time'] : [])] : []), ...(mem.enabled ? ['memory'] : []), ...(mem.heap ? ['heap'] : []), ...(mem.guard ? ['paging'] : [])]
   const modules = []
   for (const s of rsSources) {
     if (s === entry) continue
@@ -116,6 +118,10 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
     if (modules.some(m => m.mod === mod)) E(`two sources would be the module "${mod}". Rename one.`)
     modules.push({ mod, rel, source: s })
   }
+
+  const shell = planShell(os, { drivers: drv, interrupts: ir, scheduler: sched, memory: mem, fs: fsPlan, userland: user, entry, modules })
+  errors.push(...shell.errors)
+  notes.push(...shell.notes)
 
   // serial driver
   const serials = os.drivers.filter(d => d.data?.class === 'serial')
@@ -134,7 +140,6 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
 
   // things that are declared but not generated yet
   for (const d of os.drivers) if (d !== serial && !['keyboard', 'framebuffer'].includes(d.data?.class)) N(`os:driver:${d.name} (class ${d.data?.class}) is declared but not generated yet.`)
-  if (os.shell) N('os:shell is declared but not generated yet (step 4).')
   if (Array.isArray(memory.regions) && memory.regions.length > 1) N('os:memory regions: only the code region sets the load address. The others are listed in linker.ld for reference.')
   if (boot.requests && Object.keys(boot.requests).length) N(`os:boot requests are not parsed for you. The Multiboot information pointer is available as boot::multiboot_info_addr().`)
   if (!os.userland.length) for (const s of sources) if (s.header.part === 'user') N(`source ${s.lang}:${s.name} (part: user) belongs to no os:userland program, so it is not built.`)
@@ -149,7 +154,7 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
     license: p.license, author: p.author, arch, triple: TRIPLE,
     firmware, loader, direct, grub,
     loadAddress: load.base, loadSource: load.source, stackSize,
-    interrupts: ir, memoryPlan: mem, drivers: drv, scheduler: sched, userland: user, fs: fsPlan, serialBase, serialDriver: serial?.name ?? 'default COM1',
+    interrupts: ir, memoryPlan: mem, drivers: drv, shell, scheduler: sched, userland: user, fs: fsPlan, serialBase, serialDriver: serial?.name ?? 'default COM1',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
     panicMode: config.panic ?? 'halt', hasPanicHandler,
     entry, modules, formats, target, config, memory,
@@ -288,7 +293,7 @@ The kernel writes to the serial port, which \`run.sh\` connects to your terminal
 
 - \`src/main.rs\` is your kernel entry (\`kernel_main\`).
 - \`src/boot.rs\` holds the Multiboot header and the switch to 64-bit mode.
-- \`src/serial.rs\` is the serial driver (\`kprintln!\`).
+- \`src/serial.rs\` is the serial driver (\`kprintln!\`).${plan.shell?.enabled ? '\n- \`src/shell.rs\` is the shell: call \`shell::run()\` from \`kernel_main\`, or \`shell::exec("echo hi")\` for one line.' : ''}
 - \`src/platform.rs\` has port I/O, \`halt\` and \`exit_qemu\`.
 - \`linker.ld\` is the linker script (load address ${hex(plan.loadAddress)}).
 `
@@ -365,7 +370,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   }))
   if (ir.enabled) for (const [rel, text] of interruptFiles(plan, ir)) put(rel, text)
   if (plan.memoryPlan.enabled) for (const [rel, text] of memoryFiles(plan.memoryPlan)) put(rel, text)
-  for (const [rel, text] of driverFiles(plan.drivers)) put(rel, text)
+  for (const [rel, text] of driverFiles({ ...plan.drivers, shell: plan.shell.enabled })) put(rel, text)
   if (plan.scheduler.enabled) put('src/scheduler.rs', schedulerFile(plan.scheduler))
   if (plan.fs.enabled) {
     put('src/fs.rs', fsRs(plan.fs))
@@ -390,6 +395,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   }
   put('src/platform.rs', fill(PLATFORM_RS, { EXIT_SUCCESS: `0x${DEBUG_EXIT.success.toString(16)}`, EXIT_FAILURE: `0x${DEBUG_EXIT.failure.toString(16)}` }))
   put('src/serial.rs', fill(SERIAL_RS, { ALSO_VGA: plan.drivers.vga && plan.drivers.consoleMirror ? '    crate::vga::_print(args);\n' : '', BASE: `0x${plan.serialBase.toString(16).toUpperCase()}`, DRIVER: plan.serialDriver === 'default COM1' ? 'the default COM1 port' : `the "${plan.serialDriver}" driver declaration` }))
+  if (plan.shell.enabled) put('src/shell.rs', shellRs(plan.shell))
   if (os.config) put('src/config.rs', configRs(plan))
   else if (plan.banner) notes.push('a banner needs an os:config block, so none is printed.')
   if (!plan.hasPanicHandler) {
@@ -398,7 +404,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   }
 
   // serial comes first: its kprint! macros are textually scoped, so the modules after it can use them.
-  const mods = [{ name: 'serial', macroUse: true }, ...(plan.drivers.vga ? [{ name: 'vga', macroUse: true }] : []), { name: 'platform' }, { name: 'boot' }, ...(plan.drivers.keyboard ? [{ name: 'keyboard' }] : []), ...(plan.scheduler.enabled ? [{ name: 'scheduler' }] : []), ...(plan.fs.enabled ? [{ name: 'fs' }] : [])]
+  const mods = [{ name: 'serial', macroUse: true }, ...(plan.drivers.vga ? [{ name: 'vga', macroUse: true }] : []), { name: 'platform' }, { name: 'boot' }, ...(plan.drivers.keyboard ? [{ name: 'keyboard' }] : []), ...(plan.scheduler.enabled ? [{ name: 'scheduler' }] : []), ...(plan.fs.enabled ? [{ name: 'fs' }] : []), ...(plan.shell.enabled ? [{ name: 'shell' }] : [])]
   if (ir.enabled) mods.push({ name: 'gdt' }, { name: 'idt' }, ...(ir.hz ? [{ name: 'time' }] : []))
   if (plan.memoryPlan.enabled) mods.push({ name: 'memory' }, ...(plan.memoryPlan.heap ? [{ name: 'heap' }] : []), ...(plan.memoryPlan.guard ? [{ name: 'paging' }] : []))
   if (plan.userland.enabled) mods.push({ name: 'syscall' }, { name: 'userland' })

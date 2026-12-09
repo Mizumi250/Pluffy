@@ -34,7 +34,7 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 - **Browser extensions:** WXT-powered Chrome and Firefox (Manifest V3) extensions generated from `@arkzen:ext` blocks: popup, side panel, pages, content scripts, background, commands, menus, network rules and translations, with an optional backend
 - **TUI/CLI:** TypeScript CLI and Ink terminal UI generation, including data-driven screens, terminal games, hybrid mode, and standalone exports; other language runtimes are still in progress.
 - **Packages:** JavaScript/TypeScript (npm, GitHub Packages, JSR), Python (PyPI), Rust (crates.io), Go modules, Java (Maven), C#/.NET (NuGet) and PHP (Packagist); outputs include libraries, CLIs, components, configs, assets, templates, plugins, SDKs, types, validators and OpenAPI specs
-- **OS:** in progress...phase 4 part 3
+- **OS:** x86_64 Rust kernel generation with memory, interrupts, scheduler, userland, filesystem, and an interactive kernel shell; other OS phases remain in progress.
 
 Pick the stack you like, and the same tatemono runs on it.
 

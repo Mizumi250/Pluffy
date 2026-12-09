@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — EpNavDrawer
 // Source: @arkzen:components (ethan-pool)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:22.452Z
+// Generated: 2026-12-09T06:48:54.511Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — AdminCallButton
 // Source: @arkzen:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:06:10.809Z
+// Generated: 2026-12-09T06:50:02.043Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

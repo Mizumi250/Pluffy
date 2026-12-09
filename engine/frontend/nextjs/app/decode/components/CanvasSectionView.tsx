@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — CanvasSectionView
 // Source: @arkzen:components (decode)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:05:13.653Z
+// Generated: 2026-12-09T06:48:47.459Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

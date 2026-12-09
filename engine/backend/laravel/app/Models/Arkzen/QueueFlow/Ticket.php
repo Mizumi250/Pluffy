@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Ticket
 // Tatemono: queue-flow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-08T17:06:11.398854Z
+// Generated: 2026-12-09T06:50:02.491351Z
 // ============================================================
 
 namespace App\Models\Arkzen\QueueFlow;
