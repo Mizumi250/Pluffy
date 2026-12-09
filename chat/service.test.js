@@ -16,18 +16,32 @@ test('Actions mode routes the trained active Hana model through Studio tools', a
   const originalStreamChat = lib.streamChat
   let observedProvider
   let observedTools
-  agent.runAgent = async ({ provider, tools }) => {
+  let observedStudioContext
+  let studioToolResult
+  agent.runAgent = async ({ provider, tools, studioContext }) => {
     observedProvider = provider
     observedTools = tools
+    observedStudioContext = studioContext
+    studioToolResult = await tools.run('studio_action', { action: 'inspect_ui', offset: 0, limit: 10 })
     return { text: 'Hello, Master Mizumi.' }
   }
   lib.streamChat = async ({ onToken }) => { onToken('Hello, Master Mizumi.') }
   let resolveReply
   const reply = new Promise((resolve) => { resolveReply = resolve })
-  const service = createChatService({
+  let service
+  service = createChatService({
     root: path.resolve(__dirname, '..'),
     dbPath: path.join(tempDir, 'chat.sqlite'),
     emit: (event) => {
+      if (event.type === 'hana:action') {
+        service.api['hana:action-result'](event.requestId, {
+          ok: true,
+          page: 'engine',
+          offset: 0,
+          total: 1,
+          controls: [{ id: 'c1', role: 'button', name: 'Start', kind: 'button', checked: null, options: [] }],
+        })
+      }
       if (event.type === 'message' && event.message.role === 'assistant') resolveReply(event.message)
     },
     confirm: async () => true,
@@ -62,7 +76,12 @@ test('Actions mode routes the trained active Hana model through Studio tools', a
   await service.api['settings:set']({ agent: 'on' })
   const session = await service.api['sessions:create']()
 
-  const sent = await service.api['chat:send'](session.id, 'Hi Hana')
+  const sent = await service.api['chat:send'](session.id, 'Hi Hana', {
+    page: 'engine',
+    theme: 'dark',
+    controls: [{ id: 'c1', role: 'button', name: 'Start', kind: 'button', checked: null, options: [] }],
+    hiddenContent: 'must not reach Hana',
+  })
   assert.equal(sent.ok, true)
   let timeout
   const response = await Promise.race([
@@ -73,6 +92,15 @@ test('Actions mode routes the trained active Hana model through Studio tools', a
   assert.equal(response.content, 'Hello, Master Mizumi.')
   assert.equal(observedProvider.model, 'hana-v1')
   assert.ok(observedTools.schemas.some((tool) => tool.function.name === 'studio_action'))
+  assert.ok(observedTools.schemas.some((tool) => tool.function.name === 'run_command'))
+  assert.match(studioToolResult, /Visible controls on engine/)
+  assert.match(studioToolResult, /"name":"Start"/)
+  assert.deepEqual(JSON.parse(observedStudioContext), {
+    page: 'engine',
+    theme: 'dark',
+    selectedTatemono: null,
+    controls: [{ id: 'c1', role: 'button', name: 'Start', kind: 'button', checked: null, options: [] }],
+  })
 })
 
 test('existing provider settings migrate to one Hana endpoint and clear stored keys', async (t) => {
@@ -114,4 +142,32 @@ test('existing provider settings migrate to one Hana endpoint and clear stored k
   assert.equal(settings.provider, 'pluffy')
   assert.equal(settings.key, '')
   assert.equal(settings.gemKey, '')
+})
+
+test('new Hana setup defaults to hana-v1 and clearing chat keeps its session', async (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-chat-clear-'))
+  const dbPath = path.join(tempDir, 'chat.sqlite')
+  const service = createChatService({
+    root: path.resolve(__dirname, '..'),
+    dbPath,
+    emit: () => {},
+    confirm: async () => true,
+    secure: { available: () => true, encrypt: (value) => value, decrypt: (value) => value },
+  })
+  t.after(() => {
+    service.shutdown()
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  })
+
+  const configured = await service.api['ais:get']()
+  assert.equal(configured.list[0].model, 'hana-v1')
+  const session = await service.api['sessions:create']()
+  const seeded = openDb(dbPath)
+  seeded.addMessage(session.id, 'user', 'text', 'Keep the session, remove this message.')
+  seeded.close()
+
+  const result = await service.api['messages:clear'](session.id)
+  assert.equal(result.ok, true)
+  assert.deepEqual(await service.api['messages:get'](session.id), [])
+  assert.equal((await service.api['sessions:list']()).some((item) => item.id === session.id), true)
 })

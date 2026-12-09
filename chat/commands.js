@@ -52,7 +52,21 @@ const COMMANDS = {
   stacks: simple('stacks', 'List all stacks and install status'),
   stack: simple('stack', 'Show the active web, app and desktop stacks'),
   scan: simple('scan', 'Scan tatemonos into training data (rewrites dataset files)', 'Run the scan? It rewrites dataset.jsonl, blocks.jsonl and related files in the repo root.'),
-  start: simple('start', 'Start the engine (stays running until you press Stop)', 'Start the engine? It keeps running until you press Stop on its output.'),
+  start: {
+    usage: '/start --only=<web|app|desktop|terminal>',
+    desc: 'Start only the selected engine platform (stays running until stopped from its terminal card)',
+    build: (t) => {
+      if (t.length !== 1 || !t[0].startsWith('--only=')) return fail('usage: /start --only=<web|app|desktop|terminal>')
+      const platforms = t[0].slice('--only='.length).split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)
+      const allowed = ['web', 'app', 'desktop', 'terminal']
+      if (!platforms.length || platforms.some((x) => !allowed.includes(x)) || new Set(platforms).size !== platforms.length) {
+        return fail(`choose one or more platforms from: ${allowed.join(', ')}`)
+      }
+      const only = `--only=${platforms.join(',')}`
+      const display = `node mizumi.js start ${only}`
+      return ok(['start', only], display, `Start only ${platforms.join(', ')}? The engine will keep running until stopped from its terminal card.`)
+    },
+  },
   setup: simple('setup', 'Run one-time setup', 'Run setup? This installs dependencies and can take a while.'),
   web: stackSwitch('web', WEB, 'web'),
   app: stackSwitch('app', APP, 'app'),

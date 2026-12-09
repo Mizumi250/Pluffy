@@ -510,4 +510,10 @@ async function openAddBlock() {
 }
 
 const hasDirty = () => !!(WS.ed && WS.name && WS.tabs.some((r) => WS.ed.dirty(WSK(r))))
-window.WS_API = { openWorkspace, initEditor, workspaceChanged, saveAll, WS, guardDirty, hasDirty }
+function editActive(text) {
+  if (!WS.ed || !WS.name || !WS.active) return false
+  const changed = WS.ed.replaceValue(WSK(WS.active), String(text))
+  if (changed) { renderTabs(); renderFoot() }
+  return changed
+}
+window.WS_API = { openWorkspace, initEditor, workspaceChanged, saveAll, editActive, WS, guardDirty, hasDirty }

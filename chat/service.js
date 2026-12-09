@@ -20,6 +20,8 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
   const db = openDb(dbPath)
   const chatJobs = new Map()    // sessionId -> { ac, stopped }
   const terms = new Map()       // message id -> { child, sessionId, stopped }
+  const pendingStudioActions = new Map()
+  let studioActionSeq = 0
   const api = {}
   // the handler bodies below were written for Electron's ipcMain, so keep the same shape
   const ipcMain = { handle: (name, fn) => { api[name] = (...a) => fn(null, ...a) } }
@@ -91,10 +93,20 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     const page = pages.has(value.page) ? value.page : 'unknown'
     const theme = value.theme === 'dark' || value.theme === 'light' ? value.theme : 'unknown'
     const selectedTatemono = typeof value.selectedTatemono === 'string' ? value.selectedTatemono.slice(0, 100) : null
-    const visibleControls = Array.isArray(value.visibleControls)
-      ? value.visibleControls.filter((item) => typeof item === 'string').slice(0, 30).map((item) => item.slice(0, 100))
+    const controls = Array.isArray(value.controls)
+      ? value.controls.slice(0, 80).filter((item) => item && typeof item === 'object').map((item) => ({
+        id: typeof item.id === 'string' ? item.id.slice(0, 20) : '',
+        role: typeof item.role === 'string' ? item.role.slice(0, 40) : 'generic',
+        name: typeof item.name === 'string' ? item.name.slice(0, 120) : '',
+        kind: typeof item.kind === 'string' ? item.kind.slice(0, 40) : '',
+        checked: typeof item.checked === 'boolean' ? item.checked : null,
+        options: Array.isArray(item.options) ? item.options.slice(0, 20).map((option) => ({
+          label: String(option && option.label || '').slice(0, 100),
+          value: String(option && option.value || '').slice(0, 100),
+        })) : [],
+      }))
       : []
-    return JSON.stringify({ page, theme, selectedTatemono, visibleControls })
+    return JSON.stringify({ page, theme, selectedTatemono, controls })
   }
 
   // Every file change and command goes through here. Default button is Decline.
@@ -105,6 +117,41 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
       detail: String(detail || '').slice(0, 2200),
     })
     return r.response === 0
+  }
+
+  function requestStudioAction(action, signal) {
+    if (signal && signal.aborted) {
+      const error = new Error('stopped')
+      error.name = 'AbortError'
+      return Promise.reject(error)
+    }
+    return new Promise((resolve, reject) => {
+      const requestId = `studio-${++studioActionSeq}`
+      const finish = (result) => {
+        const pending = pendingStudioActions.get(requestId)
+        if (!pending) return
+        clearTimeout(pending.timer)
+        pendingStudioActions.delete(requestId)
+        if (signal) signal.removeEventListener('abort', onAbort)
+        resolve(result)
+      }
+      const onAbort = () => {
+        const pending = pendingStudioActions.get(requestId)
+        if (!pending) return
+        clearTimeout(pending.timer)
+        pendingStudioActions.delete(requestId)
+        signal.removeEventListener('abort', onAbort)
+        const error = new Error('stopped')
+        error.name = 'AbortError'
+        reject(error)
+      }
+      const timer = setTimeout(() => finish({ ok: false, error: 'Studio did not respond to the action in time.' }), 15000)
+      pendingStudioActions.set(requestId, { timer, finish })
+      if (signal) signal.addEventListener('abort', onAbort, { once: true })
+      try { emit({ type: 'hana:action', action, requestId }) } catch (error) {
+        finish({ ok: false, error: `Could not send the action to Studio: ${error.message}` })
+      }
+    })
   }
 
   // ---------- chat ----------
@@ -132,9 +179,9 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     const tools = toolsLib.createTools({
       root: ROOT,
       confirm: confirmAction,
-      runCommand: (parsed) => runProcess(sessionId, parsed),
+      runCommand: (parsed, options) => runProcess(sessionId, parsed, options),
       getColab: trainedForTools,
-      runStudioAction: (action) => emit({ type: 'hana:action', action }),
+      runStudioAction: requestStudioAction,
     })
 
     let text = ''
@@ -220,8 +267,10 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     }
     const guarded = lib.applyGuardrail(full)
     const parsed = lib.parseStudioAction(guarded)
-    if (parsed.action) emit({ type: 'hana:action', action: parsed.action })
-    const finalText = parsed.text
+    const actionResult = parsed.action ? await requestStudioAction(parsed.action, job.ac.signal) : null
+    const finalText = parsed.text + (actionResult && !actionResult.ok
+      ? `\n\nStudio action failed: ${String(actionResult.error || 'The app did not confirm it.')}`
+      : '')
     db.updateMessage(placeholder.id, finalText, error ? { error: true } : null)
     emit({ type: 'assistant:done', sessionId, id: placeholder.id, content: finalText })
     if (error) notice(sessionId, `Master Mizumi, the reply stopped early. ${error}`, { error: true })
@@ -254,7 +303,7 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     runProcess(sessionId, parsed)
   }
 
-  function runProcess(sessionId, parsed) {
+  function runProcess(sessionId, parsed, { returnOnSpawn = false } = {}) {
     const msg = db.addMessage(sessionId, 'assistant', 'terminal', '', { cmd: parsed.display, running: true })
     emit({ type: 'message', message: msg })
     const job = { child: null, sessionId, stopped: false }
@@ -262,8 +311,11 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     const progress = new lib.ProgressParser()
     let out = ''
     let finished = false
+    let launched = false
     let resolveDone
     const done = new Promise((r) => { resolveDone = r })   // lets the AI wait for a command to finish
+    let resolveStarted
+    const started = new Promise((r) => { resolveStarted = r })
 
     const finish = (code, signal) => {
       if (finished) return
@@ -275,6 +327,7 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
       }
       try { db.updateMessage(msg.id, out, meta) } catch { /* session deleted */ }
       emit({ type: 'term:end', sessionId, id: msg.id, meta })
+      if (!launched) resolveStarted({ started: false, code, out, stopped: job.stopped })
       resolveDone({ code, out, stopped: job.stopped })
     }
     const onData = (chunk) => {
@@ -294,6 +347,10 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
       job.child = child
       child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
       child.stdout.on('data', onData); child.stderr.on('data', onData)
+      child.once('spawn', () => {
+        launched = true
+        resolveStarted({ started: true, out })
+      })
       child.on('error', (err) => {
         if (err.code === 'ENOENT' && !useElectronAsNode) { superseded = true; launch(true) }
         else { onData(`\n${err.message}\n`); finish(1, null) }
@@ -301,12 +358,21 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
       child.on('close', (code, signal) => { if (!superseded) finish(code, signal) })
     }
     launch(false)     // system Node first; falls back to Electron's own Node if `node` is not on PATH
-    return done
+    return returnOnSpawn ? started : done
   }
 
   // ---------- IPC ----------
   const isId = (v) => Number.isInteger(v) && v > 0
   const guard = (fn) => async (...a) => { try { return await fn(...a) } catch (err) { return { ok: false, error: String(err.message || err) } } }
+
+  ipcMain.handle('hana:action-result', guard((_e, requestId, result) => {
+    const pending = pendingStudioActions.get(String(requestId || ''))
+    if (!pending) return { ok: false, error: 'That Studio action is no longer waiting for a result.' }
+    pending.finish(result && typeof result === 'object'
+      ? result
+      : { ok: false, error: 'Studio returned an invalid action result.' })
+    return { ok: true }
+  }))
 
   ipcMain.handle('sessions:list', guard((_e, q) => db.listSessions(typeof q === 'string' ? q : '')))
   ipcMain.handle('sessions:create', guard(() => db.createSession()))
@@ -315,6 +381,13 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     if (!isId(id)) return { ok: false }
     stopSessionJobs(id)
     db.deleteSession(id)
+    return { ok: true }
+  }))
+  ipcMain.handle('messages:clear', guard((_e, id) => {
+    if (!isId(id) || !db.getSession(id)) return { ok: false, error: 'That chat no longer exists.' }
+    stopSessionJobs(id)
+    db.clearMessages(id)
+    emit({ type: 'session:cleared', sessionId: id })
     return { ok: true }
   }))
   ipcMain.handle('messages:get', guard((_e, id) => (isId(id) ? db.getMessages(id) : [])))
@@ -388,6 +461,7 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
   function shutdown() {
     for (const [, c] of chatJobs) c.ac.abort()
     for (const [, t] of terms) killTree(t.child)
+    for (const pending of pendingStudioActions.values()) pending.finish({ ok: false, error: 'Studio closed before confirming the action.' })
     try { db.close() } catch { /* already closed */ }
   }
   return { api, shutdown }

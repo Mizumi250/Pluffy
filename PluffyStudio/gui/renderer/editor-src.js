@@ -447,6 +447,11 @@ function createEditor(el, handlers = {}) {
       e.model.pushEditOperations([], [{ range: e.model.getFullModelRange(), text }], () => null)
       e.savedVersion = e.model.getAlternativeVersionId()
     },
+    replaceValue(key, text) {
+      const e = entry(key); if (!e) return false
+      e.model.pushEditOperations([], [{ range: e.model.getFullModelRange(), text }], () => null)
+      return true
+    },
     markSaved(key) { const e = entry(key); if (e) e.savedVersion = e.model.getAlternativeVersionId() },
     dirty: (key) => { const e = entry(key); return !!e && e.model.getAlternativeVersionId() !== e.savedVersion },
     markers(key, list) {

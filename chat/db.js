@@ -5,7 +5,7 @@ const { DatabaseSync } = require('node:sqlite')
 const { cap } = require('./lib')
 
 const DEFAULTS = {
-  server: 'http://127.0.0.1:11434', model: 'pluffy-v12', key: '',
+  server: 'http://127.0.0.1:11434', model: 'hana-v1', key: '',
   // Whether Hana may edit files / run commands; she still asks before every change.
   agent: 'off',                 // 'on' = the model can use tools, always with your approval
   ais: '[]',
@@ -69,6 +69,8 @@ function openDb(file) {
     autoTitle: db.prepare('UPDATE sessions SET title = ?, titled = 1 WHERE id = ? AND titled = 0'),
     touch: db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?'),
     delSession: db.prepare('DELETE FROM sessions WHERE id = ?'),
+    clearMessages: db.prepare('DELETE FROM messages WHERE session_id = ?'),
+    resetSession: db.prepare("UPDATE sessions SET title = 'New chat', titled = 0, updated_at = ? WHERE id = ?"),
     msgs: db.prepare('SELECT id, session_id, role, kind, content, meta, created_at FROM messages WHERE session_id = ? ORDER BY id'),
     textMsgs: db.prepare(`SELECT id, role, content FROM messages WHERE session_id = ? AND kind = 'text' ORDER BY id`),
     getMsg: db.prepare('SELECT id, session_id, role, kind, content, meta, created_at FROM messages WHERE id = ?'),
@@ -96,6 +98,11 @@ function openDb(file) {
       return api.getSession(id)
     },
     deleteSession: (id) => { q.delSession.run(id) },
+    clearMessages(id) {
+      q.clearMessages.run(id)
+      q.resetSession.run(now(), id)
+      return api.getSession(id)
+    },
     autoTitle(id, text) {
       const t = String(text).replace(/\s+/g, ' ').trim().slice(0, 40)
       if (t) q.autoTitle.run(t, id)

@@ -1,7 +1,7 @@
 'use strict'
 /* global pluffy, icon */
 // Chat inside Pluffy Studio. The AI work happens in the main process (chat/service.js);
-// this file only draws it. The AI can only touch tatemonos/, and every change shows up here as an approval card.
+// this file only draws it and passes the current page's safe, read-only control snapshot.
 
 window.StudioChat = (function () {
   const root = () => document.getElementById('view-chat')
@@ -10,11 +10,25 @@ window.StudioChat = (function () {
 
   const h = (tag, props, ...kids) => {
     const n = document.createElement(tag)
+    let clickHandler = null
     for (const [k, v] of Object.entries(props || {})) {
       if (k === 'class') n.className = v
-      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
+      else if (k.startsWith('on')) {
+        n.addEventListener(k.slice(2), v)
+        if (k.toLowerCase() === 'onclick') clickHandler = v
+      }
       else if (v === true) n.setAttribute(k, '')
       else if (v !== false && v != null) n.setAttribute(k, v)
+    }
+    if (clickHandler && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(n.tagName)) {
+      if (!n.hasAttribute('role')) n.setAttribute('role', 'button')
+      if (!n.hasAttribute('tabindex')) n.tabIndex = 0
+      n.addEventListener('keydown', (event) => {
+        if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) {
+          event.preventDefault()
+          n.click()
+        }
+      })
     }
     for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c))
     return n
@@ -286,6 +300,15 @@ window.StudioChat = (function () {
     if (!S.inited) return
     const cur = (sid) => sid === S.currentId
     switch (e.type) {
+      case 'session:cleared':
+        if (cur(e.sessionId)) {
+          S.messages = []
+          S.busy.delete(e.sessionId)
+          paintThread(true)
+          paintComposer()
+        }
+        loadSessionsSoon()
+        break
       case 'message':
         if (cur(e.message.session_id)) {
           addMessage(e.message)
@@ -350,7 +373,10 @@ window.StudioChat = (function () {
     if (S.currentId == null) await newSession()
     if (S.busy.has(S.currentId) && !text.startsWith('/')) return say('Wait for the reply, or press stop.')
     dom.input.value = ''; autosize(); hideSuggest(); paintComposer()
-    const res = await call('chat:send', S.currentId, text)
+    const studioContext = window.HanaStudio && typeof window.HanaStudio.context === 'function'
+      ? window.HanaStudio.context()
+      : null
+    const res = await call('chat:send', S.currentId, text, studioContext)
     if (!res || !res.ok) { say((res && res.error) || 'Could not send.', true); return }
     addMessage(res.message); loadSessionsSoon()
   }
@@ -402,7 +428,7 @@ window.StudioChat = (function () {
   function aiCard(d) {
     const hint = h('p', { class: 'ch-hint' }, 'Use the current Colab serving URL, or a local Ollama-compatible server. Colab URLs change when the runtime restarts.')
     const url = h('input', { class: 'ch-in', spellcheck: 'false', 'aria-label': 'Hana server URL', placeholder: 'https://your-colab-server.example' }); url.value = d.baseUrl
-    const model = h('input', { class: 'ch-in', spellcheck: 'false', 'aria-label': 'Hana model name', placeholder: 'model name' }); model.value = d.model
+    const model = h('input', { class: 'ch-in', spellcheck: 'false', 'aria-label': 'Hana model name', placeholder: 'hana-v1' }); model.value = d.model || 'hana-v1'
     const msg = h('span', { class: 'ch-test-msg' })
     const test = h('button', { type: 'button', class: 'ch-mini' }, 'Test connection')
     url.oninput = () => { d.baseUrl = url.value }; model.oninput = () => { d.model = model.value }
@@ -492,13 +518,13 @@ window.StudioChat = (function () {
     await initialize()
     const section = h('section', { class: 'engine-hana-settings' },
       h('h3', null, 'Hana settings'),
-      h('p', { class: 'ch-hint' }, "Configure Hana's access to tatemonos and connect to her Colab or local server."))
+      h('p', { class: 'ch-hint' }, "Configure Hana's Studio actions and connect to her Colab or local server."))
     if (!S.inited) {
       section.append(h('p', { class: 'note warn' }, 'Hana connection settings could not be loaded.'))
       return section
     }
 
-    const edit = h('button', { type: 'button', role: 'switch', class: 'ch-switch', 'aria-label': 'Allow AI to edit tatemonos' }, h('span', { class: 'ch-knob' }))
+    const edit = h('button', { type: 'button', role: 'switch', class: 'ch-switch', 'aria-label': 'Enable Hana actions' }, h('span', { class: 'ch-knob' }))
     const editMessage = h('span', { class: 'ch-setting-msg', 'aria-live': 'polite' })
     const syncEdit = () => {
       const enabled = S.settings.agent === 'on'
@@ -524,11 +550,11 @@ window.StudioChat = (function () {
     syncEdit()
     section.append(
       h('div', { class: 'engine-edit-setting' },
-        h('div', {}, h('strong', null, 'Allow AI to edit tatemonos'), h('p', { class: 'ch-hint' }, 'Hana will still ask before applying changes.')),
+        h('div', {}, h('strong', null, 'Enable Hana actions'), h('p', { class: 'ch-hint' }, 'Hana can use visible Studio controls and supported Pluffy commands. File changes and commands that start or change things ask first.')),
         edit),
       editMessage)
 
-    S.draft = S.ais.map((ai) => ({ ...ai, key: '' }))
+    S.draft = S.ais.map((ai) => ({ ...ai, model: ai.model || 'hana-v1', key: '' }))
     const list = h('div', { class: 'ch-ai-list' }, S.draft.map(aiCard))
     const message = h('span', { class: 'ch-setting-msg', 'aria-live': 'polite' })
     const save = h('button', { type: 'button', class: 'primary', onclick: async () => {
@@ -550,6 +576,31 @@ window.StudioChat = (function () {
       health()
     } }, 'Save connection')
     section.append(list, h('div', { class: 'engine-hana-actions' }, save, message))
+
+    const clearMessage = h('span', { class: 'ch-setting-msg', 'aria-live': 'polite' })
+    const clear = h('button', { type: 'button', class: 'btn', onclick: async () => {
+      const sessionId = S.currentId
+      if (!sessionId) { clearMessage.textContent = 'There is no current chat to clear.'; return }
+      if (!window.confirm('Clear the current chat? This removes its messages and stops its active response or terminal commands. Other chats are untouched.')) return
+      clear.disabled = true
+      clearMessage.classList.remove('bad')
+      clearMessage.textContent = 'Clearing...'
+      const result = await call('messages:clear', sessionId)
+      clear.disabled = false
+      if (bad(result)) {
+        clearMessage.classList.add('bad')
+        clearMessage.textContent = result && result.error || 'Could not clear this chat.'
+        return
+      }
+      await loadSessions()
+      await selectSession(sessionId)
+      clearMessage.textContent = 'Current chat cleared.'
+    } }, 'Clear current chat')
+    section.append(
+      h('div', { class: 'engine-clear-chat' },
+        h('div', {}, h('strong', null, 'Conversation history'), h('p', { class: 'ch-hint' }, 'Clear only the currently selected chat. Other chats are kept.')),
+        clear),
+      clearMessage)
     return section
   }
 

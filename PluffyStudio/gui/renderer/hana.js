@@ -157,13 +157,15 @@ window.HanaOverlay = (function () {
     const search = make('form', 'hana-music-search hidden')
     const input = make('input')
     input.type = 'text'
-    input.placeholder = 'Paste a video or playlist link'
+    input.placeholder = 'Search songs or paste a YouTube link'
     input.setAttribute('aria-label', 'Paste a video or playlist link, or search for music')
     input.autocomplete = 'off'
     input.spellcheck = false
     const message = make('span', 'hana-music-message')
     message.setAttribute('aria-live', 'polite')
-    search.append(input, message)
+    const results = make('div', 'hana-music-results')
+    results.setAttribute('aria-label', 'Music search results')
+    search.append(input, message, results)
 
     const queue = []
     let queueIndex = 0
@@ -197,29 +199,39 @@ window.HanaOverlay = (function () {
       if (open) input.focus()
     }
 
-    async function searchMusic() {
-      const query = input.value.trim()
-      if (!query) { setSearchOpen(true); return }
+    function durationLabel(seconds) {
+      if (!Number.isFinite(seconds) || seconds <= 0) return ''
+      const minutes = Math.floor(seconds / 60)
+      const remainder = Math.floor(seconds % 60).toString().padStart(2, '0')
+      return `${minutes}:${remainder}`
+    }
+
+    function paintResults(items) {
+      results.replaceChildren(...items.map((item) => {
+        const button = make('button', 'hana-music-result')
+        button.type = 'button'
+        button.setAttribute('aria-label', `Play audio: ${item.title}`)
+        button.append(make('strong', '', item.title))
+        const details = [item.channel, durationLabel(item.duration)].filter(Boolean).join(' · ')
+        if (details) button.append(make('span', '', details))
+        button.addEventListener('click', () => playItem(item))
+        return button
+      }))
+    }
+
+    async function playItem(item) {
       searchButton.disabled = true
-      message.textContent = 'Loading audio...'
+      results.querySelectorAll('button').forEach((button) => { button.disabled = true })
+      message.textContent = `Preparing audio: ${item.title}`
       try {
-        let url = query
-        let title = query
-        if (!/^https?:\/\//i.test(query)) {
-          const found = await pluffy.hanaMusicSearch(query)
-          if (!found || !found.ok) throw new Error(found && found.error || 'Music search failed.')
-          if (!found.items || !found.items.length) throw new Error('No matching music found.')
-          url = found.items[0].url
-          title = found.items[0].title
-        }
-        const result = await pluffy.hanaMusicPlay(url)
+        const result = await pluffy.hanaMusicPlay(item.url)
         if (!result || !result.ok) throw new Error(result && result.error || 'Could not play this link.')
         const streams = Array.isArray(result.streams) ? result.streams : [result.stream]
         queue.splice(0, queue.length, ...streams.filter((stream) => typeof stream === 'string' && /^https?:\/\//i.test(stream)))
         if (!queue.length) throw new Error('No audio stream was found.')
         queueIndex = 0
         audio.src = queue[0]
-        audio.title = title
+        audio.title = item.title
         audio.load()
         try {
           await audio.play()
@@ -232,6 +244,26 @@ window.HanaOverlay = (function () {
         }
       } catch (error) {
         message.textContent = error.message || 'Music could not be played.'
+      } finally {
+        searchButton.disabled = false
+        results.querySelectorAll('button').forEach((button) => { button.disabled = false })
+      }
+    }
+
+    async function searchMusic() {
+      const query = input.value.trim()
+      if (!query) { setSearchOpen(true); return }
+      searchButton.disabled = true
+      results.replaceChildren()
+      message.textContent = 'Searching YouTube...'
+      try {
+        const found = await pluffy.hanaMusicSearch(query)
+        if (!found || !found.ok) throw new Error(found && found.error || 'Music search failed.')
+        if (!found.items || !found.items.length) throw new Error('No matching music found.')
+        paintResults(found.items)
+        message.textContent = `Found ${found.items.length} result${found.items.length === 1 ? '' : 's'}. Select one to play audio.`
+      } catch (error) {
+        message.textContent = error.message || 'Music search failed.'
       } finally {
         searchButton.disabled = false
       }

@@ -4,7 +4,7 @@
 const KINDS = {
   pluffy: {
     label: 'Colab / Ollama',
-    url: '', model: '', needsKey: false, small: true,
+    url: '', model: 'hana-v1', needsKey: false, small: true,
     hint: 'Paste the URL printed by the Colab serving cell after --server (it changes every run). For local Ollama use http://127.0.0.1:11434.',
   },
 }
@@ -50,7 +50,7 @@ function migrate(s) {
   const server = s.server && /^https?:/.test(s.server) ? s.server : 'http://127.0.0.1:11434'
   const list = [{
     id: 'hana', name: 'Seol-ah Hana', kind: 'pluffy', baseUrl: normalizeBase('pluffy', server),
-    model: s.model || 'pluffy-v12', trained: true,
+    model: s.model || 'hana-v1', trained: true,
   }]
   return { list, active: 'hana' }
 }

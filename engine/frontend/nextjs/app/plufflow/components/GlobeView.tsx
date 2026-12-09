@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — GlobeView
 // Source: @arkzen:components (plufflow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:10.632Z
+// Generated: 2026-12-09T15:33:28.110Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -74,7 +74,7 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
     }
 
     const draw = () => {
-      const L = live.current, g = geom(), cam = g.cam, dark = L.night
+      const L = live.current, cam = camRef.current, dark = L.night
       if (!drag && cam.goal) {
         const gl = cam.goal, dl = ((gl.lon - cam.lon + 540) % 360) - 180
         cam.lon += dl * 0.1; cam.lat += (gl.lat - cam.lat) * 0.1
@@ -85,6 +85,8 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
         }
         if (Math.abs(dl) < 0.05 && Math.abs(gl.lat - cam.lat) < 0.05 && Math.abs(zd) < 0.05) cam.goal = null
       } else if (!drag && L.spin && !cam.map) cam.lon += 0.08
+      // The goal animation can switch projection modes; build geometry after that transition.
+      const g = geom()
       ctx.clearRect(0, 0, w, h)
       const rects: number[][] = []
       const label = (txt: string, x: number, y: number, font: string, color: string, halo = false) => {

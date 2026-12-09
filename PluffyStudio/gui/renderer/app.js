@@ -4,11 +4,25 @@
 const $ = (s, r = document) => r.querySelector(s)
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag)
+  let clickHandler = null
   for (const [k, v] of Object.entries(props || {})) {
     if (k === 'class') n.className = v
-    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
+    else if (k.startsWith('on')) {
+      n.addEventListener(k.slice(2), v)
+      if (k.toLowerCase() === 'onclick') clickHandler = v
+    }
     else if (v === true) n.setAttribute(k, '')
     else if (v !== false && v != null) n.setAttribute(k, v)
+  }
+  if (clickHandler && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(n.tagName)) {
+    if (!n.hasAttribute('role')) n.setAttribute('role', 'button')
+    if (!n.hasAttribute('tabindex')) n.tabIndex = 0
+    n.addEventListener('keydown', (event) => {
+      if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) {
+        event.preventDefault()
+        n.click()
+      }
+    })
   }
   for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c))
   return n
@@ -29,6 +43,17 @@ let envInfo = null
 let lists = { tatemonos: [], projects: [] }
 let ctx = null                      // the tatemono open in the workspace
 let current = 'home'
+const hanaUiTargets = new Map()
+const INTERACTIVE_ROLES = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'combobox', 'listbox', 'option', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'slider', 'spinbutton', 'searchbox', 'textbox', 'treeitem', 'gridcell'])
+const INTERACTIVE_SELECTOR = [
+  'button', 'a[href]', 'input:not([type="hidden"]):not([type="password"]):not([type="file"])',
+  'textarea', 'select', 'summary', 'audio[controls]', 'video[controls]', '[contenteditable="true"]',
+  '[tabindex]:not([tabindex="-1"])',
+  '[role="button"]', '[role="link"]', '[role="checkbox"]', '[role="radio"]', '[role="switch"]',
+  '[role="combobox"]', '[role="listbox"]', '[role="option"]', '[role="tab"]', '[role="menuitem"]',
+  '[role="menuitemcheckbox"]', '[role="menuitemradio"]', '[role="slider"]', '[role="spinbutton"]',
+  '[role="searchbox"]', '[role="textbox"]', '[role="treeitem"]', '[role="gridcell"]',
+].join(',')
 
 // ======================================================= navigation
 const views = ['home', 'tatemono', 'phone', 'extensions', 'engine']
@@ -42,7 +67,7 @@ function show(name) {
   for (const v of views) $('#view-' + v).classList.toggle('hidden', v !== name)
   document.querySelectorAll('.hana-rail [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === name))
   if (window.HanaOverlay) HanaOverlay.setPage(name)
-  if (onShow[name]) onShow[name]()
+  if (onShow[name]) return onShow[name]()
 }
 
 // Picking a tatemono opens it in its own editor. Unsaved edits are never dropped silently.
@@ -506,7 +531,7 @@ async function renderEngine() {
 }
 
 // ======================================================= events
-function runHanaAction(action) {
+function runHanaActionLegacy(action) {
   if (!action) return
   if (action.action === 'navigate') show(action.page)
   else if (action.action === 'terminal') newTerminal('Terminal')
@@ -530,34 +555,328 @@ function runHanaAction(action) {
     const label = String(action.label || '').trim().replace(/\s+/g, ' ')
     const view = $('#view-' + current)
     const candidates = [
-      ...(view ? view.querySelectorAll('button,[role="button"]') : []),
+      ...(view ? view.querySelectorAll('button,[role="button"],input[type="button"],input[type="submit"]') : []),
       ...document.querySelectorAll('.hana-rail button, #status button, .titlebar button'),
     ]
       .filter((node) => !node.disabled && node.getClientRects().length > 0)
       .filter((node) => {
-        const name = (node.getAttribute('aria-label') || node.title || node.innerText || node.textContent || '').trim().replace(/\s+/g, ' ')
+        const name = (node.getAttribute('aria-label') || node.title || node.innerText || node.value || node.textContent || '').trim().replace(/\s+/g, ' ')
         return name.toLowerCase() === label.toLowerCase()
       })
     if (candidates.length !== 1) {
       toast(candidates.length ? `More than one visible control is called "${label}".` : `No visible control called "${label}" was found.`, true)
       return
     }
-    if (/\b(delete|remove|reset|clear|overwrite|install|uninstall|update|submit|send|publish|push)\b/i.test(label) &&
+    if (/\b(delete|remove|reset|clear|overwrite|install|uninstall|update|submit|send|publish|push|pull|commit|deploy|execute|start|stop|connect|disconnect|save|apply)\b/i.test(label) &&
       !window.confirm(`Allow Hana to activate "${label}"?`)) return
     candidates[0].click()
     toast(`Hana activated "${label}".`)
+  } else if (action.action === 'set_control') {
+    const label = String(action.label || '').trim().replace(/\s+/g, ' ')
+    const value = String(action.value == null ? '' : action.value)
+    const view = $('#view-' + current)
+    const controls = view ? Array.from(view.querySelectorAll('input:not([type="password"]):not([type="file"]):not([type="hidden"]),textarea,select')) : []
+    const candidates = controls
+      .filter((node) => !node.disabled && node.getClientRects().length > 0)
+      .filter((node) => {
+        const labels = node.labels ? Array.from(node.labels).map((item) => item.innerText).join(' ') : ''
+        const parentLabel = node.closest('label')
+        const name = (node.getAttribute('aria-label') || node.title || labels || (parentLabel && parentLabel.innerText) || node.name || '').trim().replace(/\s+/g, ' ')
+        return name.toLowerCase() === label.toLowerCase()
+      })
+    if (candidates.length !== 1) {
+      toast(candidates.length ? `More than one visible control is called "${label}".` : `No visible form control called "${label}" was found.`, true)
+      return
+    }
+    const control = candidates[0]
+    if (value.length > 2000) { toast('Hana can enter up to 2000 characters in a control.', true); return }
+    if (/\b(delete|remove|reset|clear|overwrite|install|uninstall|update|submit|send|publish|push|pull|commit|deploy|execute|start|stop|connect|disconnect|save|apply)\b/i.test(label) &&
+      !window.confirm(`Allow Hana to change "${label}"?`)) return
+    if (control instanceof HTMLInputElement && ['checkbox', 'radio'].includes(control.type)) {
+      if (value !== 'true' && value !== 'false') { toast('For a checkbox or radio control, set the value to true or false.', true); return }
+      control.checked = value === 'true'
+    } else if (control instanceof HTMLSelectElement) {
+      if (!Array.from(control.options).some((option) => option.value === value)) { toast(`"${value}" is not an available option for "${label}".`, true); return }
+      control.value = value
+    } else {
+      control.value = value
+      if (control.value !== value) { toast(`"${value}" is not valid for "${label}".`, true); return }
+    }
+    control.dispatchEvent(new Event('input', { bubbles: true }))
+    control.dispatchEvent(new Event('change', { bubbles: true }))
+    toast(`Hana updated "${label}".`)
   }
+}
+
+function isVisibleHanaControl(node) {
+  if (!node.isConnected || node.disabled || node.getAttribute('aria-disabled') === 'true' || node.closest('[aria-hidden="true"]')) return false
+  const style = getComputedStyle(node)
+  return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && node.getClientRects().length > 0
+}
+
+function hanaControlRole(node) {
+  const explicit = node.getAttribute('role')
+  if (explicit && INTERACTIVE_ROLES.has(explicit)) return explicit
+  if (node instanceof HTMLInputElement) {
+    if (node.type === 'checkbox' || node.type === 'radio' || node.type === 'range' || node.type === 'number' || node.type === 'search') {
+      return { checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', search: 'searchbox' }[node.type]
+    }
+    if (['button', 'submit', 'reset'].includes(node.type)) return 'button'
+    return 'textbox'
+  }
+  if (node instanceof HTMLSelectElement) return 'combobox'
+  if (node instanceof HTMLTextAreaElement || node.isContentEditable) return 'textbox'
+  if (node instanceof HTMLAnchorElement && node.href) return 'link'
+  if (node.matches('button,summary')) return 'button'
+  if (node.matches('audio[controls],video[controls]')) return 'media'
+  return 'button'
+}
+
+function hanaControlName(node) {
+  const labelledBy = (node.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+    .map((id) => document.getElementById(id)).filter(Boolean).map((item) => item.innerText || item.textContent || '').join(' ')
+  const labels = node.labels ? Array.from(node.labels).map((item) => item.innerText || item.textContent || '').join(' ') : ''
+  const parentLabel = node.closest('label')
+  const role = hanaControlRole(node)
+  const controlText = ['textbox', 'searchbox', 'spinbutton', 'slider'].includes(role) ? '' : node.innerText || node.textContent
+  return String(node.getAttribute('aria-label') || labelledBy || labels || (parentLabel && parentLabel.innerText) ||
+    node.title || node.placeholder || node.alt || controlText || '')
+    .trim().replace(/\s+/g, ' ').slice(0, 160)
+}
+
+function inspectHanaUi({ offset = 0, limit = 80 } = {}) {
+  const start = Math.max(0, Math.floor(Number(offset) || 0))
+  const size = Math.max(1, Math.min(100, Math.floor(Number(limit) || 80)))
+  const found = Array.from(document.querySelectorAll(INTERACTIVE_SELECTOR))
+    .filter(isVisibleHanaControl)
+    .map((node) => ({ node, kind: 'dom' }))
+
+  const ws = window.WS_API && window.WS_API.WS
+  const editor = current === 'tatemono' && ws && ws.ed && ws.active ? document.querySelector('#view-tatemono .monaco-editor') : null
+  if (editor && isVisibleHanaControl(editor)) found.push({ node: editor, kind: 'monaco', name: `Tatemono editor: ${ws.active}` })
+
+  hanaUiTargets.clear()
+  const pageControls = found.map(({ node, kind, name: explicitName }) => {
+    const id = `c${hanaUiTargets.size + 1}`
+    const role = kind === 'monaco' ? 'textbox' : hanaControlRole(node)
+    const name = explicitName || hanaControlName(node) || `Unnamed ${role}`
+    const options = node instanceof HTMLSelectElement
+      ? Array.from(node.options).map((option) => ({ label: (option.label || option.textContent || '').trim(), value: option.value })).slice(0, 40)
+      : []
+    const checked = node instanceof HTMLInputElement && ['checkbox', 'radio'].includes(node.type)
+      ? node.checked
+      : ['checkbox', 'radio', 'switch'].includes(role) && ['true', 'false', 'mixed'].includes(node.getAttribute('aria-checked'))
+        ? node.getAttribute('aria-checked') === 'true'
+        : null
+    hanaUiTargets.set(id, { node, kind, role, name })
+    return { id, role, name, kind: kind === 'monaco' ? 'editor' : node instanceof HTMLInputElement ? node.type : node.tagName.toLowerCase(), checked, options }
+  })
+  return {
+    page: current,
+    theme: window.theme.get(),
+    selectedTatemono: ctx || null,
+    total: pageControls.length,
+    offset: start,
+    limit: size,
+    hasMore: start + size < pageControls.length,
+    controls: pageControls.slice(start, start + size),
+  }
+}
+
+function hanaNeedsConfirmation(node, name) {
+  const riskyLabel = /\b(delete|remove|reset|clear|overwrite|install|uninstall|update|submit|send|publish|push|pull|commit|deploy|execute|run|launch|restart|shutdown|start|stop|connect|disconnect|save|apply|revoke|share|purchase|payment)\b/i.test(name)
+  const submit = node.matches('button[type="submit"],input[type="submit"]')
+  const external = node instanceof HTMLAnchorElement && (() => {
+    try { return new URL(node.href).origin !== location.origin } catch { return false }
+  })()
+  return riskyLabel || submit || external || node.hasAttribute('data-hana-confirm')
+}
+
+function confirmHanaInteraction(node, name, operation) {
+  return !hanaNeedsConfirmation(node, name) || window.confirm(`Allow Hana to ${operation} "${name}"?`)
+}
+
+function dispatchInputChange(node) {
+  node.dispatchEvent(new Event('input', { bubbles: true }))
+  node.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+async function interactWithHanaControl(action) {
+  const targetId = String(action.targetId || '')
+  const target = hanaUiTargets.get(targetId)
+  if (!target || !isVisibleHanaControl(target.node)) return { ok: false, error: 'That control is stale or no longer visible. Inspect the current page again.' }
+  const { node, kind, role, name } = target
+  const operation = String(action.operation || '')
+  const value = String(action.value == null ? '' : action.value)
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+
+  if (operation === 'click' || operation === 'double_click') {
+    if (!confirmHanaInteraction(node, name, 'activate')) return { ok: false, error: 'Master Mizumi declined that UI action.' }
+    if (operation === 'click') node.click()
+    else node.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }))
+    await frame()
+    return { ok: true, message: `Activated ${name}.` }
+  }
+  if (operation === 'focus') {
+    node.focus()
+    return { ok: true, message: `Focused ${name}.` }
+  }
+  if (operation === 'scroll_into_view') {
+    node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' })
+    return { ok: true, message: `Scrolled ${name} into view.` }
+  }
+  if (operation === 'play' || operation === 'pause' || operation === 'seek') {
+    if (!(node instanceof HTMLMediaElement)) return { ok: false, error: `${name} is not a media control.` }
+    if (operation === 'play') {
+      try { await node.play() } catch (error) { return { ok: false, error: error.message || 'Media playback was blocked.' } }
+    } else if (operation === 'pause') node.pause()
+    else {
+      const seconds = Number(value)
+      if (!Number.isFinite(seconds) || seconds < 0 || (Number.isFinite(node.duration) && seconds > node.duration)) return { ok: false, error: 'The seek position is outside the media duration.' }
+      node.currentTime = seconds
+    }
+    return { ok: true, message: `${operation === 'seek' ? 'Moved playback' : operation === 'play' ? 'Started playback' : 'Paused playback'} for ${name}.` }
+  }
+  if (operation === 'fill') {
+    if (value.length > 30000) return { ok: false, error: 'UI values are limited to 30000 characters.' }
+    if (kind === 'monaco') {
+      if (!confirmHanaInteraction(node, name, 'edit')) return { ok: false, error: 'Master Mizumi declined that editor change.' }
+      const changed = window.WS_API && window.WS_API.editActive(value)
+      return changed ? { ok: true, message: `Edited ${name}; the file is unsaved.` } : { ok: false, error: 'The active editor could not be changed.' }
+    }
+    if (node instanceof HTMLInputElement) {
+      if (!['text', 'search', 'email', 'url', 'tel', 'number', 'range', 'date', 'time', 'datetime-local', 'month', 'week'].includes(node.type)) return { ok: false, error: `Cannot fill an input of type ${node.type}.` }
+      if (node.maxLength >= 0 && value.length > node.maxLength) return { ok: false, error: `${name} allows at most ${node.maxLength} characters.` }
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(node, value)
+    } else if (node instanceof HTMLTextAreaElement) {
+      if (node.maxLength >= 0 && value.length > node.maxLength) return { ok: false, error: `${name} allows at most ${node.maxLength} characters.` }
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(node, value)
+    } else if (node.isContentEditable || role === 'textbox' && !('value' in node)) {
+      if (!confirmHanaInteraction(node, name, 'edit')) return { ok: false, error: 'Master Mizumi declined that text change.' }
+      node.textContent = value
+    } else return { ok: false, error: `${name} is not a fillable control.` }
+    dispatchInputChange(node)
+    await frame()
+    return { ok: true, message: `Updated ${name}.` }
+  }
+  if (operation === 'select') {
+    if (!(node instanceof HTMLSelectElement)) return { ok: false, error: `${name} is not a native select. Inspect and click one of its visible options instead.` }
+    const matches = Array.from(node.options).filter((option) => option.value === value || (option.label || option.textContent || '').trim() === value)
+    if (matches.length !== 1) return { ok: false, error: matches.length ? `The option "${value}" is ambiguous.` : `No option "${value}" exists in ${name}.` }
+    node.value = matches[0].value
+    dispatchInputChange(node)
+    await frame()
+    return { ok: true, message: `Selected ${matches[0].label || matches[0].textContent} in ${name}.` }
+  }
+  if (operation === 'check' || operation === 'uncheck') {
+    const desired = operation === 'check'
+    if (node instanceof HTMLInputElement && ['checkbox', 'radio'].includes(node.type)) {
+      if (!desired && node.type === 'radio') return { ok: false, error: 'A radio choice cannot be unchecked; select another choice instead.' }
+      if (node.checked !== desired) node.click()
+      return { ok: true, message: `${name} is ${desired ? 'checked' : 'unchecked'}.` }
+    }
+    if (!['checkbox', 'switch', 'radio'].includes(role)) return { ok: false, error: `${name} is not a checkable control.` }
+    const checked = node.getAttribute('aria-checked') === 'true'
+    if (checked !== desired) node.click()
+    await frame()
+    const after = node.getAttribute('aria-checked') === 'true'
+    return after === desired
+      ? { ok: true, message: `${name} is ${desired ? 'checked' : 'unchecked'}.` }
+      : { ok: false, error: `Studio did not confirm the requested state for ${name}.` }
+  }
+  if (operation === 'press') {
+    const allowedKeys = new Set(['Enter', 'Escape', 'Tab', 'Shift+Tab', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Space', 'Backspace', 'Delete', 'Home', 'End'])
+    if (!allowedKeys.has(value)) return { ok: false, error: 'That key is not supported.' }
+    if (value === 'Tab' || value === 'Shift+Tab') {
+      const controls = [...hanaUiTargets.entries()].filter(([, item]) => isVisibleHanaControl(item.node))
+      const index = controls.findIndex(([id]) => id === targetId)
+      const next = controls[index + (value === 'Tab' ? 1 : -1)]
+      if (next) { next[1].node.focus(); return { ok: true, message: `Moved focus to ${next[1].name}.` } }
+    }
+    if (value === 'Enter' && node.matches('button,a[href],[role="button"],[role="link"]')) {
+      if (!confirmHanaInteraction(node, name, 'activate')) return { ok: false, error: 'Master Mizumi declined that UI action.' }
+      node.click()
+    } else {
+      node.focus()
+      const key = value === 'Space' ? ' ' : value === 'Shift+Tab' ? 'Tab' : value
+      const init = { key, bubbles: true, cancelable: true, shiftKey: value === 'Shift+Tab' }
+      node.dispatchEvent(new KeyboardEvent('keydown', init))
+      node.dispatchEvent(new KeyboardEvent('keyup', init))
+    }
+    await frame()
+    return { ok: true, message: `Pressed ${value} on ${name}.` }
+  }
+  return { ok: false, error: 'Unsupported Studio interaction.' }
+}
+
+async function runHanaAction(action) {
+  if (!action) return { ok: false, error: 'Missing Studio action.' }
+  if (action.action === 'inspect_ui') return { ok: true, ...inspectHanaUi(action) }
+  if (action.action === 'interact') return interactWithHanaControl(action)
+  if (action.action === 'navigate') {
+    await Promise.resolve(show(action.page))
+    return { ok: true, message: `Opened the ${action.page} page.` }
+  }
+  if (action.action === 'terminal') {
+    const id = await newTerminal('Terminal')
+    return id ? { ok: true, message: 'Opened Terminal.' } : { ok: false, error: 'Could not open Terminal.' }
+  }
+  if (action.action === 'theme') {
+    const mode = action.mode === 'toggle' ? (window.theme.get() === 'dark' ? 'light' : 'dark') : action.mode
+    window.theme.set(mode)
+    return { ok: true, message: `Set the theme to ${mode}.` }
+  }
+  if (action.action === 'music') {
+    if (!window.HanaStudio) return { ok: false, error: 'Studio music controls are unavailable.' }
+    show('home')
+    await Promise.resolve(window.HanaStudio.music(action.query))
+    return { ok: true, message: action.query ? `Searched music for ${action.query}.` : 'Opened the music player.' }
+  }
+  if (action.action === 'select_ai') {
+    const ais = await pluffy.chat('ais:get')
+    if (!ais || !Array.isArray(ais.list)) return { ok: false, error: ais && ais.error || 'Could not load configured AIs.' }
+    const selected = ais.list.find((ai) => ai.name.toLowerCase() === String(action.name || '').trim().toLowerCase())
+    if (!selected) return { ok: false, error: `No configured AI is named "${action.name}".` }
+    const result = await pluffy.chat('ais:select', selected.id)
+    if (!result || !result.ok) return { ok: false, error: result && result.error || 'Could not select that AI.' }
+    window.dispatchEvent(new CustomEvent('hana:ai-selected', { detail: { name: selected.name } }))
+    return { ok: true, message: `Selected ${selected.name}.` }
+  }
+  if (action.action === 'activate_control' || action.action === 'set_control') {
+    inspectHanaUi({ limit: 100 })
+    const label = String(action.label || '').trim().replace(/\s+/g, ' ').toLowerCase()
+    const matches = [...hanaUiTargets.entries()].filter(([, target]) => target.name.toLowerCase() === label)
+    if (matches.length !== 1) return { ok: false, error: matches.length ? `More than one visible control is called "${action.label}".` : `No visible control called "${action.label}" was found.` }
+    const [targetId, target] = matches[0]
+    const operation = action.action === 'activate_control' ? 'click'
+      : target.node instanceof HTMLSelectElement ? 'select'
+        : target.node instanceof HTMLInputElement && ['checkbox', 'radio'].includes(target.node.type) ? (String(action.value) === 'true' ? 'check' : 'uncheck')
+          : 'fill'
+    return interactWithHanaControl({ targetId, operation, value: action.value })
+  }
+  return { ok: false, error: 'Unknown Studio action.' }
+}
+
+async function deliverHanaAction(action, requestId) {
+  let result
+  try { result = await runHanaAction(action) } catch (error) {
+    result = { ok: false, error: String(error && error.message || error) }
+  }
+  if (requestId) {
+    const response = await pluffy.chat('hana:action-result', requestId, result)
+    if (!response || !response.ok) toast(response && response.error || 'Could not return Hana’s action result.', true)
+  } else if (!result.ok) toast(result.error, true)
 }
 
 pluffy.onEvent((e) => {
   switch (e.type) {
     case 'chat':
       if (e.evt && e.evt.type === 'hana:action') {
-        runHanaAction(e.evt.action)
+        deliverHanaAction(e.evt.action, e.evt.requestId)
       } else StudioChat.onEvent(e.evt)
       break
     case 'hana:action':
-      runHanaAction(e.action)
+      deliverHanaAction(e.action, e.requestId)
       break
     case 'phone': StudioPhone.onStatus(e.status); break
     case 'term:adopt': newTerminal(e.title, { id: e.id, log: true }); break      // a terminal or command started on the phone
@@ -614,28 +933,11 @@ async function start() {
     newTatemono: () => activate(byId('new')),
     palette: () => openPalette(),
     menu: () => openCommandMenu(),
-    context: () => {
-      const activeView = $('#view-' + current)
-      const visibleControls = [
-        ...(activeView ? Array.from(activeView.querySelectorAll('button,[role="button"]')) : []),
-        ...document.querySelectorAll('.hana-rail button, #status button, .titlebar button'),
-      ]
-          .filter((node) => !node.disabled && node.getClientRects().length > 0)
-          .map((node) => (node.getAttribute('aria-label') || node.title || node.innerText || node.textContent || '').trim().replace(/\s+/g, ' '))
-          .filter(Boolean)
-          .filter((label, index, all) => all.indexOf(label) === index)
-          .slice(0, 30)
-      return {
-        page: current,
-        selectedTatemono: ctx || null,
-        theme: window.theme.get(),
-        visibleControls,
-      }
-    },
-    music: (query) => {
-      show('home')
-      if (query) HanaOverlay.searchMusic(query).catch((error) => toast(error.message || 'Music search failed.', true))
-      else HanaOverlay.music()
+    context: () => inspectHanaUi({ limit: 80 }),
+    music: async (query) => {
+      await Promise.resolve(show('home'))
+      if (query) return HanaOverlay.searchMusic(query)
+      return HanaOverlay.music()
     },
   }
   show(current)

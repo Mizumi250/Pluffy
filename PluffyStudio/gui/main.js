@@ -15,6 +15,8 @@ else startStudio()
 function startStudio() {
   const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme } = require('electron')
   const fs = require('node:fs')
+  const http = require('node:http')
+  const crypto = require('node:crypto')
   const { spawn, execFile } = require('node:child_process')
   const engine = require('./lib/engine')
   const sys = require('./lib/system')
@@ -159,6 +161,96 @@ function startStudio() {
   h('chat:pending', () => chatHub.pending())
 
   const ytDlpPath = () => path.join(app.getPath('userData'), 'yt-dlp.exe')
+  const musicFiles = new Map()
+  let musicDirectory = ''
+  let musicServer = null
+  let musicServerUrl = null
+  const ensureMusicDirectory = () => {
+    if (!musicDirectory) musicDirectory = fs.mkdtempSync(path.join(app.getPath('temp'), 'pluffy-hana-music-'))
+    return musicDirectory
+  }
+  function ensureMusicServer() {
+    if (musicServerUrl) return musicServerUrl
+    musicServer = http.createServer((req, res) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405).end()
+        return
+      }
+      let pathname
+      try { pathname = new URL(req.url, 'http://127.0.0.1').pathname } catch {
+        res.writeHead(400).end()
+        return
+      }
+      const match = pathname.match(/^\/audio\/([a-f0-9]{32})$/)
+      const file = match && musicFiles.get(match[1])
+      if (!file) {
+        res.writeHead(404).end()
+        return
+      }
+      let stat
+      try { stat = fs.statSync(file) } catch {
+        res.writeHead(404).end()
+        return
+      }
+      if (!stat.isFile()) {
+        res.writeHead(404).end()
+        return
+      }
+      const contentType = path.extname(file).toLowerCase() === '.m4a' ? 'audio/mp4' : 'audio/mpeg'
+      const range = req.headers.range
+      let start = 0
+      let end = stat.size - 1
+      let status = 200
+      if (range) {
+        const parts = /^bytes=(\d*)-(\d*)$/.exec(range)
+        if (!parts || (!parts[1] && !parts[2])) {
+          res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` }).end()
+          return
+        }
+        if (!parts[1]) start = Math.max(0, stat.size - Number(parts[2]))
+        else start = Number(parts[1])
+        if (parts[2] && parts[1]) end = Number(parts[2])
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= stat.size || end < start) {
+          res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` }).end()
+          return
+        }
+        end = Math.min(end, stat.size - 1)
+        status = 206
+      }
+      const headers = {
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-store',
+        'Content-Length': end - start + 1,
+        'Content-Type': contentType,
+        'X-Content-Type-Options': 'nosniff',
+      }
+      if (status === 206) headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`
+      res.writeHead(status, headers)
+      if (req.method === 'HEAD') {
+        res.end()
+        return
+      }
+      const stream = fs.createReadStream(file, { start, end })
+      stream.on('error', () => { if (!res.headersSent) res.writeHead(500); res.end() })
+      stream.pipe(res)
+    })
+    musicServerUrl = new Promise((resolve, reject) => {
+      musicServer.once('error', (error) => {
+        musicServerUrl = null
+        reject(error)
+      })
+      musicServer.listen(0, '127.0.0.1', () => {
+        const address = musicServer.address()
+        if (!address || typeof address === 'string') {
+          musicServerUrl = null
+          reject(new Error('Could not start the local audio server.'))
+          return
+        }
+        resolve(`http://127.0.0.1:${address.port}/audio/`)
+      })
+    })
+    return musicServerUrl
+  }
   async function ensureYtDlp() {
     if (process.platform !== 'win32') return 'yt-dlp'
     const exe = ytDlpPath()
@@ -177,16 +269,27 @@ function startStudio() {
     if (!q) return { ok: false, error: 'Enter a song or artist.' }
     return await new Promise((resolve) => {
       ensureYtDlp().then((bin) => {
-        execFile(bin, ['ytsearch8:' + q, '--dump-json', '--skip-download', '--flat-playlist', '--no-warnings'], { windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out, stdErr) => {
+        const directUrl = /^https?:\/\//i.test(q)
+        const args = directUrl
+          ? ['--dump-single-json', '--skip-download', '--no-playlist', '--no-warnings', q]
+          : ['ytsearch8:' + q, '--dump-json', '--skip-download', '--flat-playlist', '--no-warnings']
+        execFile(bin, args, { windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out, stdErr) => {
         if (err) {
           resolve({ ok: false, error: ((stdErr || err.message || '').trim().slice(0, 500) || 'YouTube search failed.') })
           return
         }
         const items = []
-        for (const line of out.split(/\r?\n/)) {
+        const rows = directUrl ? [out] : out.split(/\r?\n/)
+        for (const line of rows) {
           try {
             const x = JSON.parse(line)
-            items.push({ id: x.id, title: x.title || 'Unknown title', channel: x.channel || x.uploader || '', duration: x.duration || null, url: x.url || (x.id ? 'https://www.youtube.com/watch?v=' + x.id : '') })
+            items.push({
+              id: x.id || '',
+              title: x.title || 'Unknown title',
+              channel: x.channel || x.uploader || '',
+              duration: Number.isFinite(x.duration) ? x.duration : null,
+              url: x.webpage_url || (x.id ? 'https://www.youtube.com/watch?v=' + encodeURIComponent(x.id) : x.url || ''),
+            })
           } catch { /* ignore partial JSON */ }
         }
         resolve({ ok: true, items })
@@ -200,12 +303,30 @@ function startStudio() {
     if (!/^https?:\/\//i.test(u)) return { ok: false, error: 'Paste a valid video or playlist link.' }
     return await new Promise((resolve) => {
       ensureYtDlp().then((bin) => {
-        execFile(bin, ['-g', '-f', 'bestaudio[ext=m4a]/bestaudio', '--ignore-errors', u], { windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, out, stdErr) => {
-        if (err) resolve({ ok: false, error: ((stdErr || err.message || '').trim().slice(0, 500) || 'Could not resolve audio.') })
-        else {
-          const streams = out.split(/\r?\n/).map((line) => line.trim()).filter((line) => /^https?:\/\//i.test(line))
-          resolve(streams.length ? { ok: true, stream: streams[0], streams } : { ok: false, error: 'yt-dlp returned no audio stream.' })
-        }
+        const id = crypto.randomBytes(16).toString('hex')
+        const dir = ensureMusicDirectory()
+        const output = path.join(dir, id + '.%(ext)s')
+        const supportedFormat = 'bestaudio[ext=m4a]/bestaudio[ext=mp3]'
+        execFile(bin, ['--no-warnings', '--no-playlist', '--no-part', '-f', supportedFormat, '-o', output, u], { windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, async (err, _out, stdErr) => {
+          const file = ['m4a', 'mp3'].map((ext) => path.join(dir, `${id}.${ext}`)).find((candidate) => fs.existsSync(candidate))
+          if (err || !file) {
+            for (const ext of ['m4a', 'mp3']) {
+              for (const suffix of ['', '.part']) {
+                const partial = path.join(dir, `${id}.${ext}${suffix}`)
+                if (fs.existsSync(partial)) fs.unlinkSync(partial)
+              }
+            }
+            resolve({ ok: false, error: ((stdErr || (err && err.message) || '').trim().slice(0, 500) || 'Could not download a browser-compatible audio file.') })
+            return
+          }
+          try {
+            const base = await ensureMusicServer()
+            musicFiles.set(id, file)
+            resolve({ ok: true, stream: base + id })
+          } catch (error) {
+            fs.unlinkSync(file)
+            resolve({ ok: false, error: error.message || 'Could not start the local audio server.' })
+          }
         })
       }).catch((err) => resolve({ ok: false, error: err.message || 'Could not prepare yt-dlp.' }))
     })
@@ -295,5 +416,14 @@ function startStudio() {
     readyP = boot().catch((e) => ({ root: ROOT, error: String(e.message || e) }))
   })
   app.on('window-all-closed', () => app.quit())
-  app.on('before-quit', () => { terms.killAll(); tm.stop(); chatHub.shutdown(); phone.stop() })
+  app.on('before-quit', () => {
+    terms.killAll()
+    tm.stop()
+    chatHub.shutdown()
+    phone.stop()
+    if (musicServer && musicServer.listening) musicServer.close()
+    if (musicDirectory) {
+      try { fs.rmSync(musicDirectory, { recursive: true, force: true }) } catch (error) { console.warn('[hana music] Could not remove temporary audio files:', error.message) }
+    }
+  })
 }

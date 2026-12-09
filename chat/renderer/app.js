@@ -275,6 +275,14 @@ function scheduleUpdate(id) {
 api.onEvent((e) => {
   const cur = (sid) => sid === state.currentId
   switch (e.type) {
+    case 'session:cleared':
+      if (cur(e.sessionId)) {
+        state.messages = []
+        state.busy.delete(e.sessionId)
+        renderThread(true)
+        updateComposer()
+      }
+      loadSessionsSoon(); break
     case 'message':
       if (cur(e.message.session_id)) addMessage(e.message)
       loadSessionsSoon(); break
@@ -426,7 +434,7 @@ $('#actionsPick').addEventListener('change', async (e) => {
 
 // ---- the sheet: one card per AI
 const sheetMsg = (text, cls) => { const m = $('#sheetMsg'); m.textContent = text; m.className = 'sheet-msg' + (cls ? ' ' + cls : '') }
-const blankAi = () => ({ id: '', name: 'New AI', kind: 'custom', baseUrl: '', model: '', key: '', keySet: false, trained: false })
+const blankAi = () => ({ id: '', name: 'New AI', kind: 'custom', baseUrl: '', model: 'hana-v1', key: '', keySet: false, trained: false })
 
 function field(label, input) {
   const wrap = el('div', 'ai-field'); wrap.appendChild(el('label', '', label)); wrap.appendChild(input); return wrap
@@ -444,7 +452,7 @@ function buildCard(d, i) {
 
   const hint = el('p', 'hint', (kinds[d.kind] || {}).hint || '')
   const url = el('input'); url.type = 'text'; url.spellcheck = false; url.value = d.baseUrl
-  const model = el('input'); model.type = 'text'; model.spellcheck = false; model.value = d.model; model.placeholder = 'model name'
+  const model = el('input'); model.type = 'text'; model.spellcheck = false; model.value = d.model || 'hana-v1'; model.placeholder = 'hana-v1'
   const key = el('input'); key.type = 'password'; key.spellcheck = false
   const setHolders = () => {
     url.placeholder = d.kind === 'pluffy' ? 'https://something.trycloudflare.com' : 'https://.../v1'

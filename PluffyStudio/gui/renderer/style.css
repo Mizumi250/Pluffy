@@ -339,6 +339,12 @@ h3 { margin: 0; font: 700 15px/1.3 var(--display); }
 }
 .hana-music-search input { height: 38px; min-width: 0; padding: 0 12px; border-radius: 8px; background: var(--secondary); }
 .hana-music-message { color: var(--muted); font-size: 12px; }
+.hana-music-results { display: grid; gap: 4px; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
+.hana-music-result { display: grid; gap: 3px; min-width: 0; padding: 8px 10px; border-radius: 8px; text-align: left; }
+.hana-music-result:hover, .hana-music-result:focus-visible { background: var(--secondary); }
+.hana-music-result strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.hana-music-result span { color: var(--muted); font-size: 11px; }
+.hana-music-result:disabled { opacity: .55; cursor: wait; }
 .hana-music-controls { display: flex; align-items: center; gap: 6px; }
 .hana-audio { flex: 1; min-width: 0; width: 100%; height: 40px; background: transparent; }
 .hana-audio::-webkit-media-controls-enclosure,
@@ -588,6 +594,8 @@ body.hana-home-page .dock { z-index: 36; }
 .engine-edit-setting p { margin: 4px 0 0; }
 .engine-edit-setting .ch-switch { flex: none; }
 .engine-hana-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.engine-clear-chat { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 14px; border-radius: var(--r); background: var(--secondary); }
+.engine-clear-chat p { margin: 4px 0 0; }
 
 .toasts { position: fixed; right: 20px; bottom: 40px; z-index: 60; display: grid; gap: 8px; }
 .toast { max-width: 400px; padding: 11px 16px; border-radius: var(--r); background: var(--toast-bg); color: var(--toast-fg); font-size: 13px; box-shadow: var(--shadow-2); animation: rise .14s ease-out; }

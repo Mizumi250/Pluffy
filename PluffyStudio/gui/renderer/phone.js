@@ -9,10 +9,24 @@ window.StudioPhone = (function () {
 
   const h = (tag, props, ...kids) => {
     const n = document.createElement(tag)
+    let clickHandler = null
     for (const [k, v] of Object.entries(props || {})) {
       if (k === 'class') n.className = v
-      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
+      else if (k.startsWith('on')) {
+        n.addEventListener(k.slice(2), v)
+        if (k.toLowerCase() === 'onclick') clickHandler = v
+      }
       else if (v !== false && v != null) n.setAttribute(k, v)
+    }
+    if (clickHandler && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(n.tagName)) {
+      if (!n.hasAttribute('role')) n.setAttribute('role', 'button')
+      if (!n.hasAttribute('tabindex')) n.tabIndex = 0
+      n.addEventListener('keydown', (event) => {
+        if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) {
+          event.preventDefault()
+          n.click()
+        }
+      })
     }
     for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c))
     return n

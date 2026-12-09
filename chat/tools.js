@@ -298,8 +298,8 @@ const fn = (name, description, properties, required) => ({
 })
 
 const SCHEMAS = [
-  fn('studio_action', 'Control an allow-listed part of Pluffy Studio. Supported actions: navigate to home/chat/phone/extensions/engine/tatemono, open terminal, toggle/set light/dark theme, open audio-only music, activate one exact visible UI control label, or select a configured AI by name. Destructive or external controls require confirmation.',
-    { action: { type: 'string', enum: ['navigate', 'terminal', 'theme', 'music', 'activate_control', 'select_ai'] }, page: { type: 'string', enum: ['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'] }, mode: { type: 'string', enum: ['light', 'dark', 'toggle'] }, query: { type: 'string' }, label: { type: 'string', description: 'Exact accessible label of a visible control in the current Studio view' }, name: { type: 'string', description: 'Exact name of an AI already configured in Studio' } }, ['action']),
+  fn('studio_action', 'Inspect the live Studio UI, then interact with any visible accessible control on the current page. Supports clicks, double-clicks, focus, fill, select, check/uncheck, keyboard keys, scrolling, and media playback controls. Also supports navigation, terminal, music, theme, and selecting a configured AI. Destructive or external actions require confirmation.',
+    { action: { type: 'string', enum: ['inspect_ui', 'interact', 'navigate', 'terminal', 'theme', 'music', 'activate_control', 'set_control', 'select_ai'] }, page: { type: 'string', enum: ['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'] }, mode: { type: 'string', enum: ['light', 'dark', 'toggle'] }, query: { type: 'string' }, label: { type: 'string', description: 'Exact accessible label of a visible control' }, name: { type: 'string', description: 'Exact name of a configured AI' }, targetId: { type: 'string', description: 'Control ID from the latest inspect_ui result' }, offset: { type: 'integer', description: 'Zero-based control offset when inspecting' }, limit: { type: 'integer', description: 'Number of controls to return when inspecting (1–100)' }, operation: { type: 'string', enum: ['click', 'double_click', 'focus', 'fill', 'select', 'check', 'uncheck', 'press', 'scroll_into_view', 'play', 'pause', 'seek'] }, value: { type: 'string', description: 'Value to enter, option to select, playback position in seconds, or allowed key name to press' } }, ['action']),
   fn('list_dir', 'List the files and folders in a repo folder. Use "." for the repo root.',
     { path: { type: 'string', description: 'Folder path relative to the repo root' } }, ['path']),
   fn('read_file', 'Read a text file inside tatemonos/ or a PLUFF*.md guideline document. Big files are cut off, so use start_line and end_line to read in pieces.',
@@ -312,7 +312,7 @@ const SCHEMAS = [
     { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
   fn('delete_file', 'Delete one file (not a folder). Needs approval.',
     { path: { type: 'string' } }, ['path']),
-  fn('run_command', 'Run one of the chat slash commands, for example "/modules", "/stack" or "/ai a todo app". Needs approval except for read-only ones.',
+  fn('run_command', 'Run one supported Pluffy slash command, for example "/modules", "/ai a todo app" or "/start --only=web". Commands need approval except read-only ones; engine startup stays in its terminal card. Arbitrary shell commands are not supported.',
     { command: { type: 'string', description: 'The slash command, starting with /' } }, ['command']),
   fn('generate_block', 'Have the trained Pluff model write ONE @arkzen DSL block (for example "api:tasks" or "web:page:index"). Give "file" (tatemonos/<name>/core.tsx) to insert it straight into that file with approval; without "file" the block text is returned to you.',
     { tag: { type: 'string', description: 'Block tag without the @arkzen: prefix' }, description: { type: 'string', description: 'What the app is, in the style of a client request. Optional when file is a tatemono with a description.' }, file: { type: 'string', description: 'Optional tatemonos/<name>/core.tsx to put the block into' } }, ['tag']),
@@ -323,10 +323,9 @@ const SCHEMAS = [
 ]
 
 const READ_ONLY_COMMANDS = new Set(['modules', 'stacks', 'stack', 'check'])
-const NEVER_FROM_AI = new Set(['start', 'help'])                  // start never exits, help is local
-// The only commands the AI may run. Each one touches a single tatemono (or only lists things).
-// Anything that changes the whole repo (stack switches, db, setup, scan, export, start) is for Master Mizumi to type.
-const AI_COMMANDS = new Set(['modules', 'stack', 'stacks', 'check', 'new', 'block', 'ai'])
+const NEVER_FROM_AI = new Set(['help'])
+// Commands remain an allow-list; /start is restricted to explicit engine platform selections.
+const AI_COMMANDS = new Set(['modules', 'stack', 'stacks', 'check', 'new', 'block', 'ai', 'start'])
 
 // ---------------------------------------------------------------- the tool runner
 function createTools({ root, confirm, runCommand, getColab, runStudioAction }) {
@@ -495,13 +494,14 @@ function createTools({ root, confirm, runCommand, getColab, runStudioAction }) {
     const name = parsed.args[0]
     if (NEVER_FROM_AI.has(name)) throw new Error(`/${name} cannot be run by the AI. Ask Master Mizumi to type it.`)
     if (!AI_COMMANDS.has(name)) throw new Error(`/${name} is not available to the AI because it affects more than one tatemono. Ask Master Mizumi to type it. Allowed: ${[...AI_COMMANDS].map((x) => '/' + x).join(', ')}.`)
-    if (!READ_ONLY_COMMANDS.has(name)) needGuideline()
+    if (!READ_ONLY_COMMANDS.has(name) && name !== 'start') needGuideline()
     if (!READ_ONLY_COMMANDS.has(name)) {
       const ok = await ask('Run command', parsed.confirm || `Run this command?`, parsed.display)
       if (!ok) return DECLINED
     }
     ctx.report(`Running: ${parsed.display}`)
-    const r = await runCommand(parsed)
+    const r = await runCommand(parsed, { returnOnSpawn: name === 'start' })
+    if (r.started) return `Launched ${parsed.display}. The process is still running in its terminal card; check that output for startup status and stop it there when finished.`
     const out = lib.stripAnsi(r.out || '').trim()
     return `exit code ${r.code}${r.stopped ? ' (stopped)' : ''}\n${out.slice(-6000)}`
   }
@@ -603,11 +603,26 @@ function createTools({ root, confirm, runCommand, getColab, runStudioAction }) {
       (v.warnings && v.warnings.length ? '\nWarnings:\n- ' + v.warnings.join('\n- ') : '')
   }
 
-  function studioAction(a, ctx) {
+  async function studioAction(a, ctx) {
     if (typeof runStudioAction !== 'function') return 'Error: Studio action control is not available.'
     const action = String(a.action || '')
     let payload = null
-    if (action === 'navigate') {
+    if (action === 'inspect_ui') {
+      const offset = a.offset == null ? 0 : Number(a.offset)
+      const limit = a.limit == null ? 80 : Number(a.limit)
+      if (!Number.isInteger(offset) || offset < 0) return 'Error: inspection offset must be a non-negative integer.'
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) return 'Error: inspection limit must be an integer from 1 to 100.'
+      payload = { action: 'inspect_ui', offset, limit }
+    } else if (action === 'interact') {
+      const targetId = String(a.targetId || '').trim()
+      const operation = String(a.operation || '')
+      const allowed = new Set(['click', 'double_click', 'focus', 'fill', 'select', 'check', 'uncheck', 'press', 'scroll_into_view', 'play', 'pause', 'seek'])
+      const value = String(a.value == null ? '' : a.value)
+      if (!/^c\d+$/.test(targetId)) return 'Error: inspect the Studio UI first and use a control ID from that snapshot.'
+      if (!allowed.has(operation)) return 'Error: unsupported UI interaction.'
+      if (value.length > 30000) return 'Error: UI values are limited to 30000 characters.'
+      payload = { action: 'interact', targetId, operation, value }
+    } else if (action === 'navigate') {
       if (!['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'].includes(a.page)) return 'Error: unknown Studio page.'
       payload = { action: 'navigate', page: a.page }
     } else if (action === 'terminal') {
@@ -621,14 +636,24 @@ function createTools({ root, confirm, runCommand, getColab, runStudioAction }) {
       const label = String(a.label || '').trim()
       if (!label || label.length > 100) return 'Error: provide the exact visible control label (up to 100 characters).'
       payload = { action: 'activate_control', label }
+    } else if (action === 'set_control') {
+      const label = String(a.label || '').trim()
+      const value = String(a.value == null ? '' : a.value)
+      if (!label || label.length > 100) return 'Error: provide the exact visible control label (up to 100 characters).'
+      if (value.length > 2000) return 'Error: control values are limited to 2000 characters.'
+      payload = { action: 'set_control', label, value }
     } else if (action === 'select_ai') {
       const name = String(a.name || '').trim()
       if (!name || name.length > 40) return 'Error: provide the exact name of a configured AI.'
       payload = { action: 'select_ai', name }
     } else return 'Error: unknown Studio action.'
-    runStudioAction(payload)
-    ctx.report(`Studio action: ${action}${payload.page ? ' ' + payload.page : payload.mode ? ' ' + payload.mode : payload.label ? ' ' + payload.label : payload.name ? ' ' + payload.name : ''}.`)
-    return `OK: Studio ${action} action sent.`
+    const result = await runStudioAction(payload, ctx.signal)
+    if (!result || result.ok !== true) return `Error: ${(result && result.error) || 'Studio did not confirm the action.'}`
+    ctx.report(`Studio action completed: ${action}.`)
+    if (action === 'inspect_ui') {
+      return `Visible controls on ${result.page || 'the current page'} (${result.offset || 0}-${(result.offset || 0) + (result.controls || []).length} of ${result.total || 0}):\n${JSON.stringify(result.controls || [])}${result.hasMore ? '\nMore controls are available; inspect again with a larger offset.' : ''}`
+    }
+    return `Studio confirmed: ${result.message || action + ' completed.'}`
   }
 
   const IMPL = {
