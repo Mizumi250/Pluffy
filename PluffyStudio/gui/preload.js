@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('pluffy', {
   chat: (name, ...args) => ipcRenderer.invoke('chat:call', name, ...args),
   chatApprove: call('chat:approve'),
   chatPending: call('chat:pending'),
+  hanaMusicSearch: call('hana:music-search'),
+  hanaMusicPlay: call('hana:music-play'),
   phoneStatus: call('phone:status'),
   phoneStart: call('phone:start'),
   phoneStop: call('phone:stop'),

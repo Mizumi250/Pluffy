@@ -102,23 +102,19 @@ function itemButton(it, cls = 'item') {
 function renderHome() {
   const root = $('#view-home')
   const col = el('div', { class: 'col' })
-  const ask = el('textarea', { id: 'ask', rows: 2, placeholder: 'Describe an app, or type / for commands', spellcheck: 'true' })
-  const go = el('button', { class: 'primary', onclick: submitAsk }, 'Write tatemono')
-  function submitAsk() {
-    const idea = ask.value.trim()
-    if (!idea || idea.startsWith('/')) return openPalette(idea.replace(/^\//, ''))
-    runCli('Pluffy AI', [['ai', idea]]); ask.value = ''
-  }
-  ask.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitAsk() }
-  })
-  ask.addEventListener('input', () => { if (ask.value === '/') { ask.value = ''; openPalette('') } })
-
   const shortcut = (id) => { const it = byId(id); return el('button', { class: 'chip', onclick: () => activate(it) }, icon(it.icon, 15), it.title) }
   col.append(
-    el('h1', {}, 'What are we building?'),
-    el('p', { class: 'lede' }, 'Pick a tatemono in the sidebar to edit it, or describe a new one. Pluffy turns one core.tsx into a web app, a mobile app, a desktop app, a game and a backend.'),
-    el('div', { class: 'cmdbar' }, ask, el('div', { class: 'cmdrow' }, el('span', { class: 'hint' }, 'Enter runs mizumi ai. Shift+Enter for a new line.'), go)),
+    el('section', { class: 'hana-home' },
+      el('div', { class: 'hana-sigil' }, el('span', { class: 'hana-sigil-face' }, '', el('span', { class: 'hana-sigil-eye left' }), el('span', { class: 'hana-sigil-eye right' }), el('span', { class: 'hana-sigil-mouth' }))),
+      el('div', { class: 'hana-copy' },
+        el('p', { class: 'hana-kicker' }, 'Studio guide'),
+        el('h1', {}, 'Seol-ah Hana'),
+        el('p', { class: 'lede' }, 'I am ready. Ask me to open a page, build with Pluffy, or work through a tatemono.')),
+      el('div', { class: 'hana-orbit' },
+        el('button', { class: 'hana-orb', onclick: () => show('chat') }, icon('message-square', 18), el('span', {}, 'Talk')),
+        el('button', { class: 'hana-orb', onclick: () => activate(byId('ai')) }, icon('pen-line', 18), el('span', {}, 'Create')),
+        el('button', { class: 'hana-orb', onclick: () => openPalette('') }, icon('square-terminal', 18), el('span', {}, 'Commands')),
+        el('button', { class: 'hana-orb', onclick: () => show('engine') }, icon('settings', 18), el('span', {}, 'Settings')))),
     el('div', { class: 'quick' }, shortcut('start'), shortcut('new'), shortcut('setup'), shortcut('classic')))
   if (envInfo) {
     const missing = ['node', 'npm', 'git'].filter((k) => !envInfo[k])
@@ -193,7 +189,6 @@ window.addEventListener('keydown', (e) => {
 
 // ======================================================= top bar
 function openChat() { show('chat') }
-$('#btnChat').onclick = openChat
 $('#btnCode').onclick = async () => fail(await pluffy.openVSCode())
 $('#btnCmd').onclick = async () => fail(await pluffy.openCmd())
 
@@ -509,7 +504,45 @@ async function renderEngine() {
 // ======================================================= events
 pluffy.onEvent((e) => {
   switch (e.type) {
-    case 'chat': StudioChat.onEvent(e.evt); break
+    case 'chat':
+      if (e.evt && e.evt.type === 'hana:action') {
+        const action = e.evt.action
+        if (action.action === 'navigate') show(action.page)
+        if (action.action === 'terminal') newTerminal('Terminal')
+        if (action.action === 'theme') {
+          const mode = action.mode === 'toggle' ? (window.theme.get() === 'dark' ? 'light' : 'dark') : action.mode
+          window.theme.set(mode)
+        }
+        if (action.action === 'music') {
+          const panel = document.querySelector('.hana-music')
+          if (panel) {
+            panel.classList.add('open')
+            if (action.query) {
+              const input = panel.querySelector('input')
+              if (input) input.value = action.query
+            }
+          }
+        }
+      } else StudioChat.onEvent(e.evt)
+      break
+    case 'hana:action':
+      if (e.action && e.action.action === 'navigate') show(e.action.page)
+      if (e.action && e.action.action === 'terminal') newTerminal('Terminal')
+      if (e.action && e.action.action === 'theme') {
+        const mode = e.action.mode === 'toggle' ? (window.theme.get() === 'dark' ? 'light' : 'dark') : e.action.mode
+        window.theme.set(mode)
+      }
+      if (e.action && e.action.action === 'music') {
+        const panel = document.querySelector('.hana-music')
+        if (panel) {
+          panel.classList.add('open')
+          if (e.action.query) {
+            const input = panel.querySelector('input')
+            if (input) input.value = e.action.query
+          }
+        }
+      }
+      break
     case 'phone': StudioPhone.onStatus(e.status); break
     case 'term:adopt': newTerminal(e.title, { id: e.id, log: true }); break      // a terminal or command started on the phone
     case 'sync:theme': if (window.theme.get() !== e.mode) window.theme.set(e.mode); break
@@ -554,6 +587,18 @@ window.theme.onChange((mode) => {
 async function start() {
   if (pluffy.platform === 'darwin') document.body.classList.add('mac')
   hydrate()
+  if (window.HanaOverlay) HanaOverlay.init()
+  window.HanaStudio = {
+    navigate: show,
+    terminal: () => newTerminal('Terminal'),
+    music: (query) => {
+      const panel = document.querySelector('.hana-music')
+      if (panel) {
+        panel.classList.add('open')
+        if (query) { const input = panel.querySelector('input'); if (input) input.value = query }
+      }
+    },
+  }
   paintTheme()
   renderHome()
   const r = await pluffy.ready()

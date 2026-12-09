@@ -298,6 +298,8 @@ const fn = (name, description, properties, required) => ({
 })
 
 const SCHEMAS = [
+  fn('studio_action', 'Change a safe part of Pluffy Studio. Needs no file approval. Supported actions: navigate to home/chat/phone/extensions/engine/tatemono, open terminal, toggle/set light/dark theme, or open the audio-only music panel.',
+    { action: { type: 'string', enum: ['navigate', 'terminal', 'theme', 'music'] }, page: { type: 'string', enum: ['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'] }, mode: { type: 'string', enum: ['light', 'dark', 'toggle'] }, query: { type: 'string' } }, ['action']),
   fn('list_dir', 'List the files and folders in a repo folder. Use "." for the repo root.',
     { path: { type: 'string', description: 'Folder path relative to the repo root' } }, ['path']),
   fn('read_file', 'Read a text file inside tatemonos/ or a PLUFF*.md guideline document. Big files are cut off, so use start_line and end_line to read in pieces.',
@@ -327,7 +329,7 @@ const NEVER_FROM_AI = new Set(['start', 'help'])                  // start never
 const AI_COMMANDS = new Set(['modules', 'stack', 'stacks', 'check', 'new', 'block', 'ai'])
 
 // ---------------------------------------------------------------- the tool runner
-function createTools({ root, confirm, runCommand, getColab }) {
+function createTools({ root, confirm, runCommand, getColab, runStudioAction }) {
   if (!root) throw new Error('root is required')
 
   const DECLINED = 'The user declined this change. Do not retry it. Say what you wanted to do and ask what they would like instead.'
@@ -601,10 +603,31 @@ function createTools({ root, confirm, runCommand, getColab }) {
       (v.warnings && v.warnings.length ? '\nWarnings:\n- ' + v.warnings.join('\n- ') : '')
   }
 
+  function studioAction(a, ctx) {
+    if (typeof runStudioAction !== 'function') return 'Error: Studio action control is not available.'
+    const action = String(a.action || '')
+    let payload = null
+    if (action === 'navigate') {
+      if (!['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'].includes(a.page)) return 'Error: unknown Studio page.'
+      payload = { action: 'navigate', page: a.page }
+    } else if (action === 'terminal') {
+      payload = { action: 'terminal' }
+    } else if (action === 'theme') {
+      if (!['light', 'dark', 'toggle'].includes(a.mode)) return 'Error: unknown Studio theme mode.'
+      payload = { action: 'theme', mode: a.mode }
+    } else if (action === 'music') {
+      payload = { action: 'music', query: String(a.query || '').trim() }
+    } else return 'Error: unknown Studio action.'
+    runStudioAction(payload)
+    ctx.report(`Studio action: ${action}${payload.page ? ' ' + payload.page : payload.mode ? ' ' + payload.mode : ''}.`)
+    return `OK: Studio ${action} action sent.`
+  }
+
   const IMPL = {
     list_dir: listDir, read_file: readFile, search,
     edit_file: editFile, write_file: writeFile, delete_file: deleteFile,
     run_command: runCmd, generate_block: generateBlock, create_tatemono: createTatemono, validate_tatemono: validate,
+    studio_action: studioAction,
   }
 
   return {

@@ -134,6 +134,7 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
       confirm: confirmAction,
       runCommand: (parsed) => runProcess(sessionId, parsed),
       getColab: trainedForTools,
+      runStudioAction: (action) => emit({ type: 'hana:action', action }),
     })
 
     let text = ''
@@ -153,7 +154,9 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     emit({ type: 'assistant:remove', sessionId, id: placeholder.id })
     if (!text && !actions.length) { if (error) notice(sessionId, `Master Mizumi, ${error}`, { error: true }); return }
     const answer = lib.applyGuardrail(text || (error ? 'I could not finish.' : 'Done.'))
-    const final = answer + (actions.length ? '\n\nActions:\n' + actions.join('\n') : '')
+    const parsed = lib.parseStudioAction(answer)
+    if (parsed.action) emit({ type: 'hana:action', action: parsed.action })
+    const final = parsed.text + (actions.length ? '\n\nActions:\n' + actions.join('\n') : '')
     const m = db.addMessage(sessionId, 'assistant', 'text', final, error ? { error: true } : null)
     emit({ type: 'message', message: m })
     if (error) notice(sessionId, `Master Mizumi, ${error}`, { error: true })
@@ -218,7 +221,10 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
       if (error) notice(sessionId, `Master Mizumi, ${error}`, { error: true })
       return
     }
-    const finalText = lib.applyGuardrail(full)
+    const guarded = lib.applyGuardrail(full)
+    const parsed = lib.parseStudioAction(guarded)
+    if (parsed.action) emit({ type: 'hana:action', action: parsed.action })
+    const finalText = parsed.text
     db.updateMessage(placeholder.id, finalText, error ? { error: true } : null)
     emit({ type: 'assistant:done', sessionId, id: placeholder.id, content: finalText })
     if (error) notice(sessionId, `Master Mizumi, the reply stopped early. ${error}`, { error: true })
@@ -339,8 +345,10 @@ function createChatService({ root, dbPath, emit, confirm, secure }) {
     try {
       // a typed key replaces the saved one; an empty box keeps what was saved for that AI
       clean = clean.map((a, i) => {
-        const typed = String((incoming[i] && incoming[i].key) || '').trim()
+        const draft = incoming[i] || {}
+        const typed = String(draft.key || '').trim()
         const prev = old.find((o) => o.id === a.id)
+          || (draft.name ? old.find((o) => o.name.toLowerCase() === String(draft.name).trim().toLowerCase()) : null)
         return { ...a, key: typed ? encKey(typed) : (prev ? prev.key : '') }
       })
     } catch (e) { return { ok: false, error: e.message } }

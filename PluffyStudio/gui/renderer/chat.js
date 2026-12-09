@@ -5,7 +5,7 @@
 
 window.StudioChat = (function () {
   const root = () => document.getElementById('view-chat')
-  const S = { sessions: [], currentId: null, messages: [], busy: new Set(), commands: [], settings: { agent: 'off' }, ais: [], kinds: {}, activeAi: '', query: '', sg: 0, approvals: [], inited: false, draft: [] }
+  const S = { sessions: [], currentId: null, messages: [], busy: new Set(), commands: [], settings: { agent: 'off' }, ais: [], kinds: {}, activeAi: '', query: '', sg: 0, approvals: [], inited: false, draft: [], voice: false, listening: false }
   let dom = {}
 
   const h = (tag, props, ...kids) => {
@@ -225,6 +225,45 @@ window.StudioChat = (function () {
     })
   }
 
+  // ------------------------------------------------------------------ Hana voice
+  function speak(text) {
+    if (!S.voice || !('speechSynthesis' in window)) return
+    window.speechSynthesis.cancel()
+    const u = new SpeechSynthesisUtterance(String(text || '').replace(/^Master Mizumi,?\s*/i, '').slice(0, 4000))
+    u.rate = 1.02
+    u.pitch = 1.08
+    const voices = window.speechSynthesis.getVoices()
+    u.voice = voices.find((v) => /English.*(Female|Zira|Samantha|Google)/i.test(`${v.name} ${v.voiceURI}`))
+      || voices.find((v) => /^en[-_]/i.test(v.lang))
+      || null
+    window.speechSynthesis.speak(u)
+  }
+
+  function startListening() {
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Rec) { say('Voice input is not available in this Electron build.', true); return }
+    if (S.listening) { S.recognition && S.recognition.stop(); return }
+    const rec = new Rec()
+    S.recognition = rec
+    rec.continuous = false
+    rec.interimResults = true
+    rec.lang = 'en-US'
+    rec.onstart = () => { S.listening = true; dom.mic.classList.add('listening'); dom.mic.title = 'Listening' }
+    rec.onend = () => { S.listening = false; dom.mic.classList.remove('listening'); dom.mic.title = 'Speak to Hana' }
+    rec.onresult = (e) => {
+      let text = ''
+      for (let i = e.resultIndex; i < e.results.length; i++) text += e.results[i][0].transcript
+      dom.input.value = text
+      autosize(); paintComposer()
+      if (e.results[e.results.length - 1].isFinal) submit(text)
+    }
+    rec.onerror = (e) => {
+      S.listening = false; dom.mic.classList.remove('listening')
+      say(e.error === 'not-allowed' ? 'Microphone permission was not granted.' : `Voice input stopped: ${e.error}`, true)
+    }
+    rec.start()
+  }
+
   // ------------------------------------------------------------------ live events from the main process
   function onEvent(e) {
     if (!e) return
@@ -233,10 +272,10 @@ window.StudioChat = (function () {
     if (!S.inited) return
     const cur = (sid) => sid === S.currentId
     switch (e.type) {
-      case 'message': if (cur(e.message.session_id)) addMessage(e.message); loadSessionsSoon(); break
+      case 'message': if (cur(e.message.session_id)) { addMessage(e.message); if (e.message.role === 'assistant') speak(e.message.content) } loadSessionsSoon(); break
       case 'assistant:start': S.busy.add(e.message.session_id); if (cur(e.message.session_id)) addMessage(e.message); paintComposer(); break
       case 'assistant:token': { if (!cur(e.sessionId)) break; const m = findMsg(e.id); if (!m) break; m.content += e.delta; schedule(e.id); break }
-      case 'assistant:done': { S.busy.delete(e.sessionId); if (cur(e.sessionId)) { const m = findMsg(e.id); if (m) { m.content = e.content; paintThread(false) } } paintComposer(); loadSessionsSoon(); break }
+      case 'assistant:done': { S.busy.delete(e.sessionId); if (cur(e.sessionId)) { const m = findMsg(e.id); if (m) { m.content = e.content; paintThread(false); speak(e.content) } } paintComposer(); loadSessionsSoon(); break }
       case 'assistant:remove': S.busy.delete(e.sessionId); if (cur(e.sessionId)) { S.messages = S.messages.filter((m) => m.id !== e.id); paintThread(false) } paintComposer(); break
       case 'term:data': { if (!cur(e.sessionId)) break; const m = findMsg(e.id); if (!m) break; m.content = (m.content + e.text).slice(-30000); schedule(e.id); break }
       case 'term:progress': { if (!cur(e.sessionId)) break; const m = findMsg(e.id); if (!m) break; m.meta = { ...(m.meta || {}), progress: e.progress }; schedule(e.id); break }
@@ -371,6 +410,14 @@ window.StudioChat = (function () {
     dom.thread = h('div', { class: 'ch-thread', role: 'log', 'aria-live': 'polite' })
     dom.scroll = h('div', { class: 'ch-scroll' }, dom.thread)
     dom.input = h('textarea', { class: 'ch-input', rows: '1', placeholder: 'Ask, describe an app, or type / for a command', 'aria-label': 'Message' })
+    dom.mic = h('button', { type: 'button', class: 'ch-mic', 'aria-label': 'Speak to Hana', title: 'Speak to Hana', onclick: startListening }, icon('mic', 16))
+    dom.voice = h('button', { type: 'button', class: 'ch-voice', 'aria-label': 'Toggle Hana voice', title: 'Turn Hana voice on', 'aria-pressed': 'false', onclick: () => {
+      S.voice = !S.voice
+      dom.voice.classList.toggle('on', S.voice)
+      dom.voice.setAttribute('aria-pressed', S.voice ? 'true' : 'false')
+      dom.voice.title = S.voice ? 'Turn Hana voice off' : 'Turn Hana voice on'
+      if (!S.voice && 'speechSynthesis' in window) window.speechSynthesis.cancel()
+    } }, icon('volume-2', 16))
     dom.send = h('button', { type: 'button', class: 'ch-send', 'aria-label': 'Send' })
     dom.suggest = h('div', { class: 'ch-suggest hidden', role: 'listbox' })
     dom.aiList = h('div', { class: 'ch-ai-list' })
@@ -396,11 +443,12 @@ window.StudioChat = (function () {
         h('header', { class: 'ch-top' },
           h('div', { class: 'ch-top-l' }, h('label', { class: 'ch-lbl' }, 'Model', dom.model), dom.status),
           h('div', { class: 'ch-top-r' },
+            dom.voice,
             h('span', { class: 'ch-lbl' }, 'AI can edit tatemonos', dom.edit),
             h('button', { type: 'button', class: 'icon-btn', title: 'AI settings', 'aria-label': 'AI settings', onclick: openSheet }, icon('settings', 17)))),
         dom.scroll,
         h('div', { class: 'ch-composer' }, dom.suggest,
-          h('div', { class: 'ch-box' }, dom.input, dom.send),
+          h('div', { class: 'ch-box' }, dom.mic, dom.input, dom.send),
           h('p', { class: 'ch-scope' }, 'Only tatemonos/ is in reach. Every change asks you first, and /undo brings the last one back.'))),
       dom.sheet))
 

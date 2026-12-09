@@ -15,7 +15,7 @@ else startStudio()
 function startStudio() {
   const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme } = require('electron')
   const fs = require('node:fs')
-  const { spawn } = require('node:child_process')
+  const { spawn, execFile } = require('node:child_process')
   const engine = require('./lib/engine')
   const sys = require('./lib/system')
   const { Terms } = require('./lib/terminals')
@@ -157,6 +157,59 @@ function startStudio() {
   h('chat:call', (name, ...args) => chatHub.call(String(name), ...args))
   h('chat:approve', (id, ok) => chatHub.approve(String(id), ok === true))
   h('chat:pending', () => chatHub.pending())
+
+  const ytDlpPath = () => path.join(app.getPath('userData'), 'yt-dlp.exe')
+  async function ensureYtDlp() {
+    if (process.platform !== 'win32') return 'yt-dlp'
+    const exe = ytDlpPath()
+    if (fs.existsSync(exe) && fs.statSync(exe).size > 100000) return exe
+    fs.mkdirSync(path.dirname(exe), { recursive: true })
+    const r = await fetch('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe')
+    if (!r.ok) throw new Error(`Could not download yt-dlp (HTTP ${r.status}).`)
+    const buf = Buffer.from(await r.arrayBuffer())
+    if (buf.length < 100000) throw new Error('The yt-dlp download was incomplete.')
+    fs.writeFileSync(exe, buf)
+    return exe
+  }
+
+  h('hana:music-search', async (query) => {
+    const q = String(query || '').trim()
+    if (!q) return { ok: false, error: 'Enter a song or artist.' }
+    return await new Promise((resolve) => {
+      ensureYtDlp().then((bin) => {
+        execFile(bin, ['ytsearch8:' + q, '--dump-json', '--skip-download', '--flat-playlist', '--no-warnings'], { windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out, stdErr) => {
+        if (err) {
+          resolve({ ok: false, error: ((stdErr || err.message || '').trim().slice(0, 500) || 'YouTube search failed.') })
+          return
+        }
+        const items = []
+        for (const line of out.split(/\r?\n/)) {
+          try {
+            const x = JSON.parse(line)
+            items.push({ id: x.id, title: x.title || 'Unknown title', channel: x.channel || x.uploader || '', duration: x.duration || null, url: x.url || (x.id ? 'https://www.youtube.com/watch?v=' + x.id : '') })
+          } catch { /* ignore partial JSON */ }
+        }
+        resolve({ ok: true, items })
+        })
+      }).catch((err) => resolve({ ok: false, error: err.message || 'Could not prepare yt-dlp.' }))
+    })
+  })
+
+  h('hana:music-play', async (url) => {
+    const u = String(url || '').trim()
+    if (!/^https?:\/\//i.test(u)) return { ok: false, error: 'Choose a valid YouTube result.' }
+    return await new Promise((resolve) => {
+      ensureYtDlp().then((bin) => {
+        execFile(bin, ['-g', '-f', 'bestaudio', u], { windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (err, out, stdErr) => {
+        if (err) resolve({ ok: false, error: ((stdErr || err.message || '').trim().slice(0, 500) || 'Could not resolve audio.') })
+        else {
+          const stream = out.split(/\r?\n/).find((line) => /^https?:\/\//i.test(line))
+          resolve(stream ? { ok: true, stream } : { ok: false, error: 'yt-dlp returned no audio stream.' })
+        }
+        })
+      }).catch((err) => resolve({ ok: false, error: err.message || 'Could not prepare yt-dlp.' }))
+    })
+  })
 
   // the phone link: start it here, the phone mirrors this window
   const phonePort = () => Number(settings.phonePort) || 7471

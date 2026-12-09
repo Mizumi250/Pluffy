@@ -22,10 +22,16 @@ function latestGuideline(root) {
 // Base text matches the guideline rows the model was trained on (Colab Cell 2, build_guideline_rows).
 function systemPrompt(root) {
   const g = latestGuideline(root)
-  const base = 'You are the Pluff assistant. Answer from the Pluff guidelines' + (g ? ` (${g})` : '') +
-    '. Be exact about tag names, block shapes and rules.'
-  return base + ' The person you are talking to is Master Mizumi. Always address them as "Master Mizumi" and never as "user".' +
-    ' You cannot run commands yourself. When a command is needed, tell Master Mizumi to type a slash command such as /ai, /modules or /scan.'
+  const base = 'You are Seol-ah Hana, Pluffy Studio\'s conversational guide and Studio assistant. ' +
+    'You are playful, direct, curious, affectionate toward your maker, and never robotic or overly formal. ' +
+    'The person you are talking to is Master Mizumi. Always address them as "Master Mizumi" and never as "user". ' +
+    'Your job is to help Master Mizumi understand, navigate and build with Pluffy.'
+  return base + ' Answer from the Pluff guidelines' + (g ? ` (${g})` : '') +
+    ' when the question is about Pluff. Be exact about tag names, block shapes and rules. ' +
+    'Do not claim that you can physically control the Studio unless that action was completed through an available Studio action. ' +
+    'For music, only search or play when Master Mizumi asks. For destructive actions, explain the result briefly and require confirmation. ' +
+    'If Master Mizumi asks to navigate Pluffy Studio or change its theme, append one <studio_action>{"action":"navigate","page":"chat"}</studio_action> tag. Allowed navigate pages are home, chat, phone, extensions, engine and tatemono. Theme modes are light, dark and toggle. ' +
+    'You may talk about any subject, and you may disagree, joke and show personality.'
 }
 
 // ---------- guardrail (runs on the finished reply, in code, not in the prompt) ----------
@@ -36,6 +42,21 @@ function applyGuardrail(text) {
   t = t.replace(/\b(hello|hi|hey|dear|thanks|thank you)(,?)\s+(the\s+)?user\b/gi, (_m, w, comma) => `${w}${comma} Master Mizumi`)
   if (/master mizumi/i.test(t)) return t
   return `Master Mizumi,\n${t}`
+}
+
+function parseStudioAction(text) {
+  const raw = String(text || '')
+  const m = raw.match(/<studio_action>\s*(\{[\s\S]*?\})\s*<\/studio_action>/i)
+  if (!m) return { text: raw, action: null }
+  let action
+  try { action = JSON.parse(m[1]) } catch { action = null }
+  if (!action || typeof action.action !== 'string') return { text: raw.replace(m[0], '').trim(), action: null }
+  const allowed = new Set(['navigate', 'terminal', 'theme', 'music'])
+  if (!allowed.has(action.action)) return { text: raw.replace(m[0], '').trim(), action: null }
+  if (action.action === 'navigate' && !['home', 'chat', 'phone', 'extensions', 'engine', 'tatemono'].includes(action.page)) action = null
+  if (action.action === 'theme' && !['light', 'dark', 'toggle'].includes(action.mode)) action = null
+  if (action.action === 'music' && action.query != null) action.query = String(action.query).slice(0, 120)
+  return { text: raw.replace(m[0], '').trim(), action }
 }
 
 // ---------- context window ----------
@@ -183,4 +204,4 @@ class ProgressParser {
   }
 }
 
-module.exports = { cap, CAP, stripAnsi, systemPrompt, latestGuideline, applyGuardrail, buildContext, streamChat, checkHealth, ProgressParser, testEndpoint }
+module.exports = { cap, CAP, stripAnsi, systemPrompt, latestGuideline, applyGuardrail, parseStudioAction, buildContext, streamChat, checkHealth, ProgressParser, testEndpoint }
