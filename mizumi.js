@@ -226,6 +226,18 @@ function listPackageTatemonoNames() {
     .map(d => d.name)
 }
 
+function listTerminalTatemonoNames() {
+  const dir = path.join(ROOT_DIR, 'tatemonos')
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter(d => d.isDirectory())
+    .filter(d => {
+      const file = path.join(dir, d.name, 'core.tsx')
+      return fs.existsSync(file) && /@arkzen:term:project\b/.test(fs.readFileSync(file, 'utf8'))
+    })
+    .map(d => d.name)
+}
+
 // Backends that setup.js / deps know how to install today.
 const BACKEND_STACKS = {
   'laravel':         'engine/backend/laravel',
@@ -478,6 +490,7 @@ async function cmdStartPicker() {
   ]
   if (config.activeAppStack)     options.push({ label: 'App',     sub: config.activeAppStack,     value: 'app',     checked: true })
   if (config.activeDesktopStack) options.push({ label: 'Desktop', sub: config.activeDesktopStack, value: 'desktop', checked: true })
+  options.push({ label: 'Terminal', sub: 'watch and rebuild terminal tatemonos', value: 'terminal', checked: false })
 
   divider()
   const picked = await checkboxPicker('どのプラットフォーム？ Which platforms to activate?', options)
@@ -571,6 +584,7 @@ function publishTargets(projectsDir) {
   const nestedGroups = {
     extension: { depth: 1, label: 'Extension' },
     package: { depth: 3, label: 'Package' },
+    terminal: { depth: 2, label: 'Terminal' },
     openapi: { depth: 1, label: 'OpenAPI' },
     godot: { depth: 1, label: 'Godot' },
     unity: { depth: 1, label: 'Unity' },
@@ -690,6 +704,16 @@ function packageToolsInstalled() {
   return ['tsdown', 'typescript', 'tsx'].every(name => fs.existsSync(path.join(dir, name, 'package.json')))
 }
 
+function runTerminalCli(cliArgs) {
+  const child = spawn(process.execPath, [path.join(ROOT_DIR, 'engine', 'terminal', 'cli.js'), ...cliArgs], { cwd: ROOT_DIR, stdio: 'inherit' })
+  child.on('exit', code => { process.exitCode = code ?? 1 })
+}
+
+function terminalToolsInstalled() {
+  const dir = path.join(ROOT_DIR, 'engine', 'terminal', 'node_modules')
+  return ['tsx', 'js-yaml', 'tar', 'fflate'].every(name => fs.existsSync(path.join(dir, name, 'package.json')))
+}
+
 async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, openapiFlag = false, apiUrlArg, webArg) {
   const config = readConfig()
   if (stackArg === 'extension') stackArg = 'wxt'   // `export <tat> extension` builds with the wxt stack
@@ -705,7 +729,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     // Scan tatemonos/ (like the openapi command does) instead of trusting only arkzen.json: the registry gets an
     // entry only after the engine has built a tatemono, so a new one (or one added while the engine was off)
     // would otherwise be missing from this list.
-    const modules = [...new Set([...discoverTatemonos(config).map(m => m.name), ...listGodotTatemonoNames(), ...listUnityTatemonoNames(), ...listUnrealTatemonoNames(), ...listExtensionTatemonoNames(), ...listPackageTatemonoNames()])]
+    const modules = [...new Set([...discoverTatemonos(config).map(m => m.name), ...listGodotTatemonoNames(), ...listUnityTatemonoNames(), ...listUnrealTatemonoNames(), ...listExtensionTatemonoNames(), ...listPackageTatemonoNames(), ...listTerminalTatemonoNames()])]
     if (modules.length === 0) { warn('タテモノなし — No tatemonos registered yet.'); return }
     divider()
     const chosen = await picker('どのタテモノ？ Which tatemono to export?', modules.map(m => ({ label: m, value: m })))
@@ -739,12 +763,18 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     if (listPackageTatemonoNames().includes(tatName)) {
       platforms.push({ label: 'Package', sub: 'build, pack and verify its packages (npm, PyPI, JSR, crates.io, Go, Maven, NuGet, Packagist)', value: 'package' })
     }
+    if (listTerminalTatemonoNames().includes(tatName)) {
+      platforms.push({ label: 'Terminal program', sub: 'build and verify a command line or terminal UI program', value: 'terminal' })
+    }
     const platform = await picker('どのプラットフォーム？ Export for which platform?', platforms)
 
     if (platform.value === 'godot' || platform.value === 'unity' || platform.value === 'unreal') {
       stack = platform.value
     } else if (platform.value === 'package') {
       runPackageCli(['build', tatName])
+      return
+    } else if (platform.value === 'terminal') {
+      runTerminalCli(['export', tatName])
       return
     } else if (platform.value === 'extension') {
       stack = 'wxt'
@@ -798,6 +828,11 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
         openapiFlag = withOpenApi.value
       }
     }
+  }
+
+  if (stack === 'terminal') {
+    runTerminalCli(['export', tatName])
+    return
   }
 
   let backend = backendArg
@@ -1147,9 +1182,37 @@ function cmdStacks() {
   divider()
 }
 
+function cmdTerminalDeps(action) {
+  if (action === 'install') {
+    const child = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], {
+      cwd: path.join(ROOT_DIR, 'engine', 'terminal'),
+      stdio: 'inherit',
+      shell: process.platform === 'win32',
+    })
+    child.on('error', err => {
+      error(`Could not start npm for terminal tools: ${err.message}`)
+      process.exitCode = 1
+    })
+    child.on('exit', code => {
+      process.exitCode = code ?? 1
+      if (code === 0) success('Terminal program tools installed')
+    })
+    return
+  }
+
+  const dir = path.join(ROOT_DIR, 'engine', 'terminal', 'node_modules')
+  if (!fs.existsSync(dir)) { info('The terminal tools are not installed.'); return }
+  fs.rmSync(dir, { recursive: true, force: true })
+  success('Removed engine/terminal/node_modules')
+}
+
 async function cmdDeps(actionArg, stackArg) {
   if (stackArg === 'package' && (actionArg === 'install' || actionArg === 'uninstall')) {
     runPackageCli([actionArg === 'install' ? 'deps' : 'uninstall'])
+    return
+  }
+  if (stackArg === 'terminal' && (actionArg === 'install' || actionArg === 'uninstall')) {
+    cmdTerminalDeps(actionArg)
     return
   }
   const config = readConfig()
@@ -1164,6 +1227,11 @@ async function cmdDeps(actionArg, stackArg) {
       label: `${packageToolsInstalled() ? '✓' : '✗'}  Package build tools`,
       sub: `package${packageToolsInstalled() ? '  installed' : '  not installed'}; Python/PyPI tools are optional`,
       value: 'package',
+    },
+    {
+      label: `${terminalToolsInstalled() ? '✓' : '✗'}  Terminal program tools`,
+      sub: `terminal${terminalToolsInstalled() ? '  installed' : '  not installed'}; build and release command line and terminal UI programs`,
+      value: 'terminal',
     },
   ]
 
@@ -1181,6 +1249,7 @@ async function cmdDeps(actionArg, stackArg) {
 
   if (action === 'status') {
     await runSetup(['--deps-status'])
+    console.log(`  ${paint(terminalToolsInstalled() ? c.green : c.red, terminalToolsInstalled() ? '✓' : '✗')}  ${'terminal'.padEnd(18)} ${paint(c.gray, 'Terminal program tools (engine/terminal)')}`)
     runPackageCli(['status'])
     return
   }
@@ -1207,6 +1276,10 @@ async function cmdDeps(actionArg, stackArg) {
       runPackageCli([action === 'install' ? 'deps' : 'uninstall'])
       return
     }
+    if (stack === 'terminal') {
+      cmdTerminalDeps(action)
+      return
+    }
     if (!ALL_STACKS[stack]) { error(`Unknown stack: "${stack}"`); return }
     if (action === 'uninstall' && active.has(stack)) {
       warn(`${stack} is active. Switch away first, or run: node setup.js --uninstall ${stack} --force`)
@@ -1231,7 +1304,7 @@ async function cmdDeps(actionArg, stackArg) {
   }
 
   error(`Unknown deps action: "${action}"`)
-  info('Use: deps status | deps install <stack> | deps uninstall <stack> | deps prune')
+  info('Use: deps status | deps install <stack> | deps uninstall <stack> | deps prune   (stack may be package or terminal)')
 }
 
 function cmdModules() {
@@ -1531,11 +1604,11 @@ async function interactiveMenu() {
   printBanner()
 
   const MENU = [
-    { label: 'エンジン起動     Start engine',           sub: 'pick which platforms: web / app / desktop',  value: 'start'      },
+    { label: 'エンジン起動     Start engine',           sub: 'pick which platforms: web / app / desktop / terminal',  value: 'start'      },
     { label: 'スクリーンショット Screenshot web page',  sub: 'select one active Tatemono', value: 'screenshots' },
     
     { label: 'セットアップ     Setup',                   sub: 'node setup.js',             value: 'setup'      },
-    { label: 'プロジェクト出力  Export project',          sub: 'tatemono → web/app/desktop/Godot/Unity/Unreal → stack',value: 'export'     },
+    { label: 'プロジェクト出力  Export project',          sub: 'tatemono → web/app/desktop/games/extensions/packages/terminal',value: 'export'     },
     { label: 'API文書          OpenAPI docs',            sub: 'openapi.json + Swagger UI page for a tatemono', value: 'openapi' },
     { label: 'GitHub公開       Publish to GitHub',         sub: 'publish an existing projects/ folder', value: 'publish'    },
     { label: 'Webスタック切替  Switch web stack',        sub: 'nextjs / vite / astro ...',  value: 'web'        },
@@ -1543,9 +1616,9 @@ async function interactiveMenu() {
     { label: 'Desktopスタック切替 Switch desktop stack', sub: 'tauri / electron',            value: 'desktop'    },
     { label: 'Backend切替      Switch backend',          sub: 'laravel / express / fastapi / spring-boot / aspnet / go / rust', value: 'backend' },
     { label: 'Database切替     Switch database',         sub: 'sqlite / postgresql',          value: 'db'         },
-    { label: 'パッケージ管理    Install / uninstall deps', sub: 'stack dependencies + package builder tools', value: 'deps' },
+    { label: 'パッケージ管理    Install / uninstall deps', sub: 'stack dependencies + package builder + terminal tools', value: 'deps' },
     { label: 'スタック情報     Stack info',              sub: 'web + app + desktop active stacks',    value: 'stacks'     },
-    { label: '新規タテモノ     New tatemono',            sub: 'start from a template (web, crud, routes, auth, native, multi, lynx, files, godot, unity, unreal, extension, package)', value: 'new' },
+    { label: '新規タテモノ     New tatemono',            sub: 'start from a template (web, crud, routes, auth, native, multi, lynx, files, godot, unity, unreal, extension, package, cli, tui, records, game)', value: 'new' },
     { label: 'ブロック追加     Add DSL block',           sub: 'insert a block + backend variant into a tatemono', value: 'block' },
     { label: 'タテモノ検査     Check tatemono',            sub: 'choose one tatemono to lint for DSL errors and warnings', value: 'check' },
     { label: 'タテモノ一覧     List modules',            sub: 'registered tatemonos',       value: 'modules'    },
@@ -1598,11 +1671,11 @@ function printHelp() {
   console.log()
   const cmds = [
     ['mizumi',                   '→ Interactive menu'],
-    ['mizumi start',             '→ Start engine (web + app + desktop)'],
+    ['mizumi start',             '→ Start engine (web + app + desktop; terminal watcher is opt-in)'],
 
 
     ['mizumi setup',             '→ Run setup'],
-    ['mizumi export',            '→ Export wizard (tatemono → web/app/desktop/Godot/Unity/Unreal → stack)'],
+    ['mizumi export',            '→ Export wizard (web/app/desktop/games/extensions/packages/terminal)'],
     ['mizumi export <name>',     '→ Export tatemono (then pick platform/stack)'],
     ['mizumi export <name> <stack>', '→ Export directly with given stack'],
     ['mizumi export <name> <stack> --backend=<name>', '→ Choose the backend for the export'],
@@ -1610,6 +1683,7 @@ function printHelp() {
     ['mizumi export <unity-tatemono> unity', '→ Generate isolated Unity project'],
     ['mizumi export <unreal-tatemono> unreal', '→ Generate isolated Unreal Engine 5 C++ project'],
     ['mizumi export <ext-tatemono> extension', '→ Build a browser extension for Chrome and Firefox (.zip + unpacked folders)'],
+    ['mizumi export <term-tatemono> terminal', '→ Build, verify and release a terminal program (--lang=ts --format=archive,source,npm_bin --no-verify)'],
     ['mizumi export <name> tauri --web=<stack>', '→ Desktop export that wraps a web stack (react-vite, vue, svelte, angular, nuxt, sveltekit; default react-vite)'],
     ['mizumi export <name> <stack> --docker', '→ Also write Dockerfile + docker-compose (web stacks only)'],
     ['mizumi export <name> <stack> --openapi', '→ Also write openapi.json + Swagger UI page (openapi/)'],
@@ -1619,22 +1693,25 @@ function printHelp() {
     ['mizumi publish <path>',    '→ Publish projects/<path>; package outputs offer GitHub or their registry store'],
     ['mizumi web <stack>',       '→ Switch web stack'],
     ['mizumi start --only=web,app', '→ Start only chosen platforms (web / app / desktop)'],
+    ['mizumi start --only=terminal', '→ Watch and rebuild terminal programs (opt in)'],
     ['mizumi start --skip=desktop',  '→ Start everything except chosen platforms'],
     ['mizumi app <stack>',       '→ Switch app stack'],
     ['mizumi desktop <stack>',   '→ Switch desktop stack (tauri / electron)'],
     ['mizumi backend <name>',   '→ Switch backend (laravel, express, fastapi, spring-boot, aspnet, go, rust)'],
     ['mizumi db <sqlite|postgresql>', '→ Switch database (one isolated DB per tatemono)'],
-    ['mizumi deps',              '→ Install / uninstall stack and package-builder deps'],
+    ['mizumi deps',              '→ Install / uninstall stack, package-builder and terminal deps'],
     ['mizumi deps prune',        '→ Delete deps of unused stacks'],
     ['mizumi deps install <stack>', '→ Install one stack (e.g. nextjs, wxt, laravel)'],
     ['mizumi deps install package', '→ Install the package tools (tsdown, typescript, tsx) used by `export <tat> package`'],
+    ['mizumi deps install terminal', '→ Install the terminal engine tools used by `export <tat> terminal`'],
+    ['mizumi deps uninstall terminal', '→ Remove engine/terminal/node_modules'],
     ['mizumi deps uninstall package', '→ Remove package-builder node_modules and its isolated PyPI-tools venv'],
     ['mizumi export <tat> package', '→ Build, pack and verify the tatemono\'s packages (--id=<package-id> --target=npm --no-verify)'],
     ['mizumi deps uninstall <stack>', '→ Remove one stack\'s node_modules / vendor'],
     ['mizumi stack',             '→ Show active web + app + desktop stacks'],
     ['mizumi stacks',            '→ List all stacks'],
     ['mizumi modules',           '→ List tatemonos'],
-    ['mizumi new <name>',        '→ Create a tatemono (--template=web|crud|routes|auth|native|multi|lynx|files|godot|unity|unreal|extension|package)'],
+    ['mizumi new <name>',        '→ Create a tatemono (--template=web|crud|routes|auth|native|multi|lynx|files|godot|unity|unreal|extension|package|cli|tui|records|game)'],
     ['mizumi block',             '→ Add a DSL block to a tatemono (pick tatemono, DSL, block, backend)'],
     ['mizumi block [t] <block> [names..] --ts', '→ Same, no prompts; t is optional (latest edited), several names add several blocks (--list, --dry, --help)'],
     ['mizumi check [t ...]',      '→ Lint tatemonos without the engine: tag shapes, names, layouts, endpoint/handler cross-references'],
@@ -1676,6 +1753,13 @@ switch (command) {
     const apiUrlArg = apiUrlFlag ? apiUrlFlag.slice('--api-url='.length) : undefined
     if (positional[1] === 'package') {
       runPackageCli(['build', ...(positional[0] ? [positional[0]] : []), ...args.slice(1).filter(a => a.startsWith('--') && a !== '--docker')])
+      break
+    }
+    if (positional[1] === 'terminal') {
+      const terminalFlags = args.slice(1).filter(a =>
+        /^--(?:lang|format|release|out)=/.test(a) || ['--no-build', '--no-install', '--no-verify'].includes(a)
+      )
+      runTerminalCli(['export', ...(positional[0] ? [positional[0]] : []), ...terminalFlags])
       break
     }
     const webFlag = args.find(a => a.startsWith('--web='))

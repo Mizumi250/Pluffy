@@ -861,11 +861,15 @@ add(TERM({ key: 'term:command', sub: 'a subcommand; use a dot for a nested one (
 add(TERM({ key: 'term:prompt', sub: 'interactive question flow for a command', name: { prompt: 'Prompt name', def: 'setup' },
   tag: n => `term:prompt:${n}`,
   build: ({ name }) => shapeA(`term:prompt:${name}`, `steps:\n  - id: name\n    type: text\n    message: Name\n    required: true`) }))
-add(TERM({ key: 'term:screen', sub: 'one TUI screen: layout and panes', name: { prompt: 'Screen name', def: 'main' },
+const termNeedsData = source => /^[ \t]*\/\*[ \t]*@arkzen:term:data\b/m.test(source) ? null : 'Add @arkzen:term:data first (node mizumi.js block term:data items), because screens show records.'
+add(TERM({ key: 'term:screen', sub: 'one TUI screen: layout and panes (needs a term:data block)', name: { prompt: 'Screen name', def: 'main' },
+  needs: source => termNeedsProject(source) ?? termNeedsData(source),
   tag: n => `term:screen:${n}`,
   build: ({ name, flags }) => shapeA(`term:screen:${name}`, flags.data
-    ? `title: ${pascal(name)}\nlayout: split\nsize: [2, 1]\npanes:\n  - widget: table\n    data: ${flags.data}\n    columns: [title, done]\n    keymap: ${name}\n    focus: 1\n  - widget: form\n    data: ${flags.data}\n    focus: 2`
-    : `title: ${pascal(name)}\nlayout: rows\npanes:\n  - widget: text\n    bind: message`) }))
+    ? (flags.detail
+      ? `title: ${pascal(name)}\nlayout: rows\nsize: [2, 1]\npanes:\n  - widget: list\n    data: ${flags.data}\n    columns: [title, done]\n    keymap: ${name}\n    focus: 1\n  - widget: text\n    data: ${flags.data}\n    bind: note\n    focus: 2`
+      : `title: ${pascal(name)}\nlayout: split\nsize: [2, 1]\npanes:\n  - widget: table\n    data: ${flags.data}\n    columns: [title, done]\n    keymap: ${name}\n    focus: 1\n  - widget: form\n    data: ${flags.data}\n    focus: 2`)
+    : `title: ${pascal(name)}\nlayout: rows\npanes:\n  - widget: status\n    data: items`) }))
 add(TERM({ key: 'term:data', sub: 'record schema for a TUI or CLI (json, jsonl, sqlite)', name: { prompt: 'Data name', def: 'items' },
   tag: n => `term:data:${n}`,
   build: ({ name }) => shapeA(`term:data:${name}`, `storage: json\nfile: ${name}.json\nlocation: xdg\nsort: title\nfields:\n  - name: title\n    type: string\n    required: true\n    searchable: true\n    sortable: true\n  - name: note\n    type: text\n  - name: done\n    type: bool\n    default: false`) }))
@@ -889,7 +893,7 @@ add(TERM({ key: 'term:view', sub: 'custom screen, widget or loop code for one la
     const tag = `term:view:${variant}:${name}`
     if (variant !== 'ts') return shapeB(tag, `kind: ${flags.loop ? 'loop' : 'screen'}`, termPlaceholder(variant, `${name} view`))
     return flags.loop
-      ? shapeB(tag, 'kind: loop', `export function init() {\n  return { tick: 0 }\n}\n\nexport function update(state, input, dt) {\n  return { ...state, tick: state.tick + 1 }\n}\n\nexport function draw(state, frame) {}`)
+      ? shapeB(tag, 'kind: loop', `export function init({ width, height }) {\n  return { x: Math.floor(width / 2), y: Math.floor(height / 2), ticks: 0 }\n}\n\nexport function update(state, input, dt, api) {\n  let { x, y } = state\n  for (const action of input.actions) {\n    if (action === 'left') x -= 1\n    if (action === 'right') x += 1\n    if (action === 'up') y -= 1\n    if (action === 'down') y += 1\n  }\n  x = Math.max(0, Math.min(api.width - 1, x))\n  y = Math.max(1, Math.min(api.height - 1, y))\n  return { x, y, ticks: state.ticks + 1 }\n}\n\nexport function draw(state, frame) {\n  frame.text(0, 0, 'Move with the arrow keys, q quits', { color: 'muted' })\n  frame.put(state.x, state.y, '@', { bold: true })\n}`)
       : shapeB(tag, 'kind: screen', `export default function ${pascal(name)}() {\n  return null\n}`)
   } }))
 add(TERM({ key: 'term:script', sub: 'shared module for one language', name: { prompt: 'Script name', def: 'helpers' }, variants: termVariants,
@@ -1117,8 +1121,8 @@ const TEMPLATES = {
     make: ({ slug }) => [metaBlock(slug, 'Package tatemono'), make('pkg:project', null, { slug }), make('pkg:target', 'npm', { slug }), make('pkg:source', 'ts:index', { slug }), make('pkg:exports'), make('pkg:verify')] },
   cli:    { label: 'Command line tool', sub: 'meta + term project + ts runtime + one command and handler + export',
     make: ({ slug }) => [metaBlock(slug, 'Command line tool tatemono'), make('term:project', null, { slug, flags: { mode: 'cli' } }), make('term:runtime', null, { slug, variant: 'ts' }), make('term:command', 'hello', { slug }), make('term:handler', 'hello', { slug, variant: 'ts' }), make('term:export')] },
-  tui:    { label: 'Terminal UI', sub: 'meta + term project (tui) + ts runtime + one screen + keymap',
-    make: ({ slug }) => [metaBlock(slug, 'Terminal UI tatemono'), make('term:project', null, { slug, flags: { mode: 'tui' } }), make('term:runtime', null, { slug, variant: 'ts', flags: { tui: true } }), make('term:screen', 'main', { slug }), make('term:keymap', 'main', { slug, flags: { name: 'main' } })] },
+  tui:    { label: 'Terminal UI', sub: 'meta + term project (tui) + ts runtime + data + list and detail screen + keymap',
+    make: ({ slug }) => [metaBlock(slug, 'Terminal UI tatemono'), make('term:project', null, { slug, flags: { mode: 'tui' } }), make('term:runtime', null, { slug, variant: 'ts', flags: { tui: true } }), make('term:data', 'items', { slug }), make('term:screen', 'main', { slug, flags: { data: 'items', detail: true } }), make('term:keymap', 'main', { slug, flags: { name: 'main' } })] },
   records: { label: 'Record manager (TUI)', sub: 'meta + term project (tui) + data + table/form screen + keymap + export',
     make: ({ slug }) => [metaBlock(slug, 'Record manager tatemono'), make('term:project', null, { slug, flags: { mode: 'tui' } }), make('term:runtime', null, { slug, variant: 'ts', flags: { tui: true } }), make('term:data', 'items', { slug }), make('term:screen', 'main', { slug, flags: { data: 'items' } }), make('term:keymap', 'main', { slug, flags: { name: 'main' } }), make('term:export')] },
   kernel: { label: 'Kernel (OS)', sub: 'meta + os project (kernel) + target + boot + memory + image + run + boot test + entry source',
@@ -1134,7 +1138,7 @@ const TEMPLATES = {
   distro: { label: 'Linux distribution', sub: 'meta + os project (distro) + distro build configuration + image',
     make: ({ slug }) => [metaBlock(slug, 'Distribution tatemono'), make('os:project', null, { slug, flags: { mode: 'distro' } }), make('os:distro'), shapeA('os:image', 'formats: [raw]')] },
   game:   { label: 'Terminal game', sub: 'meta + term project (tui) + ts runtime + loop and loop view + keymap',
-    make: ({ slug }) => [metaBlock(slug, 'Terminal game tatemono'), make('term:project', null, { slug, flags: { mode: 'tui' } }), make('term:runtime', null, { slug, variant: 'ts', flags: { tui: true } }), make('term:keymap', null, { slug }), make('term:loop', 'game', { slug }), make('term:view', 'game', { slug, variant: 'ts', flags: { loop: true } })] },
+    make: ({ slug }) => [metaBlock(slug, 'Terminal game tatemono'), make('term:project', null, { slug, flags: { mode: 'tui' } }), make('term:runtime', null, { slug, variant: 'ts', flags: { tui: true } }), shapeA('term:keymap', 'actions:\n  up: [up, w]\n  down: [down, s]\n  left: [left, a]\n  right: [right, d]\n  quit: [q, ctrl+c]'), make('term:loop', 'game', { slug }), make('term:view', 'game', { slug, variant: 'ts', flags: { loop: true } })] },
 }
 
 

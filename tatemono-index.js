@@ -140,6 +140,7 @@ const FEATURE_LABELS = {
   unity: 'Unity game',
   unreal: 'Unreal Engine game',
   ext: 'Browser extension (Chrome and Firefox)',
+  term: 'Terminal program (command line, terminal UI, game)',
 }
 
 function featureTable(items) {

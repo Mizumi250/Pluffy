@@ -32,6 +32,7 @@ const hasDesktopStack = isDesktop
 //   node start.js --only=web         → web only
 //   node start.js --only=web,app     → web + app
 //   node start.js --skip=desktop     → everything except desktop
+//   node start.js --only=terminal    → rebuild terminal programs when their tatemono changes
 const cliArgs = process.argv.slice(2)
 const parseList = (flag) => {
   const hit = cliArgs.find(a => a.startsWith(`--${flag}=`))
@@ -39,7 +40,7 @@ const parseList = (flag) => {
 }
 const onlyList = parseList('only')
 const skipList = parseList('skip') ?? []
-const VALID_PLATFORMS = ['web', 'app', 'desktop']
+const VALID_PLATFORMS = ['web', 'app', 'desktop', 'terminal']
 for (const p of [...(onlyList ?? []), ...skipList]) {
   if (!VALID_PLATFORMS.includes(p)) {
     console.log(`\n  ✗ Unknown platform "${p}". Use: ${VALID_PLATFORMS.join(', ')}\n`)
@@ -47,6 +48,30 @@ for (const p of [...(onlyList ?? []), ...skipList]) {
   }
 }
 const wanted = (p) => (onlyList ? onlyList.includes(p) : true) && !skipList.includes(p)
+
+const runTerminal = Boolean(onlyList && onlyList.includes('terminal') && !skipList.includes('terminal'))
+let terminalWatcher = null
+if (runTerminal) {
+  const terminalDir = path.join(ROOT_DIR, 'engine', 'terminal')
+  const requiredTools = ['tsx', 'js-yaml', 'tar', 'fflate']
+  const installed = requiredTools.every(name => fs.existsSync(path.join(terminalDir, 'node_modules', name, 'package.json')))
+  if (!installed) {
+    console.log('\n  ✗ The terminal tools are not installed. Run: node mizumi.js deps install terminal\n')
+    process.exit(1)
+  }
+  terminalWatcher = spawn(process.execPath, [path.join(terminalDir, 'watch.js')], { cwd: ROOT_DIR, stdio: 'inherit' })
+  terminalWatcher.on('error', err => {
+    console.error(`\n  ✗ Could not start the terminal watcher: ${err.message}\n`)
+    process.exit(1)
+  })
+
+  if (onlyList.every(platform => platform === 'terminal')) {
+    console.log('\n  ✓ Terminal watcher running (Ctrl+C stops it)\n')
+    process.on('SIGINT', () => { terminalWatcher.kill(); process.exit(0) })
+    terminalWatcher.on('exit', code => process.exit(code ?? 0))
+    await new Promise(() => {})
+  }
+}
 
 let runWeb     = wanted('web')
 const runApp     = wanted('app')     && hasAppStack
@@ -61,7 +86,7 @@ if (runDesktop && !runWeb) {
 if (onlyList && onlyList.includes('app') && !hasAppStack) {
   console.log('  ⚠ --only=app requested but no app stack is set. Run: node mizumi.js app <stack>')
 }
-if (!runWeb && !runApp && !runDesktop) {
+if (!runWeb && !runApp && !runDesktop && !runTerminal) {
   console.log('\n  ✗ Nothing to start — no selected platform is configured.\n')
   process.exit(1)
 }
@@ -752,7 +777,7 @@ if (runDesktop) {
 // ── SHUTDOWN ──────────────────────────────────────────────────
 process.on('SIGINT', () => {
   console.log('\n\n  Shutting down Pluff...')
-  ;[backend, queue, reverb, web, app, desktop].flat().filter(Boolean).forEach(p => p?.kill())
+  ;[backend, queue, reverb, web, app, desktop, terminalWatcher].flat().filter(Boolean).forEach(p => p?.kill())
   process.exit(0)
 })
 
@@ -766,5 +791,5 @@ if (runDesktop) {
   console.log(`  Desktop stack:    ${activeDesktopStack}  → engine/frontend/${activeDesktopStack}/`)
 }
 console.log('  Export project:   node export.js project-name')
-console.log('  Pick platforms:   node mizumi.js start --only=web,app   (or --skip=desktop)')
+console.log('  Pick platforms:   node mizumi.js start --only=web,app   (or --skip=desktop; --only=terminal rebuilds terminal programs)')
 console.log('  Switch stacks:    node mizumi.js web / node mizumi.js app / node mizumi.js desktop\n')

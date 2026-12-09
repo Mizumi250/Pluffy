@@ -12,7 +12,7 @@
   const DESKTOP = ['tauri', 'electron']
   const BACKEND = ['laravel', 'express', 'fastapi', 'spring-boot', 'aspnet', 'go', 'rust']
   const DB = ['sqlite', 'postgresql']
-  const TEMPLATES = ['web', 'crud', 'routes', 'auth', 'native', 'multi', 'lynx', 'files', 'godot', 'unity', 'unreal', 'extension', 'package']
+  const TEMPLATES = ['web', 'crud', 'routes', 'auth', 'native', 'multi', 'lynx', 'files', 'godot', 'unity', 'unreal', 'extension', 'package', 'cli', 'tui', 'records', 'game']
   const VARIANTS = [['php', 'Laravel (PHP)'], ['ts', 'Express (TypeScript)'], ['py', 'FastAPI (Python)'], ['java', 'Spring Boot (Java)'], ['cs', 'ASP.NET Core (C#)'], ['go', 'Go'], ['rs', 'Rust']]
   const EXPORT_TARGETS = [
     ...WEB.map((s) => ({ v: s, l: `${s}  (web)` })), ...APP.map((s) => ({ v: s, l: `${s}  (app)` })),
@@ -37,11 +37,11 @@
     { id: 'classic', group: 'run', icon: 'square-terminal', title: 'Classic menu', desc: 'The original menu from mizumi.js, in a terminal tab.', cli: 'mizumi', run: [] },
     { id: 'setup', group: 'run', icon: 'wrench', title: 'Setup', desc: 'Check Node, git and your toolchains, then install what is missing.', cli: 'mizumi setup', run: ['setup'] },
     {
-      id: 'start', group: 'run', icon: 'play', title: 'Start engine', desc: 'Run web, app and desktop together, or pick some. Rebuilds when you save a tatemono.', cli: 'mizumi start',
+      id: 'start', group: 'run', icon: 'play', title: 'Start engine', desc: 'Run web, app and desktop together, or pick platforms. The terminal watcher is opt-in.', cli: 'mizumi start',
       form: {
-        fields: [{ id: 'only', type: 'multi', label: 'Platforms', options: ['web', 'app', 'desktop'], value: ['web', 'app', 'desktop'] }],
+        fields: [{ id: 'only', type: 'multi', label: 'Platforms', options: ['web', 'app', 'desktop', 'terminal'], value: ['web', 'app', 'desktop'] }],
         validate: (v) => (v.only.length ? '' : 'Pick at least one platform.'),
-        build: (v) => (v.only.length === 3 ? ['start'] : ['start', '--only=' + v.only.join(',')]),
+        build: (v) => (v.only.length === 3 && ['web', 'app', 'desktop'].every(platform => v.only.includes(platform)) ? ['start'] : ['start', '--only=' + v.only.join(',')]),
       },
     },
     {
@@ -101,19 +101,20 @@
       form: {
         fields: [
           { id: 'action', type: 'select', label: 'What', options: [{ v: '', l: 'Open the guided menu' }, { v: 'install', l: 'Install one stack' }, { v: 'uninstall', l: 'Remove one stack' }, { v: 'prune', l: 'Remove deps of unused stacks' }] },
-          { id: 'stack', type: 'select', label: 'Stack (for install / remove)', optional: true, options: [...WEB, ...APP, ...DESKTOP, ...BACKEND] },
+          { id: 'stack', type: 'select', label: 'Stack (for install / remove)', optional: true, options: [...WEB, ...APP, ...DESKTOP, ...BACKEND, 'package', 'terminal'] },
         ],
         validate: (v) => ((v.action === 'install' || v.action === 'uninstall') && !v.stack ? 'Pick a stack.' : ''),
         build: (v) => ['deps', ...(v.action ? [v.action] : []), ...(v.action === 'install' || v.action === 'uninstall' ? [v.stack] : [])],
       },
     },
+    { id: 'deps-terminal', group: 'stack', icon: 'download', title: 'Terminal tools', desc: 'Install the generator, build and release tools for terminal programs.', cli: 'mizumi deps install terminal', run: ['deps', 'install', 'terminal'] },
     { id: 'deps-package', group: 'stack', icon: 'download', title: 'Package tools', desc: 'Install what Export package needs: tsdown, typescript, tsx and the Python build tools.', cli: 'mizumi deps install package', run: ['deps', 'install', 'package'] },
     { id: 'stack-now', group: 'stack', icon: 'map-pin', title: 'Active stacks', desc: 'The stacks currently in use.', cli: 'mizumi stack', run: ['stack'] },
     { id: 'stacks', group: 'stack', icon: 'layers', title: 'All stacks', desc: 'Every supported stack.', cli: 'mizumi stacks', run: ['stacks'] },
 
     // ---- take
     {
-      id: 'export', group: 'take', icon: 'upload', title: 'Export project', desc: 'Write a standalone web, app, desktop, Godot, Unity or Unreal project, or build a browser extension for Chrome and Firefox.', cli: 'mizumi export <name> <stack>',
+      id: 'export', group: 'take', icon: 'upload', title: 'Export project', desc: 'Write a standalone web, app, desktop, game or browser extension project. Terminal programs have a separate export card.', cli: 'mizumi export <name> <stack>',
       form: {
         fields: [
           tatemono(), { id: 'target', type: 'select', label: 'Target', required: true, options: EXPORT_TARGETS, value: 'react-vite' },
@@ -139,6 +140,17 @@
           { id: 'noverify', type: 'check', label: 'Skip verification (build and pack only)' },
         ],
         build: (v) => ['export', v.t, 'package', ...(v.registry ? ['--target=' + v.registry] : []), ...(v.noverify ? ['--no-verify'] : [])],
+      },
+    },
+    {
+      id: 'export-terminal', group: 'take', icon: 'square-terminal', title: 'Export terminal program', desc: 'Build, verify and release a terminal command line tool, UI or game.', cli: 'mizumi export <name> terminal',
+      form: {
+        fields: [
+          tatemono(),
+          { id: 'formats', type: 'select', label: 'Release files', optional: true, optionalLabel: '(the formats the tatemono lists)', options: [{ v: 'archive', l: 'Archive (runs after extracting)' }, { v: 'source', l: 'Source archive' }, { v: 'npm_bin', l: 'npm package' }, { v: 'archive,source,npm_bin', l: 'All three' }] },
+          { id: 'noverify', type: 'check', label: 'Skip verification (build and release only)' },
+        ],
+        build: (v) => ['export', v.t, 'terminal', ...(v.formats ? ['--format=' + v.formats] : []), ...(v.noverify ? ['--no-verify'] : [])],
       },
     },
     {

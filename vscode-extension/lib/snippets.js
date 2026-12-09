@@ -346,6 +346,58 @@ function extClosingSuffix(tag, hasInlineClose) {
   return `\n${EXT_HEADERS[kind] || ''}\n*/\n\${9:}\n/* @arkzen:${tag}:end */`
 }
 
+const TERM_YAML = {
+  project: 'name: ${1:my-tool}\nbinary: ${2:my-tool}\nmode: ${3|cli,tui,hybrid|}\nruntimes: [ts]\nlicense: MIT',
+  config: 'file: ${1:my-tool}.json\nformat: json\nlocation: xdg\nenv_prefix: ${2:MY_TOOL_}\nflags_override: true',
+  theme: 'palette:\n  ink: "#e6e1d8"\n  accent: "#7a9a6d"\nroles:\n  primary: accent\n  muted: ink\nborder: rounded\nfallback:\n  accent: green\n  ink: white',
+  keymap: 'actions:\n  quit: [q, ctrl+c]',
+  command: 'description: ${1:What this command does}',
+  prompt: 'steps:\n  - id: ${1:name}\n    type: text\n    message: ${2:Name}\n    required: true',
+  screen: 'title: ${1:Main}\nlayout: rows\npanes:\n  - widget: list\n    data: ${2:items}',
+  data: 'storage: json\nfile: ${1:items}.json\nlocation: xdg\nsort: title\nfields:\n  - name: title\n    type: string\n    required: true',
+  loop: 'tick_rate: 10\nrender: diff\nsize:\n  width: 40\n  height: 20\ninput: events\nseed: random',
+  assets: 'include:\n  - ${1:data/*.json}',
+  export: 'platforms: [linux-x64]\nformats: [source, archive, npm_bin]\ncompletions: [bash, zsh]\nman_page: true\nembed_version: true',
+  runtime: 'framework: ${1|commander,ink|}',
+}
+
+function terminalItems() {
+  const yaml = (label, tag, body) => yamlSnippet(label, tag, body)
+  return [
+    yaml('term:project', 'term:project', TERM_YAML.project),
+    yaml('term:runtime:ts', 'term:runtime:ts', TERM_YAML.runtime),
+    yaml('term:config', 'term:config', TERM_YAML.config),
+    yaml('term:theme', 'term:theme', TERM_YAML.theme),
+    yaml('term:keymap', 'term:keymap', TERM_YAML.keymap),
+    yaml('term:keymap:<screen>', 'term:keymap:${1:main}', TERM_YAML.keymap),
+    yaml('term:command:<name>', 'term:command:${1:run}', 'description: ${2:What this command does}'),
+    yaml('term:prompt:<name>', 'term:prompt:${1:setup}', TERM_YAML.prompt.replace('${1:name}', '${2:name}').replace('${2:Name}', '${3:Name}')),
+    yaml('term:screen:<name>', 'term:screen:${1:main}', TERM_YAML.screen.replace('${1:Main}', '${2:Main}').replace('${2:items}', '${3:items}')),
+    yaml('term:data:<name>', 'term:data:${1:items}', TERM_YAML.data),
+    yaml('term:loop:<name>', 'term:loop:${1:game}', TERM_YAML.loop),
+    yaml('term:assets', 'term:assets', TERM_YAML.assets),
+    yaml('term:export', 'term:export', TERM_YAML.export),
+    {
+      label: 'term:view:ts:<name> (loop)',
+      detail: 'Terminal game loop with its closing tag',
+      insertText: new vscode.SnippetString('/* @arkzen:term:view:ts:${1:game}\nkind: loop\n*/\nexport function init({ width, height }) {\n  return { x: Math.floor(width / 2), y: Math.floor(height / 2) }\n}\n\nexport function update(state, input, dt, api) {\n  return state\n}\n\nexport function draw(state, frame) {\n  frame.put(state.x, state.y, \'@\')\n}\n/* @arkzen:term:view:ts:${1:game}:end */'),
+    },
+    codeSnippet('term:handler:ts:<command>', 'term:handler:ts:${1:run}', 'export default async function handler(ctx) {\n  ${2:// write the command here}\n}'),
+    codeSnippet('term:script:ts:<name>', 'term:script:ts:${1:helpers}', 'export const ${2:example} = 1'),
+    codeSnippet('term:test:ts:<name>', 'term:test:ts:${1:smoke}', '${2:}'),
+    codeSnippet('term:readme', 'term:readme', '# ${1:my-tool}\n\n${2:Describe what this tool does.}'),
+  ]
+}
+
+function terminalClosingSuffix(tag, hasInlineClose) {
+  const kind = tag.split(':')[1]
+  if (TERM_YAML[kind]) return `\n${TERM_YAML[kind]}\n*/`
+  if (kind === 'view') {
+    return hasInlineClose ? `\n\${1:}\n/* @arkzen:${tag}:end */` : `\nkind: \${1|screen,loop,widget|}\n*/\n\${2:}\n/* @arkzen:${tag}:end */`
+  }
+  return `${hasInlineClose ? '' : ' */'}\n\${1:}\n/* @arkzen:${tag}:end */`
+}
+
 function gameItems() {
   return [
     gameYamlSnippet('Godot', 'godot:project', 'godot:project', 'godot_version: "4.x"\nname: \${1:My Godot Game}\nmain_scene: res://scenes/main.tscn\nrenderer: forward_plus'),
@@ -416,7 +468,7 @@ function layoutDeclarationItems(document, position, typed, before) {
 }
 
 function completionProvider() {
-  const items = [...frontendItems(), ...backendItems(), ...gameItems(), ...extensionItems(), ...packageItems()]
+  const items = [...frontendItems(), ...backendItems(), ...gameItems(), ...extensionItems(), ...packageItems(), ...terminalItems()]
   return {
     provideCompletionItems(document, position) {
       const line = document.lineAt(position.line).text
@@ -443,6 +495,7 @@ function completionProvider() {
       function closingSuffix(tag, hasInlineClose) {
         const marker = tag.split(':')[0]
         if (marker === 'ext') return extClosingSuffix(tag, hasInlineClose)
+        if (marker === 'term') return terminalClosingSuffix(tag, hasInlineClose)
         if (marker === 'godot' || marker === 'unity') {
           return `\n\${1:}\n*/\n/* @arkzen:${tag}:end */`
         }
@@ -474,7 +527,7 @@ function completionProvider() {
       }
 
       function isClosableTag(tag) {
-        return /^(?:(?:endpoint|handler|middleware|policy|listener|jobs|console|notifications|mail):(?:(?:php|ts|py|java|cs|go|rs):)?[A-Za-z0-9_-]+|module:rs|(?:web:(?:components|layout|page):[A-Za-z0-9_-]+|web:error:(?:404|500)|web:(?:animation|script|style)(?::[A-Za-z0-9_-]+)?)|(?:native:(?:components|layout|page):(?:(?:expo|rn|lynx):)?[A-Za-z0-9_-]+|native:error:(?:404|500)(?::(?:expo|rn|lynx))?|native:(?:animation|script):(?:expo|rn|lynx)(?::[A-Za-z0-9_-]+)?|native:style(?::(?:lynx:)?[A-Za-z0-9_-]+)?)|(?:godot:(?:project|world|input|assets|scene:[A-Za-z0-9_-]+|behavior:(?:player|camera)|multiplayer|export)|unity:(?:project|game|visuals|controls|scene:[A-Za-z0-9_-]+|environment|assets|export))|import:(?:expo|rn)|native:frame:(?:expo|rn|lynx)|desktop:frame:(?:electron|tauri)|file:[A-Za-z0-9_-]+|pkg:(?:source|test):[A-Za-z0-9_-]+:[A-Za-z0-9_-]+|pkg:readme(?::[A-Za-z0-9_-]+)?|ext:(?:project|commands|menus|rules|export|locale:[A-Za-z0-9_]+|popup|sidepanel|background|(?:page|content|script):[A-Za-z0-9_-]+))$/.test(tag)
+        return /^(?:(?:endpoint|handler|middleware|policy|listener|jobs|console|notifications|mail):(?:(?:php|ts|py|java|cs|go|rs):)?[A-Za-z0-9_-]+|module:rs|(?:web:(?:components|layout|page):[A-Za-z0-9_-]+|web:error:(?:404|500)|web:(?:animation|script|style)(?::[A-Za-z0-9_-]+)?)|(?:native:(?:components|layout|page):(?:(?:expo|rn|lynx):)?[A-Za-z0-9_-]+|native:error:(?:404|500)(?::(?:expo|rn|lynx))?|native:(?:animation|script):(?:expo|rn|lynx)(?::[A-Za-z0-9_-]+)?|native:style(?::(?:lynx:)?[A-Za-z0-9_-]+)?)|(?:godot:(?:project|world|input|assets|scene:[A-Za-z0-9_-]+|behavior:(?:player|camera)|multiplayer|export)|unity:(?:project|game|visuals|controls|scene:[A-Za-z0-9_-]+|environment|assets|export))|import:(?:expo|rn)|native:frame:(?:expo|rn|lynx)|desktop:frame:(?:electron|tauri)|file:[A-Za-z0-9_-]+|pkg:(?:source|test):[A-Za-z0-9_-]+:[A-Za-z0-9_-]+|pkg:readme(?::[A-Za-z0-9_-]+)?|term:(?:project|runtime:[a-z]+|config|theme|keymap(?::[A-Za-z0-9_.-]+)?|command:[A-Za-z0-9_.-]+|prompt:[A-Za-z0-9_.-]+|screen:[A-Za-z0-9_.-]+|data:[A-Za-z0-9_.-]+|loop:[A-Za-z0-9_.-]+|assets|export|readme|(?:view|handler|script|test):[a-z]+:[A-Za-z0-9_.-]+)|ext:(?:project|commands|menus|rules|export|locale:[A-Za-z0-9_]+|popup|sidepanel|background|(?:page|content|script):[A-Za-z0-9_-]+))$/.test(tag)
       }
 
       const markerStart = before.lastIndexOf('/* @arkzen:')

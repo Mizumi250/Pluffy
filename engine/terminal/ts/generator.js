@@ -99,6 +99,7 @@ function checkTui(model, errors, warnings) {
   if (loops && model.screens.length) errors.push('a program with a game and declared screens is not generated yet. Use one or the other.')
   if (loops && model.loops[0].size && (!model.loops[0].size.width || !model.loops[0].size.height)) errors.push(`loop "${model.loops[0].name}" size needs both a width and a height.`)
   if (!loops && model.screens.length === 0) errors.push('a terminal UI needs at least one term:screen, or a term:loop, to draw.')
+  if (model.screens.length && model.data.length === 0) errors.push('screens read term:data, and this program declares none. Add a term:data block for the screens to show.')
   for (const s of model.screens) {
     if (!TUI_LAYOUTS.includes(s.layout)) errors.push(`screen "${s.name}" uses layout "${s.layout}", which is not generated yet (use ${TUI_LAYOUTS.join(', ')}).`)
     if (s.onStart || s.onKey) errors.push(`screen "${s.name}" has on_start or on_key, which need custom views that are not generated yet.`)

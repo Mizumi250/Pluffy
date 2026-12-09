@@ -3,7 +3,7 @@
   ## For AI - Generating & Editing Tatemono Files
 
   **VERSION:** 14.0
-  **VERIFIED AGAINST:** shared engine parser and validator (including `backends.ts` variant resolution), desktop Electron and Tauri shells, Laravel builders, and the Express, FastAPI, Spring Boot, ASP.NET Core, Go and Rust engine implementations under `engine/backend/`; also `mizumi.js`, `start.js`, `setup.js`, `export.js`, and tatemonos under `tatemonos/`.
+  **VERIFIED AGAINST:** shared engine parser and validator (including `backends.ts` variant resolution), desktop Electron and Tauri shells, Laravel builders, the Express, FastAPI, Spring Boot, ASP.NET Core, Go and Rust engine implementations under `engine/backend/`, and the TypeScript terminal engine; also `mizumi.js`, `start.js`, `setup.js`, `export.js`, and tatemonos under `tatemonos/`.
   **PURPOSE:** Complete reference for generating valid Pluff tatemono files. Paste into any AI (or use as the system prompt / training source for the Pluff AI).
   **SOURCE OF TRUTH ORDER:** (1) engine parser + builders, (2) real working tatemonos, (3) this document. If this document disagrees with the parser, the parser wins - and the doc should be fixed.
 
@@ -40,6 +40,7 @@
   | Mobile app (Expo / React Native) | [23B](#section-23b--expo--bare-rn-arkzenimportexpo--arkzenimportrn), [19B](#section-19b--arkzennativelayoutname-expo--bare-rn), [20B](#section-20b--native-styles), [21B](#section-21b--arkzennativepagename-expo--bare-rn), [22B](#section-22b--arkzennativeerror404--500-expo--bare-rn), [24B](#section-24b--native-animation-stack-split), [24E](#section-24e--native-scripts-stack-split) |
   | Lynx | [25L](#section-25l--lynx-blocks) |
   | Browser extension (Chrome, Firefox): popup, side panel, pages, content scripts, background, commands, menus, rules, locales | [33](#section-33---extension-tatemonos-overview-commands-verified-status), [33B](#section-33b---the-arkzenext-blocks), [33C](#section-33c---the-ext-runtime-and-the-backend), [33D](#section-33d---what-is-checked-and-gotchas) |
+  | Standalone terminal CLI, TUI, hybrid program or game | [34](#section-34---terminal-tatemonos-overview-commands-status), [34B](#section-34b---the-arkzenterm-blocks), [34C](#section-34c---verified-support-and-limits) |
   | Lost, or need correct DSL boilerplate fast (optional, needs a shell) | [1H](#section-1h--optional-scaffold-commands-mizumi-new--mizumi-block) |
   | Desktop window (Electron / Tauri) | [1D](#section-1d--desktop-window-configuration) |
   | Navigator, header, tab bar, status bar, desktop menu / tray (frames) | [19C](#section-19c--frames-native-and-desktop) |
@@ -141,6 +142,10 @@
     - [SECTION 33B - THE @arkzen:ext BLOCKS](#section-33b---the-arkzenext-blocks)
     - [SECTION 33C - THE ext RUNTIME AND THE BACKEND](#section-33c---the-ext-runtime-and-the-backend)
     - [SECTION 33D - WHAT IS CHECKED, AND GOTCHAS](#section-33d---what-is-checked-and-gotchas)
+  - **[PART K - TERMINAL PROGRAMS - @arkzen:term](#part-k---terminal-programs---arkzenterm)**
+    - [SECTION 34 - TERMINAL TATEMONOS: OVERVIEW, COMMANDS, STATUS](#section-34---terminal-tatemonos-overview-commands-status)
+    - [SECTION 34B - THE @arkzen:term BLOCKS](#section-34b---the-arkzenterm-blocks)
+    - [SECTION 34C - VERIFIED SUPPORT AND LIMITS](#section-34c---verified-support-and-limits)
   - **[PART H - ONLINE TATEMONO INDEX (GENERATED)](#part-h--online-tatemono-index-generated)**
     - [SECTION 31 - ONLINE TATEMONO INDEX (FETCH REAL EXAMPLES)](#section-31--online-tatemono-index-fetch-real-examples)
 
@@ -4614,6 +4619,42 @@
 
   **Examples.** `ext-tab-notes` (popup, background and storage, no backend), `ext-page-overlay` (content UI overlay, command, menu, side panel, shared script), `ext-side-journal` (side panel, database, api, sign-in), `ext-focus-guard` (locales, rules, alarms, omnibox). `notes-suite` (a web page and an extension in one tatemono sharing one login) is not written yet.
 
+## PART K - TERMINAL PROGRAMS - @arkzen:term
+
+  A terminal tatemono describes a standalone command-line program, terminal UI, hybrid program or terminal game. Its generated output does not depend on Pluffy at runtime.
+
+## SECTION 34 - TERMINAL TATEMONOS: OVERVIEW, COMMANDS, STATUS
+
+  **Scaffold and check.** `node mizumi.js new <name> --template=cli|tui|records|game` creates a starter. Use `node mizumi.js block <name> term:<block>` to add a block and `node mizumi.js check <name>` to validate it. Terminal screens require at least one `term:data` declaration.
+
+  **Build and export.** `node mizumi.js deps install terminal` installs the terminal engine's own tools. `node mizumi.js export <name> terminal` builds and verifies the supported TypeScript runtime under `projects/terminal/<name>/ts/`. Run the generated program with Node from its `dist/src/cli.js` entry point; a TUI needs a real terminal.
+
+  **Watch source changes.** `node mizumi.js start --only=terminal` watches terminal tatemonos and rebuilds when `core.tsx` changes. It does not launch the generated program.
+
+## SECTION 34B - THE @arkzen:term BLOCKS
+
+  YAML-only blocks use Shape A (the bare `*/` line closes the block). Code blocks use Shape B when they need a YAML header and Shape C otherwise; both require a matching `:end */` marker.
+
+  | Block | Purpose |
+  |---|---|
+  | `@arkzen:term:project` | Program name, binary, mode (`cli`, `tui`, `hybrid`), runtimes and license. Required once. |
+  | `@arkzen:term:runtime:<lang>` | Selects the runtime framework and settings for one language. |
+  | `@arkzen:term:command:<name>` / `@arkzen:term:handler:<lang>:<name>` | Declares a command and, where needed, its language-specific implementation. |
+  | `@arkzen:term:prompt:<name>` | Describes an interactive question flow or project scaffolder. |
+  | `@arkzen:term:data:<name>` | Describes local records and their fields. |
+  | `@arkzen:term:screen:<name>` | Defines a TUI screen and its data-backed panes. |
+  | `@arkzen:term:keymap[:name]` | Binds keys to global or screen-scoped actions. |
+  | `@arkzen:term:theme` / `@arkzen:term:config` | Configures terminal colors and program settings. |
+  | `@arkzen:term:loop:<name>` / `@arkzen:term:view:<lang>:<name>` | Configures a game loop and supplies its code. |
+  | `@arkzen:term:script:<lang>:<name>` / `@arkzen:term:test:<lang>:<name>` | Adds a helper module or a test file. |
+  | `@arkzen:term:assets` / `@arkzen:term:export` / `@arkzen:term:readme` | Declares bundled files, release options and README content. |
+
+## SECTION 34C - VERIFIED SUPPORT AND LIMITS
+
+  **Generated runtime:** TypeScript. CLI programs use Commander; TUI programs use Ink. Supported modes are `cli`, `tui` and `hybrid`. The generator supports data-backed tables, lists, forms, text and status panes, keymaps, themes, config, prompts, local JSON/JSONL data, and one custom game loop. It can create source and ready-to-run archives, npm binaries, shell completions and man pages.
+
+  **Not generated yet:** Python, Rust, Go, Java, C#, PHP and their TUI frameworks; custom `term:view` screens and widgets; SQLite storage; mouse input; and the other declared TUI widgets/layouts. Do not describe those as working merely because the DSL can scaffold their blocks. The terminal suite is `npm test` from `engine/terminal`; Windows pseudo-terminal behavior is not verified.
+
 ## PART H - ONLINE TATEMONO INDEX (GENERATED)
 
   _Generated by `node mizumi.js index`. Raw URLs of real tatemono files to fetch as examples._
@@ -4662,6 +4703,7 @@
   | Unity game | `dino-runner`, `unity-fox-hurdles`, `unity-garden-topdown` |
   | Unreal Engine game | `unreal-scene-starter`, `unreal-sky-garden`, `unreal-physics-playground` |
   | Browser extension (Chrome and Firefox) | `ext-tab-notes`, `ext-page-overlay`, `ext-focus-guard` |
+  | Terminal program (command line, terminal UI, game) | `term-create-site`, `term-tui-notes`, `term-cli-data` |
 
   Full index of 102 tatemonos (title · description · block families · stacks · size · raw URL):
 

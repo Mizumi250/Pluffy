@@ -54,7 +54,8 @@ function isYamlOnlyTag(tag) {
   return (
     YAML_ONLY_TAGS.has(tag) ||
     /^(database|api|realtime|events|notifications|mail):/.test(tag) ||
-    /^ext:(project|commands|menus|rules|export|locale:[A-Za-z0-9_]+)$/.test(tag)
+    /^ext:(project|commands|menus|rules|export|locale:[A-Za-z0-9_]+)$/.test(tag) ||
+    /^term:(project|runtime:[a-z]+|config|theme|keymap(?::[A-Za-z0-9_.-]+)?|command:[A-Za-z0-9_.-]+|prompt:[A-Za-z0-9_.-]+|screen:[A-Za-z0-9_.-]+|data:[A-Za-z0-9_.-]+|loop:[A-Za-z0-9_.-]+|assets|export)$/.test(tag)
   )
 }
 

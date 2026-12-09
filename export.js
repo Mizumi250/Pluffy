@@ -27,6 +27,9 @@
 //
 // --openapi  also writes projects/<tatemono-name>/openapi/ (openapi.json + api-docs.html, a Swagger UI page),
 //            generated from the tatemono's @arkzen:api / @arkzen:routes / auth blocks. Nothing extra to declare.
+//
+// Terminal programs (@arkzen:term blocks):  node export.js <tatemono> --stack=terminal [--lang=ts] [--format=a,b]
+//            builds the program and writes its release files through engine/terminal.
 // ============================================================
 
 import { execSync, spawnSync } from 'node:child_process'
@@ -186,6 +189,7 @@ if (!tatName) {
   console.log('         node export.js <unity-tatemono> --stack=unity')
   console.log('         node export.js <unreal-tatemono> --stack=unreal')
   console.log('         node export.js <extension-tatemono> --stack=wxt     (Chrome extension: .zip + unpacked folder)')
+  console.log('         node export.js <terminal-tatemono> --stack=terminal (CLI or TUI program: archive, source and npm package)')
   console.log('  Example: node export.js inventory-management\n')
   console.log('  Available tatemonos:')
   if (fs.existsSync(TATEMONOS_DIR)) {
@@ -284,6 +288,30 @@ if (activeStack === 'unreal') {
     process.exit(1)
   }
   process.exit(0)
+}
+
+if (activeStack === 'terminal') {
+  const terminalDir = path.join(ENGINE_DIR, 'terminal')
+  const terminalCli = path.join(terminalDir, 'cli.js')
+  const requiredTools = ['tsx', 'js-yaml', 'tar', 'fflate']
+  const installed = requiredTools.every(name => fs.existsSync(path.join(terminalDir, 'node_modules', name, 'package.json')))
+  if (!installed) {
+    log('Installing the terminal tools (first export only)...')
+    const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], {
+      cwd: terminalDir,
+      stdio: 'inherit',
+      shell: process.platform === 'win32',
+    })
+    if (result.error || result.status !== 0) {
+      console.error('\n  ✗ npm install in engine/terminal failed\n')
+      process.exit(result.status ?? 1)
+    }
+  }
+  const passthrough = process.argv.slice(2).filter(a =>
+    /^--(?:lang|format|release|out)=/.test(a) || ['--no-build', '--no-install', '--no-verify'].includes(a)
+  )
+  const result = spawnSync(process.execPath, [terminalCli, 'export', tatName, ...passthrough], { cwd: ROOT_DIR, stdio: 'inherit' })
+  process.exit(result.status ?? 1)
 }
 
 // ─────────────────────────────────────────────

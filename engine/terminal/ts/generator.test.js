@@ -338,6 +338,7 @@ for (const [label, source, pattern] of [
   ['a tabs layout', META + TUI_PROJECT + DATA + SCREEN(TABLE, 'layout: tabs\n'), /layout "tabs"/],
   ['sqlite storage', META + TUI_PROJECT + '/* @arkzen:term:data:items\nstorage: sqlite\nfields:\n  - name: title\n    type: string\n*/\n' + SCREEN(TABLE), /uses sqlite, which is not generated yet/],
   ['a text widget whose bind is not a field', META + TUI_PROJECT + DATA + SCREEN(TABLE + '  - widget: text\n    data: items\n    bind: nope\n'), /bind: naming a field of items/],
+  ['a screen with no data block', META + TUI_PROJECT + SCREEN('  - widget: status\n'), /screens read term:data, and this program declares none/],
   ['a list widget with no data', META + TUI_PROJECT + DATA + SCREEN('  - widget: list\n'), /list widget needs data: naming a term:data block/],
   ['on_start', META + TUI_PROJECT + DATA + '/* @arkzen:term:view:ts:boot\nkind: screen\n*/\nexport default function B() { return null }\n/* @arkzen:term:view:ts:boot:end */\n' + SCREEN(TABLE, 'on_start: boot\n'), /on_start or on_key, which need custom views/],
   ['a soft delete field called deleted', META + TUI_PROJECT + '/* @arkzen:term:data:items\nsoft_delete: true\nfields:\n  - name: deleted\n    type: bool\n*/\n' + SCREEN(TABLE), /would collide with it/],

@@ -229,6 +229,23 @@ async function exportArchive(model, projectDir, outDir, env, platforms) {
     for (const dir of ['man', 'completions', ...(model.assets && !model.assets.embed ? [model.assets.dest] : [])]) {
       if (fs.existsSync(path.join(projectDir, dir))) for (const rel of listTree(path.join(projectDir, dir))) copy(`${dir}/${rel}`)
     }
+    const stagedPackageFile = path.join(stage, 'package.json')
+    const stagedPackage = JSON.parse(fs.readFileSync(stagedPackageFile, 'utf8'))
+    if (stagedPackage.devDependencies) {
+      delete stagedPackage.devDependencies
+      fs.writeFileSync(stagedPackageFile, `${JSON.stringify(stagedPackage, null, 2)}\n`)
+    }
+    const stagedLockFile = path.join(stage, 'package-lock.json')
+    if (fs.existsSync(stagedLockFile)) {
+      const lock = JSON.parse(fs.readFileSync(stagedLockFile, 'utf8'))
+      if (lock.packages) {
+        for (const key of Object.keys(lock.packages)) {
+          if (key !== '' && lock.packages[key].devOptional === true) delete lock.packages[key]
+        }
+        if (lock.packages['']) delete lock.packages[''].devDependencies
+        fs.writeFileSync(stagedLockFile, `${JSON.stringify(lock, null, 2)}\n`)
+      }
+    }
     fs.mkdirSync(path.join(stage, 'bin'), { recursive: true })
     fs.writeFileSync(path.join(stage, 'bin', binary), SH_LAUNCHER(binary), { mode: 0o755 })
     fs.chmodSync(path.join(stage, 'bin', binary), 0o755)

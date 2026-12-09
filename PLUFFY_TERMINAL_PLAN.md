@@ -1,10 +1,10 @@
 # Pluffy CLI / TUI Development Plan
 
-Status: plan only. Nothing here is implemented. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the full DSL catalog and `FUTURE_PLANS.md`, and checked current framework status on npm, PyPI and crates.io.
+Status: design and implementation log. The TypeScript CLI/TUI runtime and the integrations recorded in Section 16 are implemented; other language runtimes and listed limits remain planned. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the full DSL catalog and `FUTURE_PLANS.md`, and checked current framework status on npm, PyPI and crates.io.
 
 This is Phase 5 of `FUTURE_PLANS.md`. That file only lists four bullets: "Introduce standalone CLI generation", "Introduce interactive Terminal User Interface (TUI) generation", "Allow generated terminal applications to operate independently", "Enable optional integration with Pluffy's existing ecosystem". This document is the design.
 
-All DSL names, header keys and CLI commands below are PROPOSALS. "Verified" means read in the repo, run in the sandbox, or checked against a registry. Everything else is a design choice or an unverified assumption, listed in section 13.
+Some DSL names, header keys and CLI commands below are proposals; see Section 16 for implementation progress and verification. "Verified" means read in the repo, run in the sandbox, or checked against a registry. Everything else is a design choice or an unverified assumption, listed in section 13.
 
 Scope: the FULL scope Mizumi asked for, not filtered into versions. Section 12 gives a work order, which is order only.
 
@@ -119,7 +119,7 @@ Single-binary output: Go and Rust produce native binaries (from knowledge). Type
 | 8 | `shared-sync.ts` copies `engine-core` files plus `hooks`, `lib`, `stores` into every stack's `arkzen/core/`. Parser, validator and type changes must be synced to every stack. | Read `shared-sync.ts`, guideline 28B |
 | 9 | Toolchains in the author's sandbox: node v22.23.5, python3. Not present: cargo, go, java, dotnet, php. Reachable registries: npm, PyPI, crates.io. | `which`, network config |
 
-Nothing for this phase has been built or run. No TUI or CLI framework was installed in the sandbox for this plan. The framework versions in section 4 come from registry metadata only.
+At the time this plan was written, nothing for the phase had been built or run. The later implementation and validation history is recorded in Section 16; the framework versions in Section 4 were originally checked from registry metadata.
 
 ---
 
@@ -162,7 +162,7 @@ Why `engine/terminal/` at the root of `engine/`: switchable stacks sit inside a 
 5. The verify runner runs the program (section 10).
 6. Packaging writes the requested distribution formats.
 
-### 6.4 Commands (proposed)
+### 6.4 Commands
 
 - `node mizumi.js export <tat> terminal [--lang=<code>]` writes `projects/terminal/<tat>/<lang>/`, builds and verifies.
 - `node mizumi.js deps install terminal` installs `engine/terminal/package.json`.
@@ -795,3 +795,21 @@ The archive reports 212 of 212 unit tests and 19 of 19 export end-to-end tests p
 Verified locally: 112 focused completion, man-page, model, generator and release-safety tests passed; 14 Bash-dependent tests were skipped because Bash is unavailable. All 127 terminal registration tests passed. JavaScript syntax checks, `git diff --check`, and the CLI help smoke test passed.
 
 Not verified locally: the full terminal suite, export end-to-end suite, generated-project build/export, actual shell execution (including zsh, fish and PowerShell), rendered man pages, and Windows.
+
+### Step 7 (selective Phase 7 merge): terminal integration and starter/editor support
+
+The Phase 7 archive is a source snapshot, not a patch. Its terminal changes were merged selectively to preserve Pluffy's existing web, SvelteKit, Tauri, Angular, DeCode and other project-specific behavior.
+
+Merged work:
+- Root CLI and standalone export routing for terminal projects, including dependency management and the opt-in `start --only=terminal` watcher.
+- Pluffy Studio terminal starter cards, data-backed TUI starters, the screen/data prerequisite, and a playable TypeScript game starter.
+- VS Code terminal block completions and syntax scopes, plus terminal tag recognition in the scanner and the terminal feature label in the Tatemono index.
+- Reproducible release archive handling for production-only dependencies, and focused regression tests for starter generation and TUI exports.
+- Terminal-specific updates to the README, run guide, DSL catalog, guidelines and this plan.
+
+The archive's unrelated README, export, and configuration replacements were not copied. The generated training-data snapshots were also left untouched; the scanner now recognizes terminal tags, but regenerating those derived datasets needs a separate review.
+
+Verification for this merge:
+- Passed JavaScript syntax checks, terminal grammar JSON parsing, `git diff --check`, Pluffy and terminal CLI help smoke tests, `node mizumi.js check term-shelf`, the generated terminal feature index check, and an isolated `scan.js` fixture containing terminal YAML and code blocks.
+- The new starter-template and no-data regression tests passed. Both new TUI archive tests passed, including production dependency filtering, export verification, and byte-for-byte reproducibility.
+- The full `npm test` run was not green: the Node test portion reported 143 passed, 147 failed, and 22 skipped. It included generated-project `npm install` failures when registry DNS/network access failed in the sandbox; Bash-dependent and Windows pseudo-terminal checks are unavailable here. Treat the full suite as environment-blocked, not fully verified.

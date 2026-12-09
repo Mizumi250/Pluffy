@@ -230,6 +230,28 @@ Game blocks are separate export targets; they are not web or native UI blocks.
 | `@arkzen:unreal:environment` | Configures optional Unreal ambient light and fog. |
 | `@arkzen:unreal:export` | Declares Unreal packaging targets (Windows, Linux, macOS). |
 
+## Terminal CLI and TUI
+
+Terminal programs are standalone exports generated from `term:*` blocks. The TypeScript runtime currently supports Commander CLIs, Ink terminal UIs, data-driven screens, games, and hybrid command/UI mode. Other language blocks can be scaffolded, but their generators are not yet available.
+
+| DSL marker | Purpose |
+|---|---|
+| `@arkzen:term:project` | Identifies the terminal program, its binary, mode (`cli`, `tui`, `hybrid`), runtimes, and license. |
+| `@arkzen:term:runtime:<lang>` | Selects the language's CLI or TUI framework and build settings. |
+| `@arkzen:term:command:<name>` | Declares a CLI command, its arguments, flags, examples, and output. |
+| `@arkzen:term:handler:<lang>:<name>` | Implements a command in the selected language. |
+| `@arkzen:term:prompt:<name>` | Declares an interactive prompt flow or scaffolder. |
+| `@arkzen:term:data:<name>` | Defines a local record collection and its fields. |
+| `@arkzen:term:screen:<name>` | Declares a TUI screen and its data-backed panes. A `term:data` block is required. |
+| `@arkzen:term:keymap[:name]` | Binds keys to global or screen-scoped actions. |
+| `@arkzen:term:theme` / `@arkzen:term:config` | Configures terminal colors and local program settings. |
+| `@arkzen:term:loop:<name>` | Configures a terminal game loop, paired with a TypeScript `term:view` of `kind: loop`. |
+| `@arkzen:term:view:<lang>:<name>` | Supplies custom view code. TypeScript game loops are generated; custom screens and widgets are not yet supported. |
+| `@arkzen:term:script:<lang>:<name>` / `@arkzen:term:test:<lang>:<name>` | Adds a helper module or a test file. |
+| `@arkzen:term:assets` | Selects files or project templates to bundle. |
+| `@arkzen:term:export` | Selects release platforms, formats, shell completions, and man-page generation. |
+| `@arkzen:term:readme` | Supplies the generated project's Markdown README. |
+
 ## Browser extensions
 
 Extension blocks build a Chrome and Firefox extension (Manifest V3). A tatemono with `@arkzen:ext` blocks needs no web, native or Lynx page. It may also hold `database` and `api` blocks, which the extension calls. Details: `PLUFF_GUIDELINES_v14.md`, Part J.

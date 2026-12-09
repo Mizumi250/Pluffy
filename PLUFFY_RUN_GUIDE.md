@@ -1,8 +1,8 @@
 # Pluffy Run Guide
 
-How to run every stack in Pluffy, step by step. Everything here comes from reading `start.js`, `setup.js`, `mizumi.js`, `arkzen.json` and each stack's `package.json` in the repo.
+How to run every stack and standalone target in Pluffy, step by step. Everything here comes from reading `start.js`, `setup.js`, `mizumi.js`, `arkzen.json`, each stack's `package.json`, and the terminal engine in the repo.
 
-Pluffy has four kinds of targets plus a backend and a database:
+Pluffy has the following targets, plus a backend and a database:
 
 | Kind | Stacks |
 |---|---|
@@ -10,6 +10,7 @@ Pluffy has four kinds of targets plus a backend and a database:
 | App (mobile) | expo, react-native, lynx |
 | Desktop | tauri, electron |
 | Game | godot, unity, unreal |
+| Terminal | TypeScript CLI, Ink TUI, hybrid programs and terminal games |
 | Browser extension | wxt (builds for Chrome and Firefox) |
 | Backend | laravel, express, fastapi, spring-boot, aspnet, go, rust |
 | Database | sqlite, postgresql |
@@ -56,6 +57,7 @@ Current defaults in `arkzen.json`: web `react-vite`, app `lynx`, desktop `tauri`
 node mizumi.js start --only=web          # web only
 node mizumi.js start --only=web,app      # web and app
 node mizumi.js start --only=app          # app only
+node mizumi.js start --only=terminal     # rebuild terminal tatemonos when their source changes
 node mizumi.js start --skip=desktop      # everything except desktop
 ```
 
@@ -444,6 +446,27 @@ Not available yet: social sign-in in extensions, Edge and Safari builds. `deps p
 
 ---
 
+## 6C. Terminal CLI and TUI
+
+Terminal programs are standalone TypeScript projects. The current generator supports Commander CLIs, Ink terminal UIs, data-driven screens, terminal games, and hybrid command/UI programs.
+
+```bash
+node mizumi.js new my-tool --template=cli
+node mizumi.js check my-tool
+node mizumi.js deps install terminal
+node mizumi.js export my-tool terminal
+```
+
+The export is written to `projects/terminal/my-tool/ts/`. Run the generated program with Node from its `dist/src/cli.js` entry point. TUI programs need a real terminal. The optional watcher rebuilds terminal tatemonos as their `core.tsx` files change; it does not launch the generated UI:
+
+```bash
+node mizumi.js start --only=terminal
+```
+
+The terminal engine has its own dependencies in `engine/terminal/`. The TypeScript runtime is currently supported; other declared runtimes may be scaffolded but are not yet generated.
+
+---
+
 ## 7. Export a finished tatemono
 
 ```bash
@@ -453,6 +476,7 @@ node mizumi.js export <name> <stack> --backend=<name>  # pick the backend
 node mizumi.js export <name> <stack> --backend=none    # frontend only
 node mizumi.js export <name> <stack> --docker          # add Dockerfile and compose (web stacks only)
 node mizumi.js export <name> extension                 # browser extension, see Section 6B
+node mizumi.js export <name> terminal                  # standalone TypeScript CLI/TUI
 node mizumi.js publish                                 # choose an individual export folder to push to GitHub
 node mizumi.js publish <path>                          # push projects/<path>, including nested package outputs
 ```
