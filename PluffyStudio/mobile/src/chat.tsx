@@ -27,6 +27,9 @@ type Ctx = {
   toggleAgent: () => Promise<void>
   saveAis: (list: any[]) => Promise<string | null>
   testAi: (draft: any) => Promise<{ ok: boolean; message: string }>
+  clear: () => Promise<void>                       // empty the conversation, keep the session (like Studio's Clear chat)
+  hana: { server: string; model: string; id: string } | null   // the single Seol-ah Hana endpoint
+  saveHana: (server: string, model: string) => Promise<string | null>
   reload: () => void
 }
 const C = createContext<Ctx>(null as unknown as Ctx)
@@ -92,8 +95,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const checkHealth = useCallback(async (ai: AiState | null) => {
     try {
       const r: any = await call('server:health')
-      const name = ai?.list.find((a) => a.id === ai.active)?.name ?? 'AI'
-      setHealth({ ok: !!r?.ok, text: r?.ok ? (r.checked ? `${name} online` : name) : r?.error === 'No API key yet.' ? `${name}: no key` : `${name} offline` })
+      const name = 'Hana'
+      setHealth({ ok: !!r?.ok, text: r?.ok ? (r.checked ? `${name} online` : name) : `${name} offline` })
     } catch { setHealth(null) }
   }, [call])
 
@@ -180,6 +183,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     setAis(r); checkHealth(r)
   }, [call, checkHealth, store])
 
+  const clear = useCallback(async () => {
+    const id = ref.current.currentId
+    if (id == null) return
+    const r: any = await call('messages:clear', id).catch((e: any) => ({ ok: false, error: e.message }))
+    if (r?.ok === false || r?.error) { store.say(r?.error || 'Could not clear the chat.'); return }
+    set({ ...ref.current, messages: [] }); loadSessionsSoon(); store.say('Chat cleared')
+  }, [call, store, loadSessionsSoon])
+
   const toggleAgent = useCallback(async () => {
     const r: any = await call('settings:set', { agent: agent ? 'off' : 'on' }).catch(() => null)
     if (r?.ok) setAgent(r.settings?.agent === 'on')
@@ -196,10 +207,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     return { ok: !!r?.ok, message: r?.message || r?.error || 'No result.' }
   }, [call])
 
+  // Hana is one endpoint now (a Colab or local Ollama server, no keys), like on the laptop.
+  const hanaAi = ais?.list.find((a) => a.id === ais.active) ?? ais?.list[0] ?? null
+  const hana = hanaAi ? { server: hanaAi.baseUrl, model: hanaAi.model, id: hanaAi.id } : null
+  const saveHana = useCallback((server: string, model: string) => saveAis([{ id: hanaAi?.id ?? 'hana', name: 'Seol-ah Hana', kind: 'pluffy', baseUrl: server.trim(), model: model.trim(), key: '', trained: true }]), [saveAis, hanaAi])
+
   const setQuery = useCallback((q: string) => { setQueryState(q); queryRef.current = q; loadSessionsSoon() }, [loadSessionsSoon])
 
   const value = useMemo<Ctx>(() => ({
-    st, ready, error, ais, agent, commands, health, query, busy, setQuery, select, create, remove, send, stop, answer, pickAi, toggleAgent, saveAis, testAi, reload: load,
-  }), [st, ready, error, ais, agent, commands, health, query, busy, setQuery, select, create, remove, send, stop, answer, pickAi, toggleAgent, saveAis, testAi, load])
+    st, ready, error, ais, agent, commands, health, query, busy, setQuery, select, create, remove, send, stop, answer, pickAi, toggleAgent, saveAis, testAi, clear, hana, saveHana, reload: load,
+  }), [st, ready, error, ais, agent, commands, health, query, busy, setQuery, select, create, remove, send, stop, answer, pickAi, toggleAgent, saveAis, testAi, clear, hana, saveHana, load])
   return <C.Provider value={value}>{children}</C.Provider>
 }

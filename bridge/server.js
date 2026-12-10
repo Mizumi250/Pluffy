@@ -4,7 +4,8 @@
 //   node mizumi.js bridge --devices  list paired phones
 //   node mizumi.js bridge --revoke <id|all>
 //   --port=7471  --host=0.0.0.0 (use --host=127.0.0.1 when a tunnel does the reaching)
-// The phone can only run mizumi.js commands, read and write tatemono files, and push or pull the repo.
+// The phone can only run mizumi.js commands, read, write and check tatemono files (the same linter and Add block rules
+// Studio's editor uses, run on text sent from the phone), and push or pull the repo.
 // Plain HTTP on your own network or Tailscale. Over the internet, put it behind a tunnel that adds HTTPS.
 
 import os from 'node:os'

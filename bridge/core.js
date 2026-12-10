@@ -12,6 +12,7 @@ import { Pairing, addDevice, findByToken, listDevices, removeDevice } from './li
 import { Tasks, cliStep } from './lib/tasks.js'
 import { describeMenu, buildArgs, parseCommand, listTatemonos, listProjects } from './lib/menu.js'
 import * as tm from './lib/tatemono.js'
+import * as ed from './lib/editor.js'
 import * as repo from './lib/repo.js'
 import { Bus } from './lib/events.js'
 import { keybox } from './lib/keybox.js'
@@ -52,7 +53,7 @@ export function addresses(port) {
 }
 
 // Chat calls the phone may make. Keys can only be typed on the laptop: a key sent over plain HTTP could be read on the network.
-const CHAT_CALLS = new Set(['sessions:list', 'sessions:create', 'sessions:rename', 'sessions:delete', 'messages:get', 'commands:list', 'settings:get', 'settings:set', 'ais:get', 'ais:select', 'ais:save', 'ais:test', 'server:health', 'chat:send', 'chat:stop', 'term:stop'])
+const CHAT_CALLS = new Set(['sessions:list', 'sessions:create', 'sessions:rename', 'sessions:delete', 'messages:get', 'messages:clear', 'commands:list', 'settings:get', 'settings:set', 'ais:get', 'ais:select', 'ais:save', 'ais:test', 'server:health', 'chat:send', 'chat:stop', 'term:stop'])
 
 function standaloneHub(bus) {
   const require = createRequire(import.meta.url)
@@ -209,6 +210,25 @@ export function startBridge(opts = {}) {
         return json(res, 200, out)
       }
       if (m === 'POST' && r[2] === 'check') return json(res, 200, await tm.check(name))
+    }
+
+    // ---- editor helpers: the same checks and Add block rules Studio's editor uses ----
+    if (m === 'GET' && p === '/api/editor/info') return json(res, 200, await ed.info())
+    if ((r = /^\/api\/tatemono\/([^/]+)\/(stat|lint|outline|fixes|catalog|candidates|plan)$/.exec(p))) {
+      const name = decodeURIComponent(r[1]), op = r[2]
+      if (m === 'GET' && op === 'stat') {
+        const x = tm.read(name, url.searchParams.get('path'))
+        return json(res, 200, { mtime: x.mtime, size: x.size })
+      }
+      if (m === 'POST' && op !== 'stat') {
+        const b = await body(req)
+        if (op === 'lint') return json(res, 200, await ed.lint(name, b.text, b.variant))
+        if (op === 'outline') return json(res, 200, await ed.outline(name, b.text))
+        if (op === 'fixes') return json(res, 200, ed.fixes(b.text, b.issues))
+        if (op === 'catalog') return json(res, 200, await ed.catalog(name, b.text))
+        if (op === 'candidates') return json(res, 200, await ed.candidates(name, b.text, String(b.key || ''), b.variant))
+        if (op === 'plan') return json(res, 200, await ed.plan(name, b.text, { key: String(b.key || ''), variant: b.variant || null, names: Array.isArray(b.names) && b.names.length ? b.names : [null], flags: b.flags || {}, lintVariant: b.lintVariant || null }))
+      }
     }
 
     if (m === 'GET' && p === '/api/repo') return json(res, 200, repo.info())

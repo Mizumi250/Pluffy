@@ -75,4 +75,12 @@ export function parseRich(text: string): Part[] {
   return parts.filter((p) => p.code || p.text.trim() !== '').map((p) => (p.code ? { ...p, diff: /^(---|\+\+\+|@@)/m.test(p.text) } : { ...p, text: p.text.replace(/^\n+|\n+$/g, '') }))
 }
 
+// What Hana's face shows: nothing in flight is idle; waiting for the first words is thinking; words arriving is responding.
+export type HanaMood = 'idle' | 'thinking' | 'speaking'
+export function hanaMood(st: ChatState): HanaMood {
+  if (st.currentId == null || !st.busy.includes(st.currentId)) return 'idle'
+  const last = st.messages[st.messages.length - 1]
+  return last && last.role === 'assistant' && last.kind !== 'terminal' && last.kind !== 'notice' && !!last.content ? 'speaking' : 'thinking'
+}
+
 export const greeting = (d = new Date()) => { const h = d.getHours(); return h < 5 ? 'Good Evening' : h < 12 ? 'Good Morning' : h < 18 ? 'Good Afternoon' : 'Good Evening' }

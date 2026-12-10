@@ -29,26 +29,34 @@ Enter the laptop address (for example `192.168.1.20:7471`) and the PIN. The phon
 
 ## What it does
 
+- Home: Hana. A round face with two eyes that blink, large on a fresh chat and small once you are talking, with her state written beside her (ready, thinking, responding). One conversation, like Studio's Home. The same Hana chat as the laptop, with the same approvals.
 - Tasks: every command you start, live output with colors, stop, copy, rerun.
 - Commands: the same cards as Pluffy Studio. Forms show the exact command that will run.
-- Tatemonos: list, check, export, screenshot, OpenAPI docs, and a text editor for files. Saving refuses to overwrite a newer laptop version without asking.
+- Tatemonos: list, check, export (starts on Godot, Unity, Unreal or Extension for those tatemonos), screenshot, OpenAPI docs, and an editor with the same features as Studio's:
+  - **Live problems** while you type: the engine's own linter (`vscode-extension/lib/scaffold.mjs`) runs on the laptop against the text on the phone, so unsaved mistakes show up at once.
+  - **Quick fixes** for the same three problems Studio fixes: add the missing closing marker, set `auth: true`, rename a block to the suggested name.
+  - **Block timeline**: a strip of the file's blocks, tap one to jump to it.
+  - **Add block**: the same catalog, names, variants and validation as `mizumi block` and Studio's dialog, with a preview that warns if the block would add new problems.
+  - **Backend picker** (Auto, php, ts, py, java, cs, go, rs): lint warns about blocks with no body for that backend.
+  - **Auto-save** (off by default), **file tabs** for the other files in the folder, and a warning before unsaved edits are dropped.
+  - **Live reload**: when the CLI, an AI, VS Code or Studio changes the open file, the phone reloads it (or asks first if you have unsaved edits). Saving still refuses to overwrite a newer laptop version without asking.
 - Laptop: ping, system details, active stacks, push and pull the repo, paired phones, theme.
 - Offline: the last menu stays visible, commands that need the laptop are disabled, and the app retries on its own.
 
 ## Not in the phone app
 
-Monaco extras (completions, hover, quick fixes), Extensions and .vsix, Engine update, an interactive terminal, and opening VS Code, CMD or Chat. Guided commands that need a real terminal (`block`, `deps`, `publish`, `ai`, `review`, and plain `mizumi`) are marked laptop only.
+Hana's voice (the mic and spoken answers), her music player (it searches YouTube and plays audio on the laptop through a helper program), and her control of Studio's own screens, because those only exist inside the desktop window. Also the Phone and Extensions pages, which are laptop-only. Monaco's completions, hover docs, go to definition and folding, Extensions and .vsix, Engine update, and opening VS Code or CMD. (Chat and terminals are on the phone; terminals need Studio running with Phone on.) Guided commands that need a real terminal (`block`, `deps`, `publish`, `ai`, `review`, and plain `mizumi`) are marked laptop only.
 
 ## Design
 
-Follows the Pluffy design rules: flat surfaces, 8px spacing, 44px touch targets, status shown as icon plus word, coral never the only carrier of meaning, no emoji icons, petals only on the connect and empty screens and off with reduced motion. `npm run contrast` checks the color tokens against WCAG.
+Same look as the remodeled Studio: warm cream in light mode, neutral graphite in dark mode (no more plum), one coral accent, and Hana's face drawn in her own two colours for each mode. Follows the Pluffy design rules: flat surfaces, 8px spacing, 44px touch targets, status shown as icon plus word, coral never the only carrier of meaning, no emoji icons, petals only on the connect and empty screens and off with reduced motion. `npm run contrast` checks the color tokens against WCAG.
 
 To use the Zen Maru Gothic display font, add it with `expo-font` and call `setDisplay('ZenMaruGothic-Bold')` from the theme context. Without it the app uses the system font.
 
 ## Chat, circle menu and the laptop twin
 
-- Home is the chat (same chats, AIs and approvals as Pluffy Studio). Swipe from the left edge or tap the menu button for your chats.
-- The circle on the right edge is the menu: long-press it, keep the finger down and move it around the circle to spin the ring, lift to open the screen on the pointer. A quick tap opens the ring and you tap an item. The last item switches light and dark.
+- Home is Hana's conversation, the same one as Pluffy Studio's Home. There is no chat list, as on the laptop: the Hana sheet (the Edit pill at the top) has Clear chat, which empties it and keeps the session, the switch that lets Hana edit tatemonos, and a shortcut to her server settings.
+- The circle on the right edge is the menu, in the same order as Studio's rail beside Hana: Mizumi commands, Tatemonos, New tatemono, Home, Terminal, then the phone's own Tasks, Engine (laptop, repo and paired phones) and Settings. The last item switches light and dark. It works like this: long-press it, keep the finger down and move it around the circle to spin the ring, lift to open the screen on the pointer. A quick tap opens the ring and you tap an item. The last item switches light and dark.
 - Turn on Phone in Pluffy Studio (sidebar, Phone). While it is on, chats, approvals, terminals, saved files and the theme are shared live between Studio and the phone. Without Studio, `node mizumi.js bridge` still gives chat, commands and the editor, just without Studio's terminals.
-- API keys are typed on the laptop only. The phone can pick the AI, edit its name, server and model, and test it.
+- Hana is one endpoint, a Colab or local Ollama server, with no API keys. Settings has her server URL and model name, with Test and Save, the same as Studio's Engine page.
 - Tests: `node scripts/run-phone-test.mjs` (pure logic) and `node scripts/run-phone-test.mjs --live` (real bridge, fake AI, approval answered from the phone). Both need esbuild.

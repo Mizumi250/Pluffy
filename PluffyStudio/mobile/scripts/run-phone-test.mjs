@@ -46,7 +46,7 @@ let bridge
 const hub = createChatHub({ getRoot: () => root, userDataDir: root, safeStorage: { isEncryptionAvailable: () => true, encryptString: (t) => Buffer.from(t), decryptString: (b) => Buffer.from(b).toString() }, broadcast: (e) => bridge.bus.publish(e) })
 bridge = startBridge({ port: 7497, host: '127.0.0.1', chat: hub })
 await bridge.listen()
-await hub.call('ais:save', { list: [{ id: 'm1', name: 'Mock AI', kind: 'custom', baseUrl: `http://127.0.0.1:${mock.address().port}/v1`, model: 'mock' }], active: 'm1' })
+await hub.call('ais:save', { list: [{ id: 'm1', name: 'Mock AI', kind: 'pluffy', baseUrl: `http://127.0.0.1:${mock.address().port}/v1`, model: 'mock' }], active: 'm1' })
 await hub.call('settings:set', { agent: 'on' })
 // async on purpose: the bridge lives in this process and must keep answering while the test runs
 const code = await new Promise((res) => spawn(process.execPath, [out, '127.0.0.1:7497', bridge.pairing.pin], { stdio: 'inherit', env: { ...process.env, PT_ROOT: root } }).on('exit', res))

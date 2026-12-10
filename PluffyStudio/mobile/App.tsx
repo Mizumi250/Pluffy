@@ -20,13 +20,16 @@ import { Tatemonos } from './src/screens/Tatemonos'
 import { Editor, TatemonoView } from './src/screens/TatemonoView'
 import { Laptop } from './src/screens/Laptop'
 
-const SCREENS: { k: Tab; label: string; icon: string }[] = [
-  { k: 'chat', label: 'Chat', icon: 'message-square' },
-  { k: 'terminals', label: 'Terminals', icon: 'square-terminal' },
-  { k: 'tasks', label: 'Tasks', icon: 'list-checks' },
-  { k: 'commands', label: 'Commands', icon: 'zap' },
+// Same order and icons as Studio's rail beside Hana: Mizumi commands, Tatemonos, New tatemono, Home, Terminal,
+// Engine. The phone's own pages (Tasks, Laptop, Settings) follow. Studio's Phone and Extensions pages are laptop-only.
+const SCREENS: { k: Tab | 'new'; label: string; icon: string }[] = [
+  { k: 'commands', label: 'Mizumi commands', icon: 'list-tree' },
   { k: 'tatemonos', label: 'Tatemonos', icon: 'building-2' },
-  { k: 'laptop', label: 'Laptop', icon: 'laptop' },
+  { k: 'new', label: 'New tatemono', icon: 'plus' },
+  { k: 'chat', label: 'Home', icon: 'house' },
+  { k: 'terminals', label: 'Terminal', icon: 'square-terminal' },
+  { k: 'tasks', label: 'Tasks', icon: 'list-checks' },
+  { k: 'laptop', label: 'Engine', icon: 'laptop' },
   { k: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
@@ -38,11 +41,11 @@ function Menu() {
   const chat = useChat()
   const running = st.tasks.filter((t) => t.status === 'running').length
   const items: RadialItem[] = [
-    ...SCREENS.map((s) => ({ ...s, badge: (s.k === 'chat' && chat.st.approvals.length > 0) || (s.k === 'tasks' && running > 0) })),
+    ...SCREENS.filter((s) => s.k !== 'new' || st.menu?.items.some((i: any) => i.id === 'new')).map((s) => ({ ...s, badge: (s.k === 'chat' && chat.st.approvals.length > 0) || (s.k === 'tasks' && running > 0) })),
     { k: 'theme', label: mode === 'dark' ? 'Light mode' : 'Dark mode', icon: mode === 'dark' ? 'sun' : 'moon' },
   ]
   return <Radial items={items} current={nav.tab} alert={chat.st.approvals.length > 0 && nav.tab !== 'chat'}
-    onSelect={(k) => { if (k === 'theme') st.setTheme(mode === 'dark' ? 'light' : 'dark'); else nav.setTab(k as Tab) }} />
+    onSelect={(k) => { if (k === 'theme') st.setTheme(mode === 'dark' ? 'light' : 'dark'); else if (k === 'new') nav.push({ k: 'form', id: 'new' }); else nav.setTab(k as Tab) }} />
 }
 
 function ApprovalPill() {

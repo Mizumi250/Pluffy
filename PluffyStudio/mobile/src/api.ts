@@ -33,6 +33,16 @@ export type Info = {
 export type Device = { id: string; name: string; platform: string; createdAt: number; lastSeen: number }
 export type RepoInfo = { git: boolean; branch?: string; changes?: number; ahead?: number; behind?: number; upstream?: string | null }
 export type Problem = { level: 'error' | 'warning'; line: number; message: string }
+export type Block = { tag: string; line: number; end: number }
+export type Fix = { issue: number; title: string; edits: { sl: number; sc: number; el: number; ec: number; text: string }[] }
+export type CatalogBlock = {
+  key: string; group: string; sub: string; once: boolean; composite: boolean; problem: string | null
+  variants: { list: string[]; optional: boolean; labels: Record<string, string> | null; backend: boolean } | null
+  name: { prompt: string; def: string; choices: string[] | null } | null
+  extra: { key: string; prompt: string; def: string } | null
+  pageLayout: boolean; layoutParent: boolean
+}
+export type Plan = { insertion: string; trimmedLength: number; written: string[]; notes: string[]; fresh: string[] }
 
 // ---- chat and the shared event line (the same service Pluffy Studio uses) ----
 export type Session = { id: number; title: string; updated_at: number; preview?: string }
@@ -106,6 +116,15 @@ export const api = {
   readFile: (c: Conn, name: string, path: string) => req<{ text?: string; binary?: boolean; tooBig?: boolean; mtime: number; size: number }>(c, 'GET', `/api/tatemono/${encodeURIComponent(name)}/file?path=${encodeURIComponent(path)}`),
   writeFile: (c: Conn, name: string, path: string, text: string, baseMtime?: number) => req<{ mtime: number }>(c, 'PUT', `/api/tatemono/${encodeURIComponent(name)}/file?path=${encodeURIComponent(path)}`, { text, baseMtime }, 20000),
   check: (c: Conn, name: string) => req<{ problems: Problem[]; errors: number; warnings: number; output: string }>(c, 'POST', `/api/tatemono/${encodeURIComponent(name)}/check`, {}, 40000),
+  // editor helpers: the same checks and Add block rules Studio's editor uses, run on the laptop against the text on the phone
+  editorInfo: (c: Conn) => req<{ backends: { k: string; label: string }[] }>(c, 'GET', '/api/editor/info'),
+  stat: (c: Conn, name: string, path: string) => req<{ mtime: number; size: number }>(c, 'GET', `/api/tatemono/${encodeURIComponent(name)}/stat?path=${encodeURIComponent(path)}`, undefined, 6000),
+  lint: (c: Conn, name: string, text: string, variant: string | null) => req<{ problems: Problem[]; errors: number; warnings: number }>(c, 'POST', `/api/tatemono/${encodeURIComponent(name)}/lint`, { text, variant }, 15000),
+  outline: (c: Conn, name: string, text: string) => req<{ blocks: Block[] }>(c, 'POST', `/api/tatemono/${encodeURIComponent(name)}/outline`, { text }, 15000),
+  fixes: (c: Conn, name: string, text: string, issues: Problem[]) => req<{ fixes: Fix[] }>(c, 'POST', `/api/tatemono/${encodeURIComponent(name)}/fixes`, { text, issues }, 15000),
+  catalog: (c: Conn, name: string, text: string) => req<{ game: string | null; blocks: CatalogBlock[] }>(c, 'POST', `/api/tatemono/${encodeURIComponent(name)}/catalog`, { text }, 15000),
+  candidates: (c: Conn, name: string, text: string, key: string, variant: string | null) => req<{ names: string[] | null; what?: string; allDone?: boolean }>(c, 'POST', `/api/tatemono/${encodeURIComponent(name)}/candidates`, { text, key, variant }, 15000),
+  plan: (c: Conn, name: string, text: string, body: { key: string; variant?: string | null; names?: (string | null)[]; flags?: Record<string, string>; lintVariant?: string | null }) => req<Plan>(c, 'POST', `/api/tatemono/${encodeURIComponent(name)}/plan`, { text, ...body }, 20000),
   repo: (c: Conn) => req<RepoInfo>(c, 'GET', '/api/repo'),
   repoRun: (c: Conn, op: 'push' | 'pull') => req<{ ok: boolean; task: TaskBrief }>(c, 'POST', `/api/repo/${op}`, {}),
   devices: (c: Conn) => req<{ devices: Device[]; you: string }>(c, 'GET', '/api/devices'),
