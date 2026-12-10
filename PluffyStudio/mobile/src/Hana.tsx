@@ -56,10 +56,10 @@ export function Hana({ size = 64, state = 'idle', bob = false }: { size?: number
 }
 
 // The word beside her, with a dot shape so the state is never colour alone.
-export function HanaStatus({ state }: { state: HanaState }) {
+export function HanaStatus({ state, above = false }: { state: HanaState; above?: boolean }) {
   const { c } = useTheme()
   return (
-    <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: space.sm }}>
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 7, ...(above ? { marginBottom: space.md } : { marginTop: space.sm }) }}>
       <View style={{ width: 8, height: 8, borderRadius: state === 'idle' ? 4 : 2, backgroundColor: state === 'idle' ? c.faint : state === 'thinking' ? c.warn : c.primaryPress }} />
       <Text style={{ color: c.muted, fontSize: 13 }}>{HANA_TEXT[state]}</Text>
     </View>

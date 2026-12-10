@@ -2,7 +2,7 @@
 // are talking), the same chat service answers (same approvals, same history), and answers are plain text with your
 // words in a grey bubble. There is one conversation, as on the laptop: Clear chat in the Hana sheet empties it.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, NativeScrollEvent, NativeSyntheticEvent, Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, NativeScrollEvent, NativeSyntheticEvent, Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ApprovalCard, Answer, CommandCard, Typing } from '../chat/Rich'
 import { useChat } from '../chat'
@@ -72,6 +72,18 @@ function CommandSheet({ open, onClose, onPick }: { open: boolean; onClose: () =>
   )
 }
 
+// While you type, Hana makes room: the stage shrinks so the conversation keeps the screen.
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const ios = Platform.OS === 'ios'
+    const a = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setOpen(true))
+    const b = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setOpen(false))
+    return () => { a.remove(); b.remove() }
+  }, [])
+  return open
+}
+
 export function Chat() {
   const { c } = useTheme()
   const chat = useChat()
@@ -83,6 +95,7 @@ export function Chat() {
   const list = useRef<FlatList<any>>(null)
   const follow = useRef(true)
   const mood = hanaMood(chat.st)
+  const typing = useKeyboardOpen()
 
   const data = useMemo(() => [
     ...chat.st.messages.map((m) => ({ k: 'm' as const, id: 'm' + m.id, m })),
@@ -121,9 +134,7 @@ export function Chat() {
     </View>
   ) : fresh ? (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.lg, paddingRight: space.lg + 24 }}>
-      <Hana size={132} state={mood} bob />
-      <HanaStatus state={mood} />
-      <T v="title" style={{ textAlign: 'center', marginTop: space.md, fontSize: 28, lineHeight: 34 }}>{greeting()}, Master Mizumi</T>
+      <T v="title" style={{ textAlign: 'center', fontSize: 26, lineHeight: 32 }}>{greeting()}, Master Mizumi</T>
       <T v="caption" style={{ textAlign: 'center', marginTop: 6, maxWidth: 320 }}>Describe an app and I will write the tatemono. I only touch tatemonos/ and I ask before every change.</T>
       <View style={{ marginTop: space.lg, gap: 10, alignSelf: 'stretch' }}>
         {IDEAS.map((t) => (
@@ -150,18 +161,12 @@ export function Chat() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: c.bg }}>
-      <View style={{ paddingTop: insets.top + 8, paddingHorizontal: space.md, paddingBottom: space.sm, paddingRight: space.md + 24, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64 }}>
-        {fresh ? <View style={{ flex: 1 }} /> : (
-          <>
-            <Hana size={44} state={mood} />
-            <View style={{ flex: 1 }}>
-              <T v="strong" numberOfLines={1}>Seol-ah Hana</T>
-              <HanaStatus state={mood} />
-            </View>
-          </>
-        )}
+      {/* the stage: Hana stays large and centred, as on Home in Studio, with her state written above her */}
+      <View style={{ paddingTop: insets.top + 8, paddingRight: 24, height: typing ? insets.top + 92 : insets.top + 236, alignItems: 'center', justifyContent: 'center' }}>
+        {typing ? null : <HanaStatus state={mood} above />}
+        <Hana size={typing ? 56 : 148} state={mood} bob={!typing} />
         <Pressable accessibilityRole="button" accessibilityLabel={`Hana. ${chat.health?.text ?? ''}. ${chat.agent ? 'Edit on' : 'Edit off'}. Open settings`} onPress={() => setSheet(true)}
-          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 22, backgroundColor: pressed ? c.chipPress : c.surface })}>
+          style={({ pressed }) => ({ position: 'absolute', top: insets.top + 8, right: space.md, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 22, backgroundColor: pressed ? c.chipPress : c.surface })}>
           <Icon name={chat.health ? (chat.health.ok ? 'circle-check' : 'circle-x') : 'circle'} size={16} color={chat.health ? (chat.health.ok ? c.ok : c.err) : c.muted} />
           <T v="strong" style={{ fontSize: 14 }}>{chat.agent ? 'Edit on' : 'Edit off'}</T>
           <Icon name="chevron-down" size={16} color={c.muted} />
