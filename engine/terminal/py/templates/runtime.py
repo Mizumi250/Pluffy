@@ -26,6 +26,9 @@ class Bag(types.SimpleNamespace):
     def __contains__(self, key: object) -> bool:
         return key in self.__dict__
 
+    def get(self, key: str, default: Any = None) -> Any:
+        return self.__dict__.get(key, default)
+
     def as_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
 
@@ -65,7 +68,7 @@ class _Number(click.ParamType):
             self.fail("Expected a number.", param, ctx)
         if text == "" or not math.isfinite(number):
             self.fail("Expected a number.", param, ctx)
-        return number
+        return int(number) if number.is_integer() else number
 
 
 class _Boolean(click.ParamType):
@@ -82,6 +85,28 @@ class _Boolean(click.ParamType):
         self.fail("Expected true or false.", param, ctx)
 
 
+class Choices(click.Choice):
+    """click.Choice with the wording the ts program uses: Allowed choices are a, b, c."""
+
+    def convert(self, value: Any, param: Any, ctx: Any) -> Any:
+        try:
+            return super().convert(value, param, ctx)
+        except click.BadParameter:
+            self.fail(f"Allowed choices are {', '.join(str(c) for c in self.choices)}.", param, ctx)
+
+
+class CommaList(click.ParamType):
+    """A comma separated list: a,b,c becomes ["a", "b", "c"]."""
+
+    name = "list"
+
+    def convert(self, value: Any, param: Any, ctx: Any) -> list[str]:
+        if isinstance(value, (list, tuple)):
+            return [str(v) for v in value]
+        return [part.strip() for part in str(value).split(",") if part.strip()]
+
+
+COMMA_LIST = CommaList()
 INTEGER = _Integer()
 NUMBER = _Number()
 BOOLEAN = _Boolean()
@@ -186,6 +211,18 @@ class Ctx:
         self.err = err
         self.stdin = stdin
         self.env = os.environ
+        self.data: Any = None
+        self._config: Bag | None = None
+        self._config_loader: Callable[[], dict[str, Any]] | None = None
+
+    @property
+    def config(self) -> Bag:
+        """The program's settings, read the first time they are used."""
+        if self._config is None:
+            if self._config_loader is None:
+                raise AttributeError("this program declares no config")
+            self._config = Bag(**self._config_loader())
+        return self._config
 
     def exit(self, code: int) -> None:
         raise ExitSignal(code)

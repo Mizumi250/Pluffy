@@ -821,3 +821,21 @@ Merged the Python CLI implementation from `pluffy-step5-python.zip` on top of th
 Added `engine/terminal/py/` and `tatemonos/term-py-features/`. The terminal dispatcher now supports Python generation, virtual-environment builds, import checks, verification, and tests; `engine/terminal/package.json` runs the new Python tests. The scaffold now emits a usable Python handler and identifies Click as the Python CLI framework.
 
 The Python target supports command-line programs only, requires Python 3.10+, and does not yet support prompts, assets/scaffolders, data, config, TUIs, games, or release exports. `engine/terminal/cli.js export` remains TypeScript-only.
+
+### Step 5 (continued): the `py` runtime, prompts, data, config and scaffolders
+
+`runtimes: [py]` with `mode: cli` now also generates interactive prompts, `term:data` stores, `term:config`, and template scaffolders (a prompt command with no handler plus `term:assets` templates).
+
+New: `py/templates/prompts.py`, `data.py`, `config.py`, `assets.py`, `scaffold.py`; the generator writes `prompt_defs.py` and `extras.py` (which hands `ctx.data` and `ctx.config` to handlers, opened on first use). Fixtures: `term-py-prompts`, `term-py-data` and `term-py-site`, ported from `term-cli-prompts`, `term-cli-data` and `term-create-site`. `ts/options.js` no longer assumes a TypeScript handler when it decides whether a command is a scaffolder.
+
+Decisions and findings:
+- Prompts use Click and the standard library, with no prompt library: numbered lists for `select` and `multiselect`, a hidden line for `password`, `click.edit` for `editor`. This keeps the program free of extra dependencies and predictable under the pseudo-terminal checks.
+- Plain `input()` (and so `click.prompt`) loses a Ctrl+C that arrives just as it starts reading: measured at about 40% when the signal is sent the instant the prompt appears, which is what the verifier does. The generated reader waits on the terminal in 100 ms slices instead (0 of 30 lost). A person cannot hit that window, but a script can.
+- Found by the new end-to-end test: the password prompt wrote its label before turning echo off, so anything typed immediately was echoed. The label is now written after echo is off.
+- Choice errors read "Allowed choices are a, b, c", and a `number` that is a whole number is an `int`, so examples written for the TypeScript runtime hold for both.
+- `ctx.data.<name>.add/update` return a result object (`ok`, `record`, `problems`) rather than the ts `{ record } | { problems }` union.
+- Config: JSON needs nothing, YAML depends on PyYAML, TOML uses `tomllib` and adds `tomli` before Python 3.11.
+
+Verified here (Linux, Python 3.12, Click 8.5.1): 20 py generator tests, 11 new end-to-end tests (a typed interactive session, a rejected answer asked again, data and config precedence, a broken config file, the scaffolder including overwrite and path-escape refusal) and the 8 earlier py end-to-end tests pass, as do the 127 registration and 243 unit tests. `term-py-prompts` 18 checks pass, `term-py-data` 15, `term-py-site` 14, `term-py-features` 45; the unverified ones are zsh, fish and PowerShell (not installed) and steps that need a typed answer.
+
+Not done for py: terminal UIs (Textual) and games, `sqlite`, release files (`export` builds and verifies py but writes none), Windows (the prompt reader falls back to `getpass` and `readline`, untested). Not started: `rs`, `go`, `java`, `cs`, `php`.

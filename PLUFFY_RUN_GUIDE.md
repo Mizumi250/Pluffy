@@ -517,9 +517,15 @@ The export is written to `projects/terminal/my-tool/ts/`. Run the generated prog
 node mizumi.js start --only=terminal
 ```
 
-The terminal engine has its own dependencies in `engine/terminal/`. The TypeScript runtime is fully supported. The Python runtime (`runtimes: [py]`) builds plain command-line programs only; other declared runtimes may be scaffolded but are not yet generated.
+The terminal engine has its own dependencies in `engine/terminal/`. The TypeScript runtime is fully supported. The Python runtime (`runtimes: [py]`) builds command-line programs (no terminal UI or game yet); other declared runtimes may be scaffolded but are not yet generated.
 
 **Python command-line programs.** List `py` in `term:project` `runtimes`, add a `@arkzen:term:runtime:py` block if you want to set `min_version` or dependencies, and write each command's handler as `@arkzen:term:handler:py:<command>` containing `def handler(ctx):`. The handler gets the same context as the TypeScript runtime, with snake_case names: `ctx.args.numbers`, `ctx.flags.dry_run`, `ctx.out.line(...)`, `ctx.err.line(...)`, `ctx.stdin.read()`, and `ctx.exit(code)`. Returning a number sets the exit code. Handlers and scripts can import each other with relative imports (`from ..scripts.text import shout`).
+
+Prompts, data, config and scaffolders work like the TypeScript ones:
+- A command with `prompt:` asks its questions first (numbered lists for `select` and `multiselect`, a hidden line for `password`). Every step can also be given by flag or environment variable, and `--no-input` never asks. The answers are on `ctx.<result>`, for example `ctx.profile.name`. Ctrl+C exits with 130.
+- `term:data` blocks give `ctx.data.<name>` with `add`, `update`, `remove`, `get`, `all` and `find`. `add` and `update` return a result: `result.ok`, `result.record`, `result.problems`. Files are written through a temporary file, so an interruption cannot leave half a file.
+- `term:config` gives `ctx.config` (read the first time it is used): defaults, then the file, then `<PREFIX>_<NAME>` environment variables, then flags when `flags_override` is on. JSON works as is, YAML adds PyYAML and TOML uses `tomllib` (`tomli` before Python 3.11).
+- A prompt command with no handler, plus `term:assets` templates, becomes a scaffolder: it renders `{{name}}` placeholders, refuses to write outside the current folder, and never overwrites a file without `--force`. Asset files ship inside the package (or inside the code with `embed: true`).
 
 ```bash
 node engine/terminal/cli.js build term-py-features    # venv + pip install + checks (Python 3.10+ with venv)

@@ -55,7 +55,7 @@ export function commandOptions(model, cmd) {
       }
     }
     options.push({ long: '--no-input', short: null, takesValue: false, choices: null, description: 'Never ask questions: use flags, environment variables and defaults' })
-    const generated = !model.handlers.ts?.[cmd.name] && (model.assets?.templates.length ?? 0) > 0
+    const generated = !Object.values(model.handlers).some(byName => byName?.[cmd.name]) && (model.assets?.templates.length ?? 0) > 0
     if (generated) options.push({ long: '--force', short: null, takesValue: false, choices: null, description: 'Overwrite files that already exist' })
   }
   return options

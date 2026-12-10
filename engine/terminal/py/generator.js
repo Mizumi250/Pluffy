@@ -18,6 +18,7 @@ import { COMPLETION_EXTENSION, SHELLS, commandArgs, shellsFor } from '../ts/opti
 import { completionScript } from '../common/completions.js'
 import { buildManPage } from '../common/man.js'
 import { GenerateError } from '../ts/generator.js'
+import { listFiles, matchGlobs, cleanAssetPath } from '../common/glob.js'
 import { venvPython } from './build.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -80,18 +81,33 @@ function requiresPython(runtime, warnings) {
 
 const PY_HANDLER = /^(?:async\s+def|def)\s+handler\s*\(|^handler\s*=/m
 
+export const YAML_REQUIREMENT = 'pyyaml>=6'
+export const TOML_REQUIREMENT = 'tomli>=2; python_version < "3.11"'
+
+// A prompt command with no py handler is generated: it asks the questions and writes the project templates.
+const isGenerated = (model, cmd) => !!cmd.prompt && !cmd.builtin && !model.handlers.py?.[cmd.name] && (model.assets?.templates.length ?? 0) > 0
+const usesPrompts = model => model.commands.some(c => c.prompt && !c.builtin)
+const usesExtras = model => model.data.length > 0 || !!model.config
+
 // Returns { errors, warnings }. An error means the program would be missing something it declares, so nothing is generated.
 export function checkSupportedPy(model) {
   const errors = [], warnings = []
   const runtime = model.runtimes.py
   if (model.project.mode !== 'cli') errors.push(`py generates command line programs only (mode: cli). Mode ${model.project.mode} needs a terminal UI, which is not generated for py yet.`)
-  const unsupported = []
-  if (model.prompts.length || model.commands.some(c => c.prompt && !c.builtin)) unsupported.push('prompts (term:prompt)')
-  if (model.assets) unsupported.push('assets and scaffolder commands (term:assets)')
-  if (model.data.length) unsupported.push('data (term:data)')
-  if (model.config) unsupported.push('config (term:config)')
-  if (unsupported.length) errors.push(`not generated for py yet: ${unsupported.join(', ')}. Remove them from the py build, or build this tatemono with ts.`)
   if (model.views.some(v => v.lang === 'py')) errors.push('term:view blocks need a terminal UI, which is not generated for py yet.')
+  const generated = model.commands.filter(c => isGenerated(model, c))
+  if (generated.length > 1) errors.push(`commands ${generated.map(c => `"${c.name}"`).join(' and ')} would both write the same templates. Give all but one of them a handler.`)
+  for (const c of model.commands) {
+    if (c.prompt && !c.builtin && !model.prompts.some(p => p.name === c.prompt)) errors.push(`command "${c.name}" uses prompt "${c.prompt}", which is not declared.`)
+  }
+  if (model.assets) {
+    if (!model.sourceDir) errors.push('term:assets needs the tatemono folder to find its files (build the model with sourceDir).')
+    if (/(^|[\\/])\.\.([\\/]|$)|^[\\/]|^[A-Za-z]:/.test(model.assets.dest)) errors.push(`term:assets dest "${model.assets.dest}" must be a folder inside the project.`)
+  }
+  for (const d of model.data) {
+    if (d.storage === 'sqlite') errors.push(`data "${d.name}" uses sqlite, which is not generated yet (use json or jsonl).`)
+    if (d.softDelete && d.fields.some(f => f.name === 'deleted')) errors.push(`data "${d.name}" has soft_delete, so a field called "deleted" would collide with it.`)
+  }
   if (runtime && runtime.explicit && runtime.framework === 'typer') {
     warnings.push('py framework "typer": the program is generated with click, the library Typer is built on. Commands behave the same.')
   } else if (runtime && runtime.framework && !['typer', 'click'].includes(runtime.framework)) {
@@ -116,7 +132,7 @@ export function checkSupportedPy(model) {
 
 function argumentCode(arg) {
   const parts = [`[${S(arg.name)}]`]
-  if (arg.choices) parts.push(`type=click.Choice(${lit(arg.choices)})`)
+  if (arg.choices) parts.push(`type=Choices(${lit(arg.choices)})`)
   else if (arg.type === 'int') parts.push('type=INTEGER')
   else if (arg.type === 'float') parts.push('type=NUMBER')
   else if (arg.type === 'bool') parts.push('type=BOOLEAN')
@@ -136,7 +152,7 @@ function optionCode(flag) {
     parts.push(`[${[...short, S(long)].join(', ')}]`, 'is_flag=True', `default=${lit(flag.default === true)}`)
   } else {
     parts.push(`[${[...short, S(`--${flag.name}`)].join(', ')}]`)
-    if (flag.choices) parts.push(`type=click.Choice(${lit(flag.choices)})`)
+    if (flag.choices) parts.push(`type=Choices(${lit(flag.choices)})`)
     else if (flag.type === 'int') parts.push('type=INTEGER')
     else if (flag.type === 'float') parts.push('type=NUMBER')
     if (flag.repeatable) {
@@ -149,6 +165,30 @@ function optionCode(flag) {
   if (flag.required) parts.push('required=True')
   parts.push(`help=${S(flag.description)}`)
   return `click.Option(${parts.join(', ')})`
+}
+
+// The flags a prompt's fallback names, so each answer can also be given without a terminal.
+function promptOptionCodes(cmd, prompt) {
+  const taken = new Set(cmd.flags.map(f => f.name))
+  const codes = []
+  for (const step of prompt.steps) {
+    const spec = prompt.fallback[step.id]
+    if (!spec?.flag) continue
+    const name = spec.flag.replace(/^--/, '')
+    if (taken.has(name)) continue
+    taken.add(name)
+    const env = spec.env ? `, envvar=${S(spec.env)}, show_envvar=True` : ''
+    if (step.type === 'confirm') {
+      codes.push(`click.Option([${S(`--${name}/--no-${name}`)}], default=None, help=${S(step.message)}${env})`)
+      continue
+    }
+    let type = ''
+    if (step.type === 'number') type = ', type=NUMBER'
+    else if (step.type === 'multiselect') type = ', type=COMMA_LIST'
+    else if (step.type === 'select' && step.choices) type = `, type=Choices(${lit(step.choices)})`
+    codes.push(`click.Option([${S(`--${name}`)}], default=None${type}, help=${S(step.message)}${env})`)
+  }
+  return codes
 }
 
 function helpAfter(model, cmd) {
@@ -185,7 +225,13 @@ function buildCli(model, handlerFiles, pkg, dist) {
     const params = []
     for (const arg of commandArgs(model, cmd)) params.push(argumentCode(arg))
     for (const flag of cmd.flags) params.push(optionCode(flag))
-    if (cmd.output && !cmd.flags.some(f => f.name === 'json')) params.push("click.Option(['--json'], is_flag=True, default=False, help='Print machine readable JSON')")
+    if (cmd.output && !cmd.flags.some(f => f.name === 'json')) params.push('click.Option(["--json"], is_flag=True, default=False, help="Print machine readable JSON")')
+    const prompt = cmd.prompt && !cmd.builtin ? model.prompts.find(p => p.name === cmd.prompt) : null
+    if (prompt) {
+      params.push(...promptOptionCodes(cmd, prompt))
+      params.push('click.Option(["--no-input"], is_flag=True, default=False, help="Never ask questions: use flags, environment variables and defaults")')
+      if (isGenerated(model, cmd)) params.push('click.Option(["--force"], is_flag=True, default=False, help="Overwrite files that already exist")')
+    }
     const spec = { name: cmd.name, args: commandArgs(model, cmd).map(a => snake(a.name.toLowerCase())), output: cmd.output, deprecated: cmd.deprecated, group: isGroup }
     let callback
     if (cmd.builtin === 'help') callback = 'print_help'
@@ -193,9 +239,17 @@ function buildCli(model, handlerFiles, pkg, dist) {
     else if (cmd.builtin === 'completion') callback = '_print_completion'
     else {
       const handler = handlerFiles.get(cmd.name)
-      const name = `handler_${imports.length}`
-      imports.push(`from .commands.${handler.module} import handler as ${name}`)
-      callback = `make_action(${lit(spec)}, ${name})`
+      let expr
+      if (handler) {
+        expr = `handler_${imports.length}`
+        imports.push(`from .commands.${handler.module} import handler as ${expr}`)
+      } else {
+        const templates = model.assets.templates.map(t => ({ source: cleanAssetPath(t.source), target: t.target, variables: t.variables }))
+        expr = `scaffold_handler(PROMPTS[${S(prompt.name)}]["result"], ${lit(templates)})`
+      }
+      if (prompt) expr = `with_prompt(PROMPTS[${S(prompt.name)}], ${expr})`
+      if (usesExtras(model)) expr = `with_extras(${expr})`
+      callback = `make_action(${lit(spec)}, ${expr})`
     }
     const after = helpAfter(model, cmd)
     const fields = [
@@ -236,8 +290,11 @@ function buildCli(model, handlerFiles, pkg, dist) {
     '',
     'import click',
     '',
-    'from .runtime import BOOLEAN, INTEGER, NUMBER, Command, Group, make_action, print_help, run',
+    'from .runtime import BOOLEAN, COMMA_LIST, INTEGER, NUMBER, Choices, Command, Group, make_action, print_help, run',
     ...(usesCompletion ? ['from .completions import COMPLETIONS'] : []),
+    ...(usesPrompts(model) ? ['from .prompt_defs import PROMPTS', 'from .prompts import with_prompt'] : []),
+    ...(usesExtras(model) ? ['from .extras import with_extras'] : []),
+    ...(model.commands.some(c => isGenerated(model, c)) ? ['from .scaffold import scaffold_handler'] : []),
     ...imports,
     '',
     ...version,
@@ -266,7 +323,7 @@ function buildCli(model, handlerFiles, pkg, dist) {
     ...(model.project.defaultCommand ? [`    default_command=${S(model.project.defaultCommand)},`] : []),
     '    context_settings={"help_option_names": ["-h", "--help"]},',
     '    params=[',
-    "        click.Option(['-V', '--version'], is_flag=True, is_eager=True, expose_value=False, callback=_print_version, help='Print the version'),",
+    '        click.Option(["-V", "--version"], is_flag=True, is_eager=True, expose_value=False, callback=_print_version, help="Print the version"),',
     '    ],',
     ')',
     '',
@@ -285,7 +342,7 @@ function buildCli(model, handlerFiles, pkg, dist) {
 // ── the rest of the project ──────────────────────────────
 
 function pyproject(model, runtime, pkg, warnings) {
-  const deps = [CLICK_REQUIREMENT, ...Object.entries(runtime.dependencies).map(([n, v]) => (v === '*' ? n : `${n}${/^[<>=!~]/.test(v) ? v : `==${v}`}`))]
+  const deps = [CLICK_REQUIREMENT, ...(model.config?.format === 'yaml' ? [YAML_REQUIREMENT] : model.config?.format === 'toml' ? [TOML_REQUIREMENT] : []), ...Object.entries(runtime.dependencies).map(([n, v]) => (v === '*' ? n : `${n}${/^[<>=!~]/.test(v) ? v : `==${v}`}`))]
   const dev = [PYTEST_REQUIREMENT, ...Object.entries(runtime.devDependencies).map(([n, v]) => (v === '*' ? n : `${n}${/^[<>=!~]/.test(v) ? v : `==${v}`}`))]
   const p = model.project
   const list = items => `[${items.map(S).join(', ')}]`
@@ -314,10 +371,106 @@ function pyproject(model, runtime, pkg, warnings) {
     '[tool.setuptools.packages.find]',
     'where = ["src"]',
     '',
+    ...(model.assets && !model.assets.embed ? ['[tool.setuptools.package-data]', `${pkg} = [${S(`${model.assets.dest}/**/*`)}]`, ''] : []),
     '[tool.pytest.ini_options]',
     'testpaths = ["tests"]',
     '',
   ].join('\n')
+}
+
+// The asset files this project ships: everything the include globs match, plus every template source.
+function resolveAssets(model) {
+  const dir = path.join(model.sourceDir, 'assets')
+  const all = listFiles(dir)
+  const wanted = new Set(matchGlobs(all, model.assets.include))
+  for (const t of model.assets.templates) {
+    const rel = cleanAssetPath(t.source)
+    if (!all.includes(rel)) throw new GenerateError(`template source "${t.source}" does not exist under ${path.relative(process.cwd(), dir) || dir}`)
+    wanted.add(rel)
+  }
+  return [...wanted].sort().map(rel => ({ rel, abs: path.join(dir, rel) }))
+}
+
+function assetsModule(model, assetFiles) {
+  const embedded = model.assets.embed
+    ? lit(Object.fromEntries(assetFiles.map(f => [f.rel, fs.readFileSync(f.abs).toString('base64')])))
+    : 'None'
+  return fs.readFileSync(path.join(TEMPLATES, 'assets.py'), 'utf8')
+    .replace('None  # __EMBEDDED__', () => embedded)
+    .replace('[]  # __NAMES__', () => lit(assetFiles.map(f => f.rel)))
+    .replace('"assets"  # __DEST__', () => S(model.assets.dest))
+}
+
+function configModule(model) {
+  const format = model.config.format
+  const imports = format === 'yaml' ? 'import yaml'
+    : format === 'toml' ? 'if sys.version_info >= (3, 11):\n    import tomllib\nelse:\n    import tomli as tomllib'
+      : ''
+  const formats = format === 'yaml' ? '    if fmt == "yaml":\n        return yaml.safe_load(text)'
+    : format === 'toml' ? '    if fmt == "toml":\n        return tomllib.loads(text)'
+      : ''
+  return fs.readFileSync(path.join(TEMPLATES, 'config.py'), 'utf8')
+    .replace('# __CONFIG_IMPORTS__', () => imports)
+    .replace('    # __CONFIG_FORMATS__', () => formats)
+}
+
+function extrasModule(model) {
+  const data = Object.fromEntries(model.data.map(d => [d.name, d]))
+  const config = model.config ? { file: model.config.file, format: model.config.format, location: model.config.location, envPrefix: model.config.envPrefix, defaults: model.config.defaults, schema: model.config.schema, flagsOverride: model.config.flagsOverride } : null
+  return [
+    '# Generated: gives every command handler its data and settings on ctx.',
+    'from __future__ import annotations',
+    '',
+    'from typing import Any, Callable',
+    '',
+    ...(model.data.length ? ['from .data import Store, data_dir'] : []),
+    ...(model.config ? ['from .config import load_config'] : []),
+    'from .runtime import Ctx',
+    '',
+    `BINARY = ${S(model.project.binary)}`,
+    ...(model.data.length ? [`DATA: dict[str, dict[str, Any]] = ${lit(data)}`] : []),
+    ...(model.config ? [`CONFIG: dict[str, Any] = ${lit(config)}`] : []),
+    '',
+    ...(model.data.length ? [
+      '',
+      'class _Stores:',
+      '    """ctx.data.<name> is opened the first time it is used."""',
+      '',
+      '    def __init__(self) -> None:',
+      '        self._opened: dict[str, Store] = {}',
+      '',
+      '    def __getattr__(self, name: str) -> Store:',
+      '        if name.startswith("_") or name not in DATA:',
+      '            raise AttributeError(name)',
+      '        if name not in self._opened:',
+      '            self._opened[name] = Store(DATA[name], data_dir(BINARY, DATA[name]["location"]))',
+      '        return self._opened[name]',
+      '',
+      '    def __getitem__(self, name: str) -> Store:',
+      '        return getattr(self, name)',
+      '',
+    ] : []),
+    '',
+    'def with_extras(handler: Callable[[Ctx], Any]) -> Callable[[Ctx], Any]:',
+    '    def wrapped(ctx: Ctx) -> Any:',
+    ...(model.data.length ? ['        ctx.data = _Stores()'] : []),
+    ...(model.config ? ['        ctx._config_loader = lambda: load_config(BINARY, CONFIG, ctx.flags.as_dict())'] : []),
+    '        return handler(ctx)',
+    '',
+    '    return wrapped',
+    '',
+  ].join('\n')
+}
+
+function promptDefs(model) {
+  const used = new Set(model.commands.filter(c => c.prompt && !c.builtin).map(c => c.prompt))
+  const defs = Object.fromEntries(model.prompts.filter(p => used.has(p.name)).map(p => [p.name, {
+    name: p.name,
+    result: p.result,
+    steps: p.steps.map(({ id, type, message, default: def, choices, required, validate, when }) => ({ id, type, message, default: def, choices, required, validate, when })),
+    fallback: p.fallback,
+  }]))
+  return `# Generated from the prompt blocks of your tatemono.\nfrom __future__ import annotations\n\nfrom typing import Any\n\nPROMPTS: dict[str, dict[str, Any]] = ${lit(defs)}\n`
 }
 
 function readmeFor(model, pkg) {
@@ -387,7 +540,7 @@ export function verifyContextPy(model, outDir) {
   const pkg = packageNameFor(model)
   return {
     outDir, files: [], warnings: [], package: pkg,
-    declared: [CLICK_REQUIREMENT, PYTEST_REQUIREMENT, ...Object.keys(runtime?.dependencies ?? {}), ...Object.keys(runtime?.devDependencies ?? {})],
+    declared: [CLICK_REQUIREMENT, PYTEST_REQUIREMENT, ...(model.config?.format === 'yaml' ? [YAML_REQUIREMENT] : model.config?.format === 'toml' ? [TOML_REQUIREMENT] : []), ...Object.keys(runtime?.dependencies ?? {}), ...Object.keys(runtime?.devDependencies ?? {})],
     launch: { cmd: venvPython(outDir), prefix: ['-m', pkg] },
   }
 }
@@ -405,9 +558,13 @@ export function generatePy(model, outDir) {
   for (const c of model.commands) {
     if (c.builtin) continue
     const handler = model.handlers.py?.[c.name]
-    if (!handler) throw new GenerateError(`command "${c.name}" has no @arkzen:term:handler:py block`)
+    if (!handler) {
+      if (isGenerated(model, c)) continue
+      throw new GenerateError(`command "${c.name}" has no @arkzen:term:handler:py block`)
+    }
     handlerFiles.set(c.name, { ...handler, module: commandModules.get(c.name) })
   }
+  const assetFiles = model.assets ? resolveAssets(model) : []
   const scriptModules = moduleNames((model.scripts.py ?? []).map(s => s.name))
   const testModules = moduleNames((model.tests.py ?? []).map(t => t.name))
 
@@ -432,6 +589,25 @@ export function generatePy(model, outDir) {
     write(outDir, `${src}/completions.py`, `# Generated: the shell completion scripts, printed by the completion command.\nCOMPLETIONS = ${lit(scripts)}\n`, files)
   }
   if (model.export?.manPage) write(outDir, `man/${model.project.binary}.1`, buildManPage(model), files)
+  if (model.data.length) write(outDir, `${src}/data.py`, fs.readFileSync(path.join(TEMPLATES, 'data.py'), 'utf8'), files)
+  if (model.config) write(outDir, `${src}/config.py`, configModule(model), files)
+  if (usesExtras(model)) write(outDir, `${src}/extras.py`, extrasModule(model), files)
+  if (usesPrompts(model)) {
+    write(outDir, `${src}/prompts.py`, fs.readFileSync(path.join(TEMPLATES, 'prompts.py'), 'utf8'), files)
+    write(outDir, `${src}/prompt_defs.py`, promptDefs(model), files)
+  }
+  if (model.commands.some(c => isGenerated(model, c))) write(outDir, `${src}/scaffold.py`, fs.readFileSync(path.join(TEMPLATES, 'scaffold.py'), 'utf8'), files)
+  if (model.assets) {
+    write(outDir, `${src}/assets.py`, assetsModule(model, assetFiles), files)
+    if (!model.assets.embed) {
+      for (const f of assetFiles) {
+        const target = path.join(outDir, src, model.assets.dest, f.rel)
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.copyFileSync(f.abs, target)
+        files.push(`${src}/${model.assets.dest}/${f.rel}`)
+      }
+    }
+  }
   for (const handler of handlerFiles.values()) write(outDir, `${src}/commands/${handler.module}.py`, handler.raw + '\n', files)
   for (const s of model.scripts.py ?? []) write(outDir, `${src}/scripts/${scriptModules.get(s.name)}.py`, s.raw + '\n', files)
   for (const t of model.tests.py ?? []) write(outDir, `tests/test_${testModules.get(t.name).replace(/^test_/, '')}.py`, t.raw + '\n', files)

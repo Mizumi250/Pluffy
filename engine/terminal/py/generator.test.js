@@ -57,7 +57,7 @@ test('cli.py wires every command, alias, flag and default the way the model says
   assert.match(cli, /envvar="GREET_STYLE"/)
   assert.match(cli, /hidden=True/)
   assert.match(cli, /"deprecated": "use status instead"/)
-  assert.match(cli, /type=click\.Choice\(\["staging", "prod"\]\), required=True/)
+  assert.match(cli, /type=Choices\(\["staging", "prod"\]\), required=True/)
   assert.match(cli, /nargs=-1, required=True/)
 })
 
@@ -104,15 +104,85 @@ test('the package name is an importable identifier', () => {
 })
 
 test('a program a py build cannot make is refused with the reason', async () => {
+  const DATA = '/* @arkzen:term:data:items\nfields:\n  - name: title\n    type: string\n*/\n'
   const cases = [
-    ['a terminal UI', META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: tui\nruntimes: [py]\n*/\n/* @arkzen:term:data:items\nfields:\n  - name: title\n    type: string\n*/\n/* @arkzen:term:screen:main\npanes:\n  - widget: list\n    data: items\n*/\n', /command line programs only/],
-    ['data', META + PROJECT() + CMD + HANDLER + '/* @arkzen:term:data:items\nfields:\n  - name: title\n    type: string\n*/\n', /data \(term:data\)/],
-    ['config', META + PROJECT() + CMD + HANDLER + '/* @arkzen:term:config\nformat: json\n*/\n', /config \(term:config\)/],
+    ['a terminal UI', META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: tui\nruntimes: [py]\n*/\n' + DATA + '/* @arkzen:term:screen:main\npanes:\n  - widget: list\n    data: items\n*/\n', /command line programs only/],
+    ['sqlite storage', META + PROJECT() + CMD + HANDLER + '/* @arkzen:term:data:items\nstorage: sqlite\nfile: items.db\nfields:\n  - name: title\n    type: string\n*/\n', /uses sqlite/],
+    ['soft delete beside a field called deleted', META + PROJECT() + CMD + HANDLER + '/* @arkzen:term:data:items\nsoft_delete: true\nfields:\n  - name: deleted\n    type: bool\n*/\n', /collide/],
   ]
   for (const [label, source, expected] of cases) {
     const { errors } = checkSupportedPy(await modelFromSource(source))
     assert.ok(errors.some(e => expected.test(e)), `${label}: ${errors.join(' | ')}`)
   }
+})
+
+test('data, config, prompts and a scaffolder are generated now', async () => {
+  for (const name of ['term-py-data', 'term-py-prompts', 'term-py-site']) {
+    const model = await modelOf(name)
+    assert.deepEqual(checkSupportedPy(model).errors, [], name)
+  }
+})
+
+test('the data fixture gets a store, a config loader and the extras that hand them to handlers', async () => {
+  const out = dir()
+  const result = generatePy(await modelOf('term-py-data'), out)
+  for (const f of ['src/pytasks/data.py', 'src/pytasks/config.py', 'src/pytasks/extras.py']) assert.ok(result.files.includes(f), f)
+  const toml = fs.readFileSync(path.join(out, 'pyproject.toml'), 'utf8')
+  assert.match(toml, /"pyyaml>=6"/)                                      // the config file is yaml
+  const config = fs.readFileSync(path.join(out, 'src/pytasks/config.py'), 'utf8')
+  assert.match(config, /^import yaml$/m)
+  assert.match(config, /return yaml\.safe_load\(text\)/)
+  assert.doesNotMatch(config, /__CONFIG_/)
+  const extras = fs.readFileSync(path.join(out, 'src/pytasks/extras.py'), 'utf8')
+  assert.match(extras, /"storage": "jsonl"/)
+  assert.match(extras, /"flagsOverride": True/)
+  assert.deepEqual(checkPyImports(out, { packageName: result.package, declared: result.declared }), [])
+})
+
+test('a toml config declares tomli only for Python before 3.11', async () => {
+  const model = await modelFromSource(META + PROJECT() + CMD + HANDLER + '/* @arkzen:term:config\nformat: toml\nfile: t.toml\n*/\n')
+  const out = dir()
+  generatePy(model, out)
+  assert.match(fs.readFileSync(path.join(out, 'pyproject.toml'), 'utf8'), /tomli>=2; python_version < \\"3\.11\\"/)
+  assert.match(fs.readFileSync(path.join(out, 'src/my_tool/config.py'), 'utf8'), /import tomli as tomllib/)
+})
+
+test('the prompts fixture gets a flag for every fallback, --no-input, and the questions as data', async () => {
+  const out = dir()
+  const result = generatePy(await modelOf('term-py-prompts'), out)
+  assert.ok(result.files.includes('src/pysurvey/prompts.py') && result.files.includes('src/pysurvey/prompt_defs.py'))
+  const cli = fs.readFileSync(path.join(out, 'src/pysurvey/cli.py'), 'utf8')
+  assert.match(cli, /\["--ok\/--no-ok"\], default=None/)                    // a yes/no answer can be given either way
+  assert.match(cli, /\["--age"\], default=None, type=NUMBER/)
+  assert.match(cli, /\["--tags"\], default=None, type=COMMA_LIST/)
+  assert.match(cli, /envvar="PYSURVEY_NAME"/)
+  assert.match(cli, /\["--no-input"\], is_flag=True/)
+  assert.doesNotMatch(cli, /--force/)                                       // only a scaffolder overwrites files
+  assert.match(cli, /with_prompt\(PROMPTS\["survey"\]/)
+  const defs = fs.readFileSync(path.join(out, 'src/pysurvey/prompt_defs.py'), 'utf8')
+  assert.match(defs, /"regex": "\^\[a-z\]\+\$"/)
+  assert.match(defs, /"when": \{"color": "red"\}/)
+})
+
+test('the scaffolder fixture is generated without a handler and ships its templates', async () => {
+  const out = dir()
+  const result = generatePy(await modelOf('term-py-site'), out)
+  assert.ok(!result.files.some(f => f.includes('commands/create')), 'a generated command has no handler module')
+  assert.ok(result.files.includes('src/pycreate_site/scaffold.py'))
+  assert.ok(result.files.includes('src/pycreate_site/assets/templates/index.html'))
+  const cli = fs.readFileSync(path.join(out, 'src/pycreate_site/cli.py'), 'utf8')
+  assert.match(cli, /scaffold_handler\(PROMPTS\["site"\]\["result"\]/)
+  assert.match(cli, /\["--force"\], is_flag=True/)
+  assert.match(fs.readFileSync(path.join(out, 'pyproject.toml'), 'utf8'), /pycreate_site = \["assets\/\*\*\/\*"\]/)
+})
+
+test('embedded assets go into the code instead of beside it', async () => {
+  const model = await modelOf('term-py-site')
+  model.assets.embed = true
+  const out = dir()
+  const result = generatePy(model, out)
+  assert.equal(result.files.some(f => f.includes('/assets/templates/')), false)
+  assert.match(fs.readFileSync(path.join(out, 'src/pycreate_site/assets.py'), 'utf8'), /EMBEDDED: dict\[str, str\] \| None = \{"templates\/index\.html": "/)
 })
 
 test('a handler without handler(ctx) is refused', async () => {
