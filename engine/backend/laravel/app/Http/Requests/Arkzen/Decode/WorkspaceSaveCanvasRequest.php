@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — WorkspaceSaveCanvasRequest
 // Tatemono: decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:40.296868Z
+// Generated: 2026-12-10T12:29:57.415319Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\Decode;

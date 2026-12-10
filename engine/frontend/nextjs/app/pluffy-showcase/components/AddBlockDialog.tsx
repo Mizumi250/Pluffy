@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — AddBlockDialog
 // Source: @arkzen:components (pluffy-showcase)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:11.782Z
+// Generated: 2026-12-10T12:30:51.392Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

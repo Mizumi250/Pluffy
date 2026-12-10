@@ -2,7 +2,7 @@
 // ARKZEN GENERATED UTILITIES — plufflow
 // Source: @arkzen:components (plufflow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:10.625Z
+// Generated: 2026-12-10T12:30:50.140Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

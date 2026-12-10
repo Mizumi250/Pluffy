@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — jo-payroll/job-database
 // Layout: app | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:52.675Z
+// Generated: 2026-12-10T12:30:19.992Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — go-concurrency-lab/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:49.622Z
+// Generated: 2026-12-10T12:30:16.471Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED ROOT REDIRECT — roles-test
 // Visiting /roles-test redirects to /roles-test/login
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:13.584Z
+// Generated: 2026-12-10T12:30:53.639Z
 // ============================================================
 
 import { redirect } from 'next/navigation'

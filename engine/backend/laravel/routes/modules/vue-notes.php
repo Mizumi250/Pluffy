@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/vue-notes/auth')->group
 // ============================================================
 // ARKZEN GENERATED ROUTES — vue-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:25.522273Z
+// Generated: 2026-12-10T12:31:09.542230Z
 // Resources: Note
 // Custom controllers: 
 // ============================================================

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED HOOKS — a2ui-lab
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:22.482Z
+// Generated: 2026-12-10T12:29:28.677Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

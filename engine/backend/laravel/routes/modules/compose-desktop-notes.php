@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/compose-desktop-notes/a
 // ============================================================
 // ARKZEN GENERATED ROUTES — compose-desktop-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:35.804897Z
+// Generated: 2026-12-10T12:29:48.472632Z
 // Resources: Note
 // Custom controllers: 
 // ============================================================

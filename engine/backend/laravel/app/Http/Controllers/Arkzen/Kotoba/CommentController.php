@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — CommentController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:56.836809Z
+// Generated: 2026-12-10T12:30:29.841123Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

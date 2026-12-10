@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Empty
 // Source: @arkzen:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:55.508Z
+// Generated: 2026-12-10T12:30:27.427Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

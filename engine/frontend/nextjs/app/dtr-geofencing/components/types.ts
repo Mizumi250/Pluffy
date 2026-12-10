@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — dtr-geofencing
 // Source: @arkzen:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:41.236Z
+// Generated: 2026-12-10T12:29:58.682Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

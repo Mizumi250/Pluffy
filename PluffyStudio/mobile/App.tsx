@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { ActivityIndicator, Pressable, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { ChatProvider, useChat } from './src/chat'
@@ -7,6 +7,7 @@ import { NavProvider, Page, Tab, useNav } from './src/nav'
 import { StoreProvider, useStore } from './src/store'
 import { ThemeProvider, space, useTheme } from './src/theme'
 import { Icon, Row, Sheet, T } from './src/ui'
+import { Blossom } from './src/Blossom'
 import { Chat } from './src/screens/Chat'
 import { Connect } from './src/screens/Connect'
 import { Tasks } from './src/screens/Tasks'
@@ -115,11 +116,32 @@ function Toast() {
   )
 }
 
+function StartupScreen() {
+  const { c } = useTheme()
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, backgroundColor: c.surface }}>
+      <View style={{ width: 52, height: 52, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c.primarySoft }}>
+        <Blossom size={30} />
+      </View>
+      <T v="caption" style={{ marginTop: space.md, fontSize: 11, fontWeight: '700', letterSpacing: 2 }}>PLUFFY STUDIO</T>
+      <T v="h2" style={{ marginTop: space.md, textAlign: 'center' }}>Getting your studio ready</T>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'relative', height: 112, width: 190, alignItems: 'center', overflow: 'hidden', marginTop: space.md }}>
+        <View style={{ position: 'absolute', top: 10, width: 84, height: 42, borderTopLeftRadius: 42, borderTopRightRadius: 42, backgroundColor: c.primary }} />
+        <View style={{ position: 'absolute', top: 52, left: 0, right: 0, height: 2, backgroundColor: c.surface }} />
+        <View style={{ position: 'absolute', top: 62, width: 130, height: 36, borderRadius: 65, backgroundColor: 'rgba(249,158,158,0.14)' }} />
+        <View style={{ position: 'absolute', top: 70, width: 180, height: 38, borderRadius: 90, backgroundColor: 'rgba(249,158,158,0.08)' }} />
+      </View>
+      <ActivityIndicator size="small" color={c.primaryPress} style={{ marginTop: space.sm }} />
+      <T v="caption" accessibilityLiveRegion="polite" style={{ marginTop: space.sm }}>Restoring your saved connections…</T>
+    </View>
+  )
+}
+
 function Shell() {
   const { c } = useTheme()
   const st = useStore()
   const nav = useNav()
-  if (!st.ready) return <View style={{ flex: 1, backgroundColor: c.bg }} />
+  if (!st.ready) return <StartupScreen />
   if (st.connecting) return <Connect />
   const body = { chat: <Chat />, terminals: <Terminals />, tasks: <Tasks />, commands: <Commands />, tatemonos: <Tatemonos />, laptop: <Laptop />, settings: <Settings /> }[nav.tab]
   return (

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SCRIPT — kairo
 // Source: @arkzen:script (global)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:53.909Z
+// Generated: 2026-12-10T12:30:24.019Z
 // ============================================================
 
 import * as THREE from 'three'

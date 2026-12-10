@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — AccountTransferRequest
 // Tatemono: aspnet-ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:28.880750Z
+// Generated: 2026-12-10T12:29:37.749225Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\AspnetLedger;

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — CheckUpdateRequest
 // Tatemono: aspnet-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:29.655191Z
+// Generated: 2026-12-10T12:29:38.661638Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\AspnetTest;

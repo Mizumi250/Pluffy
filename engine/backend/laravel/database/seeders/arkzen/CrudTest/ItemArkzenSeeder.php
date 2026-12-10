@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — ItemArkzenSeeder
 // Tatemono: crud-test  |  Connection: crud_test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:36.583252Z
+// Generated: 2026-12-10T12:29:49.926973Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\CrudTest;

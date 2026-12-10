@@ -2,7 +2,7 @@
 // ARKZEN GENERATED ROOT REDIRECT — upload-test
 // Visiting /upload-test redirects to /upload-test/dashboard
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:23.629Z
+// Generated: 2026-12-10T12:31:07.688Z
 // ============================================================
 
 import { redirect } from 'next/navigation'

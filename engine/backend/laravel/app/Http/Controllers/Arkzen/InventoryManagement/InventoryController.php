@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — InventoryController
 // Tatemono: inventory-management
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:52.151287Z
+// Generated: 2026-12-10T12:30:19.338754Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\InventoryManagement;

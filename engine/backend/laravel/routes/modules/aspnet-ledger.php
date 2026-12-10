@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — aspnet-ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:28.893274Z
+// Generated: 2026-12-10T12:29:37.782891Z
 // Resources: Account
 // Custom controllers: 
 // ============================================================

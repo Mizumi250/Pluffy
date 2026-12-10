@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ScrollTransformDemo
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T07:36:50.393Z
+// Generated: 2026-12-10T12:29:37.261Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

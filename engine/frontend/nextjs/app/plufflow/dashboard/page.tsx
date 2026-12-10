@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — plufflow/dashboard
 // Layout: +auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:10.800Z
+// Generated: 2026-12-10T12:30:50.347Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -280,7 +280,7 @@ const DashboardPage = () => {
           )}
 
           {tab === 'leads' && (
-            <div style={{ marginRight: desktop ? 362 : 0, display: 'grid', gap: 14 }}>
+            <div className="pf-scroll" style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
               <div className="pf-row" style={{ justifyContent: 'space-between' }}>
                 <h1 style={{ fontSize: 22, fontWeight: 600 }}>Leads ({shown.length}){dueOnly ? ', follow up today' : ''}</h1>
                 <button className="pf-btn" onClick={() => setPicked(picked.length === shown.length ? [] : shown.map((l) => l.id))}>{picked.length === shown.length && shown.length > 0 ? 'Clear selection' : 'Select all shown'}</button>
@@ -316,7 +316,7 @@ const DashboardPage = () => {
           )}
 
           {tab === 'sent' && (
-            <div style={{ marginRight: desktop ? 362 : 0 }}>
+            <div className="pf-scroll">
               <h1 style={{ fontSize: 22, fontWeight: 600, marginBottom: 12 }}>Sent emails ({logs.length})</h1>
               {logs.length === 0 ? <p>Nothing sent yet.</p> : (
                 <div style={{ overflowX: 'auto' }}><table className="pf-table"><thead><tr><th>When</th><th>To</th><th>Status</th></tr></thead>

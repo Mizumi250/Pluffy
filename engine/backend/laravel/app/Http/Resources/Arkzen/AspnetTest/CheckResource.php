@@ -4,7 +4,7 @@
 // ARKZEN GENERATED RESOURCE — CheckResource
 // Tatemono: aspnet-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:29.749882Z
+// Generated: 2026-12-10T12:29:38.880723Z
 // ============================================================
 
 namespace App\Http\Resources\Arkzen\AspnetTest;

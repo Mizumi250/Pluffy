@@ -5,7 +5,7 @@
 // Tatemono: scheduler-test
 // Signature: scheduler-test:sync-data
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:16.069569Z
+// Generated: 2026-12-10T12:30:57.175899Z
 // ============================================================
 
 namespace App\Console\Commands\Arkzen\SchedulerTest;

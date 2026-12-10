@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/mail-test/auth')->group
 // ============================================================
 // ARKZEN GENERATED ROUTES — mail-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:59.828675Z
+// Generated: 2026-12-10T12:30:34.260316Z
 // Resources: MailLog
 // Custom controllers: 
 // ============================================================

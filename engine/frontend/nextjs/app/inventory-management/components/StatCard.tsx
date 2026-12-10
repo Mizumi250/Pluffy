@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — StatCard
 // Source: @arkzen:components (inventory-management)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:51.965Z
+// Generated: 2026-12-10T12:30:19.070Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

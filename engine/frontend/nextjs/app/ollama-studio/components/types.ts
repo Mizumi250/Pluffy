@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — ollama-studio
 // Source: @arkzen:components (ollama-studio)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:05.307Z
+// Generated: 2026-12-10T12:30:41.313Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

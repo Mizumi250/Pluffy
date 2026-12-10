@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Hd
 // Source: @arkzen:components (kairo)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:54.016Z
+// Generated: 2026-12-10T12:30:24.157Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

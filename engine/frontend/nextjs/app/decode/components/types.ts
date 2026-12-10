@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — decode
 // Source: @arkzen:components (decode)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:37.759Z
+// Generated: 2026-12-10T12:29:51.748Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

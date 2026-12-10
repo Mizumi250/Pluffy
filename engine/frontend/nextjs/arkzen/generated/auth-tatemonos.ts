@@ -27,5 +27,6 @@ export const AUTH_TATEMONOS: string[] = [
   "sveltekit-notes",
   "plufflow",
   "android-notes",
-  "compose-desktop-notes"
+  "compose-desktop-notes",
+  "flutter-notes"
 ];

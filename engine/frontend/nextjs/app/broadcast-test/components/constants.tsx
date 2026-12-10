@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — broadcast-test
 // Source: @arkzen:components (broadcast-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:34.224Z
+// Generated: 2026-12-10T12:29:45.870Z
 // ============================================================
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react'

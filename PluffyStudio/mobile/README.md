@@ -61,7 +61,7 @@ Hana's voice (the mic and spoken answers), her music player (it searches YouTube
 
 ## Design
 
-Same look as the remodeled Studio: warm cream in light mode, neutral graphite in dark mode (no more plum), one coral accent, and Hana's face drawn in her own two colours for each mode. Follows the Pluffy design rules: flat surfaces, 8px spacing, 44px touch targets, status shown as icon plus word, coral never the only carrier of meaning, no emoji icons, petals only on the connect and empty screens and off with reduced motion. `npm run contrast` checks the color tokens against WCAG.
+Same look as the remodeled Studio: warm cream in light mode, neutral graphite in dark mode (no more plum), one coral accent, and Hana's face drawn in her own two colours for each mode. Startup and the pairing intro use a bright surface and static coral horizon motif, with the connection steps kept below the intro. Follows the Pluffy design rules: flat surfaces, 8px spacing, 44px touch targets, status shown as icon plus word, coral never the only carrier of meaning, no emoji icons, and no falling-petal animations. `npm run contrast` checks the color tokens against WCAG.
 
 To use the Zen Maru Gothic display font, add it with `expo-font` and call `setDisplay('ZenMaruGothic-Bold')` from the theme context. Without it the app uses the system font.
 

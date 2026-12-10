@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — UploadedFileStoreRequest
 // Tatemono: upload-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:23:23.808389Z
+// Generated: 2026-12-10T12:31:07.860040Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\UploadTest;

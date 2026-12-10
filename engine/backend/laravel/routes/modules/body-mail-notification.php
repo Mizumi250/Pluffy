@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/body-mail-notification/
 // ============================================================
 // ARKZEN GENERATED ROUTES — body-mail-notification
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-09T15:22:33.338855Z
+// Generated: 2026-12-10T12:29:44.652165Z
 // Resources: SendLog
 // Custom controllers: 
 // ============================================================
