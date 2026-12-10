@@ -818,17 +818,17 @@ add(PKG({ key: 'pkg:readme', sub: 'README markdown body', name: pkgOptionalId,
 
 // ---- Terminal (CLI / TUI) ----
 // @arkzen:term:* blocks. Handler, view, script and test blocks carry a language (:ts, :py, ...).
-// Only TypeScript gets a working body today. Other languages get a one-line placeholder because
-// their handler contract is defined together with their generator.
+// TypeScript and Python CLI handlers get usable starter bodies. Other languages remain placeholders
+// until their generator contracts are implemented.
 const termNeedsProject = source => /^[ \t]*\/\*[ \t]*@arkzen:term:project\b/m.test(source) ? null : 'Add @arkzen:term:project first (node mizumi.js block term:project --mode=cli), then the other terminal blocks.'
 const TERM = g => ({ group: 'Terminal (CLI / TUI)', needs: g.key === 'term:project' ? undefined : termNeedsProject, ...g })
 const TERM_LANGS = ['ts', 'py', 'rs', 'go', 'java', 'cs', 'php']
 const TERM_LANG_LABEL = {
-  ts: 'TypeScript (commander, Ink)', py: 'Python (Typer, Textual)', rs: 'Rust (clap, Ratatui)', go: 'Go (Cobra, Bubble Tea)',
+  ts: 'TypeScript (Commander, Ink)', py: 'Python (Click CLI, Textual TUI)', rs: 'Rust (clap, Ratatui)', go: 'Go (Cobra, Bubble Tea)',
   java: 'Java', cs: 'C# (.NET)', php: 'PHP',
 }
 const termVariants = { list: TERM_LANGS, optional: false, labels: TERM_LANG_LABEL, question: 'ランタイム？ Which terminal runtime?' }
-const TERM_CLI_FRAMEWORK = { ts: 'commander', py: 'typer', rs: 'clap', go: 'cobra' }
+const TERM_CLI_FRAMEWORK = { ts: 'commander', py: 'click', rs: 'clap', go: 'cobra' }
 const TERM_TUI_FRAMEWORK = { ts: 'ink', py: 'textual', rs: 'ratatui', go: 'bubbletea' }
 const termFnName = n => { const w = words(n); return w.length ? w[0].toLowerCase() + w.slice(1).map(x => x[0].toUpperCase() + x.slice(1)).join('') : 'handler' }
 const termPlaceholder = (v, what) => todo(v, `${what}: write the ${v} version here`)
@@ -886,7 +886,9 @@ add(TERM({ key: 'term:handler', sub: 'command body for one language (the name is
   tag: (n, v) => `term:handler:${v}:${n}`,
   build: ({ name, variant }) => shapeC(`term:handler:${variant}:${name}`, variant === 'ts'
     ? `export default async function ${termFnName(name)}({ args, flags, out }) {\n  out.line('${name}')\n}`
-    : termPlaceholder(variant, `${name} handler`)) }))
+    : variant === 'py'
+      ? `def handler(ctx):\n    ctx.out.line('${name}')`
+      : termPlaceholder(variant, `${name} handler`)) }))
 add(TERM({ key: 'term:view', sub: 'custom screen, widget or loop code for one language', name: { prompt: 'View name', def: 'main' }, variants: termVariants,
   tag: (n, v) => `term:view:${v}:${n}`,
   build: ({ name, variant, flags }) => {
@@ -1092,6 +1094,8 @@ const blockByKey = key => BLOCKS.find(b => b.key === key)
 const make = (key, name, o = {}) => blockByKey(key).build({ name, slug: o.slug ?? '', variant: o.variant ?? null, flags: o.flags ?? {} })
 const metaBlock = (slug, description, auth = false) => shapeA('meta', `name: ${slug}\nversion: 1.0.0\ndescription: ${description}\nauth: ${auth}`)
 
+const nativeMeta = (slug, key, extra) => shapeA('meta:native', `label: ${pascal(slug)}\ndescription: ${pascal(slug)}\n${key}:\n  application_id: com.pluff.${slug.replace(/-/g, '')}\n  version: 1.0.0\n  version_code: 1\n  ${extra}\n  orientation: portrait\n  permissions:\n    - android.permission.INTERNET`)
+
 const TEMPLATES = {
   web:    { label: 'Web page', sub: 'meta + one web page, no backend',
     make: ({ slug }) => [metaBlock(slug, 'Web page tatemono'), make('web:page', 'index', { slug })] },
@@ -1105,6 +1109,18 @@ const TEMPLATES = {
     make: ({ slug }) => [metaBlock(slug, 'Native tatemono'), make('meta:native', null, { slug }), make('native:page', 'index', { slug })] },
   multi:  { label: 'Web + Expo/RN + Lynx', sub: 'one page for each target',
     make: ({ slug }) => [metaBlock(slug, 'Multi-target tatemono'), make('meta:native', null, { slug }), make('web:page', 'index', { slug }), make('native:page', 'index', { slug }), make('lynx:page', 'index', { slug })] },
+  vue:    { label: 'Vue page', sub: 'meta + one Vue page (vue, nuxt, vue-inertia)',
+    make: ({ slug }) => [metaBlock(slug, 'Vue tatemono'), make('vue:page', 'index', { slug })] },
+  svelte: { label: 'Svelte page', sub: 'meta + one Svelte page (svelte, sveltekit)',
+    make: ({ slug }) => [metaBlock(slug, 'Svelte tatemono'), make('svelte:page', 'index', { slug })] },
+  angular: { label: 'Angular page', sub: 'meta + one Angular page (angular)',
+    make: ({ slug }) => [metaBlock(slug, 'Angular tatemono'), make('angular:page', 'index', { slug })] },
+  flutter: { label: 'Flutter app', sub: 'meta + meta:native (flutter) + one Dart screen (flutter, app and desktop)',
+    make: ({ slug }) => [metaBlock(slug, 'Flutter tatemono'), nativeMeta(slug, 'flutter', 'min_sdk: 24'), make('dart:page', 'index', { slug })] },
+  android: { label: 'Android app (Compose)', sub: 'meta + meta:native (android) + one Kotlin screen (android)',
+    make: ({ slug }) => [metaBlock(slug, 'Android tatemono'), nativeMeta(slug, 'android', 'min_sdk: 26'), make('kt:page', 'index', { slug })] },
+  compose: { label: 'Compose desktop app', sub: 'meta + desktop:config + one Kotlin screen (compose-desktop)',
+    make: ({ slug }) => [metaBlock(slug, 'Compose desktop tatemono'), shapeA('desktop:config', `window:\n  width: 1000\n  height: 720\n  title: ${pascal(slug)}`), make('kt:page', 'index', { slug })] },
   lynx:   { label: 'Lynx page', sub: 'meta + one Lynx page',
     make: ({ slug }) => [metaBlock(slug, 'Lynx tatemono'), make('lynx:page', 'index', { slug })] },
   files:  { label: 'Free files only', sub: 'meta + one @arkzen:file block',

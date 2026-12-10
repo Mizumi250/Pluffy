@@ -590,7 +590,7 @@ One stack for `app` and `desktop`.
 Done when: `flutter-notes` builds for Android and for one desktop OS and fetches data from a running backend.
 The implementation and CLI wiring are present (contract section 10.2). The sandbox had no Flutter or Dart SDK and no pub.dev access, so `flutter analyze`, `flutter build`, `flutter test` and live backend fetches remain open.
 
-### Phase 12: tooling and docs
+### Phase 12: tooling and docs (partly done 2026-12-10; see the progress log for what is left)
 Scaffold templates, menus, VS Code grammars, guideline Part, catalog, README, run guide, `FUTURE_PLANS.md`, design guardrails, AI training data. (Each phase above also updates the docs it touches; this phase closes the gaps.)
 Done when: `node mizumi.js new` offers a template for every new stack and the guideline and catalog cover every new marker.
 Also: Inertia export prunes the other framework from the exported `package.json`. A `vue-inertia` export drops the React-only packages (`react`, `react-dom`, `@inertiajs/react`, `@vitejs/plugin-react`, `framer-motion`, `lucide-react`, `@tiptap/react` and the like), a `react-inertia` export drops the Vue-only ones (`vue`, `@inertiajs/vue3`, `@vitejs/plugin-vue`, `motion-v`, `@lucide/vue`, `@tiptap/vue-3`, `@vueuse/core`), and `npm install` plus the build still pass in both exports.
@@ -610,7 +610,7 @@ Add the Java, Kotlin and Swift layer to the OS plan using the `kt` and `swift` t
 - `vue-notes`, `svelte-notes` and `angular-notes` against Laravel are UNVERIFIED: the sandbox has PHP 8.3.6 (the lock needs 8.4.1 or newer) and Packagist is blocked. Express was verified.
 - `export.js` does not pass `--backend` to the engine build it triggers, so exporting with a backend other than `arkzen.json` `activeBackend` parses the wrong backend variant unless `PLUFF_BACKEND` is set (found 2026-12-04, pre-existing, same for React stacks, not fixed).
 - The React web stacks' sitemap lists every module's pages, Vue-only tatemonos included (pre-existing behavior of the shared sitemap).
-- `node mizumi.js new` has no Vue or Svelte template yet (Phase 12).
+- Resolved in Phase 12: `node mizumi.js new` has templates `vue`, `svelte`, `angular`, `flutter`, `android` and `compose`.
 - Kotlin, Compose, Gradle, Flutter, Dart, Swift and Xcode versions and APIs remain UNVERIFIED. JDK 25 is available, but there is no system Gradle or configured Android SDK in this environment.
 - About 60 new markers plus six frames is a large parser change. It must be one pass with `ext`, `pkg`, `term` and `os`.
 - Reserved page names can clash with a React page named like a token. The same risk for `lynx` pages is unchecked.
@@ -620,7 +620,7 @@ Add the Java, Kotlin and Swift layer to the OS plan using the `kt` and `swift` t
 - `export-docker.js` knows only the 5 React web stacks (checked 2026-12-03, contract section 9). `export-openapi.js` works with any stack that has `node_modules/tsx` and the synced parser.
 - `export.js` `BUILDER_MAP` has no `lynx` entry, so a Lynx export runs the Next.js builder (found 2026-12-03, pre-existing, not fixed in Phase 2).
 - Resolved in Phase 4: `vue-inertia` has its own app folder `laravel-inertia/resources/js/vue/` (own `arkzen/core`, `Pages`, `vite.vue.config.js`, build output `public/build-vue`), so it never shares a core folder with `react-inertia`.
-- Inertia exports still list the other framework's packages in `package.json` (files are already excluded). Harmless, extra install weight only. Fixed in Phase 12.
+- Resolved in Phase 12: Inertia exports drop the other framework's packages from `package.json` and ship an `.npmrc` with `legacy-peer-deps=true`.
 - `vue-inertia-notes` on Laravel is UNVERIFIED (same PHP and Packagist limits). It was run against a Node stand-in for Laravel plus `inertia-laravel` v3 (renders the blade, answers X-Inertia requests, reads the generated `.pages.php` routes) with the API on Express.
 - The committed `react-inertia` core copies of `authStore` and `backend-bridge` in `laravel-inertia/resources/js/arkzen/core/` are stale against `web-core`; a `react-inertia` sync rewrites them (found 2026-12-05, pre-existing, not changed).
 - Resolved in Phase 8: `svelte-core` runs on `sveltekit` unchanged apart from the stack's own router adapter (`goto`, `$app/state`) and one additive helper (`variantsInAfter` in the shared `lib/motion.ts`). The module singleton stores (config, auth, toast) are set per request by the root layout; hooks fetch in the browser only.
@@ -743,3 +743,11 @@ Phases 0 to 9 done. Phase 10 (`android` and `compose-desktop`) and Phase 11 (`fl
   - Design: one Flutter project for all five platforms. The platform folders come from `flutter create`, run by the generated `tool/setup_platforms.dart` (the watcher runs it once when `dart` is on the PATH), which also patches network access (Android INTERNET and cleartext, macOS client entitlement, iOS ATS), label, permissions and orientation. No state management package: `ChangeNotifier`, `ListenableBuilder`, own `Nav` and router. Packages: `http`, `shared_preferences`, `window_manager`.
   - Verified: install, sync, strict TypeScript check, generation of `flutter-notes` (31 files, no warnings), the watcher, `export.js --stack=flutter`, validator 0 errors, a tree-sitter Dart parse of all 27 generated `.dart` files (0 syntax errors; this checks syntax only, not types or the Flutter API).
   - UNVERIFIED: `flutter analyze`, `flutter test`, every `flutter build` and run, `flutter create` keeping `lib/` and `pubspec.yaml` (the script saves and restores them), the three platform patches, `window_manager` options and plugin versions, dependency versions, fonts, data fetching from Laravel and Express backends.
+
+- 2026-12-10: Phase 12 (tooling and docs), first part.
+  - `scaffold.js`: new `mizumi new` templates `vue`, `svelte`, `angular`, `flutter`, `android`, `compose` (meta, `meta:native` or `desktop:config` where the stack needs it, one page). The block builders for every new token already existed. Menu and help text in `mizumi.js` list them; `vscode-extension/lib/scaffold.mjs` re-synced with `sync-scaffold.js`.
+  - `export.js`: Inertia exports remove the other framework's packages from `package.json` (React-only packages from `vue-inertia`, Vue-only from `react-inertia`) and write `.npmrc` with `legacy-peer-deps=true`, because the React peer ranges of some animation and 3D packages conflict with React 19 (the engine's own install already uses that flag).
+  - VS Code grammar: embedded-language rules for `native:frame:flutter|android|ios`, `desktop:frame:flutter|compose|macos`.
+  - Docs: guideline frame lists and table (flutter rows), run guide (new web stacks, Flutter, Android, Compose Desktop, export line), README mobile and desktop lines.
+  - Verified: all six templates lint clean in `mizumi new --dry` and the real validator reports 0 errors on each generated tatemono; `vue-inertia-notes` exported (24 React-only packages removed), `npm install` and `vite build` pass; `crud-test` exported on `react-inertia` (7 Vue-only packages removed), `npm install` and `vite build` pass. Composer is not available here, so Laravel itself was not started (as before).
+  - Not done, not started: `FUTURE_PLANS.md`, design guardrails, AI training data (`block-dataset.jsonl`, `blocks.jsonl`, `dataset.jsonl`), a TextMate grammar check inside VS Code itself (JSON validity only), the `ios` and `macos` templates (their stacks are Phase 13).

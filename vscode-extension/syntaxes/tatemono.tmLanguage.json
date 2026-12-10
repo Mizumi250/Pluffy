@@ -34,6 +34,9 @@
     { "include": "#module-rs" },
     { "include": "#file-block" },
     { "include": "#frame-tsx-block" },
+    { "include": "#frame-dart-block" },
+    { "include": "#frame-kt-block" },
+    { "include": "#frame-swift-block" },
     { "include": "#frame-js-block" },
     { "include": "#frame-rs-block" },
     { "include": "#term-yaml-block" },
@@ -493,6 +496,30 @@
       "endCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.native" } },
       "contentName": "meta.embedded.block.tsx",
       "patterns": [{ "include": "#dsl-tags" }, { "include": "source.tsx" }]
+    },
+    "frame-dart-block": {
+      "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:(?:native:frame:flutter|desktop:frame:flutter))[ \\t]*\\*/[ \\t]*$",
+      "beginCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.native" } },
+      "end": "^[ \\t]*/\\*[ \\t]*((?:\\1):end)[ \\t]*\\*/[ \\t]*$",
+      "endCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.native" } },
+      "contentName": "meta.embedded.block.dart",
+      "patterns": [{ "include": "source.dart" }]
+    },
+    "frame-kt-block": {
+      "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:(?:native:frame:android|desktop:frame:compose))[ \\t]*\\*/[ \\t]*$",
+      "beginCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.native" } },
+      "end": "^[ \\t]*/\\*[ \\t]*((?:\\1):end)[ \\t]*\\*/[ \\t]*$",
+      "endCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.native" } },
+      "contentName": "meta.embedded.block.kotlin",
+      "patterns": [{ "include": "source.kotlin" }]
+    },
+    "frame-swift-block": {
+      "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:(?:native:frame:ios|desktop:frame:macos))[ \\t]*\\*/[ \\t]*$",
+      "beginCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.native" } },
+      "end": "^[ \\t]*/\\*[ \\t]*((?:\\1):end)[ \\t]*\\*/[ \\t]*$",
+      "endCaptures": { "0": { "name": "comment.block.tatemono" }, "1": { "name": "entity.name.tag.tatemono.native" } },
+      "contentName": "meta.embedded.block.swift",
+      "patterns": [{ "include": "source.swift" }]
     },
     "frame-js-block": {
       "begin": "^[ \\t]*/\\*[ \\t]*(@arkzen:desktop:frame:electron)[ \\t]*\\*/[ \\t]*$",

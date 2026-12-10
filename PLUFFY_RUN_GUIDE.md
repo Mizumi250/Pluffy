@@ -236,6 +236,40 @@ npm run preview
 
 ---
 
+### 1.4 Flutter (app and desktop)
+
+One stack for phone and desktop. UNVERIFIED: the Flutter builds have not been run in this repo's test environment.
+
+```bash
+node mizumi.js app flutter       # or: node mizumi.js desktop flutter
+node setup.js
+node mizumi.js start --only=app  # generates engine/frontend/flutter/generated (use --only=desktop when Flutter is the desktop stack)
+```
+
+Needs the Flutter SDK on PATH (`flutter doctor` clean). The first start runs `dart tool/setup_platforms.dart`, which creates the platform folders. Then, inside `engine/frontend/flutter/generated`:
+
+```bash
+flutter pub get
+flutter run -d <device>                                   # emulator, phone, or windows / macos / linux
+flutter run --dart-define=ARKZEN_BACKEND_URL=http://10.0.2.2:8000   # Android emulator reaching the backend on your computer
+```
+
+The default backend URL is `http://localhost:8000`. Start a tatemono with `node mizumi.js new <name> flutter`.
+
+### 1.5 Android (Jetpack Compose)
+
+UNVERIFIED: the Gradle builds have not been run in this repo's test environment.
+
+```bash
+node mizumi.js app android
+node setup.js
+node mizumi.js start --only=app  # generates engine/frontend/android/generated
+```
+
+Needs a JDK and the Android SDK (Android Studio). Build and install from `engine/frontend/android/generated`: `gradlew assembleDebug`, or open the folder in Android Studio. The emulator reaches the backend at `10.0.2.2:8000`. Start a tatemono with `node mizumi.js new <name> android`.
+
+---
+
 ## 2. Desktop stacks
 
 Desktop shells wrap the web dev server. Web starts automatically.
@@ -285,6 +319,18 @@ cd engine/frontend/electron
 npm run build
 ```
 
+### 2.3 Compose Desktop (Kotlin)
+
+UNVERIFIED: the Gradle build has not been run in this repo's test environment. Needs a JDK 17 or newer. Flutter also works as a desktop stack (section 1.4).
+
+```bash
+node mizumi.js desktop compose-desktop
+node setup.js
+node mizumi.js start --only=desktop
+```
+
+It does not start a web stack. From `engine/frontend/compose-desktop/generated/` run `gradlew.bat run` (`./gradlew run` on macOS and Linux). The backend address comes from `ARKZEN_BACKEND_URL` (default `http://localhost:8000`).
+
 ---
 
 ## 3. Web stacks
@@ -306,6 +352,14 @@ Then open the URL below.
 | astro | http://localhost:3000 | Runs `astro dev --port 3000` |
 | tanstack-start | http://localhost:3000 | Runs `vite dev --port 3000` |
 | react-inertia | http://localhost:5173 | Uses its own Laravel (`laravel-inertia`). Starts Vite in the backend folder plus a builder watcher. Needs PHP and Composer. |
+| vue | http://localhost:3000 | Reads `web:*:vue` blocks |
+| nuxt | http://localhost:3000 | Reads the same `vue` blocks, with server rendering |
+| vue-inertia | http://localhost:5173 | Same Laravel monolith as `react-inertia` (`laravel-inertia`), Vue entry. Starts Vite with `dev:vue`. Needs PHP and Composer. |
+| svelte | http://localhost:3000 | Reads `web:*:svelte` blocks |
+| sveltekit | http://localhost:3000 | Reads the same `svelte` blocks, with server rendering |
+| angular | http://localhost:3000 | Reads `web:*:angular` blocks |
+
+A tatemono only runs on a stack that reads its blocks: `vue` blocks on `vue`, `nuxt` and `vue-inertia`, `svelte` blocks on `svelte` and `sveltekit`, `angular` blocks on `angular`. The React blocks run on the React stacks. `node mizumi.js new <name> vue|svelte|angular` starts a tatemono for each.
 
 Build for production (inside `engine/frontend/<stack>`):
 
@@ -486,6 +540,7 @@ node mizumi.js export <name> <stack> --backend=none    # frontend only
 node mizumi.js export <name> <stack> --docker          # add Dockerfile and compose (web stacks only)
 node mizumi.js export <name> extension                 # browser extension, see Section 6B
 node mizumi.js export <name> terminal                  # standalone TypeScript CLI/TUI
+node mizumi.js export <name> flutter --api-url=<url>   # generated Flutter / android / compose-desktop project, frontend only (--api-url is baked in)
 node mizumi.js publish                                 # choose an individual export folder to push to GitHub
 node mizumi.js publish <path>                          # push projects/<path>, including nested package outputs
 ```

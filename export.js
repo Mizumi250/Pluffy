@@ -2540,8 +2540,21 @@ export const router = createRouter({
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8'))
     pkg.name    = tatName
     pkg.scripts = { dev: 'vite', build: 'vite build' }
+    // The monolith lists both frameworks' packages. Each export drops the other one's.
+    // zustand and the animation or 3D libraries without a framework name stay (both entries use them).
+    const REACT_ONLY = /^(react|react-dom|@inertiajs\/react|@vitejs\/plugin-react|@types\/react|@types\/react-dom|framer-motion|lucide-react|lottie-react-native|@heroicons\/react|@tiptap\/react|@playcanvas\/react|@tsparticles\/react|@react-three\/.+|react-.+|lottie-react)$/
+    const VUE_ONLY = /^(vue|@inertiajs\/vue3|@vitejs\/plugin-vue|motion-v|@lucide\/vue|@tiptap\/vue-3|@vueuse\/core)$/
+    const dropRe = isVueInertia ? REACT_ONLY : VUE_ONLY
+    const dropped = []
+    for (const group of ['dependencies', 'devDependencies']) {
+      for (const dep of Object.keys(pkg[group] || {})) {
+        if (dropRe.test(dep)) { delete pkg[group][dep]; dropped.push(dep) }
+      }
+    }
     fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2))
-    success('package.json (name + scripts updated — Inertia monolith)')
+    // Some animation and 3D packages declare older React peer ranges; the engine installs with --legacy-peer-deps, so the export does too.
+    fs.writeFileSync(path.join(PROJECT_DIR, '.npmrc'), 'legacy-peer-deps=true\n')
+    success(`package.json (name + scripts updated, ${dropped.length} ${isVueInertia ? 'React' : 'Vue'}-only packages removed, Inertia monolith)`)
   }
 
 } else if (isNative) {

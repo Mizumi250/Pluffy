@@ -199,7 +199,7 @@
   - **`@arkzen:meta`** gained `dependencies` and `auth_seed`; **`@arkzen:meta:web`** gained `og`, `twitter`, `pwa`, `label`; `favicon`/`pwa` inside `@arkzen:meta` are deprecated.
   - **Lynx realtime:** an SSE bridge controller is auto-generated for Lynx when a tatemono has realtime + a `type: broadcast` endpoint.
   - **Desktop window configuration:** `@arkzen:desktop:config` supports shared window sizing, minimum dimensions, title, resizing, and fullscreen behavior. Electron and Tauri apply the settings from the active Tatemono registry; if configured Tatemonos conflict, the alphabetically earlier value wins with a warning.
-  - **Frames (parser v15.0, opt-in).** Five per-target blocks give a Tatemono full control of its parent chrome: `@arkzen:native:frame:expo|rn|lynx` (navigator, header, tab bar, status bar) and `@arkzen:desktop:frame:electron|tauri` (menu, tray, window code, web-to-host events). Each is written in its target's own language. A Tatemono with no frame block generates byte-identical output to before. New Section 19C; new fixture `frame-lab`. Web stacks are not part of frames.
+  - **Frames (parser v15.0, opt-in).** Per-target blocks give a Tatemono full control of its parent chrome: `@arkzen:native:frame:expo|rn|lynx` (navigator, header, tab bar, status bar) and `@arkzen:desktop:frame:electron|tauri` (menu, tray, window code, web-to-host events). The native toolkit stacks add `@arkzen:native:frame:flutter|android` and `@arkzen:desktop:frame:flutter|compose` (Dart and Kotlin; see the table in Section 19C). Each is written in its target's own language. A Tatemono with no frame block generates byte-identical output to before. New Section 19C; new fixture `frame-lab`. Web stacks are not part of frames.
   - **33 tatemonos** (new: `ethereane`, `lain098`, `shikaku`). A "Known engine quirks" section lists behaviors worth double-checking.
 
   * * *
@@ -368,7 +368,7 @@
   | Web | `web:page`, `web:layout`, `web:components`, `web:style`, `web:style:name`, `web:animation`, `web:script`, `web:script:name`, `web:error:404`, `web:error:500` |
   | Expo / bare RN | `native:page`, `native:layout`, `native:components`, `native:style`, `native:style:name`, `native:error:404`, `native:error:500`, `native:animation`, `native:script` (the last two take `--variant=expo\|rn`) |
   | Lynx | `lynx:page`, `lynx:layout`, `lynx:components`, `lynx:style`, `lynx:style:name`, `lynx:error:404`, `lynx:error:500`, `lynx:animation`, `lynx:script` |
-  | Frames | `native:frame:expo`, `native:frame:rn`, `native:frame:lynx`, `desktop:frame:electron`, `desktop:frame:tauri` |
+  | Frames | `native:frame:expo`, `native:frame:rn`, `native:frame:lynx`, `desktop:frame:electron`, `desktop:frame:tauri`, `native:frame:flutter`, `native:frame:android`, `desktop:frame:flutter`, `desktop:frame:compose` |
   | Free files | `file` (with `--path=...`) |
   | Godot | `godot:project`, `godot:input`, `godot:assets`, `godot:world`, `godot:scene`, `godot:behavior:player`, `godot:behavior:camera`, `godot:multiplayer`, `godot:export` |
   | Unity | `unity:project`, `unity:game`, `unity:visuals`, `unity:controls`, `unity:scene`, `unity:environment`, `unity:assets`, `unity:export` |
@@ -1354,7 +1354,7 @@
   - [ ] Login page builds its buttons from `getOAuthProviders()` and uses `oauthLoginUrl()` (web) or `oauthSignIn()` (native)
 
   **FRAMES** (only if the Tatemono needs its own navigator, header, menu or tray)
-  - [ ] One `@arkzen:native:frame:expo|rn|lynx` or `@arkzen:desktop:frame:electron|tauri` block per target, with `*/` on the opening line and a closing `:end */`
+  - [ ] One `@arkzen:native:frame:expo|rn|lynx|flutter|android` or `@arkzen:desktop:frame:electron|tauri|flutter|compose` block per target, with `*/` on the opening line and a closing `:end */`
   - [ ] Body satisfies its target's required export (Section 19C table); no frame block means the engine default, which is fine
   - [ ] Expo/RN: the frame draws the status bar (the engine wrapper stops once a frame exists); Expo: the frame also handles top and bottom insets
   - [ ] Desktop: no web-stack frame exists; the web nav stays in `@arkzen:web:layout`
@@ -2973,6 +2973,8 @@
   | `@arkzen:native:frame:lynx` | TSX | Written to `src/arkzen/generated/frames/{tatemono}.frame.tsx`, read by `App.tsx` | `export` a `Frame` component |
   | `@arkzen:desktop:frame:electron` | JavaScript (ESM) | Runs in the Electron main process | `export` `setup` and/or `windowOptions`, or a default function |
   | `@arkzen:desktop:frame:tauri` | Rust | Compiled into the Tauri shell by `build.rs` | `pub fn frame(app: &mut tauri::App) -> Result<(), Box<dyn Error>>` |
+  | `@arkzen:native:frame:flutter` | Dart | Written to `lib/frame.dart` in the generated Flutter project | a `Frame` widget class with a `child` parameter |
+  | `@arkzen:desktop:frame:flutter` | Dart | Written to `lib/desktop_frame.dart`, runs before the app starts (desktop only) | `setup()`, optionally `Future<void>` |
   | `@arkzen:native:frame:android` | Kotlin | Written to `FrameImpl.kt` in the generated Android app | `@Composable fun Frame(content: @Composable () -> Unit)` |
   | `@arkzen:desktop:frame:compose` | Kotlin | Runs inside the Compose Desktop window | `fun frame(window: FrameWindowScope, app: ApplicationScope)` |
 
