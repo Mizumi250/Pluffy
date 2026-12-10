@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — JobOrderController
 // Tatemono: jo-payroll
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:23.511934Z
+// Generated: 2026-12-10T14:34:42.096152Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\JoPayroll;

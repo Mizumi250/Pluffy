@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — ChannelCard [Expo]
 // Source: @arkzen:native:components (broadcast-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:11.332Z
+// Generated: 2026-12-10T14:33:50.618Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ProviderButtons
 // Source: @arkzen:components (oauth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:39.875Z
+// Generated: 2026-12-10T14:34:54.430Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

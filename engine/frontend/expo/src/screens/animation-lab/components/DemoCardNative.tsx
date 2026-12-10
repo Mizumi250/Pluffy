@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — DemoCardNative [Expo]
 // Source: @arkzen:native:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:00.318Z
+// Generated: 2026-12-10T14:33:46.538Z
 // ============================================================
 
 import React, { useCallback, useRef, useState } from 'react'

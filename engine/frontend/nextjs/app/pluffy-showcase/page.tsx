@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — pluffy-showcase/index
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:51.444Z
+// Generated: 2026-12-10T14:35:02.381Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -25,7 +25,7 @@ import { TermStack } from './components/TermStack'
 import { AZ, CLONE_CMD, DOWNLOAD_URL, FONTS_URL, IMG_BASE, RELEASE_URL, REPO_URL } from './components/constants'
 import { GuestLayout } from '@/arkzen/core/layouts/GuestLayout'
 import { pageVariants, pluffyShowcaseAnimations } from '@/arkzen/generated/pluffy-showcase.animations'
-import { ArrowUpRight, Building2, ChevronDown, CircleCheck, CodeXml, Copy, Download, Home, Laptop, ListChecks, ListTree, Mic, Moon, Music2, Plus, Puzzle, RefreshCw, Search, Send, Settings, Smartphone, Terminal, Upload } from 'lucide-react'
+import { ArrowUpRight, Building2, ChevronDown, CircleCheck, CodeXml, Copy, Download, Home, Laptop, ListTree, Mic, Moon, MoreHorizontal, Plus, Puzzle, Search, Send, Settings, Smartphone, Terminal, Upload } from 'lucide-react'
 
 // Page component code (from @arkzen:page:index)
 const IndexPage = () => {
@@ -58,7 +58,7 @@ const IndexPage = () => {
     catch { say('Could not copy. Run: ' + CLONE_CMD) }
   }
   const PLAN = (f: string) => REPO_URL + '/blob/main/' + f
-  const NAV = [['#platforms', 'Platforms'], ['#pair', 'Pair your phone'], ['#next', 'What is coming'], ['#built', 'Built with Pluffy']]
+  const NAV = [['#platforms', 'Capabilities'], ['#pair', 'Pair your phone'], ['#built', 'Built with Pluffy']]
   const INTRO = 'This is Kairo, a 3D circuit board. All 2,298 lines live in one core.tsx. A database table, an API, the script, styles and the page sit in tagged blocks. Save, and the engine builds the site on the right.'
 
   const REAL: Array<[string | number, Array<[string, string]>]> = [
@@ -70,21 +70,21 @@ const IndexPage = () => {
   ]
   const BLOCKS = [['meta', 1, '#b0642f'], ['meta:web', 8, '#b0642f'], ['database:chips', 15, '#b0642f'], ['api:chips', 48, '#6a4fb0'], ['web:script', 75, '#c2415b'], ['web:style', 1389, '#c2415b'], ['web:components:board', 1507, '#c2415b'], ['web:page:index', 2294, '#c2415b']]
   const platforms = [
-    { t: 'Web', n: 'Five stacks', c: [['nextjs', 'Next.js'], ['vite', 'React + Vite'], ['tanstack', 'TanStack Start'], ['astro', 'Astro'], ['inertia', 'React with Inertia']] },
-    { t: 'Mobile', n: 'Three stacks', c: [['expo', 'Expo'], ['react', 'React Native'], ['lynx', 'Lynx']] },
-    { t: 'Desktop', n: 'Wraps the running web stack', c: [['tauri', 'Tauri'], ['electron', 'Electron']] },
+    { t: 'Web', n: 'Ten web frameworks and stacks', c: [['nextjs', 'Next.js'], ['vite', 'React + Vite'], ['tanstack', 'TanStack Start'], ['astro', 'Astro'], ['inertia', 'React with Inertia'], ['vue', 'Vue'], ['svelte', 'Svelte'], ['inertia', 'Vue with Inertia'], ['svelte', 'SvelteKit'], ['angular', 'Angular']] },
+    { t: 'Mobile', n: 'Expo, React Native, Lynx, Flutter and Android; Flutter and Android builds are not yet verified', c: [['expo', 'Expo'], ['react', 'React Native'], ['lynx', 'Lynx'], ['android', 'Android'], ['kotlin', 'Jetpack Compose']] },
+    { t: 'Desktop', n: 'Tauri, Electron, Flutter, Compose Desktop and SwiftUI; Flutter and Compose builds are not yet verified', c: [['tauri', 'Tauri'], ['electron', 'Electron'], ['jetpack', 'Compose Desktop'], ['swift', 'SwiftUI']] },
     { t: 'Games', n: 'Generated from game DSLs', c: [['godot', 'Godot 4'], ['unity', 'Unity'], ['unreal', 'Unreal Engine 5']] },
     { t: 'Backend', n: 'Pick one per project', c: [['laravel', 'Laravel'], ['express', 'Express'], ['fastapi', 'FastAPI'], ['spring', 'Spring Boot'], ['dotnet', 'ASP.NET Core'], ['go', 'Go'], ['rust', 'Rust']] },
     { t: 'Database', n: 'One isolated database per tatemono', c: [['sqlite', 'SQLite'], ['postgres', 'PostgreSQL']] },
   ]
-  const plans = [
-    { t: 'Browser extensions', d: 'A WXT stack that turns a tatemono into a Manifest V3 extension, sharing the same database, API and login as the web app.', f: 'PLUFFY_EXTENSION_PLAN.md', c: [['wxt', 'WXT'], ['react', 'React'], ['vite', 'Vite']] },
-    { t: 'More web frameworks', d: 'Pages written in each framework\u2019s own syntax, not translated from React.', f: 'PLUFFY_FRONTEND_EXTEND_PLAN.md', c: [['vue', 'Vue'], ['nuxt', 'Nuxt'], ['svelte', 'Svelte'], ['angular', 'Angular'], ['solid', 'Solid'], ['html', 'Plain HTML']] },
-    { t: 'Native mobile', d: 'Real Android and iOS projects, generated for export. Not wrappers.', f: 'PLUFFY_FRONTEND_EXTEND_PLAN.md', c: [['android', 'Android'], ['kotlin', 'Kotlin'], ['apple', 'iOS'], ['swift', 'Swift']] },
-    { t: 'Native desktop', d: 'Compose Desktop for Windows, macOS and Linux, and SwiftUI for macOS.', f: 'PLUFFY_FRONTEND_EXTEND_PLAN.md', c: [['jetpack', 'Compose Desktop'], ['swift', 'SwiftUI']] },
-    { t: 'Packages', d: 'Publish libraries, plus SDKs, types, validators and OpenAPI generated from what a tatemono already declares.', f: 'PLUFFY_PACKAGE_PLAN.md', c: [['npm', 'npm'], ['pypi', 'PyPI'], ['rust', 'crates.io'], ['go', 'Go modules'], ['maven', 'Maven Central'], ['nuget', 'NuGet'], ['packagist', 'Packagist']] },
-    { t: 'Terminal apps', d: 'Standalone command-line tools and full-screen terminal apps, with no Pluffy runtime inside.', f: 'PLUFFY_TERMINAL_PLAN.md', c: [['ts', 'TypeScript + Ink'], ['python', 'Python + Textual'], ['rust', 'Rust + Ratatui']] },
-    { t: 'Operating systems', d: 'Scaffold, build and boot-test kernels, bootloaders, firmware and Linux distributions. You still write the kernel logic.', f: 'PLUFFY_OS_PLAN.md', c: [['rust', 'Rust'], ['linux', 'Linux']] },
+  const capabilities = [
+    { t: 'Browser extensions', d: 'Generate WXT-powered Chrome and Firefox Manifest V3 extensions, including popup, side panel, pages, content scripts, background, commands, menus, network rules and translations, with an optional backend.', f: 'PLUFFY_RUN_GUIDE.md', c: [['wxt', 'WXT'], ['react', 'React'], ['vite', 'Vite']] },
+    { t: 'Framework-native web pages', d: 'Generate Vue, Nuxt, Svelte, SvelteKit and Angular pages in their own syntax, alongside Vue with Inertia.', f: 'PLUFFY_RUN_GUIDE.md', c: [['vue', 'Vue'], ['nuxt', 'Nuxt'], ['svelte', 'Svelte'], ['angular', 'Angular']] },
+    { t: 'Native mobile', d: 'Export Android and iOS projects, including Flutter (Dart) and Jetpack Compose (Kotlin) targets. Flutter and Android builds are generated but not yet verified.', f: 'PLUFFY_RUN_GUIDE.md', c: [['android', 'Android'], ['kotlin', 'Jetpack Compose']] },
+    { t: 'Native desktop', d: 'Export Flutter desktop, Compose Desktop for Windows, macOS and Linux, and SwiftUI for macOS. Flutter and Compose builds are not yet verified.', f: 'PLUFFY_RUN_GUIDE.md', c: [['jetpack', 'Compose Desktop'], ['swift', 'SwiftUI']] },
+    { t: 'Packages', d: 'Build and verify libraries, CLIs, components, SDKs, types, validators and OpenAPI specs for npm, GitHub Packages, JSR, PyPI, Rust, Go, Java, .NET and PHP.', f: 'PLUFFY_RUN_GUIDE.md', c: [['npm', 'npm'], ['pypi', 'PyPI'], ['rust', 'crates.io'], ['go', 'Go modules'], ['maven', 'Maven Central'], ['nuget', 'NuGet'], ['packagist', 'Packagist']] },
+    { t: 'Terminal apps', d: 'Generate TypeScript CLIs and Ink terminal UIs, plus Python command-line programs with Click. Python terminal UIs, games and release files are still in progress.', f: 'PLUFFY_RUN_GUIDE.md', c: [['ts', 'TypeScript + Ink'], ['python', 'Python + Click']] },
+    { t: 'Operating systems', d: 'Generate x86_64 Rust kernels with memory, interrupts, scheduling, userland, filesystems and an interactive shell, plus bare aarch64 and riscv64 kernels. Other OS phases remain in progress.', f: 'PLUFFY_RUN_GUIDE.md', c: [['rust', 'Rust'], ['linux', 'Linux']] },
   ]
   const scenes = [
     { id: 'a', h: 'Build the file one block at a time.', caps: ['Open Add block from any tatemono.', 'Search the list. Every block has a plain description.', 'Pick crud: a table and its API in one step.', 'Two blocks land in your file, ready to fill in.'] },
@@ -117,14 +117,14 @@ const IndexPage = () => {
         </div>
 
         <section className="pf-hero" id="top">
-          <h1 className="pf-h1"><span>One file in,</span>{' '}<span>a whole</span>{' '}<span>building out.</span></h1>
+          <h1 className="pf-h1"><span>Where one idea</span>{' '}<span>becomes your</span>{' '}<span>universe.</span></h1>
           <p className="pf-muted">Pluffy turns one core.tsx, called a tatemono, into a database, a backend, web pages, mobile screens and a desktop shell. Studio is where you write it.</p>
           <div className="pf-cta">
             <div className="pf-cta-row">
               <a className="pf-btn pf-primary" href={DOWNLOAD_URL} onClick={() => { copyClone('Download started. Clone command copied too.') }}><Download />Download for Windows</a>
               <button type="button" className="pf-btn pf-ghost" onClick={() => copyClone('Clone command copied. Paste it in a terminal.')}><Copy />Copy clone command</button>
             </div>
-            <p className="pf-fine">v1.0.8, Windows x64, about 246 MB. Unzip the whole folder and run it.</p>
+            <p className="pf-fine">v1.1.0 Windows x64 installer.</p>
           </div>
           <div className="pf-hero-meta"><span className="pf-hero-year">&copy;2026</span><span className="pf-hero-tag">/One core.tsx, every platform</span></div>
           <div className="pf-stage" id="hero-win">
@@ -154,7 +154,6 @@ const IndexPage = () => {
             </div>
             <figure className="pf-card pf-rc-shot">
               <div className="pf-rc-img"><img src={IMG_BASE + 'built-kairo.webp'} alt="The Kairo site, built from that file" /><div className="pf-rc-cover" /></div>
-              <figcaption>Kairo, built from the file on the left.</figcaption>
             </figure>
           </div>
           </div>
@@ -177,9 +176,8 @@ const IndexPage = () => {
             <section className="pf-wrap pf-section" id="platforms">
               <div className="pf-sec-row">
                 <div className="pf-sec-head">
-                  <span className="pf-badge ready">Ready today</span>
                   <h2 className="pf-h2">One tatemono, every place it runs.</h2>
-                  <p className="pf-muted">Pick a backend and the same Tatemono features are available through its native runtime.</p>
+                  <p className="pf-muted">Pick a stack and the same file runs on it. Some backends are further along than others, and the repo keeps a checklist of the gaps.</p>
                 </div>
                 <a className="pf-vlink" href={PLAN('Documentation/Backend-Feature-Parity.md')} target="_blank" rel="noreferrer">Backend feature reference<i><ArrowUpRight /></i></a>
               </div>
@@ -191,6 +189,24 @@ const IndexPage = () => {
                   </div>
                 ))}
               </div>
+              <div className="pf-capability-grid">
+                <div className="pf-cap-intro">
+                  <h3 className="pf-h2">More than app stacks.</h3>
+                  <p className="pf-muted">Extensions, native projects, packages, terminal programs and kernels grow from the same Tatemono source.</p>
+                </div>
+                <div className="pf-capability-list">
+                  {capabilities.map((c) => (
+                    <article className="pf-card pf-capability" key={c.t}>
+                      <h3 className="pf-h3">{c.t}</h3>
+                      <p>{c.d}</p>
+                      <div className="pf-capability-foot">
+                        <div className="pf-chips">{c.c.map((chip) => <Chip key={chip[0] + chip[1]} id={chip[0]} label={chip[1]} />)}</div>
+                        <a className="pf-link" href={PLAN(c.f)} target="_blank" rel="noreferrer">Run guide<ArrowUpRight /></a>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
             </section>
           )}
 
@@ -199,7 +215,7 @@ const IndexPage = () => {
               <div className="pf-pair">
                 <div className="pf-pair-l">
                   <h2 className="pf-h2">Pair your phone. Run it from across the room.</h2>
-                  <p className="pf-muted">Pluffy Mobile is a remote. The engine and your tatemonos stay on the laptop. The phone starts commands there and watches them run.</p>
+                  <p className="pf-muted">Your laptop keeps the engine and files. Pair Pluffy Mobile to run commands, chat with Hana, browse tatemonos and edit from your phone.</p>
                   <ol className="pf-pair-steps">
                     <li><span className="pf-n">1</span><span>On the laptop, run <code>node mizumi.js bridge</code>. It prints an address and a 6 digit PIN.</span></li>
                     <li><span className="pf-n">2</span><span>Type the address and the PIN into the app. The PIN works once and expires after 10 minutes.</span></li>
@@ -207,7 +223,7 @@ const IndexPage = () => {
                   </ol>
                   <PairTerm />
                   <p className="pf-fine">The link is plain HTTP, so stay on your own Wi-Fi or a private network such as Tailscale.</p>
-                  <a className="pf-link" href={REPO_URL + '/tree/main/mobile'} target="_blank" rel="noreferrer">How to build the app<ArrowUpRight /></a>
+                  <a className="pf-link" href={REPO_URL + '/tree/main/PluffyStudio/mobile'} target="_blank" rel="noreferrer">How to build the app<ArrowUpRight /></a>
                 </div>
                 <div className="pf-pstage" id="pair-phone"><PairPhone /></div>
               </div>
@@ -215,28 +231,6 @@ const IndexPage = () => {
           )}
         </React.Fragment>
       ))}
-
-      <section className="pf-wrap pf-section" id="next">
-        <div className="pf-next-grid">
-          <div className="pf-next-l">
-            <span className="pf-badge planned">Planned</span>
-            <h2 className="pf-h2">What is coming.</h2>
-            <p className="pf-muted">Seven plans are written up in the repo. None of them is built yet, so read this as a map, not a promise.</p>
-          </div>
-          <div className="pf-next-list">
-            {plans.map((p) => (
-              <article className="pf-card pf-plan" key={p.t}>
-                <h3 className="pf-h3">{p.t}</h3>
-                <p>{p.d}</p>
-                <div className="pf-plan-foot">
-                  <div className="pf-chips">{p.c.map((c) => <Chip key={c[0] + c[1]} id={c[0]} label={c[1]} />)}</div>
-                  <a className="pf-link" href={PLAN(p.f)} target="_blank" rel="noreferrer">Read the plan<ArrowUpRight /></a>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
 
       <section className="pf-built pf-wrap" id="built" aria-label="Apps built with Pluffy">
         <div className="pf-grid">
@@ -251,18 +245,18 @@ const IndexPage = () => {
           <div>
             <h2 className="pf-h2">Get Pluffy Studio</h2>
             <ol className="pf-get-steps">
-              <li><span className="pf-n">1</span><span>Download the zip. It carries the app and a snapshot of the Pluffy engine.</span></li>
-              <li><span className="pf-n">2</span><span>Extract the whole folder somewhere permanent. The exe needs the files beside it.</span></li>
-              <li><span className="pf-n">3</span><span>Open Pluffy Studio.exe. If Windows warns, choose More info, then Run anyway.</span></li>
+              <li><span className="pf-n">1</span><span>Download the v1.1.0 Windows installer.</span></li>
+              <li><span className="pf-n">2</span><span>Run the setup file and follow the installation prompts.</span></li>
+              <li><span className="pf-n">3</span><span>Launch Pluffy Studio from the installed app shortcut.</span></li>
             </ol>
             <div className="pf-cta-row" style={{ justifyContent: 'flex-start' }}>
               <a className="pf-btn pf-primary" href={DOWNLOAD_URL} onClick={() => { copyClone('Download started. Clone command copied too.') }}><Download />Download for Windows</a>
-              <a className="pf-link" style={{ alignSelf: 'center' }} href={RELEASE_URL} target="_blank" rel="noreferrer">Release v1.0.8 notes<ArrowUpRight /></a>
+              <a className="pf-link" style={{ alignSelf: 'center' }} href={RELEASE_URL} target="_blank" rel="noreferrer">Release v1.1.0 notes<ArrowUpRight /></a>
             </div>
           </div>
           <div>
             <p className="pf-muted" style={{ marginBottom: 12 }}>On Mac or Linux, run it from source:</p>
-            <div className="pf-code"><div>{CLONE_CMD}</div><div>cd Pluffy/gui</div><div>npm install</div><div>npm start</div></div>
+            <div className="pf-code"><div>{CLONE_CMD}</div><div>cd Pluffy/PluffyStudio/gui</div><div>npm install</div><div>npm start</div></div>
             <div className="pf-cta-row" style={{ justifyContent: 'flex-start', marginTop: 16 }}>
               <button type="button" className="pf-btn pf-ghost" onClick={() => copyClone('Clone command copied. Paste it in a terminal.')}><Copy />Copy clone command</button>
             </div>
@@ -272,7 +266,7 @@ const IndexPage = () => {
       </section>
 
       <footer className="pf-wrap pf-foot">
-        <span>Pluffy by Mizumi. Logos belong to their owners.</span>
+        <span>Pluffy by Mizumi.</span>
         <nav aria-label="Footer"><a className="pf-link" href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a><a className="pf-link" href={RELEASE_URL} target="_blank" rel="noreferrer">Releases</a><a className="pf-link" href={PLAN('PLUFF_GUIDELINES_v14.md')} target="_blank" rel="noreferrer">Language guide</a></nav>
       </footer>
 

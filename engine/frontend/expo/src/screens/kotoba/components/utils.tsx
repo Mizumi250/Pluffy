@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE UTILITIES — kotoba [Expo]
 // Source: @arkzen:native:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:27.117Z
+// Generated: 2026-12-10T14:34:11.051Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

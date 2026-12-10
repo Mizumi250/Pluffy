@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/vue-inertia-notes/auth'
 // ============================================================
 // ARKZEN GENERATED ROUTES — vue-inertia-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:31:08.877275Z
+// Generated: 2026-12-10T14:35:16.403379Z
 // Resources: Note
 // Custom controllers: 
 // ============================================================

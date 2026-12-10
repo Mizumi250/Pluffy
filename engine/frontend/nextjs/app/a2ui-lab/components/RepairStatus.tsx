@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — RepairStatus
 // Source: @arkzen:components (a2ui-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:29:28.715Z
+// Generated: 2026-12-10T14:33:52.100Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

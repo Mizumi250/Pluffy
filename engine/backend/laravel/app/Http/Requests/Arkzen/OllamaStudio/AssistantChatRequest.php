@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — AssistantChatRequest
 // Tatemono: ollama-studio
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:41.549436Z
+// Generated: 2026-12-10T14:34:55.682088Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\OllamaStudio;

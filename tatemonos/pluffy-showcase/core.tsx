@@ -1,23 +1,23 @@
 /* @arkzen:meta
 name: pluffy-showcase
 version: 1.5.0
-description: Static portfolio site that tells the story of Pluffy and Pluffy Studio and links the v1.0.8 download
+description: Static portfolio site for Pluffy and Pluffy Studio with the v1.1.0 download
 auth: false
 */
 
 /* @arkzen:meta:web
-title: Pluffy. One file in, a whole building out
+title: Pluffy. Where one idea becomes your universe
 label: Pluffy
-description: Pluffy turns one core.tsx into a database, backend, web pages, mobile screens and a desktop shell. Download Pluffy Studio for Windows.
+description: Where one idea becomes your universe. Pluffy turns one core.tsx into apps across web, mobile, desktop and more.
 favicon: /tatemonos/pluffy-showcase/assets/images/favicon.svg
 og:
-  title: Pluffy. One file in, a whole building out
+  title: Pluffy. Where one idea becomes your universe
   description: A single tatemono grows into a complete app. Meet Pluffy Studio.
   image: /tatemonos/pluffy-showcase/assets/images/studio-home.webp
   type: website
 twitter:
   card: summary_large_image
-  title: Pluffy. One file in, a whole building out
+  title: Pluffy. Where one idea becomes your universe
   description: A single tatemono grows into a complete app. Meet Pluffy Studio.
   image: /tatemonos/pluffy-showcase/assets/images/studio-home.webp
 */
@@ -53,8 +53,8 @@ twitter:
 .pf-fine { font-size:14px; color:var(--muted); }
 .pf-stage { position:relative; width:100%; aspect-ratio:1120/690; }
 .pf-stage:not([data-ready]) .pf-win { visibility:hidden; }
-.pf-win { position:absolute; left:0; top:0; width:1120px; height:690px; transform-origin:0 0; transform:scale(var(--s,1)); background:var(--sec); border-radius:var(--r-lg); box-shadow:var(--shadow-2); overflow:hidden; font:14px/1.5 var(--ui); color:var(--ink); text-align:left; }
-.pf-w-title { position:absolute; left:0; right:0; top:0; height:48px; display:flex; align-items:center; gap:8px; padding:0 18px; }
+.pf-win { --ink:#f0f1f3; --ink-2:#d5d8de; --surface:#292b2f; --sec:#202124; --sec-2:#414349; --primary:#f99e9e; --press:#e07575; --soft:#414349; --muted:#a3a7af; --faint:#898d95; --sunk:#232529; --ok:#7fd4a8; --shadow-1:0 4px 16px rgba(0,0,0,.2); --shadow-2:0 16px 40px rgba(0,0,0,.35); position:absolute; left:0; top:0; width:1120px; height:690px; transform-origin:0 0; transform:scale(var(--s,1)); background:var(--surface); border-radius:var(--r-lg); box-shadow:var(--shadow-2); overflow:hidden; font:14px/1.5 var(--ui); color:var(--ink); text-align:left; }
+.pf-w-title { position:absolute; left:0; right:0; top:0; height:48px; display:flex; align-items:center; gap:8px; padding:0 18px; background:var(--sec); }
 .pf-w-title i { width:13px; height:13px; border-radius:50%; }
 .pf-w-brand { position:absolute; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:8px; font:700 15px var(--display); }
 .pf-w-brand svg { width:20px; height:20px; }
@@ -74,8 +74,8 @@ twitter:
 .pf-v-home { display:grid; grid-template-columns:300px minmax(0,1fr); gap:28px; padding:22px 64px 22px 24px; }
 .pf-home-chat { min-width:0; display:flex; flex-direction:column; min-height:0; }
 .pf-home-chat-head { display:flex; align-items:center; justify-content:space-between; height:34px; font-weight:700; }
-.pf-home-online { display:inline-flex; align-items:center; gap:6px; color:var(--ok); font-size:11px; font-weight:500; }
-.pf-home-online i { width:7px; height:7px; border-radius:50%; background:var(--ok); }
+.pf-home-online { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:11px; font-weight:500; }
+.pf-home-online i { width:7px; height:7px; border-radius:50%; background:var(--primary); }
 .pf-home-thread { flex:1; min-height:0; padding-top:18px; color:var(--ink-2); font-size:13px; }
 .pf-home-thread strong { display:block; margin-bottom:5px; color:var(--ink); font-size:17px; }
 .pf-home-idea { display:block; margin-top:9px; padding:8px 10px; border-radius:11px; background:var(--sec); font-size:12px; }
@@ -90,11 +90,11 @@ twitter:
 .pf-hana-status.thinking i { background:#b36200; }
 .pf-hana-status.speaking { color:var(--press); }
 .pf-hana-status.speaking i { background:var(--press); }
-.pf-hana-face { position:relative; width:clamp(150px,22vw,230px); aspect-ratio:1; border-radius:50%; background:#171717; box-shadow:0 30px 45px rgba(0,0,0,.14); animation:pf-hana-bob 4.5s ease-in-out infinite; }
-.pf-hana-face i { position:absolute; top:39%; left:33%; width:12%; height:22%; border-radius:50%; background:#f5f5f5; }
+.pf-hana-face { position:relative; width:clamp(150px,22vw,230px); aspect-ratio:1; border-radius:50%; background:#f5e5e9; box-shadow:0 30px 45px rgba(0,0,0,.14); animation:pf-hana-bob 4.5s ease-in-out infinite; }
+.pf-hana-face i { position:absolute; top:39%; left:33%; width:12%; height:22%; border-radius:50%; background:#212121; }
 .pf-hana-face i:last-child { left:57%; }
-.pf-hana-float { position:absolute; z-index:5; right:80px; bottom:54px; width:58px; height:58px; border-radius:50%; background:#171717; box-shadow:0 12px 30px rgba(0,0,0,.18); }
-.pf-hana-float i { position:absolute; top:39%; left:33%; width:12%; height:22%; border-radius:50%; background:#f5f5f5; }
+.pf-hana-float { position:absolute; z-index:5; right:80px; bottom:54px; width:58px; height:58px; border-radius:50%; background:#f5e5e9; box-shadow:0 12px 30px rgba(0,0,0,.18); }
+.pf-hana-float i { position:absolute; top:39%; left:33%; width:12%; height:22%; border-radius:50%; background:#212121; }
 .pf-hana-float i:last-child { left:57%; }
 .pf-music { position:absolute; z-index:3; top:14px; right:54px; width:300px; height:48px; display:flex; align-items:center; gap:8px; padding:5px 8px; border-radius:14px; background:var(--surface); box-shadow:var(--shadow-1); }
 .pf-music audio { width:100%; height:36px; }
@@ -187,11 +187,15 @@ twitter:
 .pf-cs span.on { opacity:1; color:var(--ink); }
 .pf-scene .pf-stage { width:min(100%,calc((100vh - 300px) * 1.622)); margin:0 auto; }
 .pf-section { padding:12vh 0 4vh; }
-.pf-badge { display:inline-flex; align-items:center; height:24px; padding:0 10px; border-radius:999px; font-size:13px; font-weight:600; }
-.pf-badge.ready { background:#dcebe3; color:#1f5c42; } .pf-badge.planned { background:#f6e7cf; color:#7a4a00; }
 .pf-sec-head { display:flex; flex-direction:column; align-items:flex-start; gap:10px; max-width:62ch; margin-bottom:32px; }
 .pf-plat { padding:12px 32px; }
 .pf-plat-row { display:grid; grid-template-columns:200px 1fr; gap:16px 32px; padding:22px 0; align-items:center; }
+.pf-capability-grid { display:grid; grid-template-columns:5fr 7fr; gap:56px; align-items:start; margin-top:48px; }
+.pf-cap-intro { display:flex; flex-direction:column; align-items:flex-start; gap:14px; }
+.pf-capability-list { display:grid; gap:16px; }
+.pf-capability { padding:24px 28px; display:grid; gap:12px; }
+.pf-capability p { color:var(--muted); }
+.pf-capability-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .pf-plat-row h3 { font:700 18px var(--display); }
 .pf-plat-row p { font-size:14px; color:var(--muted); line-height:1.5; }
 .pf-chips { display:flex; flex-wrap:wrap; gap:8px; }
@@ -199,13 +203,6 @@ twitter:
 .pf-logo { width:20px; height:20px; display:block; }
 .pf-lm { display:grid; place-items:center; width:20px; height:20px; border-radius:6px; background:var(--ink-2); color:var(--surface); font:700 11px var(--display); }
 .pf-note { margin-top:20px; font-size:15px; color:var(--muted); }
-.pf-next-grid { display:grid; grid-template-columns:5fr 7fr; gap:56px; align-items:start; }
-.pf-next-l { position:sticky; top:96px; display:flex; flex-direction:column; align-items:flex-start; gap:14px; }
-.pf-next-list { display:grid; gap:16px; }
-.pf-plan { padding:24px 28px; display:grid; gap:12px; }
-.pf-plan-top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-.pf-plan p { color:var(--muted); }
-.pf-plan-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .pf-built { padding:12vh 0 12vh; }
 .pf-grid { display:grid; grid-template-columns:5fr 7fr; grid-template-rows:auto auto; gap:24px; align-items:start; }
 .pf-grid figure:first-child { grid-row:span 2; }
@@ -237,46 +234,53 @@ twitter:
 .pf-pstage { position:relative; width:min(100%,320px); aspect-ratio:1/2; margin-inline:auto; }
 .pf-pstage:not([data-ready]) .pf-phone { visibility:hidden; }
 .pf-phone { position:absolute; left:0; top:0; width:320px; height:640px; transform-origin:0 0; transform:scale(var(--s,1)); background:var(--ink); border-radius:46px; padding:10px; box-shadow:var(--shadow-2); }
-.pf-ph-scr { position:relative; width:300px; height:620px; border-radius:36px; overflow:hidden; background:var(--sec); font:14px/1.5 var(--ui); color:var(--ink); text-align:left; }
+.pf-ph-scr { position:relative; width:300px; height:620px; border-radius:36px; overflow:hidden; background:var(--paper); font:14px/1.5 var(--ui); color:var(--ink); text-align:left; }
 .pf-ph-cam { position:absolute; top:12px; left:50%; width:10px; height:10px; margin-left:-5px; border-radius:50%; background:var(--ink); z-index:6; }
 .pf-ph-s { position:absolute; inset:0; padding:46px 18px 18px; }
 .pf-ph-s h4 { font:700 22px/1.2 var(--display); margin:12px 0 6px; }
 .pf-ph-s p { font-size:13px; line-height:1.5; color:var(--muted); }
-.pf-ph-c svg { width:40px; height:40px; display:block; }
-.pf-ph-lab { font-weight:700; font-size:13px; margin:16px 0 6px 4px; }
-.pf-ph-in { display:flex; align-items:center; height:44px; padding:0 14px; border-radius:var(--r); background:var(--surface); font:14px var(--mono); }
+.pf-ph-mark { display:grid; place-items:center; width:44px; height:44px; border-radius:15px; background:var(--soft); }
+.pf-ph-mark svg { width:25px; height:25px; }
+.pf-ph-brand { margin-top:8px; font-size:10px; font-weight:700; letter-spacing:.18em; text-align:center; }
+.pf-ph-c h4 { margin:8px 0 5px; text-align:center; font-size:20px; }
+.pf-ph-c > p { margin:0 auto 10px; max-width:230px; text-align:center; font-size:12px; }
+.pf-ph-horizon { position:relative; height:64px; margin:4px -18px 8px; overflow:hidden; }
+.pf-ph-horizon i { position:absolute; left:50%; transform:translateX(-50%); }
+.pf-ph-horizon i:first-child { top:5px; width:78px; height:39px; border-radius:78px 78px 0 0; background:var(--primary); }
+.pf-ph-horizon i:nth-child(2) { top:43px; width:100%; height:2px; background:var(--surface); }
+.pf-ph-horizon i:last-child { top:50px; width:180px; height:18px; border-radius:50%; background:rgba(249,158,158,.14); }
+.pf-ph-group { padding:9px 10px; margin-top:8px; border-radius:14px; background:var(--surface); }
+.pf-ph-group b { display:block; font-size:12px; }
+.pf-ph-group p { margin:2px 0 6px; font-size:10px; }
+.pf-ph-lab { font-weight:700; font-size:11px; margin:7px 0 4px 2px; }
+.pf-ph-in { display:flex; align-items:center; min-width:0; height:40px; padding:0 10px; border-radius:var(--r); background:var(--sec); font:11px var(--mono); }
 .pf-ph-in span:empty::before { content:attr(data-ph); color:var(--muted); }
 .pf-ph-pin-f { letter-spacing:.28em; }
-.pf-ph-probe { display:flex; align-items:center; gap:8px; margin:8px 0 0 4px; height:22px; font-size:13px; font-weight:600; color:var(--ok); }
+.pf-ph-probe { display:flex; align-items:center; gap:6px; margin:4px 0 0 2px; height:18px; font-size:10px; font-weight:600; color:var(--ok); }
 .pf-ph-probe svg { width:16px; height:16px; }
-.pf-ph-s .pf-ph-hint { margin:8px 0 0 4px; font-size:12px; }
-.pf-ph-btn { margin-top:20px; height:44px; border-radius:999px; background:var(--primary); display:flex; align-items:center; justify-content:center; font:700 15px var(--display); }
-.pf-ph-top { display:flex; align-items:center; justify-content:space-between; }
-.pf-ph-s .pf-ph-top h4 { margin:0; }
-.pf-ph-chip { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 12px 0 10px; border-radius:18px; background:var(--surface); }
-.pf-ph-chip svg { width:20px; height:20px; }
-.pf-ph-chip b { display:block; font:700 13px/1.15 var(--ui); } .pf-ph-chip span span { display:block; font-size:12px; line-height:1.15; color:var(--muted); }
-.pf-ph-list { margin-top:18px; background:var(--surface); border-radius:var(--r); overflow:hidden; }
-.pf-ph-row { display:flex; align-items:center; gap:10px; padding:12px; min-height:56px; }
-.pf-ph-row + .pf-ph-row { border-top:1px solid var(--sec); }
-.pf-ph-row > div { min-width:0; flex:1; }
-.pf-ph-row b { display:block; font:600 10.5px/1.4 var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.pf-ph-row .s { display:grid; font-size:12px; color:var(--muted); }
-.pf-ph-row .s > i { grid-area:1/1; font-style:normal; }
-.pf-ph-row .ico { display:grid; flex:none; width:20px; height:20px; }
-.pf-ph-row .ico > i { grid-area:1/1; display:grid; }
-.pf-ph-row .ico svg { width:20px; height:20px; }
-.pf-ph-row .ok { color:var(--ok); }
-.pf-ph-term { margin-top:12px; height:268px; padding:12px 14px; border-radius:var(--r); background:#231a1e; font:11px/1.8 var(--mono); color:#f3e4e8; overflow:hidden; }
-.pf-ph-term .m { color:#b3a3a9; } .pf-ph-term .ok { color:#7fd3a8; font-weight:700; }
-.pf-ph-tab { position:absolute; left:0; right:0; bottom:0; height:62px; display:flex; background:var(--surface); border-top:1px solid var(--sec-2); }
-.pf-ph-tab div { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:11px; color:var(--muted); }
+.pf-ph-s .pf-ph-hint { margin:4px 0 0 2px; font-size:10px; }
+.pf-ph-btn { margin-top:9px; height:40px; border-radius:999px; background:var(--primary); display:flex; align-items:center; justify-content:center; font:700 13px var(--display); }
+.pf-ph-home { padding:36px 14px 70px; }
+.pf-ph-home-top { display:flex; align-items:center; justify-content:space-between; font-size:12px; font-weight:700; }
+.pf-ph-edit { display:inline-flex; align-items:center; gap:4px; padding:7px 10px; border-radius:999px; background:var(--surface); font-size:10px; }
+.pf-ph-face { position:relative; width:68px; height:68px; margin:12px auto 4px; border-radius:50%; background:#f5e5e9; }
+.pf-ph-face i { position:absolute; top:39%; left:33%; width:12%; height:22%; border-radius:50%; background:#212121; }
+.pf-ph-face i:last-child { left:57%; }
+.pf-ph-home > h4 { margin:2px 0 4px; text-align:center; font-size:16px; }
+.pf-ph-home > p { margin:0 auto 10px; max-width:245px; text-align:center; font-size:10px; }
+.pf-ph-ideas { display:grid; gap:6px; }
+.pf-ph-ideas span { display:flex; align-items:center; min-height:38px; padding:0 12px; border-radius:20px; background:var(--surface); font-size:10px; font-weight:600; }
+.pf-ph-composer { position:absolute; left:12px; right:12px; bottom:68px; display:flex; align-items:center; justify-content:space-between; min-height:50px; padding:0 10px 0 14px; border:1px solid var(--sec-2); border-radius:25px; background:var(--surface); color:var(--muted); font-size:11px; }
+.pf-ph-send { display:grid; place-items:center; width:34px; height:34px; border-radius:50%; background:var(--primary); color:var(--ink); }
+.pf-ph-send svg { width:17px; height:17px; }
+.pf-ph-tab { position:absolute; left:0; right:0; bottom:0; height:60px; display:flex; background:var(--surface); border-top:1px solid var(--sec-2); }
+.pf-ph-tab div { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:9px; color:var(--muted); }
 .pf-ph-tab div.on { color:var(--ink); font-weight:700; }
-.pf-ph-tab svg { width:22px; height:22px; }
+.pf-ph-tab svg { width:17px; height:17px; }
 .pf-tap { position:absolute; left:0; top:0; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%; background:rgba(249,158,158,.55); border:2px solid var(--ink); visibility:hidden; opacity:0; pointer-events:none; z-index:8; }
 /* Look and motion taken from the reference portfolio: cream paper with grain, a floating dark pill, very large headings. */
 .pf-root { --hero:"Inter Tight","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif; background-color:var(--paper); background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.08'/%3E%3C/svg%3E"); }
-.pf-root #platforms, .pf-root #pair, .pf-root #next, .pf-root #built, .pf-root #download { scroll-margin-top:96px; }
+.pf-root #platforms, .pf-root #pair, .pf-root #built, .pf-root #download { scroll-margin-top:96px; }
 .pf-pill { position:fixed; top:20px; left:50%; transform:translateX(-50%); z-index:60; width:min(320px,calc(100% - 32px)); }
 .pf-pill-bar { display:flex; align-items:center; justify-content:space-between; height:60px; padding:0 8px 0 18px; border-radius:22px; background:#111111; color:#f9f6f2; }
 .pf-root .pf-pill-brand { display:flex; align-items:center; gap:10px; min-height:44px; font:700 21px/1 var(--hero); letter-spacing:-.02em; color:inherit; text-decoration:none; border-radius:10px; }
@@ -297,7 +301,7 @@ twitter:
 .pf-root .pf-h3 { font:700 1.5rem/1.2 var(--hero); letter-spacing:-.02em; }
 .pf-root .pf-btn { font-family:var(--hero); }
 .pf-root .pf-sc-head .pf-h2 { font-size:clamp(2rem,4.6vw,4.25rem); }
-.pf-root .pf-next-l .pf-h2 { font-size:clamp(2.25rem,5vw,4.5rem); }
+.pf-root .pf-cap-intro .pf-h2 { font-size:clamp(2.25rem,5vw,4.5rem); }
 .pf-root .pf-pair-l .pf-h2 { font-size:clamp(2.25rem,4.6vw,4.25rem); }
 .pf-root .pf-get .pf-h2 { font-size:clamp(2.25rem,4.4vw,3.75rem); }
 .pf-hero { padding:112px 0 64px; gap:20px; }
@@ -324,13 +328,12 @@ twitter:
 .pf-rc-wrap { width:100%; visibility:hidden; opacity:0; }
 @media (max-width:860px) {
   .pf-nav .pf-link { display:none; }
-  .pf-get, .pf-next-grid, .pf-rc { grid-template-columns:minmax(0,1fr); }
+  .pf-get, .pf-capability-grid, .pf-rc { grid-template-columns:minmax(0,1fr); }
   .pf-pair { grid-template-columns:minmax(0,1fr); gap:40px; }
   .pf-rl.x { display:none; }
   .pf-grid { grid-template-columns:1fr; } .pf-grid figure:first-child { grid-row:auto; }
   .pf-get { padding:32px 24px; }
   .pf-plat-row { grid-template-columns:1fr; gap:10px; padding:16px 0; } .pf-plat { padding:12px 20px; }
-  .pf-next-l { position:static; }
   .pf-scene { height:220vh; } .pf-scene .pf-stage { width:100%; }
   .pf-sc-stick { justify-content:center; }
   .pf-scene-r { height:340vh; }
@@ -363,11 +366,11 @@ twitter:
 'use client'
 
 import React, { useState, useEffect, useRef } from 'react'
-import { Download, Copy, ArrowUpRight, Home, Puzzle, Settings, Plus, Search, Building2, CodeXml, Terminal, ChevronDown, CircleCheck, Upload, ListChecks, Laptop, RefreshCw, Moon, ListTree, Smartphone, Music2, Mic, Send } from 'lucide-react'
+import { Download, Copy, ArrowUpRight, Home, Puzzle, Settings, Plus, Search, Building2, CodeXml, Terminal, ChevronDown, CircleCheck, Upload, Laptop, Moon, ListTree, Smartphone, Mic, Send, MoreHorizontal } from 'lucide-react'
 
 export const REPO_URL = 'https://github.com/Mizumi250/Pluffy'
-export const RELEASE_URL = 'https://github.com/Mizumi250/Pluffy/releases/tag/v1.0.8'
-export const DOWNLOAD_URL = 'https://github.com/Mizumi250/Pluffy/releases/download/v1.0.8/PluffyStudio-portable.exe'
+export const RELEASE_URL = 'https://github.com/Mizumi250/Pluffy/releases/tag/v1.1.0'
+export const DOWNLOAD_URL = 'https://github.com/Mizumi250/Pluffy/releases/download/v1.1.0/Pluffy.Studio.Setup.0.1.0.exe'
 export const CLONE_CMD = 'git clone https://github.com/Mizumi250/Pluffy.git'
 export const FONTS_URL = 'https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&family=Inter+Tight:wght@500;600;700;800&display=swap'
 export const IMG_BASE = '/tatemonos/pluffy-showcase/assets/images/'
@@ -427,16 +430,16 @@ export const Frame = ({ children, dock, modal, active = 'home' }: { children: Re
 export const HomeView = () => (
   <div className="pf-v pf-v-home">
     <div className="pf-home-chat">
-      <div className="pf-home-chat-head"><span>Seol-ah Hana</span><span className="pf-home-online"><i />Online</span></div>
+      <div className="pf-home-chat-head"><span>Seol-ah Hana</span><span className="pf-home-online"><i />Offline</span></div>
       <div className="pf-home-thread">
-        <strong>Hi, I'm Hana.</strong>
-        Tell me what you want to make, or ask me to help with Pluffy Studio.
-        <span className="pf-home-idea">Build a web app from an idea</span>
-        <span className="pf-home-idea">Help me find a Tatemono</span>
+        <strong>What shall we make?</strong>
+        <span className="pf-home-idea">Make me a clinic booking app</span>
+        <span className="pf-home-idea">List my tatemonos</span>
+        <span className="pf-home-idea">Check my newest tatemono</span>
       </div>
       <div className="pf-w-prompt">
         <Mic className="pf-home-mic" />
-        <div className="pf-composer-text"><span className="pf-typed" data-ph="Ask Hana or describe an app..." /></div>
+        <div className="pf-composer-text"><span className="pf-typed" data-ph="Ask, describe an app, or type / for a command" /></div>
         <span className="pf-w-write"><Send /></span>
       </div>
     </div>
@@ -444,7 +447,7 @@ export const HomeView = () => (
       <div className="pf-hana-status"><i /><span>Double-click to talk</span></div>
       <div className="pf-hana-face" aria-hidden="true"><i /><i /></div>
     </div>
-    <div className="pf-music"><Music2 /><span>Music player</span><span className="pf-muted">Search or paste a link</span><Search /></div>
+    <div className="pf-music"><audio controls aria-label="Hana music player" /><Search /></div>
   </div>
 )
 
@@ -560,32 +563,40 @@ export const PairPhone = () => (
     <div className="pf-ph-scr">
       <i className="pf-ph-cam" />
       <div className="pf-ph-s pf-ph-c">
-        <Mark />
-        <h4>Connect to your laptop</h4>
-        <p>Your tatemonos and the engine stay on the laptop. This phone starts commands there and watches them.</p>
-        <div className="pf-ph-lab">Address</div>
-        <div className="pf-ph-in pf-ph-addr-f"><span className="pf-ph-addr" data-t="192.168.1.37:7471" data-ph="192.168.1.20:7471" /></div>
-        <div className="pf-ph-probe pf-hid"><CircleCheck />Found MIZUMI</div>
-        <div className="pf-ph-lab">Pairing PIN</div>
-        <div className="pf-ph-in pf-ph-pin-f"><span className="pf-ph-pinv" data-t="482915" data-ph="6 digits" /></div>
-        <p className="pf-ph-hint">The PIN works once and expires after 10 minutes.</p>
+        <div className="pf-ph-mark"><Mark /></div>
+        <div className="pf-ph-brand">PLUFFY STUDIO</div>
+        <h4>Your studio, wherever you are.</h4>
+        <p>Connect your laptop to bring your projects along.</p>
+        <div className="pf-ph-horizon" aria-hidden="true"><i /><i /><i /></div>
+        <div className="pf-ph-group">
+          <b>1&nbsp; Start the bridge</b>
+          <p>In a terminal opened in the Pluffy folder.</p>
+          <div className="pf-ph-in">node mizumi.js bridge</div>
+        </div>
+        <div className="pf-ph-group pf-ph-pair-group">
+          <b>2&nbsp; Pair this phone</b>
+          <p>Enter the address and one-time PIN printed by the bridge.</p>
+          <div className="pf-ph-lab">Laptop address</div>
+          <div className="pf-ph-in pf-ph-addr-f"><span className="pf-ph-addr" data-t="192.168.1.37:7471" data-ph="192.168.1.20:7471" /></div>
+          <div className="pf-ph-probe pf-hid"><CircleCheck />Found your laptop</div>
+          <div className="pf-ph-lab">Pairing PIN</div>
+          <div className="pf-ph-in pf-ph-pin-f"><span className="pf-ph-pinv" data-t="482915" data-ph="000 000" /></div>
+          <p className="pf-ph-hint">One-time PIN. Expires after 10 minutes.</p>
+        </div>
         <div className="pf-ph-btn">Pair with laptop</div>
       </div>
-      <div className="pf-ph-s pf-ph-t pf-hid">
-        <div className="pf-ph-top"><h4>Tasks</h4><span className="pf-ph-chip"><Mark /><span><b>MIZUMI</b><span>Online</span></span></span></div>
-        <div className="pf-ph-list">
-          <div className="pf-ph-row pf-ph-r1 pf-hid"><span className="ico ok"><CircleCheck /></span><div><b>mizumi check warung-sore</b><span className="s"><i>Done, 2 s</i></span></div></div>
-          <div className="pf-ph-row pf-ph-r2 pf-hid">
-            <span className="ico"><i className="pf-ph-on"><RefreshCw /></i><i className="pf-ph-fin ok pf-hid"><CircleCheck /></i></span>
-            <div><b>mizumi export warung-sore nextjs</b><span className="s"><i className="pf-ph-on">Running</i><i className="pf-ph-fin pf-hid">Done, 6 s</i></span></div>
-          </div>
+      <div className="pf-ph-s pf-ph-home pf-hid">
+        <div className="pf-ph-home-top"><span>Seol-ah Hana</span><span className="pf-ph-edit">Edit off <ChevronDown /></span></div>
+        <div className="pf-ph-face"><i /><i /></div>
+        <h4>Good evening, Master Mizumi</h4>
+        <p>Describe an app and I will write the tatemono. I only touch tatemonos/ and ask before every change.</p>
+        <div className="pf-ph-ideas">
+          <span>Make me a clinic booking app</span>
+          <span>List my tatemonos</span>
+          <span>Check my newest tatemono</span>
         </div>
-        <div className="pf-ph-term">
-          <div className="pf-ph-tl pf-hid m">$ mizumi export warung-sore nextjs</div>
-          <div className="pf-ph-tl pf-hid"><span className="ok">{'✓'}</span> Exported warung-sore for nextjs</div>
-          <div className="pf-ph-tl pf-hid m">Done.</div>
-        </div>
-        <div className="pf-ph-tab"><div className="on"><ListChecks />Tasks</div><div><Terminal />Commands</div><div><Building2 />Tatemonos</div><div><Laptop />Laptop</div></div>
+        <div className="pf-ph-composer"><span>Talk to Hana</span><span className="pf-ph-send"><Send /></span></div>
+        <div className="pf-ph-tab"><div className="on"><Home />Home</div><div><Building2 />Tatemonos</div><div><ListTree />Commands</div><div><Terminal />Terminal</div><div><MoreHorizontal />More</div></div>
       </div>
       <i className="pf-tap" />
     </div>
@@ -600,7 +611,7 @@ import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import React from 'react'
 
-const PROMPT = 'A warung site with a menu page and a table booking form'
+const PROMPT = 'Make me a clinic booking app'
 
 const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement | null>) => {
   gsap.registerPlugin(ScrollTrigger)
@@ -650,9 +661,9 @@ const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement | null
     root.querySelectorAll<HTMLElement>('.pf-scene .pf-win').forEach((w) => { const { q } = tools(w); gsap.set(q('.pf-to, .pf-rail-x, .pf-ex-cmd .x'), { autoAlpha: 1 }); q('.pf-tx').forEach((t) => { (t as HTMLElement).textContent = (t as HTMLElement).dataset.t ?? '' }); gsap.set(q('.pf-dock'), { y: 0 }) })
     gsap.set('.pf-rl, .pf-rc-blk, .pf-rc-wrap', { autoAlpha: 1 }); gsap.set('.pf-rc-cover', { autoAlpha: 0 })
     root.querySelectorAll('.pf-cs span').forEach((s, i, all) => s.classList.toggle('on', i === all.length - 1))
-    // Pairing: show the finished state, the phone already on its Tasks screen.
+    // Pairing: show the finished state on the phone's Home tab.
     const pr = root.querySelector<HTMLElement>('#pair-phone'), pt = root.querySelector<HTMLElement>('#pair-term')
-    if (pr) { const pq = gsap.utils.selector(pr); gsap.set(pq('.pf-hid'), { autoAlpha: 1 }); gsap.set(pq('.pf-ph-c, .pf-ph-on'), { autoAlpha: 0 }) }
+    if (pr) { const pq = gsap.utils.selector(pr); gsap.set(pq('.pf-hid'), { autoAlpha: 1 }); gsap.set(pq('.pf-ph-c'), { autoAlpha: 0 }) }
     if (pt) { gsap.set(gsap.utils.selector(pt)('.pf-hid'), { autoAlpha: 1 }); const c = pt.querySelector<HTMLElement>('.pf-ptx'); if (c) c.textContent = c.dataset.t ?? '' }
   })
 
@@ -712,7 +723,7 @@ const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement | null
       const tap = () => gsap.to(pq('.pf-tap'), { scale: 0.7, duration: 0.1, yoyo: true, repeat: 1 })
       const tl = gsap.timeline({ repeat: -1, repeatDelay: 1.8, defaults: { ease: 'power2.inOut' } })
       tl.set(pq('.pf-hid'), { autoAlpha: 0 }, 0).set(tq('.pf-hid'), { autoAlpha: 0 }, 0)
-        .set(pq('.pf-ph-c, .pf-ph-on'), { autoAlpha: 1 }, 0)
+        .set(pq('.pf-ph-c'), { autoAlpha: 1 }, 0)
         .set(pq('.pf-tap'), { autoAlpha: 0, x: 170, y: 540, scale: 1 }, 0)
         .call(() => { [cmd, addr, pin].forEach((e) => { if (e) e.textContent = '' }) }, [], 0)
       typeTo(tl, cmd ?? undefined, 0.4, 1.4)
@@ -727,13 +738,9 @@ const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement | null
       tl.to(pq('.pf-tap'), { x: b.x, y: b.y, duration: 0.6 }, 7.9)
         .add(() => press(pq('.pf-ph-btn')), 8.55)
         .to(tq('.pf-pl-b'), { autoAlpha: 1, duration: 0.2 }, 9.0)
-        .to(pq('.pf-ph-c'), { autoAlpha: 0, duration: 0.35 }, 9.1).to(pq('.pf-ph-t'), { autoAlpha: 1, duration: 0.35 }, 9.1)
+        .to(pq('.pf-ph-c'), { autoAlpha: 0, duration: 0.35 }, 9.1).to(pq('.pf-ph-home'), { autoAlpha: 1, duration: 0.35 }, 9.1)
         .to(pq('.pf-tap'), { autoAlpha: 0, duration: 0.2 }, 9.1)
-        .to(pq('.pf-ph-r1'), { autoAlpha: 1, duration: 0.3 }, 9.7)
-        .to(pq('.pf-ph-r2'), { autoAlpha: 1, duration: 0.3 }, 10.2)
-        .to(pq('.pf-ph-tl'), { autoAlpha: 1, stagger: 0.55, duration: 0.2, ease: 'none' }, 10.8)
-        .to(pq('.pf-ph-on'), { autoAlpha: 0, duration: 0.2 }, 12.6).to(pq('.pf-ph-fin'), { autoAlpha: 1, duration: 0.2 }, 12.6)
-        .to({}, { duration: 1.2 }, 13.0)
+        .to({}, { duration: 1.8 }, 9.7)
       const st = ScrollTrigger.create({ trigger: '#pair-phone', start: 'top bottom', end: 'bottom top', onToggle: (s) => tl.paused(!s.isActive) })
       tl.paused(!st.isActive)
     }
@@ -812,8 +819,8 @@ const pluffyShowcaseAnimations = (pageRef: React.RefObject<HTMLDivElement | null
         .to(q('.pf-rc-cover'), { scaleY: 0, duration: 1.4, ease: 'power3.inOut' }, 11.4).to({}, { duration: 1 }, 13.2)
     })
 
-    // Platforms and roadmap rows arrive as they are reached.
-    gsap.utils.toArray<HTMLElement>('.pf-plat-row, .pf-plan').forEach((el) => {
+    // Platform rows and capability cards arrive as they are reached.
+    gsap.utils.toArray<HTMLElement>('.pf-plat-row, .pf-capability').forEach((el) => {
       gsap.from(el, { y: 28, opacity: 0, duration: 0.7, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 90%', once: true } })
     })
     // Each screenshot card arrives on its own, when you scroll to it.
@@ -866,7 +873,7 @@ const IndexPage = () => {
     catch { say('Could not copy. Run: ' + CLONE_CMD) }
   }
   const PLAN = (f: string) => REPO_URL + '/blob/main/' + f
-  const NAV = [['#platforms', 'Platforms'], ['#pair', 'Pair your phone'], ['#next', 'What is coming'], ['#built', 'Built with Pluffy']]
+  const NAV = [['#platforms', 'Capabilities'], ['#pair', 'Pair your phone'], ['#built', 'Built with Pluffy']]
   const INTRO = 'This is Kairo, a 3D circuit board. All 2,298 lines live in one core.tsx. A database table, an API, the script, styles and the page sit in tagged blocks. Save, and the engine builds the site on the right.'
 
   const REAL: Array<[string | number, Array<[string, string]>]> = [
@@ -878,21 +885,21 @@ const IndexPage = () => {
   ]
   const BLOCKS = [['meta', 1, '#b0642f'], ['meta:web', 8, '#b0642f'], ['database:chips', 15, '#b0642f'], ['api:chips', 48, '#6a4fb0'], ['web:script', 75, '#c2415b'], ['web:style', 1389, '#c2415b'], ['web:components:board', 1507, '#c2415b'], ['web:page:index', 2294, '#c2415b']]
   const platforms = [
-    { t: 'Web', n: 'Five stacks', c: [['nextjs', 'Next.js'], ['vite', 'React + Vite'], ['tanstack', 'TanStack Start'], ['astro', 'Astro'], ['inertia', 'React with Inertia']] },
-    { t: 'Mobile', n: 'Three stacks', c: [['expo', 'Expo'], ['react', 'React Native'], ['lynx', 'Lynx']] },
-    { t: 'Desktop', n: 'Wraps the running web stack', c: [['tauri', 'Tauri'], ['electron', 'Electron']] },
+    { t: 'Web', n: 'Ten web frameworks and stacks', c: [['nextjs', 'Next.js'], ['vite', 'React + Vite'], ['tanstack', 'TanStack Start'], ['astro', 'Astro'], ['inertia', 'React with Inertia'], ['vue', 'Vue'], ['svelte', 'Svelte'], ['inertia', 'Vue with Inertia'], ['svelte', 'SvelteKit'], ['angular', 'Angular']] },
+    { t: 'Mobile', n: 'Expo, React Native, Lynx, Flutter and Android; Flutter and Android builds are not yet verified', c: [['expo', 'Expo'], ['react', 'React Native'], ['lynx', 'Lynx'], ['android', 'Android'], ['kotlin', 'Jetpack Compose']] },
+    { t: 'Desktop', n: 'Tauri, Electron, Flutter, Compose Desktop and SwiftUI; Flutter and Compose builds are not yet verified', c: [['tauri', 'Tauri'], ['electron', 'Electron'], ['jetpack', 'Compose Desktop'], ['swift', 'SwiftUI']] },
     { t: 'Games', n: 'Generated from game DSLs', c: [['godot', 'Godot 4'], ['unity', 'Unity'], ['unreal', 'Unreal Engine 5']] },
     { t: 'Backend', n: 'Pick one per project', c: [['laravel', 'Laravel'], ['express', 'Express'], ['fastapi', 'FastAPI'], ['spring', 'Spring Boot'], ['dotnet', 'ASP.NET Core'], ['go', 'Go'], ['rust', 'Rust']] },
     { t: 'Database', n: 'One isolated database per tatemono', c: [['sqlite', 'SQLite'], ['postgres', 'PostgreSQL']] },
   ]
-  const plans = [
-    { t: 'Browser extensions', d: 'A WXT stack that turns a tatemono into a Manifest V3 extension, sharing the same database, API and login as the web app.', f: 'PLUFFY_EXTENSION_PLAN.md', c: [['wxt', 'WXT'], ['react', 'React'], ['vite', 'Vite']] },
-    { t: 'More web frameworks', d: 'Pages written in each framework\u2019s own syntax, not translated from React.', f: 'PLUFFY_FRONTEND_EXTEND_PLAN.md', c: [['vue', 'Vue'], ['nuxt', 'Nuxt'], ['svelte', 'Svelte'], ['angular', 'Angular'], ['solid', 'Solid'], ['html', 'Plain HTML']] },
-    { t: 'Native mobile', d: 'Real Android and iOS projects, generated for export. Not wrappers.', f: 'PLUFFY_FRONTEND_EXTEND_PLAN.md', c: [['android', 'Android'], ['kotlin', 'Kotlin'], ['apple', 'iOS'], ['swift', 'Swift']] },
-    { t: 'Native desktop', d: 'Compose Desktop for Windows, macOS and Linux, and SwiftUI for macOS.', f: 'PLUFFY_FRONTEND_EXTEND_PLAN.md', c: [['jetpack', 'Compose Desktop'], ['swift', 'SwiftUI']] },
-    { t: 'Packages', d: 'Publish libraries, plus SDKs, types, validators and OpenAPI generated from what a tatemono already declares.', f: 'PLUFFY_PACKAGE_PLAN.md', c: [['npm', 'npm'], ['pypi', 'PyPI'], ['rust', 'crates.io'], ['go', 'Go modules'], ['maven', 'Maven Central'], ['nuget', 'NuGet'], ['packagist', 'Packagist']] },
-    { t: 'Terminal apps', d: 'Standalone command-line tools and full-screen terminal apps, with no Pluffy runtime inside.', f: 'PLUFFY_TERMINAL_PLAN.md', c: [['ts', 'TypeScript + Ink'], ['python', 'Python + Textual'], ['rust', 'Rust + Ratatui']] },
-    { t: 'Operating systems', d: 'Scaffold, build and boot-test kernels, bootloaders, firmware and Linux distributions. You still write the kernel logic.', f: 'PLUFFY_OS_PLAN.md', c: [['rust', 'Rust'], ['linux', 'Linux']] },
+  const capabilities = [
+    { t: 'Browser extensions', d: 'Generate WXT-powered Chrome and Firefox Manifest V3 extensions, including popup, side panel, pages, content scripts, background, commands, menus, network rules and translations, with an optional backend.', f: 'PLUFFY_RUN_GUIDE.md', c: [['wxt', 'WXT'], ['react', 'React'], ['vite', 'Vite']] },
+    { t: 'Framework-native web pages', d: 'Generate Vue, Nuxt, Svelte, SvelteKit and Angular pages in their own syntax, alongside Vue with Inertia.', f: 'PLUFFY_RUN_GUIDE.md', c: [['vue', 'Vue'], ['nuxt', 'Nuxt'], ['svelte', 'Svelte'], ['angular', 'Angular']] },
+    { t: 'Native mobile', d: 'Export Android and iOS projects, including Flutter (Dart) and Jetpack Compose (Kotlin) targets. Flutter and Android builds are generated but not yet verified.', f: 'PLUFFY_RUN_GUIDE.md', c: [['android', 'Android'], ['kotlin', 'Jetpack Compose']] },
+    { t: 'Native desktop', d: 'Export Flutter desktop, Compose Desktop for Windows, macOS and Linux, and SwiftUI for macOS. Flutter and Compose builds are not yet verified.', f: 'PLUFFY_RUN_GUIDE.md', c: [['jetpack', 'Compose Desktop'], ['swift', 'SwiftUI']] },
+    { t: 'Packages', d: 'Build and verify libraries, CLIs, components, SDKs, types, validators and OpenAPI specs for npm, GitHub Packages, JSR, PyPI, Rust, Go, Java, .NET and PHP.', f: 'PLUFFY_RUN_GUIDE.md', c: [['npm', 'npm'], ['pypi', 'PyPI'], ['rust', 'crates.io'], ['go', 'Go modules'], ['maven', 'Maven Central'], ['nuget', 'NuGet'], ['packagist', 'Packagist']] },
+    { t: 'Terminal apps', d: 'Generate TypeScript CLIs and Ink terminal UIs, plus Python command-line programs with Click. Python terminal UIs, games and release files are still in progress.', f: 'PLUFFY_RUN_GUIDE.md', c: [['ts', 'TypeScript + Ink'], ['python', 'Python + Click']] },
+    { t: 'Operating systems', d: 'Generate x86_64 Rust kernels with memory, interrupts, scheduling, userland, filesystems and an interactive shell, plus bare aarch64 and riscv64 kernels. Other OS phases remain in progress.', f: 'PLUFFY_RUN_GUIDE.md', c: [['rust', 'Rust'], ['linux', 'Linux']] },
   ]
   const scenes = [
     { id: 'a', h: 'Build the file one block at a time.', caps: ['Open Add block from any tatemono.', 'Search the list. Every block has a plain description.', 'Pick crud: a table and its API in one step.', 'Two blocks land in your file, ready to fill in.'] },
@@ -925,14 +932,14 @@ const IndexPage = () => {
         </div>
 
         <section className="pf-hero" id="top">
-          <h1 className="pf-h1"><span>One file in,</span>{' '}<span>a whole</span>{' '}<span>building out.</span></h1>
+          <h1 className="pf-h1"><span>Where one idea</span>{' '}<span>becomes your</span>{' '}<span>universe.</span></h1>
           <p className="pf-muted">Pluffy turns one core.tsx, called a tatemono, into a database, a backend, web pages, mobile screens and a desktop shell. Studio is where you write it.</p>
           <div className="pf-cta">
             <div className="pf-cta-row">
               <a className="pf-btn pf-primary" href={DOWNLOAD_URL} onClick={() => { copyClone('Download started. Clone command copied too.') }}><Download />Download for Windows</a>
               <button type="button" className="pf-btn pf-ghost" onClick={() => copyClone('Clone command copied. Paste it in a terminal.')}><Copy />Copy clone command</button>
             </div>
-            <p className="pf-fine">v1.0.8, Windows x64, about 246 MB. Unzip the whole folder and run it.</p>
+            <p className="pf-fine">v1.1.0 Windows x64 installer.</p>
           </div>
           <div className="pf-hero-meta"><span className="pf-hero-year">&copy;2026</span><span className="pf-hero-tag">/One core.tsx, every platform</span></div>
           <div className="pf-stage" id="hero-win">
@@ -962,7 +969,6 @@ const IndexPage = () => {
             </div>
             <figure className="pf-card pf-rc-shot">
               <div className="pf-rc-img"><img src={IMG_BASE + 'built-kairo.webp'} alt="The Kairo site, built from that file" /><div className="pf-rc-cover" /></div>
-              <figcaption>Kairo, built from the file on the left.</figcaption>
             </figure>
           </div>
           </div>
@@ -985,9 +991,8 @@ const IndexPage = () => {
             <section className="pf-wrap pf-section" id="platforms">
               <div className="pf-sec-row">
                 <div className="pf-sec-head">
-                  <span className="pf-badge ready">Ready today</span>
                   <h2 className="pf-h2">One tatemono, every place it runs.</h2>
-                  <p className="pf-muted">Pick a backend and the same Tatemono features are available through its native runtime.</p>
+                  <p className="pf-muted">Pick a stack and the same file runs on it. Some backends are further along than others, and the repo keeps a checklist of the gaps.</p>
                 </div>
                 <a className="pf-vlink" href={PLAN('Documentation/Backend-Feature-Parity.md')} target="_blank" rel="noreferrer">Backend feature reference<i><ArrowUpRight /></i></a>
               </div>
@@ -999,6 +1004,24 @@ const IndexPage = () => {
                   </div>
                 ))}
               </div>
+              <div className="pf-capability-grid">
+                <div className="pf-cap-intro">
+                  <h3 className="pf-h2">More than app stacks.</h3>
+                  <p className="pf-muted">Extensions, native projects, packages, terminal programs and kernels grow from the same Tatemono source.</p>
+                </div>
+                <div className="pf-capability-list">
+                  {capabilities.map((c) => (
+                    <article className="pf-card pf-capability" key={c.t}>
+                      <h3 className="pf-h3">{c.t}</h3>
+                      <p>{c.d}</p>
+                      <div className="pf-capability-foot">
+                        <div className="pf-chips">{c.c.map((chip) => <Chip key={chip[0] + chip[1]} id={chip[0]} label={chip[1]} />)}</div>
+                        <a className="pf-link" href={PLAN(c.f)} target="_blank" rel="noreferrer">Run guide<ArrowUpRight /></a>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
             </section>
           )}
 
@@ -1007,7 +1030,7 @@ const IndexPage = () => {
               <div className="pf-pair">
                 <div className="pf-pair-l">
                   <h2 className="pf-h2">Pair your phone. Run it from across the room.</h2>
-                  <p className="pf-muted">Pluffy Mobile is a remote. The engine and your tatemonos stay on the laptop. The phone starts commands there and watches them run.</p>
+                  <p className="pf-muted">Your laptop keeps the engine and files. Pair Pluffy Mobile to run commands, chat with Hana, browse tatemonos and edit from your phone.</p>
                   <ol className="pf-pair-steps">
                     <li><span className="pf-n">1</span><span>On the laptop, run <code>node mizumi.js bridge</code>. It prints an address and a 6 digit PIN.</span></li>
                     <li><span className="pf-n">2</span><span>Type the address and the PIN into the app. The PIN works once and expires after 10 minutes.</span></li>
@@ -1015,7 +1038,7 @@ const IndexPage = () => {
                   </ol>
                   <PairTerm />
                   <p className="pf-fine">The link is plain HTTP, so stay on your own Wi-Fi or a private network such as Tailscale.</p>
-                  <a className="pf-link" href={REPO_URL + '/tree/main/mobile'} target="_blank" rel="noreferrer">How to build the app<ArrowUpRight /></a>
+                  <a className="pf-link" href={REPO_URL + '/tree/main/PluffyStudio/mobile'} target="_blank" rel="noreferrer">How to build the app<ArrowUpRight /></a>
                 </div>
                 <div className="pf-pstage" id="pair-phone"><PairPhone /></div>
               </div>
@@ -1023,28 +1046,6 @@ const IndexPage = () => {
           )}
         </React.Fragment>
       ))}
-
-      <section className="pf-wrap pf-section" id="next">
-        <div className="pf-next-grid">
-          <div className="pf-next-l">
-            <span className="pf-badge planned">Planned</span>
-            <h2 className="pf-h2">What is coming.</h2>
-            <p className="pf-muted">Seven plans are written up in the repo. None of them is built yet, so read this as a map, not a promise.</p>
-          </div>
-          <div className="pf-next-list">
-            {plans.map((p) => (
-              <article className="pf-card pf-plan" key={p.t}>
-                <h3 className="pf-h3">{p.t}</h3>
-                <p>{p.d}</p>
-                <div className="pf-plan-foot">
-                  <div className="pf-chips">{p.c.map((c) => <Chip key={c[0] + c[1]} id={c[0]} label={c[1]} />)}</div>
-                  <a className="pf-link" href={PLAN(p.f)} target="_blank" rel="noreferrer">Read the plan<ArrowUpRight /></a>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
 
       <section className="pf-built pf-wrap" id="built" aria-label="Apps built with Pluffy">
         <div className="pf-grid">
@@ -1059,18 +1060,18 @@ const IndexPage = () => {
           <div>
             <h2 className="pf-h2">Get Pluffy Studio</h2>
             <ol className="pf-get-steps">
-              <li><span className="pf-n">1</span><span>Download the zip. It carries the app and a snapshot of the Pluffy engine.</span></li>
-              <li><span className="pf-n">2</span><span>Extract the whole folder somewhere permanent. The exe needs the files beside it.</span></li>
-              <li><span className="pf-n">3</span><span>Open Pluffy Studio.exe. If Windows warns, choose More info, then Run anyway.</span></li>
+              <li><span className="pf-n">1</span><span>Download the v1.1.0 Windows installer.</span></li>
+              <li><span className="pf-n">2</span><span>Run the setup file and follow the installation prompts.</span></li>
+              <li><span className="pf-n">3</span><span>Launch Pluffy Studio from the installed app shortcut.</span></li>
             </ol>
             <div className="pf-cta-row" style={{ justifyContent: 'flex-start' }}>
               <a className="pf-btn pf-primary" href={DOWNLOAD_URL} onClick={() => { copyClone('Download started. Clone command copied too.') }}><Download />Download for Windows</a>
-              <a className="pf-link" style={{ alignSelf: 'center' }} href={RELEASE_URL} target="_blank" rel="noreferrer">Release v1.0.8 notes<ArrowUpRight /></a>
+              <a className="pf-link" style={{ alignSelf: 'center' }} href={RELEASE_URL} target="_blank" rel="noreferrer">Release v1.1.0 notes<ArrowUpRight /></a>
             </div>
           </div>
           <div>
             <p className="pf-muted" style={{ marginBottom: 12 }}>On Mac or Linux, run it from source:</p>
-            <div className="pf-code"><div>{CLONE_CMD}</div><div>cd Pluffy/gui</div><div>npm install</div><div>npm start</div></div>
+            <div className="pf-code"><div>{CLONE_CMD}</div><div>cd Pluffy/PluffyStudio/gui</div><div>npm install</div><div>npm start</div></div>
             <div className="pf-cta-row" style={{ justifyContent: 'flex-start', marginTop: 16 }}>
               <button type="button" className="pf-btn pf-ghost" onClick={() => copyClone('Clone command copied. Paste it in a terminal.')}><Copy />Copy clone command</button>
             </div>
@@ -1080,7 +1081,7 @@ const IndexPage = () => {
       </section>
 
       <footer className="pf-wrap pf-foot">
-        <span>Pluffy by Mizumi. Logos belong to their owners.</span>
+        <span>Pluffy by Mizumi.</span>
         <nav aria-label="Footer"><a className="pf-link" href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a><a className="pf-link" href={RELEASE_URL} target="_blank" rel="noreferrer">Releases</a><a className="pf-link" href={PLAN('PLUFF_GUIDELINES_v14.md')} target="_blank" rel="noreferrer">Language guide</a></nav>
       </footer>
 

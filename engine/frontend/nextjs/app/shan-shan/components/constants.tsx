@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — shan-shan
 // Source: @arkzen:components (shan-shan)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:57.632Z
+// Generated: 2026-12-10T14:35:06.861Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

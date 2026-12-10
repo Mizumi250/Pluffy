@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/nuxt-notes/auth')->grou
 // ============================================================
 // ARKZEN GENERATED ROUTES — nuxt-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:39.032930Z
+// Generated: 2026-12-10T14:34:53.851567Z
 // Resources: Note
 // Custom controllers: 
 // ============================================================

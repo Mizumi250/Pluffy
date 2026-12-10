@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — CommissionsSection
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:32.939Z
+// Generated: 2026-12-10T14:34:49.733Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

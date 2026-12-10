@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Check
 // Tatemono: aspnet-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:29:38.615771Z
+// Generated: 2026-12-10T14:34:01.695238Z
 // ============================================================
 
 namespace App\Models\Arkzen\AspnetTest;

@@ -5,7 +5,7 @@
 // Tatemono: mail-test
 // Subject: Reset your password
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:34.394268Z
+// Generated: 2026-12-10T14:34:50.963568Z
 // ============================================================
 
 namespace App\Mail\Arkzen\MailTest;

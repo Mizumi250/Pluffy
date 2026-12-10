@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/plufflow/auth')->group(
 // ============================================================
 // ARKZEN GENERATED ROUTES — plufflow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:50.646698Z
+// Generated: 2026-12-10T14:35:01.517846Z
 // Resources: Lead, CvFile, MailLog
 // Custom controllers: 
 // ============================================================

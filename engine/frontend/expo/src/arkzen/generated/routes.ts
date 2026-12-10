@@ -12,8 +12,6 @@ export interface ArkzenExpoRoute {
 }
 
 export const ARKZEN_EXPO_ROUTES: ArkzenExpoRoute[] = [
-// ROUTE:body-endpoint-handler:index:/body-endpoint-handler:guest:false
-  { tatName: 'body-endpoint-handler', screenName: 'index', routePath: '/body-endpoint-handler', layout: 'guest', auth: false },
 // ROUTE:animation-lab:index:/animation-lab:default:false
   { tatName: 'animation-lab', screenName: 'index', routePath: '/animation-lab', layout: 'default', auth: false },
 // ROUTE:asset-hub:index:/asset-hub:default:false
@@ -26,6 +24,8 @@ export const ARKZEN_EXPO_ROUTES: ArkzenExpoRoute[] = [
   { tatName: 'auth-test', screenName: 'dashboard', routePath: '/auth-test/dashboard', layout: 'auth', auth: true },
 // ROUTE:auth-test:index:/auth-test:guest:false
   { tatName: 'auth-test', screenName: 'index', routePath: '/auth-test', layout: 'guest', auth: false },
+// ROUTE:body-endpoint-handler:index:/body-endpoint-handler:guest:false
+  { tatName: 'body-endpoint-handler', screenName: 'index', routePath: '/body-endpoint-handler', layout: 'guest', auth: false },
 // ROUTE:body-mail-notification:login:/body-mail-notification/login:guest:false
   { tatName: 'body-mail-notification', screenName: 'login', routePath: '/body-mail-notification/login', layout: 'guest', auth: false },
 // ROUTE:body-mail-notification:register:/body-mail-notification/register:guest:false

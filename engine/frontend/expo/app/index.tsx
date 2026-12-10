@@ -9,11 +9,12 @@
 //   - Searches and filters by framework compatibility
 // ============================================================
 
-import React, { useEffect, useState, useCallback, useWindowDimensions } from 'react'
+import React, { useEffect, useState, useCallback } from 'react'
 import {
   View,
   Text,
   ScrollView,
+  useWindowDimensions,
   TouchableOpacity,
   TextInput,
   ActivityIndicator,

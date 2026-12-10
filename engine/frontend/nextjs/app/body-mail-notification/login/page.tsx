@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — body-mail-notification/login
 // Layout: guest | Auth guard: false | Guest-only: true
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:29:43.612Z
+// Generated: 2026-12-10T14:34:09.159Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

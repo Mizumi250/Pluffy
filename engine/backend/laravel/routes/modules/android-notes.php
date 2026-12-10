@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/android-notes/auth')->g
 // ============================================================
 // ARKZEN GENERATED ROUTES — android-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:29:33.845623Z
+// Generated: 2026-12-10T14:33:54.181285Z
 // Resources: Note
 // Custom controllers: 
 // ============================================================

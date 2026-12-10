@@ -2013,8 +2013,8 @@
     "estimated_tokens": 21694
   },
   "pluffy-showcase": {
-    "description": "Static portfolio site that tells the story of Pluffy and Pluffy Studio and links the v1.0.8 download",
-    "meta_description": "Static portfolio site that tells the story of Pluffy and Pluffy Studio and links the v1.0.8 download",
+    "description": "Static portfolio site for Pluffy and Pluffy Studio with the v1.1.0 download",
+    "meta_description": "Where one idea becomes your universe. Explore Pluffy Studio and its latest v1.1.0 release.",
     "blocks": [
       "meta",
       "meta:web",

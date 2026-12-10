@@ -2,7 +2,7 @@
 // ARKZEN GENERATED ROOT REDIRECT — job-test
 // Visiting /job-test redirects to /job-test/dashboard
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:21.989Z
+// Generated: 2026-12-10T14:34:42.736Z
 // ============================================================
 
 import { redirect } from 'next/navigation'

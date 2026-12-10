@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — GhostBtn [Expo]
 // Source: @arkzen:native:components (roles-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:42.416Z
+// Generated: 2026-12-10T14:34:28.605Z
 // ============================================================
 
 import React, { useEffect, useState } from 'react'

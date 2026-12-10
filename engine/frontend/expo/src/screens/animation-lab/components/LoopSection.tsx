@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — LoopSection [Expo]
 // Source: @arkzen:native:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:00.366Z
+// Generated: 2026-12-10T14:33:46.572Z
 // ============================================================
 
 import React, { useCallback, useRef, useState } from 'react'

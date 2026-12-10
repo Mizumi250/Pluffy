@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE CONSTANTS — body-endpoint-handler [Expo]
 // Source: @arkzen:native:components (body-endpoint-handler)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:44:38.887Z
+// Generated: 2026-12-10T14:33:47.940Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

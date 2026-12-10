@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/decode/auth')->group(fu
 // ============================================================
 // ARKZEN GENERATED ROUTES — decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:29:57.667003Z
+// Generated: 2026-12-10T14:34:25.031489Z
 // Resources: Project, Workspace, WorkspaceMember, WorkspaceInvite, Feedback
 // Custom controllers: DecodePublicController
 // ============================================================

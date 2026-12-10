@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — broadcast-test
 // Source: @arkzen:components (broadcast-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:29:45.892Z
+// Generated: 2026-12-10T14:34:10.933Z
 // ============================================================
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react'

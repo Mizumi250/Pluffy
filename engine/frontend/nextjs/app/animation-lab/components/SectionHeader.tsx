@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — SectionHeader
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:29:37.219Z
+// Generated: 2026-12-10T14:33:58.757Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

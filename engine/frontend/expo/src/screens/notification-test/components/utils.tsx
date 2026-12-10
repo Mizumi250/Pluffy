@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE UTILITIES — notification-test [Expo]
 // Source: @arkzen:native:components (notification-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:36.717Z
+// Generated: 2026-12-10T14:34:22.147Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

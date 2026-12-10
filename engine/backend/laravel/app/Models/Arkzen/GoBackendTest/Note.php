@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Note
 // Tatemono: go-backend-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:16.118045Z
+// Generated: 2026-12-10T14:34:37.899229Z
 // ============================================================
 
 namespace App\Models\Arkzen\GoBackendTest;

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — OnboardingSheet [Expo]
 // Source: @arkzen:native:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:27.754Z
+// Generated: 2026-12-10T14:34:11.104Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

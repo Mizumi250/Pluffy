@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — TicketArkzenSeeder
 // Tatemono: express-test  |  Connection: express_test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:04.889701Z
+// Generated: 2026-12-10T14:34:31.025107Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\ExpressTest;

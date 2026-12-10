@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Comment
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:28.557238Z
+// Generated: 2026-12-10T14:34:47.516667Z
 // ============================================================
 
 namespace App\Models\Arkzen\Kotoba;

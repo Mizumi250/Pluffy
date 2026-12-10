@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — GeofenceMapView [Expo]
 // Source: @arkzen:native:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:16.627Z
+// Generated: 2026-12-10T14:33:53.773Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

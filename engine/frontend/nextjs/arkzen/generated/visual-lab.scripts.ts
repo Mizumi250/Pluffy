@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SCRIPT — visual-lab
 // Source: @arkzen:script (global)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:31:08.181Z
+// Generated: 2026-12-10T14:35:15.676Z
 // ============================================================
 
 import * as THREE from 'three'

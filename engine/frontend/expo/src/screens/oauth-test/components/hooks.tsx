@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE HOOKS — oauth-test [Expo]
 // Source: @arkzen:native:components (oauth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:37.626Z
+// Generated: 2026-12-10T14:34:23.080Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

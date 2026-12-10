@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — NotificationController
 // Tatemono: notification-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:37.104946Z
+// Generated: 2026-12-10T14:34:53.379175Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\NotificationTest;

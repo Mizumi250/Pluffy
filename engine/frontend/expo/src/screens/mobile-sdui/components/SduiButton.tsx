@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — SduiButton [Expo]
 // Source: @arkzen:native:components (mobile-sdui)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:35.792Z
+// Generated: 2026-12-10T14:34:19.850Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

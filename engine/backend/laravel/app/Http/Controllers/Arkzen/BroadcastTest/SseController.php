@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED — Lynx SSE bridge for broadcast-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:12.334648Z
+// Generated: 2026-12-10T14:34:11.379608Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\BroadcastTest;

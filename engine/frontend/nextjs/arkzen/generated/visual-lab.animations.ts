@@ -1,7 +1,7 @@
 // ============================================================
 // ARKZEN GENERATED ANIMATIONS — visual-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:31:08.178Z
+// Generated: 2026-12-10T14:35:15.672Z
 // ============================================================
 
 import { gsap } from 'gsap'

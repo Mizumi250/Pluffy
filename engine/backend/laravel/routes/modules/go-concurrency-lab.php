@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — go-concurrency-lab
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:16.696741Z
+// Generated: 2026-12-10T14:34:38.422726Z
 // Resources: Task
 // Custom controllers: 
 // ============================================================

@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — job-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:24.416687Z
+// Generated: 2026-12-10T14:34:42.931794Z
 // Resources: JobResult
 // Custom controllers: 
 // ============================================================

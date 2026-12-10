@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — EntranceSection [Expo]
 // Source: @arkzen:native:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:00.347Z
+// Generated: 2026-12-10T14:33:46.541Z
 // ============================================================
 
 import React, { useCallback, useRef, useState } from 'react'

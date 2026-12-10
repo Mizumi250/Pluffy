@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — PrimaryButton [Expo]
 // Source: @arkzen:native:components (hello-native)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:21.673Z
+// Generated: 2026-12-10T14:34:01.949Z
 // ============================================================
 
 import React, { useState } from 'react'

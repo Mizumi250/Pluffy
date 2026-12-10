@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — SpinRing [Expo]
 // Source: @arkzen:native:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:41.287Z
+// Generated: 2026-12-10T14:34:27.508Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

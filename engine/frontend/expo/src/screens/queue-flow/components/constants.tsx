@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE CONSTANTS — queue-flow [Expo]
 // Source: @arkzen:native:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:41.273Z
+// Generated: 2026-12-10T14:34:27.498Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

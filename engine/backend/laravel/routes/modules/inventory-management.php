@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — inventory-management
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:22.712237Z
+// Generated: 2026-12-10T14:34:40.966472Z
 // Resources: Inventory
 // Custom controllers: 
 // ============================================================

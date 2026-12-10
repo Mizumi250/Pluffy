@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — PrimaryBtn [Expo]
 // Source: @arkzen:native:components (body-mail-notification)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:07.886Z
+// Generated: 2026-12-10T14:33:49.438Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

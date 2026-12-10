@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteUpdateRequest
 // Tatemono: vue-inertia-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:31:08.864367Z
+// Generated: 2026-12-10T14:35:16.397594Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\VueInertiaNotes;

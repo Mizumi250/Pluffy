@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — upload-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T13:54:50.127909Z
+// Generated: 2026-12-10T14:35:15.382559Z
 // Resources: UploadedFile
 // Custom controllers: 
 // ============================================================
