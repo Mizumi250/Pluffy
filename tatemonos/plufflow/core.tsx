@@ -15,7 +15,7 @@ auth_seed:
 title: Plufflow
 label: Plufflow
 description: Find local businesses without a website and follow up.
-favicon: https://api.iconify.design/lucide/waypoints.svg
+favicon: /tatemonos/plufflow/assets/images/favicon.svg
 */
 
 /* @arkzen:database:leads
@@ -182,8 +182,8 @@ data:
 /* @arkzen:web:style */
 @import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Space+Mono&display=swap');
 .pf { font-family: Figtree, sans-serif; color: #111111; font-size: 15px; }
-.pf-frame { background: #b9d9cd; min-height: 100vh; padding: 20px; }
-.pf-canvas { position: relative; min-height: calc(100vh - 40px); border-radius: 28px; padding: 12px; background-color: #f0f0ee; background-image: radial-gradient(#d6d6d2 1px, transparent 1px); background-size: 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.pf-frame { background: #f0f0ee; min-height: 100vh; }
+.pf-canvas { position: relative; min-height: 100vh; border-radius: 0; padding: 12px; background-color: #f0f0ee; background-image: radial-gradient(#d6d6d2 1px, transparent 1px); background-size: 14px 14px; display: flex; flex-direction: column; gap: 12px; }
 .pf-bar { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 10px; border-radius: 20px; background: #111111; color: #fdfdfd; flex-wrap: wrap; }
 .pf-logo { width: 40px; height: 40px; border-radius: 12px; background: #f3e94b; color: #111111; display: grid; place-items: center; flex: none; }
 .pf-tabs { display: flex; gap: 4px; margin: 0 auto; }
@@ -192,7 +192,8 @@ data:
 .pf-ibtn { width: 40px; height: 40px; border: 0; border-radius: 12px; background: #2b2b2b; color: #fdfdfd; display: grid; place-items: center; cursor: pointer; flex: none; }
 .pf-yellow { min-height: 40px; padding: 0 16px; border: 0; border-radius: 12px; background: #f3e94b; color: #111111; font: inherit; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .pf-yellow:disabled { opacity: .5; cursor: not-allowed; }
-.pf-stage { position: relative; flex: 1; min-height: 640px; }
+.pf-stage { position: relative; flex: 1; min-height: 0; }
+@media (min-width: 961px) { .pf-frame { position: fixed; inset: 0; overflow: hidden; } .pf-canvas { height: 100%; min-height: 0; } .pf-scroll { position: absolute; inset: 0 362px 0 0; overflow-y: auto; padding-bottom: 12px; } }
 .pf-card0 { background: #fdfdfd; border-radius: 22px; padding: 14px; }
 .pf-right { position: absolute; top: 0; right: 0; width: 350px; max-height: 100%; overflow-y: auto; display: grid; gap: 10px; align-content: start; z-index: 5; }
 .pf-left { position: absolute; left: 0; top: 64px; display: grid; gap: 10px; z-index: 5; width: 150px; }
@@ -221,7 +222,7 @@ data:
 .pf-globewrap { position: absolute; inset: 0; }
 .pf-canvas canvas { touch-action: none; }
 .pf :focus-visible { outline: 2px solid #111111; outline-offset: 2px; }
-@media (max-width: 960px) { .pf-frame { padding: 8px; } .pf-stage { min-height: 0; display: grid; gap: 10px; } .pf-right, .pf-left { position: static; width: auto; max-height: none; } .pf-globewrap { position: relative; height: 440px; } .pf-tabs { order: 3; width: 100%; margin: 0; } }
+@media (max-width: 960px) { .pf-stage { display: grid; gap: 10px; } .pf-right, .pf-left { position: static; width: auto; max-height: none; } .pf-globewrap { position: relative; height: 440px; } .pf-tabs { order: 3; width: 100%; margin: 0; } }
 /* @arkzen:web:style:end */
 
 /* @arkzen:web:components:shared */
@@ -459,7 +460,7 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
     }
 
     const draw = () => {
-      const L = live.current, cam = camRef.current, dark = L.night
+      const L = live.current, g = geom(), cam = g.cam, dark = L.night
       if (!drag && cam.goal) {
         const gl = cam.goal, dl = ((gl.lon - cam.lon + 540) % 360) - 180
         cam.lon += dl * 0.1; cam.lat += (gl.lat - cam.lat) * 0.1
@@ -470,8 +471,6 @@ export const GlobeView = ({ leads, camRef, night, dotScale, spin, shift, pin, se
         }
         if (Math.abs(dl) < 0.05 && Math.abs(gl.lat - cam.lat) < 0.05 && Math.abs(zd) < 0.05) cam.goal = null
       } else if (!drag && L.spin && !cam.map) cam.lon += 0.08
-      // The goal animation can switch projection modes; build geometry after that transition.
-      const g = geom()
       ctx.clearRect(0, 0, w, h)
       const rects: number[][] = []
       const label = (txt: string, x: number, y: number, font: string, color: string, halo = false) => {
@@ -958,7 +957,7 @@ const DashboardPage = () => {
           )}
 
           {tab === 'leads' && (
-            <div style={{ marginRight: desktop ? 362 : 0, display: 'grid', gap: 14 }}>
+            <div className="pf-scroll" style={{ display: 'grid', gap: 14, alignContent: 'start' }}>
               <div className="pf-row" style={{ justifyContent: 'space-between' }}>
                 <h1 style={{ fontSize: 22, fontWeight: 600 }}>Leads ({shown.length}){dueOnly ? ', follow up today' : ''}</h1>
                 <button className="pf-btn" onClick={() => setPicked(picked.length === shown.length ? [] : shown.map((l) => l.id))}>{picked.length === shown.length && shown.length > 0 ? 'Clear selection' : 'Select all shown'}</button>
@@ -994,7 +993,7 @@ const DashboardPage = () => {
           )}
 
           {tab === 'sent' && (
-            <div style={{ marginRight: desktop ? 362 : 0 }}>
+            <div className="pf-scroll">
               <h1 style={{ fontSize: 22, fontWeight: 600, marginBottom: 12 }}>Sent emails ({logs.length})</h1>
               {logs.length === 0 ? <p>Nothing sent yet.</p> : (
                 <div style={{ overflowX: 'auto' }}><table className="pf-table"><thead><tr><th>When</th><th>To</th><th>Status</th></tr></thead>
