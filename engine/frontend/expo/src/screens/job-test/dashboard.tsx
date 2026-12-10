@@ -70,7 +70,7 @@ const DashboardScreen = () => {
           <Text className="text-lg font-bold text-neutral-900">Job Test</Text>
         </View>
         <Text className="text-xs text-neutral-500 mt-0.5 font-mono">
-          php artisan queue:work
+          Queue processing requires the selected backend's worker.
         </Text>
       </View>
 

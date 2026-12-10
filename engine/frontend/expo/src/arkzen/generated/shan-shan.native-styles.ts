@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE STYLES — shan-shan
 // Source: @arkzen:native:style / @arkzen:native:style:*
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:46.370Z
+// Generated: 2026-12-10T13:54:45.154Z
 // ============================================================
 
 import { StyleSheet } from 'react-native'

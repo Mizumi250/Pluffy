@@ -1,0 +1,25 @@
+{
+  "tatemono": "unreal-physics-playground",
+  "filePath": "C:\\Users\\Administrator\\Documents\\Pluffy\\tatemonos\\unreal-physics-playground\\core.tsx",
+  "errors": [
+    {
+      "line": 8,
+      "tag": "@arkzen:unreal:project",
+      "problem": "Missing closing tag",
+      "fix": "Add `/* @arkzen:unreal:project:end */` after the block content"
+    },
+    {
+      "line": 17,
+      "tag": "@arkzen:unreal:environment",
+      "problem": "Missing closing tag",
+      "fix": "Add `/* @arkzen:unreal:environment:end */` after the block content"
+    },
+    {
+      "line": 119,
+      "tag": "@arkzen:unreal:export",
+      "problem": "Missing closing tag",
+      "fix": "Add `/* @arkzen:unreal:export:end */` after the block content"
+    }
+  ],
+  "timestamp": 1796910888847
+}

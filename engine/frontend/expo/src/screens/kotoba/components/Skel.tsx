@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — Skel [Expo]
 // Source: @arkzen:native:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:36.057Z
+// Generated: 2026-12-10T13:54:27.714Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

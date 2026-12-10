@@ -245,8 +245,8 @@ const DashboardScreen = () => {
             <Text className="font-semibold">Private</Text> — scoped to your user ID, HMAC-verified.{'\n'}
             <Text className="font-semibold">Presence</Text> — like private + live member roster.
           </Text>
-          <Text className="text-xs text-neutral-400 font-mono mt-2">
-            php artisan reverb:start{'\n'}php artisan queue:work
+          <Text className="text-xs text-neutral-400 mt-2">
+            Start the selected backend's realtime service. Queued work also requires its queue worker.
           </Text>
         </View>
 

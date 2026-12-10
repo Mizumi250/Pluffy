@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — LessonArkzenSeeder
 // Tatemono: kotoba  |  Connection: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:32.364116Z
+// Generated: 2026-12-10T13:54:32.570305Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\Kotoba;

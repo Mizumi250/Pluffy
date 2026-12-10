@@ -246,16 +246,22 @@ function resolveImports(
   // could still collide with the engine's hardcoded
   // `expo-status-bar` → StatusBar seed, producing two import statements
   // declaring the same identifier ("Identifier has already been declared").
-  // Fix: pre-scan the raw sources for every literal named import BEFORE
+  // Fix: pre-scan the raw sources for every literal import BEFORE
   // engineNamed is seeded, and skip seeding any (name, otherModule) pair
   // the user has already explicitly claimed for a different module — the
   // user's own written import always wins.
   const rawNamedImportRe = /^\s*import\s+(?:[A-Za-z_$][A-Za-z0-9_$]*\s*,\s*)?\{([^}]*)\}\s+from\s+['"]([^'"]+)['"]\s*;?/
   const rawDefaultImportRe = /^\s*import\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?:,\s*\{[^}]*\})?\s+from\s+['"]([^'"]+)['"]\s*;?/
+  const rawNamespaceImportRe = /^\s*import\s+\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+from\s+['"]([^'"]+)['"]\s*;?/
   const explicitRawImports = new Map<string, string>() // name → module
   for (const source of sources) {
     for (const rawLine of flattenMultilineImports(source).split('\n')) {
       const line = rawLine.trim()
+      const namespaceMatch = line.match(rawNamespaceImportRe)
+      if (namespaceMatch && !explicitRawImports.has(namespaceMatch[1])) {
+        explicitRawImports.set(namespaceMatch[1], namespaceMatch[2].replace(/^@\/arkzen\//, '../../../arkzen/'))
+      }
+
       const defaultMatch = line.match(rawDefaultImportRe)
       if (defaultMatch && defaultMatch[1] !== 'React') {
         const mod = defaultMatch[2].replace(/^@\/arkzen\//, '../../../arkzen/')

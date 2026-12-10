@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — EmployeeDropdown [Expo]
 // Source: @arkzen:native:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:30.760Z
+// Generated: 2026-12-10T13:54:16.615Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

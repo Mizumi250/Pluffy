@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — FileMime [Expo]
 // Source: @arkzen:native:components (upload-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:46.802Z
+// Generated: 2026-12-10T13:54:49.653Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

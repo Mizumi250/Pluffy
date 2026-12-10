@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE STYLES — dtr-geofencing
 // Source: @arkzen:native:style / @arkzen:native:style:*
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:30.778Z
+// Generated: 2026-12-10T13:54:16.649Z
 // ============================================================
 
 import { StyleSheet } from 'react-native'

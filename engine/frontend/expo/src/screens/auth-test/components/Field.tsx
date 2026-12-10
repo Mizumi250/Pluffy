@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — Field [Expo]
 // Source: @arkzen:native:components (auth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:24.094Z
+// Generated: 2026-12-10T13:54:02.034Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

@@ -12,12 +12,12 @@ export interface ArkzenExpoRoute {
 }
 
 export const ARKZEN_EXPO_ROUTES: ArkzenExpoRoute[] = [
+// ROUTE:body-endpoint-handler:index:/body-endpoint-handler:guest:false
+  { tatName: 'body-endpoint-handler', screenName: 'index', routePath: '/body-endpoint-handler', layout: 'guest', auth: false },
 // ROUTE:animation-lab:index:/animation-lab:default:false
   { tatName: 'animation-lab', screenName: 'index', routePath: '/animation-lab', layout: 'default', auth: false },
 // ROUTE:asset-hub:index:/asset-hub:default:false
   { tatName: 'asset-hub', screenName: 'index', routePath: '/asset-hub', layout: 'default', auth: false },
-// ROUTE:atelier:index:/atelier:default:false
-  { tatName: 'atelier', screenName: 'index', routePath: '/atelier', layout: 'default', auth: false },
 // ROUTE:auth-test:login:/auth-test/login:guest:false
   { tatName: 'auth-test', screenName: 'login', routePath: '/auth-test/login', layout: 'guest', auth: false },
 // ROUTE:auth-test:register:/auth-test/register:guest:false
@@ -26,8 +26,6 @@ export const ARKZEN_EXPO_ROUTES: ArkzenExpoRoute[] = [
   { tatName: 'auth-test', screenName: 'dashboard', routePath: '/auth-test/dashboard', layout: 'auth', auth: true },
 // ROUTE:auth-test:index:/auth-test:guest:false
   { tatName: 'auth-test', screenName: 'index', routePath: '/auth-test', layout: 'guest', auth: false },
-// ROUTE:body-endpoint-handler:index:/body-endpoint-handler:guest:false
-  { tatName: 'body-endpoint-handler', screenName: 'index', routePath: '/body-endpoint-handler', layout: 'guest', auth: false },
 // ROUTE:body-mail-notification:login:/body-mail-notification/login:guest:false
   { tatName: 'body-mail-notification', screenName: 'login', routePath: '/body-mail-notification/login', layout: 'guest', auth: false },
 // ROUTE:body-mail-notification:register:/body-mail-notification/register:guest:false
@@ -122,6 +120,14 @@ export const ARKZEN_EXPO_ROUTES: ArkzenExpoRoute[] = [
   { tatName: 'notification-test', screenName: 'dashboard', routePath: '/notification-test/dashboard', layout: 'auth', auth: true },
 // ROUTE:notification-test:index:/notification-test:guest:false
   { tatName: 'notification-test', screenName: 'index', routePath: '/notification-test', layout: 'guest', auth: false },
+// ROUTE:oauth-test:login:/oauth-test/login:guest:false
+  { tatName: 'oauth-test', screenName: 'login', routePath: '/oauth-test/login', layout: 'guest', auth: false },
+// ROUTE:oauth-test:register:/oauth-test/register:guest:false
+  { tatName: 'oauth-test', screenName: 'register', routePath: '/oauth-test/register', layout: 'guest', auth: false },
+// ROUTE:oauth-test:dashboard:/oauth-test/dashboard:auth:true
+  { tatName: 'oauth-test', screenName: 'dashboard', routePath: '/oauth-test/dashboard', layout: 'auth', auth: true },
+// ROUTE:oauth-test:index:/oauth-test:guest:false
+  { tatName: 'oauth-test', screenName: 'index', routePath: '/oauth-test', layout: 'guest', auth: false },
 // ROUTE:portfolio-test:index:/portfolio-test:guest:false
   { tatName: 'portfolio-test', screenName: 'index', routePath: '/portfolio-test', layout: 'guest', auth: false },
 // ROUTE:queue-flow:index:/queue-flow:default:false

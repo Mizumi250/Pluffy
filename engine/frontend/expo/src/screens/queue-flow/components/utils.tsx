@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE UTILITIES — queue-flow [Expo]
 // Source: @arkzen:native:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:43.138Z
+// Generated: 2026-12-10T13:54:41.275Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

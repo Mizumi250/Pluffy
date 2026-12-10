@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE CONSTANTS — broadcast-test [Expo]
 // Source: @arkzen:native:components (broadcast-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:28.768Z
+// Generated: 2026-12-10T13:54:11.322Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

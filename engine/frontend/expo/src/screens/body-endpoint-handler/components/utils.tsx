@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE UTILITIES — body-endpoint-handler [Expo]
 // Source: @arkzen:native:components (body-endpoint-handler)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:24.272Z
+// Generated: 2026-12-10T13:44:38.894Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

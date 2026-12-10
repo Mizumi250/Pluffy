@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — VocabCard
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:29.708758Z
+// Generated: 2026-12-10T13:54:28.591067Z
 // ============================================================
 
 namespace App\Models\Arkzen\Kotoba;

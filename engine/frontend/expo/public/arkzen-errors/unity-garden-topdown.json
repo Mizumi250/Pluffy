@@ -1,0 +1,31 @@
+{
+  "tatemono": "unity-garden-topdown",
+  "filePath": "C:\\Users\\Administrator\\Documents\\Pluffy\\tatemonos\\unity-garden-topdown\\core.tsx",
+  "errors": [
+    {
+      "line": 8,
+      "tag": "@arkzen:unity:project",
+      "problem": "Missing closing tag",
+      "fix": "Add `/* @arkzen:unity:project:end */` after the block content"
+    },
+    {
+      "line": 17,
+      "tag": "@arkzen:unity:environment",
+      "problem": "Missing closing tag",
+      "fix": "Add `/* @arkzen:unity:environment:end */` after the block content"
+    },
+    {
+      "line": 22,
+      "tag": "@arkzen:unity:assets",
+      "problem": "Missing closing tag",
+      "fix": "Add `/* @arkzen:unity:assets:end */` after the block content"
+    },
+    {
+      "line": 68,
+      "tag": "@arkzen:unity:export",
+      "problem": "Missing closing tag",
+      "fix": "Add `/* @arkzen:unity:export:end */` after the block content"
+    }
+  ],
+  "timestamp": 1796910888149
+}

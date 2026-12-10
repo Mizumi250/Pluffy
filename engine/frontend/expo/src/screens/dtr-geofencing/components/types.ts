@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE TYPES — dtr-geofencing [Expo]
 // Source: @arkzen:native:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:30.753Z
+// Generated: 2026-12-10T13:54:16.606Z
 // ============================================================
 
 // ── Types ────────────────────────────────────────────────────

@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — errors-test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:01.318303Z
+// Generated: 2026-12-10T13:54:18.438841Z
 // Resources: 
 // Custom controllers: SimulateController
 // ============================================================

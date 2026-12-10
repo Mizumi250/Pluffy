@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE SCRIPT (GLOBAL) — animation-lab [Expo]
 // Source: @arkzen:native:script:expo
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:23.459Z
+// Generated: 2026-12-10T13:54:00.462Z
 // ============================================================
 
 import React from 'react'

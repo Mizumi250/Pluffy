@@ -2,8 +2,10 @@
 // ARKZEN GENERATED NATIVE TYPES — queue-flow [Expo]
 // Source: @arkzen:native:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:43.140Z
+// Generated: 2026-12-10T13:54:41.278Z
 // ============================================================
+
+/* @arkzen:native:components:shared + @arkzen:import:rn */const BACKEND_URL = process.env.EXPO_PUBLIC_ARKZEN_BACKEND_URL ?? 'http://localhost:8000'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

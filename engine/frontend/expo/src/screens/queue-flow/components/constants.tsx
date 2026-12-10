@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE CONSTANTS — queue-flow [Expo]
 // Source: @arkzen:native:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:43.136Z
+// Generated: 2026-12-10T13:54:41.273Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
@@ -14,7 +14,6 @@ import { ActivityIndicator, Animated, AppState, Easing, Platform, RefreshControl
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 
-/* @arkzen:native:components:shared + @arkzen:import:rn */
-export const BACKEND_URL = process.env.EXPO_PUBLIC_ARKZEN_BACKEND_URL ?? 'http://localhost:8000'
+/* @arkzen:native:components:shared + @arkzen:import:rn */export const BACKEND_URL = process.env.EXPO_PUBLIC_ARKZEN_BACKEND_URL ?? 'http://localhost:8000'
 
 // ─── Types ────────────────────────────────────────────────────────────────────

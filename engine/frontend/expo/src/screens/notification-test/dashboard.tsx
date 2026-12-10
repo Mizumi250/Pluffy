@@ -358,8 +358,8 @@ const DashboardScreen = () => {
             {'📡 broadcast private — private-notification-test.{userId}\n'}
             {'🌐 broadcast public — notification-test.notifications\n'}
           </Text>
-          <Text className="text-xs text-neutral-400 font-mono mt-2">
-            {'php artisan reverb:start\nphp artisan queue:work'}
+          <Text className="text-xs text-neutral-400 mt-2">
+            Broadcasts require the backend's realtime service; queued mail requires its queue worker.
           </Text>
         </View>
 

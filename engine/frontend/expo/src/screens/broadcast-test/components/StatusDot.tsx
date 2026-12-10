@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — StatusDot [Expo]
 // Source: @arkzen:native:components (broadcast-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:28.771Z
+// Generated: 2026-12-10T13:54:11.325Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

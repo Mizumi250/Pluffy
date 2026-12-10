@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE UTILITIES — inventory-management [Expo]
 // Source: @arkzen:native:components (inventory-management)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:33.707Z
+// Generated: 2026-12-10T13:54:22.357Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

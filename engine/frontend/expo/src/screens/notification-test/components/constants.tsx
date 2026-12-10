@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE CONSTANTS — notification-test [Expo]
 // Source: @arkzen:native:components (notification-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:42.188Z
+// Generated: 2026-12-10T13:54:36.706Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

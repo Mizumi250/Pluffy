@@ -6,7 +6,7 @@
 // Channels: mail, database
 // Broadcast channel type: private
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:29:45.155499Z
+// Generated: 2026-12-10T13:54:11.014827Z
 // ============================================================
 
 namespace App\Notifications\Arkzen\BodyMailNotification;

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — PlayResetNative [Expo]
 // Source: @arkzen:native:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:23.434Z
+// Generated: 2026-12-10T13:54:00.321Z
 // ============================================================
 
 import React, { useCallback, useRef, useState } from 'react'

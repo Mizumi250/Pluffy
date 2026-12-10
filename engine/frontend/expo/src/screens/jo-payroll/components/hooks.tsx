@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE HOOKS — jo-payroll [Expo]
 // Source: @arkzen:native:components (jo-payroll)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-11-11T08:35:34.256Z
+// Generated: 2026-12-10T13:54:23.103Z
 // ============================================================
 
 import React, { useEffect, useMemo, useState } from 'react'

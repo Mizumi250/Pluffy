@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — CircleMemberController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T12:30:29.998649Z
+// Generated: 2026-12-10T13:54:28.753473Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;
