@@ -10,18 +10,30 @@ node mizumi.js bridge
 
 It prints the addresses and a 6 digit PIN. The PIN works once and expires after 10 minutes. Options: `--port=7471`, `--host=0.0.0.0`, `--devices` (list paired phones), `--revoke=<id|all>`.
 
-## 2. Build the app
+## 2. Run or build the app
 
 Needs Node 22.13 or newer.
 
+### Run during development
+
 ```
 cd PluffyStudio/mobile
-npm install
-npx expo install --fix
+npm ci
 npx expo start
 ```
 
-`expo install --fix` swaps the loose versions in package.json for the ones that match your Expo SDK. Open it with Expo Go (the Expo Go version must match SDK 58) or a dev build.
+Scan the QR code with Expo Go (its version must support SDK 58), or open the project in a development build. Source changes show up after reload.
+
+### Create an installable Android APK
+
+The `preview` profile in `eas.json` is configured for an internal APK:
+
+```
+npx eas-cli@latest login
+npx eas-cli@latest build --platform android --profile preview
+```
+
+When the cloud build finishes, open the build link on your phone and install the APK. Rebuild after source changes to include them in the installed app.
 
 ## 3. Connect
 
@@ -53,10 +65,10 @@ Same look as the remodeled Studio: warm cream in light mode, neutral graphite in
 
 To use the Zen Maru Gothic display font, add it with `expo-font` and call `setDisplay('ZenMaruGothic-Bold')` from the theme context. Without it the app uses the system font.
 
-## Chat, circle menu and the laptop twin
+## Chat, bottom tabs and the laptop twin
 
 - Home is Hana's conversation, the same one as Pluffy Studio's Home. There is no chat list, as on the laptop: the Hana sheet (the Edit pill at the top) has Clear chat, which empties it and keeps the session, the switch that lets Hana edit tatemonos, and a shortcut to her server settings.
-- The circle on the right edge is the menu, in the same order as Studio's rail beside Hana: Mizumi commands, Tatemonos, New tatemono, Home, Terminal, then the phone's own Tasks, Engine (laptop, repo and paired phones) and Settings. The last item switches light and dark. It works like this: long-press it, keep the finger down and move it around the circle to spin the ring, lift to open the screen on the pointer. A quick tap opens the ring and you tap an item. The last item switches light and dark.
+- The bottom tabs open Home, Tatemonos, Commands and Terminal. **More** contains New Tatemono, Tasks, Engine (laptop, repo and paired phones), Settings and the theme switch.
 - Turn on Phone in Pluffy Studio (sidebar, Phone). While it is on, chats, approvals, terminals, saved files and the theme are shared live between Studio and the phone. Without Studio, `node mizumi.js bridge` still gives chat, commands and the editor, just without Studio's terminals.
 - Hana is one endpoint, a Colab or local Ollama server, with no API keys. Settings has her server URL and model name, with Test and Save, the same as Studio's Engine page.
 - Tests: `node scripts/run-phone-test.mjs` (pure logic) and `node scripts/run-phone-test.mjs --live` (real bridge, fake AI, approval answered from the phone). Both need esbuild.
