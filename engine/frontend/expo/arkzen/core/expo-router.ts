@@ -425,6 +425,30 @@ function stripTemplateLiterals(src: string): string {
   let result = ''
   let i = 0
   while (i < src.length) {
+    if (src[i] === "'" || src[i] === '"') {
+      const quote = src[i]
+      const start = i++
+      while (i < src.length) {
+        if (src[i] === '\\') { i += 2; continue }
+        if (src[i] === quote) { i++; break }
+        i++
+      }
+      result += src.slice(start, i)
+      continue
+    }
+    if (src[i] === '/' && src[i + 1] === '/') {
+      const start = i
+      while (i < src.length && src[i] !== '\n') i++
+      result += src.slice(start, i)
+      continue
+    }
+    if (src[i] === '/' && src[i + 1] === '*') {
+      const start = i
+      const close = src.indexOf('*/', i + 2)
+      i = close === -1 ? src.length : close + 2
+      result += src.slice(start, i)
+      continue
+    }
     if (src[i] === '`') {
       result += ' '
       i++
@@ -465,12 +489,12 @@ function extractNativeComponentNames(tatemono: ParsedTatemono): Set<string> {
   const expoComponents = (tatemono.nativeComponents ?? []).filter(c => isExpoTargeted(c.raw))
   for (const component of expoComponents) {
     const stripped = stripTemplateLiterals(component.raw)
-    const constMatches = stripped.match(/(?:export\s+)?const\s+([A-Z][A-Za-z0-9_$]*)\s*[=:(]/g) || []
+    const constMatches = stripped.match(/^(?:export\s+)?const\s+([A-Z][A-Za-z0-9_$]*)\s*[=:(]/gm) || []
     for (const match of constMatches) {
       const name = match.match(/const\s+([A-Z][A-Za-z0-9_$]*)/)?.[1]
       if (name && !/^[A-Z0-9_]+$/.test(name)) names.add(name)
     }
-    const fnMatches = stripped.match(/(?:export\s+)?function\s+([A-Z][A-Za-z0-9_$]*)\s*[(<]/g) || []
+    const fnMatches = stripped.match(/^(?:export\s+)?function\s+([A-Z][A-Za-z0-9_$]*)\s*[(<]/gm) || []
     for (const match of fnMatches) {
       const name = match.match(/function\s+([A-Z][A-Za-z0-9_$]*)/)?.[1]
       if (name) names.add(name)
@@ -793,7 +817,9 @@ function generateIndividualNativeComponentFiles(tatemono: ParsedTatemono, screen
 
   // Resolve imports across ALL native component blocks
   const rawSources = nativeComponents.map(c => c.raw.trim())
-  const componentImportsIcon = rawSources.some(source => /<Icon\b/.test(source))
+  const componentImportsIcon = rawSources.some(source =>
+    /<Icon\b/.test(source) && !/\bconst\s+Icon\s*=/.test(source)
+  )
   const componentSource = rawSources.map(stripTemplateLiterals).join('\n')
   const componentImportSources = [
     ...rawSources,

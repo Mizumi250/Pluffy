@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — PrimaryBtn [Expo]
 // Source: @arkzen:native:components (auth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:33:47.300Z
+// Generated: 2026-12-10T15:06:54.782Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

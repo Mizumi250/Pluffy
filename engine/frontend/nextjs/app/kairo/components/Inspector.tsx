@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — Inspector
 // Source: @arkzen:components (kairo)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:43.444Z
+// Generated: 2026-12-10T15:03:58.339Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

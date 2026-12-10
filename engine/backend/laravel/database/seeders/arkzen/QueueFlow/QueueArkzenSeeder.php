@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — QueueArkzenSeeder
 // Tatemono: queue-flow  |  Connection: queue_flow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:35:03.686974Z
+// Generated: 2026-12-10T15:07:20.963192Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\QueueFlow;

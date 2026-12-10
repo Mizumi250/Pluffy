@@ -22,6 +22,38 @@ expo:
   status_bar_style: default
 */
 
+/* @arkzen:native:frame:expo */
+import React from 'react'
+import { Stack, usePathname } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
+import { View } from 'react-native'
+import { TabBar } from '../../src/screens/kakitori/components/TabBar'
+import { useStudy } from '../../src/screens/kakitori/components/hooks'
+
+const TAB_HIDDEN_ROUTES = new Set(['welcome', 'setup', 'quiz', 'wordedit', 'signin'])
+
+export default function KakitoriFrame() {
+  const pathname = usePathname() ?? ''
+  const route = pathname.split('/').filter(Boolean).pop() ?? ''
+  const ready = useStudy((state) => state.ready)
+  const onboarded = useStudy((state) => state.settings.onboarded)
+  const home = route === '' || route === 'kakitori' || route === 'index'
+  const showTabs = !TAB_HIDDEN_ROUTES.has(route) && (!home || (ready && onboarded))
+
+  return (
+    <View style={{ flex: 1 }}>
+      <StatusBar style="dark" />
+      <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right', freezeOnBlur: true }} />
+      {showTabs ? (
+        <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10 }}>
+          <TabBar />
+        </View>
+      ) : null}
+    </View>
+  )
+}
+/* @arkzen:native:frame:expo:end */
+
 /* @arkzen:native:config
 theme:
   primary: "#1F1D1A"
@@ -142,16 +174,16 @@ export type WordItem = { id: string; kana: string; kanji: string; romaji: string
 export type Review = { key: string; skill: Skill; item: string; due: number; interval: number; ease: number; reps: number; lapses: number; last: number; seen: number }
 export type Attempt = { t: number; item: string; skill: Skill; ok: boolean; ms: number; ans: string; exp: string }
 export type Session = { id: string; t: number; mode: string; source: string; total: number; correct: number; ms: number; exam: boolean; stopped: boolean }
-export type Settings = { onboarded: boolean; level: string; dailyMinutes: number; romaji: boolean; theme: 'light' | 'dark' | 'system'; speak: boolean; timerSeconds: number; slow: boolean; forceMode: boolean; haptics: boolean; reminder: string }
+export type StudySettings = { onboarded: boolean; level: string; dailyMinutes: number; romaji: boolean; theme: 'light' | 'dark' | 'system'; speak: boolean; timerSeconds: number; slow: boolean; forceMode: boolean; haptics: boolean; reminder: string }
 export type Question = { id: string; item: string; skill: Skill; kind: 'kana' | 'word' | 'kanji' | 'grammar' | 'sentence'; prompt: string; promptKind: 'glyph' | 'romaji' | 'meaning' | 'audio' | 'word' | 'sentence'; sub?: string; speak?: string; chunks?: string[]; bank?: string[]; choices?: string[]; answer: string; accepted: string[]; loose?: boolean }
 export type QuizConfig = { mode: string; source: string; count: number; timer: number; exam: boolean; keys?: string[]; total?: number; lives?: number; squeeze?: boolean }
 export type ResultData = { session: Session; cfg: QuizConfig; misses: { q: Question; ans: string }[]; answered: { q: Question; ans: string; ok: boolean; ms: number }[] }
 export type StudyState = {
   ready: boolean; loading: boolean; readFailed: boolean; saveError: boolean
-  settings: Settings; reviews: Record<string, Review>; attempts: Attempt[]; sessions: Session[]
+  settings: StudySettings; reviews: Record<string, Review>; attempts: Attempt[]; sessions: Session[]
   words: WordItem[]; lessons: Record<string, number>; recordings: Record<string, string>; notes: Record<string, string>; stars: Record<string, boolean>; updatedAt: number; syncedAt: number; deviceId: string
   load: () => Promise<void>
-  updateSettings: (p: Partial<Settings>) => void
+  updateSettings: (p: Partial<StudySettings>) => void
   answer: (q: { item: string; skill: Skill; answer: string }, ans: string, ok: boolean, ms: number) => void
   finishSession: (s: Session) => void
   addWord: (w: Omit<WordItem, 'id' | 'added'>) => string
@@ -182,7 +214,7 @@ export const SERIF = Platform.OS === 'ios' ? 'Hiragino Mincho ProN' : 'serif'
 export const STORE_KEY = 'kakitori:v1'
 export const PERSIST: { timer: any } = { timer: null }
 
-export const DEFAULT_SETTINGS: Settings = { onboarded: false, level: 'zero', dailyMinutes: 10, romaji: true, theme: 'system', speak: true, timerSeconds: 10, slow: false, forceMode: true, haptics: true, reminder: '' }
+export const DEFAULT_SETTINGS: StudySettings = { onboarded: false, level: 'zero', dailyMinutes: 10, romaji: true, theme: 'system', speak: true, timerSeconds: 10, slow: false, forceMode: true, haptics: true, reminder: '' }
 
 // Cross-screen state. React Native has no URL params here, so screens hand values over in this object.
 export const NAV: { char: string; group: string; wordId: string; lesson: string; passage: string; vocab: string; vocabLevel: string; quiz: QuizConfig | null; result: ResultData | null; preset: { mode: string; source: string } | null } = { char: '', group: '', wordId: '', lesson: '', passage: '', vocab: '', vocabLevel: 'n5', quiz: null, result: null, preset: null }
@@ -5799,7 +5831,7 @@ export const LOGIC = (() => {
     for (const s of sessions) { const k = today - dayIdx(s.t); if (k >= 0 && k < n) out[n - 1 - k] += s.ms / 60000 }
     return out
   }
-  const plan = (st: { reviews: Record<string, Review>; attempts: Attempt[]; sessions: Session[]; settings: Settings }, now: number) => {
+  const plan = (st: { reviews: Record<string, Review>; attempts: Attempt[]; sessions: Session[]; settings: StudySettings }, now: number) => {
     const start = startOfToday(now)
     const today = st.sessions.filter((s) => s.t >= start && s.total > 0)
     const att = st.attempts.filter((a) => a.t >= start)
@@ -5832,7 +5864,7 @@ export const LOGIC = (() => {
     const num = (v: any, f: number) => (typeof v === 'number' && isFinite(v) ? v : f)
     const s = d && typeof d === 'object' ? d : {}
     const set = s.settings && typeof s.settings === 'object' ? s.settings : {}
-    const settings: Settings = {
+    const settings: StudySettings = {
       onboarded: !!set.onboarded, level: typeof set.level === 'string' ? set.level : 'zero',
       dailyMinutes: [5, 10, 20, 30].includes(set.dailyMinutes) ? set.dailyMinutes : 10, romaji: set.romaji !== false,
       theme: set.theme === 'light' || set.theme === 'dark' ? set.theme : 'system', speak: set.speak !== false,
@@ -6367,7 +6399,7 @@ export const TabBar = () => {
           const Icon = t.Icon
           return (
             <Pressable key={t.key} accessibilityRole="tab" accessibilityLabel={t.label} accessibilityState={{ selected: on }} onPress={() => nav.replace(t.key === 'index' ? '' : t.key)} style={{ flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center', gap: 3 }}>
-              <View style={{ width: 44, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? T.seal : 'transparent' }}>
+              <View style={{ width: 46, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? T.seal : 'transparent' }}>
                 <Icon size={20} color={on ? T.onSeal : T.sub} strokeWidth={on ? 2.4 : 1.7} />
               </View>
               <Text style={{ fontSize: 11, fontWeight: on ? '700' : '500', color: on ? T.ink : T.sub }}>{t.label}</Text>
@@ -6383,7 +6415,6 @@ export const Screen = ({ title, subtitle, back, right, tabs, scroll, scrollEnabl
   const T = useTheme()
   const insets = useSafeAreaInsets()
   const nav = useNav()
-  const showTabs = tabs !== false
   return (
     <View style={{ flex: 1, backgroundColor: T.bg }}>
       <View pointerEvents="none" style={{ position: 'absolute', top: -90, left: -70, width: 260, height: 260, borderRadius: 130, backgroundColor: T.seal, opacity: T.dark ? 0.12 : 0.22 }} />
@@ -6396,9 +6427,9 @@ export const Screen = ({ title, subtitle, back, right, tabs, scroll, scrollEnabl
         {right}
       </View>
       {scroll === false
-        ? <View style={{ flex: 1, paddingHorizontal: 22, paddingTop: 8, paddingBottom: 16, gap: 16 }}>{children}</View>
-        : <ScrollView scrollEnabled={scrollEnabled !== false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, paddingTop: 14, paddingBottom: 36, gap: 26 }}>{children}</ScrollView>}
-      {showTabs ? <TabBar /> : <View style={{ height: Math.max(insets.bottom, 8) }} />}
+        ? <View style={{ flex: 1, paddingHorizontal: 22, paddingTop: 8, paddingBottom: tabs === false ? 16 : 96 + insets.bottom, gap: 16 }}>{children}</View>
+        : <ScrollView scrollEnabled={scrollEnabled !== false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 22, paddingTop: 14, paddingBottom: tabs === false ? 36 : 96 + insets.bottom, gap: 26 }}>{children}</ScrollView>}
+      {tabs === false ? <View style={{ height: Math.max(insets.bottom, 8) }} /> : null}
     </View>
   )
 }
@@ -7385,7 +7416,7 @@ const WordsScreen = () => {
     .filter((w) => !tag || w.tags.split(',').map((t) => t.trim()).includes(tag))
     .filter((w) => !q.trim() || [w.kana, w.kanji, w.romaji, w.meaning, w.tags].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => (sort === 'az' ? a.romaji.localeCompare(b.romaji) : sort === 'hard' ? miss(b) - miss(a) : b.added - a.added))
-  const quote = (v: string) => '"' + String(v).replace(/"/g, '""') + '"'
+  const quote = (v: unknown) => '"' + String(v).replace(/"/g, '""') + '"'
   const exportCsv = async () => {
     const head = 'kana,kanji,romaji,meaning,sentence,sentence_meaning,tags,difficulty,notes'
     const rows = st.words.map((w) => [w.kana, w.kanji, w.romaji, w.meaning, w.sentence, w.sentenceMeaning, w.tags, w.difficulty, w.notes].map(quote).join(','))

@@ -5,7 +5,7 @@
 // Tatemono: body-mail-notification
 // Subject: Your receipt — blade_body injection test
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:10.498302Z
+// Generated: 2026-12-10T15:06:56.964855Z
 // ============================================================
 
 namespace App\Mail\Arkzen\BodyMailNotification;

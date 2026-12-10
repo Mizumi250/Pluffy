@@ -5,7 +5,7 @@
 // Tatemono: aspnet-test
 // v6.0: Methods may include injected logic from @arkzen:policy:methodName blocks
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:01.722014Z
+// Generated: 2026-12-10T15:02:52.363420Z
 // ============================================================
 
 namespace App\Policies\Arkzen\AspnetTest;

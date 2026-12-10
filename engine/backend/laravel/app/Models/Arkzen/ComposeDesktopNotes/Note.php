@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Note
 // Tatemono: compose-desktop-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:16.112675Z
+// Generated: 2026-12-10T15:03:06.460842Z
 // ============================================================
 
 namespace App\Models\Arkzen\ComposeDesktopNotes;

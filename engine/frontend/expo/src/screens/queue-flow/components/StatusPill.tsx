@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — StatusPill [Expo]
 // Source: @arkzen:native:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:27.503Z
+// Generated: 2026-12-10T15:07:20.749Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

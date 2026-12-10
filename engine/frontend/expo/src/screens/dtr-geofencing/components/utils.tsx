@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE UTILITIES — dtr-geofencing [Expo]
 // Source: @arkzen:native:components (dtr-geofencing)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:33:53.758Z
+// Generated: 2026-12-10T15:06:59.667Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

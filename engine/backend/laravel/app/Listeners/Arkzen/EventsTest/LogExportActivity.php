@@ -5,7 +5,7 @@
 // Tatemono: events-test
 // Listens to: App\Events\Arkzen\EventsTest\DataExported
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:30.004620Z
+// Generated: 2026-12-10T15:07:02.448857Z
 // ============================================================
 
 namespace App\Listeners\Arkzen\EventsTest;

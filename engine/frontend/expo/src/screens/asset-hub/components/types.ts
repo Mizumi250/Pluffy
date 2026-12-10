@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE TYPES — asset-hub [Expo]
 // Source: @arkzen:native:components (asset-hub)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:33:47.097Z
+// Generated: 2026-12-10T15:06:54.658Z
 // ============================================================
 
 export interface NativeAssetItem {

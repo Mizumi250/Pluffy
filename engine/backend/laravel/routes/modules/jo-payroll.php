@@ -3,7 +3,7 @@
 // ============================================================
 // ARKZEN GENERATED ROUTES — jo-payroll
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:42.101986Z
+// Generated: 2026-12-10T15:07:05.843102Z
 // Resources: JobOrder
 // Custom controllers: 
 // ============================================================

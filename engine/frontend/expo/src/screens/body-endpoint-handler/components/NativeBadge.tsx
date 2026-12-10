@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — NativeBadge [Expo]
 // Source: @arkzen:native:components (body-endpoint-handler)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:33:47.945Z
+// Generated: 2026-12-10T15:06:55.238Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

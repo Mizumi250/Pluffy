@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — scheduler-test/dashboard
 // Layout: guest | Auth guard: false | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:35:06.285Z
+// Generated: 2026-12-10T15:04:49.299Z
 // ============================================================
 
 import React, { useEffect, useRef } from 'react'

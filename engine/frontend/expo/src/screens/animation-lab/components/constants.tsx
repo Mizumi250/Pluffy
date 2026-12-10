@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE CONSTANTS — animation-lab [Expo]
 // Source: @arkzen:native:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:33:46.527Z
+// Generated: 2026-12-10T15:06:54.322Z
 // ============================================================
 
 import React, { useCallback, useRef, useState } from 'react'

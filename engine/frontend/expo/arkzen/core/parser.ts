@@ -330,6 +330,30 @@ function stripTemplateLiterals(src: string): string {
   let result = ''
   let i = 0
   while (i < src.length) {
+    if (src[i] === "'" || src[i] === '"') {
+      const quote = src[i]
+      const start = i++
+      while (i < src.length) {
+        if (src[i] === '\\') { i += 2; continue }
+        if (src[i] === quote) { i++; break }
+        i++
+      }
+      result += src.slice(start, i)
+      continue
+    }
+    if (src[i] === '/' && src[i + 1] === '/') {
+      const start = i
+      while (i < src.length && src[i] !== '\n') i++
+      result += src.slice(start, i)
+      continue
+    }
+    if (src[i] === '/' && src[i + 1] === '*') {
+      const start = i
+      const close = src.indexOf('*/', i + 2)
+      i = close === -1 ? src.length : close + 2
+      result += src.slice(start, i)
+      continue
+    }
     if (src[i] === '`') {
       result += ' '     // replace opening backtick
       i++

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — Card [Expo]
 // Source: @arkzen:native:components (hello-native)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:01.951Z
+// Generated: 2026-12-10T15:07:04.244Z
 // ============================================================
 
 import React, { useState } from 'react'

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Note
 // Tatemono: nuxt-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:53.838773Z
+// Generated: 2026-12-10T15:04:15.374706Z
 // ============================================================
 
 namespace App\Models\Arkzen\NuxtNotes;

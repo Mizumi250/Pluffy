@@ -5,7 +5,7 @@
 // Tatemono: express-test
 // Subject: Welcome to Pluff
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:31.790157Z
+// Generated: 2026-12-10T15:03:34.653064Z
 // ============================================================
 
 namespace App\Mail\Arkzen\ExpressTest;

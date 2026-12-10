@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — FloorPlan
 // Source: @arkzen:components (webmcp-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:35:17.858Z
+// Generated: 2026-12-10T15:05:13.768Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

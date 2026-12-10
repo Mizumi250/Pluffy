@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — oauth-test
 // Source: @arkzen:components (oauth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:54.408Z
+// Generated: 2026-12-10T15:04:16.304Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

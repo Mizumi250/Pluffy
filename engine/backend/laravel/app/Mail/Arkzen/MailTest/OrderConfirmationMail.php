@@ -5,7 +5,7 @@
 // Tatemono: mail-test
 // Subject: Your order has been confirmed
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:50.961281Z
+// Generated: 2026-12-10T15:07:17.441625Z
 // ============================================================
 
 namespace App\Mail\Arkzen\MailTest;

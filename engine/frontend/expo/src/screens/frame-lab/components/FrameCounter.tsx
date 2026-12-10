@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — FrameCounter [Expo]
 // Source: @arkzen:native:components (frame-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:00.685Z
+// Generated: 2026-12-10T15:07:03.599Z
 // ============================================================
 
 import React, { useState } from 'react'

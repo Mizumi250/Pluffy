@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — IntroStrip
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:49.716Z
+// Generated: 2026-12-10T15:04:07.025Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

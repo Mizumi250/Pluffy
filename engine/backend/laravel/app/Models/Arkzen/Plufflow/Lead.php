@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Lead
 // Tatemono: plufflow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:35:01.421973Z
+// Generated: 2026-12-10T15:04:37.788263Z
 // ============================================================
 
 namespace App\Models\Arkzen\Plufflow;

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — ethan-pool
 // Source: @arkzen:components (ethan-pool)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:28.185Z
+// Generated: 2026-12-10T15:03:28.355Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

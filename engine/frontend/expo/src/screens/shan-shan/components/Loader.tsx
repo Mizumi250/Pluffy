@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — Loader [Expo]
 // Source: @arkzen:native:components (shan-shan)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:30.831Z
+// Generated: 2026-12-10T15:07:22.571Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

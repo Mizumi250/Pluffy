@@ -3,7 +3,7 @@
 // ARKZEN GENERATED PAGE — plufflow/dashboard
 // Layout: +auth | Auth guard: true | Guest-only: false
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:35:01.224Z
+// Generated: 2026-12-10T15:04:35.969Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

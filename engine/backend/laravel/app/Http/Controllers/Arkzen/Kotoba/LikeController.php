@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — LikeController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:47.649605Z
+// Generated: 2026-12-10T15:07:14.069045Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

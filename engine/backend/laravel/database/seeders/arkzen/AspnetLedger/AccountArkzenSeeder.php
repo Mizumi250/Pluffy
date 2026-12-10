@@ -4,7 +4,7 @@
 // ARKZEN GENERATED SEEDER — AccountArkzenSeeder
 // Tatemono: aspnet-ledger  |  Connection: aspnet_ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:00.203019Z
+// Generated: 2026-12-10T15:02:50.256386Z
 // ============================================================
 
 namespace Database\Seeders\Arkzen\AspnetLedger;

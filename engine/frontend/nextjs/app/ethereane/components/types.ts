@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — ethereane
 // Source: @arkzen:components (ethereane)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:28.771Z
+// Generated: 2026-12-10T15:03:29.674Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

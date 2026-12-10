@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE UTILITIES — upload-test [Expo]
 // Source: @arkzen:native:components (upload-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:34.424Z
+// Generated: 2026-12-10T15:07:24.365Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

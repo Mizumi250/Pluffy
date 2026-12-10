@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — Badge [Expo]
 // Source: @arkzen:native:components (new-updates-styles)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:21.413Z
+// Generated: 2026-12-10T15:07:18.361Z
 // ============================================================
 
 import React, { useState } from 'react'

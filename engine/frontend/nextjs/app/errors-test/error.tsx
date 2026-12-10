@@ -3,7 +3,7 @@
 // ARKZEN GENERATED — errors-test/error.tsx
 // Next.js segment-scoped runtime error boundary.
 // DO NOT EDIT DIRECTLY. Edit the @arkzen:error:500 block in the tatemono instead.
-// Generated: 2026-12-10T14:34:27.462Z
+// Generated: 2026-12-10T15:03:27.221Z
 // ============================================================
 
 import React from 'react'

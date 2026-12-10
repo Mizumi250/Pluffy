@@ -2,7 +2,7 @@
 // ARKZEN GENERATED SHARED CONSTANTS — plufflow
 // Source: @arkzen:components (plufflow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:35:01.037Z
+// Generated: 2026-12-10T15:04:35.644Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

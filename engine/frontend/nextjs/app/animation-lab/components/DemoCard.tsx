@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — DemoCard
 // Source: @arkzen:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:33:58.749Z
+// Generated: 2026-12-10T15:02:46.042Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

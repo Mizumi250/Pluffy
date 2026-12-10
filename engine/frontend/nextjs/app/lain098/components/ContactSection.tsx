@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — ContactSection
 // Source: @arkzen:components (lain098)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:49.743Z
+// Generated: 2026-12-10T15:04:07.085Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

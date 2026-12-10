@@ -3,7 +3,7 @@
 // ARKZEN GENERATED COMPONENT — BoardView
 // Source: @arkzen:components (kairo)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:43.441Z
+// Generated: 2026-12-10T15:03:58.330Z
 // ============================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'

@@ -28,5 +28,6 @@ export const AUTH_TATEMONOS: string[] = [
   "plufflow",
   "android-notes",
   "compose-desktop-notes",
-  "flutter-notes"
+  "flutter-notes",
+  "kakitori"
 ];

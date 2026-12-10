@@ -4,7 +4,7 @@
 // ARKZEN GENERATED CONTROLLER — LessonController
 // Tatemono: kotoba
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:47.695788Z
+// Generated: 2026-12-10T15:07:14.075304Z
 // ============================================================
 
 namespace App\Http\Controllers\Arkzen\Kotoba;

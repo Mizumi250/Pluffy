@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — Bar [Expo]
 // Source: @arkzen:native:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:11.080Z
+// Generated: 2026-12-10T15:07:13.078Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

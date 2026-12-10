@@ -5,7 +5,7 @@
 // Tatemono: express-test-2
 // Listens to: App\Events\Arkzen\ExpressTest2\RecordCreated
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:33.268110Z
+// Generated: 2026-12-10T15:03:37.319404Z
 // ============================================================
 
 namespace App\Listeners\Arkzen\ExpressTest2;

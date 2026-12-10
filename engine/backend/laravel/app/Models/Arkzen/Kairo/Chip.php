@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Chip
 // Tatemono: kairo
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:43.737769Z
+// Generated: 2026-12-10T15:03:58.672914Z
 // ============================================================
 
 namespace App\Models\Arkzen\Kairo;

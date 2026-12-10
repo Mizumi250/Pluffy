@@ -6,7 +6,7 @@
 // Channels: database, mail, broadcast
 // Broadcast channel type: private
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:53.441601Z
+// Generated: 2026-12-10T15:07:18.627096Z
 // ============================================================
 
 namespace App\Notifications\Arkzen\NotificationTest;

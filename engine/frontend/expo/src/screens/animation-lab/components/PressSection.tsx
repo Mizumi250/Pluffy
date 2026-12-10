@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — PressSection [Expo]
 // Source: @arkzen:native:components (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:33:46.565Z
+// Generated: 2026-12-10T15:06:54.341Z
 // ============================================================
 
 import React, { useCallback, useRef, useState } from 'react'

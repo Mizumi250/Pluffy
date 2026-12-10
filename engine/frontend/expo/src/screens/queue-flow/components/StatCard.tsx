@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — StatCard [Expo]
 // Source: @arkzen:native:components (queue-flow)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:27.507Z
+// Generated: 2026-12-10T15:07:20.751Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

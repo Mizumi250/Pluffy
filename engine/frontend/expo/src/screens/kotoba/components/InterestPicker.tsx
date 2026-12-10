@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — InterestPicker [Expo]
 // Source: @arkzen:native:components (kotoba)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:11.096Z
+// Generated: 2026-12-10T15:07:13.085Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

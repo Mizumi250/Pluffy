@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteUpdateRequest
 // Tatemono: flutter-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:36.505637Z
+// Generated: 2026-12-10T15:03:45.842563Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\FlutterNotes;

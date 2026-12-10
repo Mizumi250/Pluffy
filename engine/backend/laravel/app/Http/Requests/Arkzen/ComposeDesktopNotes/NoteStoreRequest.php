@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — NoteStoreRequest
 // Tatemono: compose-desktop-notes
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:16.118256Z
+// Generated: 2026-12-10T15:03:06.511105Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\ComposeDesktopNotes;

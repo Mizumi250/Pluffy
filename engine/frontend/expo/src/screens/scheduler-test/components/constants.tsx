@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE CONSTANTS — scheduler-test [Expo]
 // Source: @arkzen:native:components (scheduler-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:30.305Z
+// Generated: 2026-12-10T15:07:22.273Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

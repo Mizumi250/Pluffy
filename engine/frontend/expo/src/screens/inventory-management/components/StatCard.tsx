@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — StatCard [Expo]
 // Source: @arkzen:native:components (inventory-management)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:02.602Z
+// Generated: 2026-12-10T15:07:04.761Z
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react'

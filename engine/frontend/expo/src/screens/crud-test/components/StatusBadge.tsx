@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — StatusBadge [Expo]
 // Source: @arkzen:native:components (crud-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:33:51.652Z
+// Generated: 2026-12-10T15:06:58.207Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

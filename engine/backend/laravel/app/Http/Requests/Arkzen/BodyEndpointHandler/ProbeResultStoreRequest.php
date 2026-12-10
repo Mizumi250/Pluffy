@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — ProbeResultStoreRequest
 // Tatemono: body-endpoint-handler
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:06.817323Z
+// Generated: 2026-12-10T15:06:55.473004Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\BodyEndpointHandler;

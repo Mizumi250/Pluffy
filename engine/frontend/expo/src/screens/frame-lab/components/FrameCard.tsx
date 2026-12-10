@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — FrameCard [Expo]
 // Source: @arkzen:native:components (frame-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:00.684Z
+// Generated: 2026-12-10T15:07:03.598Z
 // ============================================================
 
 import React, { useState } from 'react'

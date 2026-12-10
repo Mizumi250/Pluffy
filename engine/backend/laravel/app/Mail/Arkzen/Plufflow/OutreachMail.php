@@ -5,7 +5,7 @@
 // Tatemono: plufflow
 // Subject: A website for your business
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:35:01.936180Z
+// Generated: 2026-12-10T15:04:41.372315Z
 // ============================================================
 
 namespace App\Mail\Arkzen\Plufflow;

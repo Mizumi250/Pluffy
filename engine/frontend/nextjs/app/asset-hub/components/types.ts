@@ -2,7 +2,7 @@
 // ARKZEN GENERATED TYPES — asset-hub
 // Source: @arkzen:components (asset-hub)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:03.840Z
+// Generated: 2026-12-10T15:02:54.678Z
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react'

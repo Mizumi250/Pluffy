@@ -4,7 +4,7 @@
 // ARKZEN GENERATED MODEL — Transfer
 // Tatemono: spring-ledger
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:35:07.351420Z
+// Generated: 2026-12-10T15:04:50.850094Z
 // ============================================================
 
 namespace App\Models\Arkzen\SpringLedger;

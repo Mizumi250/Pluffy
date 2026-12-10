@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE UTILITIES — events-test [Expo]
 // Source: @arkzen:native:components (events-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:33:58.740Z
+// Generated: 2026-12-10T15:07:02.147Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

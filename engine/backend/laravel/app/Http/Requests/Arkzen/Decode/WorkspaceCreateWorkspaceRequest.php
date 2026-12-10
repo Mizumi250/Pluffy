@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — WorkspaceCreateWorkspaceRequest
 // Tatemono: decode
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:24.902029Z
+// Generated: 2026-12-10T15:03:23.062438Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\Decode;

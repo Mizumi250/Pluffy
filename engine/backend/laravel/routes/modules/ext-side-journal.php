@@ -66,7 +66,7 @@ Route::middleware(['api', 'auth:sanctum'])->prefix('/api/ext-side-journal/auth')
 // ============================================================
 // ARKZEN GENERATED ROUTES — ext-side-journal
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:34.559955Z
+// Generated: 2026-12-10T15:03:40.683495Z
 // Resources: Entry
 // Custom controllers: 
 // ============================================================

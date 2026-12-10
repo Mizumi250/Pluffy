@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — StaggerReveal [Expo]
 // Source: @arkzen:native:components (shan-shan)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:30.846Z
+// Generated: 2026-12-10T15:07:22.575Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

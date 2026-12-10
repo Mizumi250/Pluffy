@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — BurgerNav [Expo]
 // Source: @arkzen:native:components (shan-shan)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:34:30.848Z
+// Generated: 2026-12-10T15:07:22.577Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'

@@ -4,7 +4,7 @@
 // ARKZEN GENERATED REQUEST — LeadUpdateRequest
 // Tatemono: plufflow
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T14:35:01.434784Z
+// Generated: 2026-12-10T15:04:37.957937Z
 // ============================================================
 
 namespace App\Http\Requests\Arkzen\Plufflow;

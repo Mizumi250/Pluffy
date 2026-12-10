@@ -154,6 +154,62 @@ export const ARKZEN_EXPO_ROUTES: ArkzenExpoRoute[] = [
   { tatName: 'upload-test', screenName: 'dashboard', routePath: '/upload-test/dashboard', layout: 'default', auth: false },
 // ROUTE:upload-test:index:/upload-test:default:false
   { tatName: 'upload-test', screenName: 'index', routePath: '/upload-test', layout: 'default', auth: false },
+// ROUTE:kakitori:index:/kakitori:bare:false
+  { tatName: 'kakitori', screenName: 'index', routePath: '/kakitori', layout: 'bare', auth: false },
+// ROUTE:kakitori:welcome:/kakitori/welcome:bare:false
+  { tatName: 'kakitori', screenName: 'welcome', routePath: '/kakitori/welcome', layout: 'bare', auth: false },
+// ROUTE:kakitori:setup:/kakitori/setup:bare:false
+  { tatName: 'kakitori', screenName: 'setup', routePath: '/kakitori/setup', layout: 'bare', auth: false },
+// ROUTE:kakitori:learn:/kakitori/learn:bare:false
+  { tatName: 'kakitori', screenName: 'learn', routePath: '/kakitori/learn', layout: 'bare', auth: false },
+// ROUTE:kakitori:lesson:/kakitori/lesson:bare:false
+  { tatName: 'kakitori', screenName: 'lesson', routePath: '/kakitori/lesson', layout: 'bare', auth: false },
+// ROUTE:kakitori:grid:/kakitori/grid:bare:false
+  { tatName: 'kakitori', screenName: 'grid', routePath: '/kakitori/grid', layout: 'bare', auth: false },
+// ROUTE:kakitori:character:/kakitori/character:bare:false
+  { tatName: 'kakitori', screenName: 'character', routePath: '/kakitori/character', layout: 'bare', auth: false },
+// ROUTE:kakitori:write:/kakitori/write:bare:false
+  { tatName: 'kakitori', screenName: 'write', routePath: '/kakitori/write', layout: 'bare', auth: false },
+// ROUTE:kakitori:quizsetup:/kakitori/quizsetup:bare:false
+  { tatName: 'kakitori', screenName: 'quizsetup', routePath: '/kakitori/quizsetup', layout: 'bare', auth: false },
+// ROUTE:kakitori:quiz:/kakitori/quiz:bare:false
+  { tatName: 'kakitori', screenName: 'quiz', routePath: '/kakitori/quiz', layout: 'bare', auth: false },
+// ROUTE:kakitori:results:/kakitori/results:bare:false
+  { tatName: 'kakitori', screenName: 'results', routePath: '/kakitori/results', layout: 'bare', auth: false },
+// ROUTE:kakitori:progress:/kakitori/progress:bare:false
+  { tatName: 'kakitori', screenName: 'progress', routePath: '/kakitori/progress', layout: 'bare', auth: false },
+// ROUTE:kakitori:words:/kakitori/words:bare:false
+  { tatName: 'kakitori', screenName: 'words', routePath: '/kakitori/words', layout: 'bare', auth: false },
+// ROUTE:kakitori:word:/kakitori/word:bare:false
+  { tatName: 'kakitori', screenName: 'word', routePath: '/kakitori/word', layout: 'bare', auth: false },
+// ROUTE:kakitori:wordedit:/kakitori/wordedit:bare:false
+  { tatName: 'kakitori', screenName: 'wordedit', routePath: '/kakitori/wordedit', layout: 'bare', auth: false },
+// ROUTE:kakitori:settings:/kakitori/settings:bare:false
+  { tatName: 'kakitori', screenName: 'settings', routePath: '/kakitori/settings', layout: 'bare', auth: false },
+// ROUTE:kakitori:signin:/kakitori/signin:bare:false
+  { tatName: 'kakitori', screenName: 'signin', routePath: '/kakitori/signin', layout: 'bare', auth: false },
+// ROUTE:kakitori:credits:/kakitori/credits:bare:false
+  { tatName: 'kakitori', screenName: 'credits', routePath: '/kakitori/credits', layout: 'bare', auth: false },
+// ROUTE:kakitori:kanji:/kakitori/kanji:bare:false
+  { tatName: 'kakitori', screenName: 'kanji', routePath: '/kakitori/kanji', layout: 'bare', auth: false },
+// ROUTE:kakitori:grammar:/kakitori/grammar:bare:false
+  { tatName: 'kakitori', screenName: 'grammar', routePath: '/kakitori/grammar', layout: 'bare', auth: false },
+// ROUTE:kakitori:grammarlesson:/kakitori/grammarlesson:bare:false
+  { tatName: 'kakitori', screenName: 'grammarlesson', routePath: '/kakitori/grammarlesson', layout: 'bare', auth: false },
+// ROUTE:kakitori:sentences:/kakitori/sentences:bare:false
+  { tatName: 'kakitori', screenName: 'sentences', routePath: '/kakitori/sentences', layout: 'bare', auth: false },
+// ROUTE:kakitori:read:/kakitori/read:bare:false
+  { tatName: 'kakitori', screenName: 'read', routePath: '/kakitori/read', layout: 'bare', auth: false },
+// ROUTE:kakitori:passage:/kakitori/passage:bare:false
+  { tatName: 'kakitori', screenName: 'passage', routePath: '/kakitori/passage', layout: 'bare', auth: false },
+// ROUTE:kakitori:listen:/kakitori/listen:bare:false
+  { tatName: 'kakitori', screenName: 'listen', routePath: '/kakitori/listen', layout: 'bare', auth: false },
+// ROUTE:kakitori:vocab:/kakitori/vocab:bare:false
+  { tatName: 'kakitori', screenName: 'vocab', routePath: '/kakitori/vocab', layout: 'bare', auth: false },
+// ROUTE:kakitori:vocabword:/kakitori/vocabword:bare:false
+  { tatName: 'kakitori', screenName: 'vocabword', routePath: '/kakitori/vocabword', layout: 'bare', auth: false },
+// ROUTE:kakitori:search:/kakitori/search:bare:false
+  { tatName: 'kakitori', screenName: 'search', routePath: '/kakitori/search', layout: 'bare', auth: false },
 ]
 
 export function getLoginRoute(tatName: string): string {
