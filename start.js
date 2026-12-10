@@ -26,8 +26,10 @@ const hasAppStack    = !!arkzenJson.activeAppStack
 const DESKTOP_STACKS = ['tauri', 'electron']
 const isDesktop = activeDesktopStack !== null && DESKTOP_STACKS.includes(activeDesktopStack)
 const hasDesktopStack = isDesktop
-const KT_STACKS = ['android', 'compose-desktop']
-const isKtDesktop = activeDesktopStack === 'compose-desktop'
+// The flutter stack serves both categories: one project, so one watcher even when both categories select it.
+const KT_STACKS = ['android', 'compose-desktop', 'flutter']
+const isKtDesktop = (activeDesktopStack === 'compose-desktop' || activeDesktopStack === 'flutter')
+  && !(activeDesktopStack === 'flutter' && activeAppStack === 'flutter')
 
 // ── PLATFORM SELECTION (CLI flags, does NOT touch arkzen.json) ─
 //   node start.js                    → everything configured in arkzen.json
@@ -369,8 +371,8 @@ function checkSetup() {
     process.exit(1)
   }
 
-  if (runKtDesktop && !fs.existsSync(path.join(STACKS_DIR, 'compose-desktop', 'node_modules'))) {
-    console.log('\n  ✗ Compose Desktop packages not installed. Run: node setup.js\n')
+  if (runKtDesktop && !fs.existsSync(path.join(STACKS_DIR, activeDesktopStack, 'node_modules'))) {
+    console.log(`\n  ✗ ${activeDesktopStack} packages not installed. Run: node setup.js\n`)
     process.exit(1)
   }
 
@@ -685,7 +687,7 @@ function startAppStack() {
   pipeLog('app', '[Watcher]', watcher)
 
   if (KT_STACKS.includes(activeAppStack)) {
-    log('app', `${activeAppStack}: the watcher writes a Gradle project to engine/frontend/${activeAppStack}/generated/`)
+    log('app', `${activeAppStack}: the watcher writes ${activeAppStack === 'flutter' ? 'a Flutter project' : 'a Gradle project'} to engine/frontend/${activeAppStack}/generated/`)
     return [watcher]
   }
 
@@ -789,9 +791,9 @@ if (runDesktop) {
 
 let ktDesktop = null
 if (runKtDesktop) {
-  console.log('  ✓ Starting desktop stack: compose-desktop (generator watcher)')
+  console.log(`  ✓ Starting desktop stack: ${activeDesktopStack} (generator watcher)`)
   const watcher = spawnCli('npm', ['run', 'dev'], {
-    cwd: path.join(STACKS_DIR, 'compose-desktop'),
+    cwd: path.join(STACKS_DIR, activeDesktopStack),
     stdio: 'pipe',
     env: { ...process.env, FORCE_COLOR: '1' },
   })

@@ -148,6 +148,7 @@ const FRONTEND_STACKS = {
   'react-native':   { category: 'app',     dir: path.join(FRONTEND_DIR, 'react-native') },
   'lynx':           { category: 'app',     dir: path.join(FRONTEND_DIR, 'lynx') },
   'android':        { category: 'app',     dir: path.join(FRONTEND_DIR, 'android') },
+  'flutter':        { category: 'app',     dir: path.join(FRONTEND_DIR, 'flutter') },
   'tauri':          { category: 'desktop', dir: path.join(FRONTEND_DIR, 'tauri') },
   'electron':       { category: 'desktop', dir: path.join(FRONTEND_DIR, 'electron') },
   'compose-desktop':{ category: 'desktop', dir: path.join(FRONTEND_DIR, 'compose-desktop') },
@@ -852,6 +853,9 @@ function checkRequirements({ desktop = true } = {}) {
     checks.push({ cmd: 'rustc', name: 'Rust compiler' })
     checks.push({ cmd: 'cargo', name: 'Cargo' })
   }
+  if (desktop && (activeAppStack === 'flutter' || activeDesktopStack === 'flutter')) {
+    checks.push({ cmd: 'flutter', name: 'Flutter SDK' })
+  }
 
   let allGood = true
   for (const check of checks) {
@@ -1297,6 +1301,7 @@ function initRegistry() {
         'react-native':   'engine/frontend/react-native',
         'android':        'engine/frontend/android',
         'compose-desktop':'engine/frontend/compose-desktop',
+        'flutter':        'engine/frontend/flutter',
       },
     }
     fs.writeFileSync(arkzenJsonPath, JSON.stringify(registry, null, 2))

@@ -2978,6 +2978,8 @@
 
   **Kotlin (`android`, `compose-desktop`).** Screens receive an `Api`; call `api.get("/api/<tat>/...")`, `post`, `put`, `patch` or `delete` (suspending functions that return `JsonElement` and add a Bearer token while signed in). `rememberQuery(api, path, params)` exposes `data`, `isLoading`, `isError`, `error` and `refetch`; it caches for five minutes by default, retries network/server failures three times, and does not retry 4xx responses. `rememberMutation(api, "POST", invalidates = listOf(path))` exposes `mutate(path, body)`. The backend address is a build setting: Android uses `arkzenBackendUrl` in `gradle.properties`, while desktop reads `ARKZEN_BACKEND_URL`. Gradle builds are UNVERIFIED.
 
+  **Dart (`flutter`).** Screens receive an `Api`; `await api.get('/api/<tat>/...')`, `post`, `put`, `patch` or `delete` return decoded JSON and add a Bearer token while signed in. `ArkzenQuery(api, path, params: {...})` exposes `data`, `isLoading`, `isError`, `error` and `refetch()`; it caches for five minutes by default, retries network and server failures three times and never retries 4xx answers. `ArkzenMutation(api, method: 'POST', invalidates: [path])` exposes `mutate(path, body)`, `isLoading` and `error`. Create these objects in `initState` or as `late final` fields and `dispose()` them. The backend address is `--dart-define=ARKZEN_BACKEND_URL=...`. Flutter builds are UNVERIFIED.
+
   **Tag shape (Shape C).** `*/` on the opening line and a closing `:end */`, like the other code blocks. At most one block per target per Tatemono. An empty body, a missing `:end`, or a duplicate block is a parser error; a body that lacks its target's required export is a validator error. Every body brings its own imports.
 
   ```tsx

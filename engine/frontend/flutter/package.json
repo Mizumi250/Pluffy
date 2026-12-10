@@ -1,0 +1,23 @@
+{
+  "name": "arkzen-flutter-engine",
+  "version": "1.0.0",
+  "description": "Pluff - Flutter stack. Reads @arkzen:native:*:dart blocks, writes a Flutter project.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync:shared": "tsx arkzen/sync.ts",
+    "arkzen": "tsx watch arkzen.ts",
+    "dev": "npm run sync:shared && npm run arkzen",
+    "generate": "npm run sync:shared && tsx arkzen.ts --export"
+  },
+  "dependencies": {
+    "chokidar": "^5.0.0",
+    "js-yaml": "^5.4.3"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^26.6.4",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

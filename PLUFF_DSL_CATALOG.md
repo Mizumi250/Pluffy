@@ -178,6 +178,10 @@ Page bodies define `@Composable fun <Pascal>Screen(...)`; layouts define `<Pasca
 
 `native:config` becomes the `C` theme object. Android reads `android:` fields from `meta:native`; Compose Desktop reads the window from `desktop:config`. `native:frame:android` defines `@Composable fun Frame(content: @Composable () -> Unit)`; `desktop:frame:compose` defines `fun frame(window: FrameWindowScope, app: ApplicationScope)`. Screens receive an `Api`; call `api.get("/api/<tat>/...")`, `post`, `put`, `patch` or `delete`. `rememberQuery` caches requests, while `rememberMutation` can invalidate query paths after a successful write. See contract section 10.1. Gradle builds are UNVERIFIED.
 
+### Dart (`dart` token, `flutter` stack)
+
+Page bodies define a widget class `<Pascal>Screen`, layouts `<Pascal>Layout` with a `child` parameter, the 404 block `NotFoundScreen`, and the 500 block `ErrorScreen` with a `VoidCallback reset`. Constructors use named parameters; `Api`, `Nav` and `AuthStore` are injected, while other parameters need a default or must be nullable. Imports at the top of a block are merged into its file. Inline layout and guard use `@arkzen:native:page:layout:+auth:app`. `native:config` becomes the `C` class and fonts the `F` class; `meta:native` uses a `flutter:` map. `native:frame:flutter` defines `Frame` with a `child`; `desktop:frame:flutter` defines `setup()`. Runtime helpers include `ArkzenQuery`, `ArkzenMutation`, `showArkzenModal`, `ArkzenField`, `ArkzenForm`, `ArkzenLoading`, `ArkzenEmptyState` and `Toasts`. See contract section 10.2. Flutter builds are UNVERIFIED.
+
 New frames (opt-in, same rules as the frames above):
 
 | DSL marker | Purpose |

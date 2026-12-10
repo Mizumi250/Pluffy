@@ -315,15 +315,15 @@ if (activeStack === 'terminal') {
 }
 
 // ─────────────────────────────────────────────
-// KOTLIN STACKS (Android and Compose Desktop)
-// Frontend-only export: a Gradle project in projects/<stack>/<name>/.
+// GENERATED NATIVE PROJECTS (Android and Compose Desktop: Kotlin, Flutter: Dart)
+// Frontend-only export: a Gradle or Flutter project in projects/<stack>/<name>/.
 // ─────────────────────────────────────────────
-if (requestedStack === 'android' || requestedStack === 'compose-desktop') {
+if (requestedStack === 'android' || requestedStack === 'compose-desktop' || requestedStack === 'flutter') {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(tatName)) {
-    console.error('\n  ✗ Kotlin Tatemono names may contain only lowercase letters, digits, and hyphens.\n')
+    console.error('\n  ✗ Android, Compose Desktop and Flutter Tatemono names may contain only lowercase letters, digits, and hyphens.\n')
     process.exit(1)
   }
-  if (wantsOpenApi) warn('--openapi is ignored for Kotlin stacks (no backend is exported).')
+  if (wantsOpenApi) warn('--openapi is ignored for android, compose-desktop and flutter (no backend is exported).')
 
   const ktStackDir = path.join(ENGINE_DIR, 'frontend', requestedStack)
   const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
@@ -355,13 +355,15 @@ if (requestedStack === 'android' || requestedStack === 'compose-desktop') {
       '--out', outDir,
       ...(openApiServerUrl ? [`--api-url=${openApiServerUrl}`] : []),
     ], { cwd: ktStackDir, stdio: 'inherit' })
-    if (result.error || result.status !== 0) throw new Error('The Kotlin generator failed')
+    if (result.error || result.status !== 0) throw new Error(`The ${requestedStack === 'flutter' ? 'Dart' : 'Kotlin'} generator failed`)
 
     divider()
-    success(`Gradle project generated: ${path.relative(ROOT_DIR, outDir)}`)
+    success(`${requestedStack === 'flutter' ? 'Flutter' : 'Gradle'} project generated: ${path.relative(ROOT_DIR, outDir)}`)
     log(requestedStack === 'android'
       ? 'Open it in Android Studio or build it with gradlew.bat assembleDebug (Windows) / ./gradlew assembleDebug.'
-      : 'Run gradlew.bat run (Windows) / ./gradlew run from the generated project folder.')
+      : requestedStack === 'flutter'
+        ? 'Needs the Flutter SDK. In that folder run: dart tool/setup_platforms.dart, then flutter pub get and flutter run (see README.md there).'
+        : 'Run gradlew.bat run (Windows) / ./gradlew run from the generated project folder.')
     log('The web/backend stack and active Pluff configuration were not used. Export the backend separately.')
     divider()
   } catch (error) {
