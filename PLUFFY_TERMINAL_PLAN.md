@@ -1,6 +1,6 @@
 # Pluffy CLI / TUI Development Plan
 
-Status: design and implementation log. The TypeScript CLI/TUI runtime and the integrations recorded in Section 16 are implemented; other language runtimes and listed limits remain planned. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the full DSL catalog and `FUTURE_PLANS.md`, and checked current framework status on npm, PyPI and crates.io.
+Status: design and implementation log. The TypeScript CLI/TUI runtime, Python CLI runtime, and integrations recorded in Section 16 are implemented; other language runtimes and listed limits remain planned. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the full DSL catalog and `FUTURE_PLANS.md`, and checked current framework status on npm, PyPI and crates.io.
 
 This is Phase 5 of `FUTURE_PLANS.md`. That file only lists four bullets: "Introduce standalone CLI generation", "Introduce interactive Terminal User Interface (TUI) generation", "Allow generated terminal applications to operate independently", "Enable optional integration with Pluffy's existing ecosystem". This document is the design.
 
@@ -813,3 +813,11 @@ Verification for this merge:
 - Passed JavaScript syntax checks, terminal grammar JSON parsing, `git diff --check`, Pluffy and terminal CLI help smoke tests, `node mizumi.js check term-shelf`, the generated terminal feature index check, and an isolated `scan.js` fixture containing terminal YAML and code blocks.
 - The new starter-template and no-data regression tests passed. Both new TUI archive tests passed, including production dependency filtering, export verification, and byte-for-byte reproducibility.
 - The full `npm test` run was not green: the Node test portion reported 143 passed, 147 failed, and 22 skipped. It included generated-project `npm install` failures when registry DNS/network access failed in the sandbox; Bash-dependent and Windows pseudo-terminal checks are unavailable here. Treat the full suite as environment-blocked, not fully verified.
+
+### Step 5 selective merge: Python CLI runtime
+
+Merged the Python CLI implementation from `pluffy-step5-python.zip` on top of the Step 7 terminal work, without replacing newer local documentation or the Kotlin sections that were absent from the archive.
+
+Added `engine/terminal/py/` and `tatemonos/term-py-features/`. The terminal dispatcher now supports Python generation, virtual-environment builds, import checks, verification, and tests; `engine/terminal/package.json` runs the new Python tests. The scaffold now emits a usable Python handler and identifies Click as the Python CLI framework.
+
+The Python target supports command-line programs only, requires Python 3.10+, and does not yet support prompts, assets/scaffolders, data, config, TUIs, games, or release exports. `engine/terminal/cli.js export` remains TypeScript-only.

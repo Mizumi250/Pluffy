@@ -48,11 +48,41 @@ export function toElf32(objcopy, elf64, out) {
   return run(objcopy, ['-O', 'elf32-i386', elf64, out])
 }
 
+// aarch64 and riscv64: QEMU -kernel loads the 64-bit ELF itself (no Multiboot, no 32-bit conversion), so the
+// elf image is the kernel as built. bin is the flat binary of the loaded sections.
+const OBJCOPY_CANDIDATES = {
+  aarch64: ['llvm-objcopy', 'aarch64-linux-gnu-objcopy', 'aarch64-none-elf-objcopy', 'aarch64-elf-objcopy', 'objcopy'],
+  riscv64: ['llvm-objcopy', 'riscv64-linux-gnu-objcopy', 'riscv64-unknown-elf-objcopy', 'riscv64-elf-objcopy', 'objcopy'],
+}
+
+function buildBareImages({ name, arch, elf64, imagesDir, formats, checksums }) {
+  const built = [], skipped = [], errors = []
+  const base = `${name}-${arch}`
+  const elf = safeOutPath(imagesDir, `${base}.elf`)
+  fs.mkdirSync(imagesDir, { recursive: true })
+  fs.copyFileSync(elf64, elf)
+  built.push({ format: 'elf', file: elf, note: `the ${arch} kernel ELF, boots with QEMU -kernel` })
+  for (const format of formats) {
+    if (format === 'elf') continue
+    if (format === 'bin') {
+      const tool = OBJCOPY_CANDIDATES[arch].find(t => hasTool(t) && run(t, ['-O', 'binary', elf64, safeOutPath(imagesDir, `${base}.bin`)]).ok)
+      if (tool) built.push({ format: 'bin', file: safeOutPath(imagesDir, `${base}.bin`), note: 'flat binary of the loaded sections, starting at the load address' })
+      else skipped.push({ format, reason: `no objcopy that reads ${arch} ELF files was found (GNU binutils for ${arch}, or llvm-objcopy)` })
+    } else skipped.push({ format, reason: `${format} images are not built for ${arch} yet (built: elf, bin)` })
+  }
+  if (checksums === 'sha256' && built.length) {
+    const lines = built.filter(b => fs.existsSync(b.file)).map(b => `${sha256File(b.file)}  ${path.basename(b.file)}`)
+    fs.writeFileSync(safeOutPath(imagesDir, 'SHA256SUMS'), lines.join('\n') + '\n')
+  }
+  return { built, skipped, errors, testImage: { kind: 'kernel', path: elf } }
+}
+
 // opts: { name, arch, elf64, imagesDir, cacheDir, formats[], boot, checksums }
 // returns { built[], skipped[], errors[], testImage }
 export function buildImages({ name, arch, elf64, imagesDir, cacheDir, formats = [], boot = {}, checksums }) {
   const built = [], skipped = [], errors = []
   const base = `${name}-${arch}`
+  if (arch === 'aarch64' || arch === 'riscv64') return buildBareImages({ name, arch, elf64, imagesDir, formats, checksums })
   const wantIso = boot.firmware === 'bios' && boot.loader === 'grub'
   const objcopy = findObjcopy()
   const out = (dir, file) => safeOutPath(dir, file)

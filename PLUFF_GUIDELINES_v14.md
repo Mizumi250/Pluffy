@@ -4631,7 +4631,7 @@
 
   **Scaffold and check.** `node mizumi.js new <name> --template=cli|tui|records|game` creates a starter. Use `node mizumi.js block <name> term:<block>` to add a block and `node mizumi.js check <name>` to validate it. Terminal screens require at least one `term:data` declaration.
 
-  **Build and export.** `node mizumi.js deps install terminal` installs the terminal engine's own tools. `node mizumi.js export <name> terminal` builds and verifies the supported TypeScript runtime under `projects/terminal/<name>/ts/`. Run the generated program with Node from its `dist/src/cli.js` entry point; a TUI needs a real terminal.
+  **Build and export.** `node mizumi.js deps install terminal` installs the terminal engine's own tools. `node mizumi.js export <name> terminal` builds and verifies the supported TypeScript runtime under `projects/terminal/<name>/ts/`. Python CLI tatemonos build and verify with `node engine/terminal/cli.js build <name> --lang=py` and `verify <name> --lang=py`; Python release exports are not implemented. Run the generated TypeScript program with Node from its `dist/src/cli.js` entry point; a TUI needs a real terminal.
 
   **Watch source changes.** `node mizumi.js start --only=terminal` watches terminal tatemonos and rebuilds when `core.tsx` changes. It does not launch the generated program.
 
@@ -4657,7 +4657,9 @@
 
   **Generated runtime:** TypeScript. CLI programs use Commander; TUI programs use Ink. Supported modes are `cli`, `tui` and `hybrid`. The generator supports data-backed tables, lists, forms, text and status panes, keymaps, themes, config, prompts, local JSON/JSONL data, and one custom game loop. It can create source and ready-to-run archives, npm binaries, shell completions and man pages.
 
-  **Not generated yet:** Python, Rust, Go, Java, C#, PHP and their TUI frameworks; custom `term:view` screens and widgets; SQLite storage; mouse input; and the other declared TUI widgets/layouts. Do not describe those as working merely because the DSL can scaffold their blocks. The terminal suite is `npm test` from `engine/terminal`; Windows pseudo-terminal behavior is not verified.
+  **Python (command-line programs only):** `runtimes: [py]` with `mode: cli` generates a Click program into `projects/terminal/<name>/py/`: commands and subcommands, aliases, hidden and deprecated commands, `default_command`, arguments and flags of every type, `--json`, `stdin`, exit codes, command examples (checked and turned into pytest tests), completions and man pages. A handler is a `@arkzen:term:handler:py:<command>` block that defines `def handler(ctx):`; `ctx` has `command`, `args`, `flags` (dashes become underscores), `out`, `err`, `stdin`, `env` and `exit(code)`, and a returned number is the exit code. The build makes a virtual environment, runs `pip install -e .[dev]`, compiles, runs the checks the TypeScript build runs, then `pytest`. Click is used instead of the Typer named in the plan because the commands are generated from data. Python release files are not implemented; `engine/terminal/cli.js export` remains TypeScript-only. Not generated for Python yet: prompts, assets and scaffolders, data, config, terminal UIs and games. Python 3.10 or newer with the `venv` module is required.
+
+  **Not generated yet:** Rust, Go, Java, C#, PHP, Python TUI (Textual) and the other languages' TUI frameworks; custom `term:view` screens and widgets; SQLite storage; mouse input; and the other declared TUI widgets/layouts. Do not describe those as working merely because the DSL can scaffold their blocks. The terminal suite is `npm test` from `engine/terminal`; Windows pseudo-terminal behavior is not verified.
 
 ## PART H - ONLINE TATEMONO INDEX (GENERATED)
 

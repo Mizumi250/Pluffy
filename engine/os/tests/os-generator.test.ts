@@ -18,7 +18,7 @@ import { safeOutPath, sha256File } from '../common/image.js'
 import { licenseText } from '../common/license.js'
 // @ts-ignore
 import { planRustKernel, generateRustKernel, injectCrateRoot } from '../rs/generate.js'
-import { kernel, parseOs, sourceBlock, tmpRoot } from './helpers'
+import { kernel, parseOs, sourceBlock, tmpRoot, META } from './helpers'
 
 const plan = (src: string, arch = 'x86_64') => { const { os, meta } = parseOs(src); return planRustKernel({ os, meta, project: os.projects[0], arch }) }
 const generate = (src: string) => { const { os, meta } = parseOs(src); return generateRustKernel({ os, meta, project: os.projects[0], arch: 'x86_64', year: 2026 }) }
@@ -294,10 +294,10 @@ test('everything not generated yet is refused with a reason, not ignored', () =>
 
 test('a kernel of another kind or architecture is refused', () => {
   // Validated tatemonos only: the plan is asked about an arch the project lists.
-  const os = parseOs(kernel({ project: '/* @arkzen:os:project\nname: k\nkind: kernel\narch: [x86_64, aarch64]\nlanguage: rs\nlicense: MIT\n*/\n', target: BASE_TARGETS })).os
+  const os = parseOs(kernel({ project: '/* @arkzen:os:project\nname: k\nkind: kernel\narch: [x86_64, x86]\nlanguage: rs\nlicense: MIT\n*/\n', target: BASE_TARGETS })).os
   const meta = { name: 't', version: '1.0.0' }
-  const p = planRustKernel({ os, meta, project: os.projects[0], arch: 'aarch64' })
-  assert.ok(p.errors.some((e: string) => e.includes('architecture aarch64 is not generated yet')))
+  const p = planRustKernel({ os, meta, project: os.projects[0], arch: 'x86' })
+  assert.ok(p.errors.some((e: string) => e.includes('architecture x86 is not generated yet')))
 })
 const BASE_TARGETS = '/* @arkzen:os:target:x86_64\ntriple: x86_64-unknown-none\n*/\n/* @arkzen:os:target:aarch64\ntriple: aarch64-unknown-none\n*/\n'
 
@@ -1441,4 +1441,143 @@ test('shell: the editor is the same for any prompt, and its line always fits one
     assert.ok(prompt.length + max <= 79, `${prompt.length} + ${max}`)
     assert.ok(max >= 39)
   }
+})
+
+// ── Step 5, part 1: aarch64 and riscv64 ──────────────────
+const bare = (arch: string, extra = '', changes: { project?: string; boot?: string; source?: string } = {}) => META +
+  (changes.project ?? `/* @arkzen:os:project\nname: k\nkind: kernel\narch: [${arch}]\nlanguage: rs\nlicense: MIT\n*/\n`) +
+  `/* @arkzen:os:target:${arch}\nmachine: virt\n*/\n` +
+  (changes.boot ?? '/* @arkzen:os:boot\nfirmware: direct\nloader: custom\n*/\n') +
+  '/* @arkzen:os:memory\nphysical: bitmap\n*/\n' +
+  (changes.source ?? sourceBlock('rs', 'main', 'part: kernel\nentry: true\n', '#[no_mangle]\npub extern "C" fn kernel_main() -> ! { crate::platform::halt() }')) + extra
+const bplan = (arch: string, extra = '', changes = {}) => { const { os, meta } = parseOs(bare(arch, extra, changes)); return planRustKernel({ os, meta, project: os.projects[0], arch }) }
+const bgen = (arch: string, extra = '', changes = {}) => { const { os, meta } = parseOs(bare(arch, extra, changes)); return generateRustKernel({ os, meta, project: os.projects[0], arch, year: 2026 }) }
+
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`${arch}: a bare kernel generates boot code, a UART, a linker script and QEMU scripts, none of them x86`, () => {
+    const g = bgen(arch)
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    assert.deepEqual(g.files.filter((f: string) => f.startsWith('src/')), ['src/boot.rs', 'src/main.rs', 'src/panic_handler.rs', 'src/platform.rs', 'src/serial.rs'])
+    const triple = arch === 'aarch64' ? 'aarch64-unknown-none-softfloat' : 'riscv64gc-unknown-none-elf'
+    assert.match(text(g, '.cargo/config.toml'), new RegExp(`target = "${triple}"`))
+    assert.match(text(g, 'src/main.rs'), /mod serial;\nmod platform;\nmod boot;/)
+    assert.ok(text(g, 'src/main.rs').includes('#[macro_use]'), 'the serial macros come first')
+    const all = g.files.map((f: string) => text(g, f)).join('\n')
+    assert.ok(!/multiboot|gdt|idt|0x3F8|outb|isa-debug-exit/i.test(all.replace(/the first .*? is kept free/g, '')), 'nothing from x86')
+    const run = text(g, 'run.sh')
+    assert.match(run, new RegExp(`qemu-system-${arch} -machine virt`))
+    assert.ok(!/isa-debug-exit/.test(run))
+    assert.ok(arch === 'aarch64' ? /-cpu cortex-a72/.test(run) : !/-cpu/.test(run))
+    assert.match(run, /-kernel images\/k-\w+\.elf/)
+    assert.match(text(g, 'build.sh'), /cp "\$KERNEL" images\/k-\w+\.elf/)
+    assert.ok(!/objcopy/.test(text(g, 'build.sh')), 'no bin image unless asked for')
+    assert.equal(g.plan.loadAddress, arch === 'aarch64' ? 0x40080000n : 0x80200000n)
+  })
+
+  test(`${arch}: the load address comes from a code region, and a bad one is refused`, () => {
+    const mem = (base: string) => `/* @arkzen:os:memory\nphysical: bitmap\nregions:\n  - name: kernel\n    base: ${base}\n    size: 4M\n    flags: [r, w, x]\n    kind: code\n*/\n`
+    const withBase = (base: string) => {
+      const src = bare(arch).replace(/\/\* @arkzen:os:memory[\s\S]*?\*\/\n/, mem(base))
+      const { os, meta } = parseOs(src)
+      return { os, meta, plan: planRustKernel({ os, meta, project: os.projects[0], arch }) }
+    }
+    const ok = arch === 'aarch64' ? '0x40200000' : '0x80400000'
+    const good = withBase(ok)
+    assert.deepEqual(good.plan.errors, [])
+    assert.equal(good.plan.plan.loadAddress, BigInt(ok))
+    const g = generateRustKernel({ os: good.os, meta: good.meta, project: good.os.projects[0], arch, year: 2026 })
+    assert.match(text(g, 'linker.ld'), new RegExp(`\\. = ${ok};`))
+    const low = withBase(arch === 'aarch64' ? '0x40000000' : '0x80000000')
+    assert.ok(low.plan.errors.some((e: string) => e.includes('is too low')), JSON.stringify(low.plan.errors))
+    assert.ok(withBase('0x40200123').plan.errors.some((e: string) => e.includes('4 KiB aligned')))
+  })
+
+  test(`${arch}: what is not generated yet is refused with a message, never ignored`, () => {
+    const cases: [string, string, Record<string, string>][] = [
+      ['kind: os', 'kind: os is not generated for', { project: `/* @arkzen:os:project\nname: k\nkind: os\narch: [${arch}]\nlanguage: rs\nlicense: MIT\n*/\n` }],
+      ['uefi', 'firmware: uefi is not generated for', { boot: '/* @arkzen:os:boot\nfirmware: uefi\nloader: custom\n*/\n' }],
+      ['higher half', 'higher_half: true is not generated for', { boot: '/* @arkzen:os:boot\nfirmware: direct\nloader: custom\nhigher_half: true\n*/\n' }],
+    ]
+    for (const [, needle, changes] of cases) assert.ok(bplan(arch, '', changes).errors.some((e: string) => e.includes(needle)), needle)
+    const heap = bare(arch).replace('physical: bitmap\n', 'physical: bitmap\nheap:\n  allocator: bump\n  initial_size: 1M\n')
+    const h = parseOs(heap)
+    assert.ok(planRustKernel({ os: h.os, meta: h.meta, project: h.os.projects[0], arch }).errors.some((e: string) => e.includes('os:memory heap is not generated')))
+    const blocks: [string, string][] = [
+      ['os:interrupts', '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n'],
+      ['os:scheduler', '/* @arkzen:os:scheduler\npolicy: round_robin\npreemptive: false\n*/\n'],
+      ['os:shell', '/* @arkzen:os:shell\nprompt: "> "\n*/\n'],
+      ['os:fs', '/* @arkzen:os:fs\ntype: tarfs\nroot: rootfs\n*/\n'],
+      ['os:driver:keyboard', '/* @arkzen:os:driver:keyboard\nclass: keyboard\nbus: platform\nmodel: polling\nexposes: keyboard\n*/\n'],
+    ]
+    for (const [name, block] of blocks) {
+      const p = bplan(arch, block)
+      assert.ok(p.errors.some((e: string) => e.includes(`${name}`) && e.includes(`is not generated for ${arch} yet`)), `${name}: ${JSON.stringify(p.errors)}`)
+    }
+    assert.ok(bplan(arch, '/* @arkzen:os:target:x\n*/\n').errors.length >= 0)
+  })
+
+  test(`${arch}: the triple, the serial driver, the banner, the panic mode and the bin image follow the blocks`, () => {
+    const spec = arch === 'aarch64' ? { good: 'aarch64-unknown-none', other: 'x86_64-unknown-none', base: '0x09000000' } : { good: 'riscv64imac-unknown-none-elf', other: 'x86_64-unknown-none', base: '0x10000000' }
+    const withTriple = (t: string) => bare(arch).replace(`machine: virt\n`, `machine: virt\ntriple: ${t}\n`)
+    const a = parseOs(withTriple(spec.good))
+    assert.equal(planRustKernel({ os: a.os, meta: a.meta, project: a.os.projects[0], arch }).plan.triple, spec.good)
+    const b = parseOs(withTriple(spec.other))
+    assert.ok(planRustKernel({ os: b.os, meta: b.meta, project: b.os.projects[0], arch }).errors.some((e: string) => e.includes('is not supported')))
+    const extra = `/* @arkzen:os:config\nfeatures: [serial_log]\npanic: dump\nbanner: hello\n*/\n/* @arkzen:os:driver:serial\nclass: serial\nbus: platform\nmmio:\n  base: ${spec.base}\n  size: 0x1000\nmodel: polling\nexposes: serial\n*/\n/* @arkzen:os:image\nformats: [elf, bin]\n*/\n`
+    const g = bgen(arch, extra)
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    assert.match(text(g, 'src/serial.rs'), new RegExp(`const BASE: usize = ${spec.base.replace('0x', '0x')};`, 'i'))
+    assert.match(text(g, 'src/boot.rs'), /kprintln!\("\{\}", crate::config::BANNER\);/)
+    assert.match(text(g, 'src/panic_handler.rs'), /kernel image: \{:#x\}\.\.\{:#x\}/)
+    assert.match(text(g, 'build.sh'), /"\$tool" -O binary "\$KERNEL"/)
+    assert.match(text(g, 'src/serial.rs'), /pub fn try_read_byte\(\) -> Option<u8>/)
+  })
+}
+
+test('aarch64: the boot code drops from EL2, parks other cores and installs 16 vectors; riscv64 sets gp, sp and stvec', () => {
+  const a = text(bgen('aarch64'), 'src/boot.rs')
+  assert.match(a, /cbnz\s+x1, \.Lpark/)
+  assert.match(a, /msr\s+hcr_el2/)
+  assert.equal((a.match(/^\s+vector \d+$/gm) ?? []).length, 16)
+  assert.match(a, /\.balign 2048/)
+  assert.match(a, /msr\s+vbar_el1/)
+  const r = text(bgen('riscv64'), 'src/boot.rs')
+  assert.match(r, /la\s+gp, __global_pointer\$/)
+  assert.match(r, /csrw\s+stvec/)
+  assert.match(r, /csrs\s+sstatus/)
+  assert.match(text(bgen('riscv64'), 'linker.ld'), /PROVIDE\(__global_pointer\$ = __kernel_start \+ 0x800\);/)
+  assert.match(text(bgen('riscv64'), 'src/platform.rs'), /FINISHER_FAIL/)
+  assert.match(text(bgen('aarch64'), 'src/platform.rs'), /PSCI_SYSTEM_OFF/)
+})
+
+test('aarch64: PSCI goes through smc when the kernel was entered at EL2, through hvc otherwise', () => {
+  const p = text(bgen('aarch64'), 'src/platform.rs')
+  assert.ok(p.indexOf('entry_el() == 2') > 0 && p.indexOf('smc #0') < p.indexOf('hvc #0'))
+})
+
+test('qemu: aarch64 gets a CPU, riscv64 does not, and neither gets the x86 debug exit device', () => {
+  const a = qemuArgs({ arch: 'aarch64', run: {}, image: { kind: 'kernel', path: 'k.elf' }, debugExit: true }).args.join(' ')
+  assert.match(a, /-machine virt -cpu cortex-a72/)
+  assert.ok(!a.includes('isa-debug-exit'), 'the debug exit device is an x86 ISA device, even when a test asks for one')
+  assert.ok(qemuArgs({ arch: 'x86_64', run: {}, image: { kind: 'kernel', path: 'k.elf' }, debugExit: true }).args.includes('isa-debug-exit,iobase=0xf4,iosize=0x04'))
+  const c = qemuArgs({ arch: 'aarch64', run: { cpu: 'cortex-a57' }, image: { kind: 'kernel', path: 'k.elf' } }).args.join(' ')
+  assert.match(c, /-cpu cortex-a57/)
+  assert.ok(!/cortex-a72/.test(c))
+  const r = qemuArgs({ arch: 'riscv64', run: {}, image: { kind: 'kernel', path: 'k.elf' } })
+  assert.equal(r.cmd, 'qemu-system-riscv64')
+  assert.ok(!r.args.includes('-cpu'))
+})
+
+test('harness: poweroff mode passes on status 0 with every line, and fails on any other status or a missing line', async () => {
+  const guestExit = (code: number, line = 'boot ok') => ({ cmd: process.execPath, args: ['-e', `console.log(${JSON.stringify(line)}); process.exit(${code})`], timeoutSec: 20 })
+  const pass = await runBootTest({ ...guestExit(0), expect: ['boot ok'], exitMode: 'poweroff' })
+  assert.equal(pass.status, 'PASS', pass.reason)
+  const failed = await runBootTest({ ...guestExit(1), expect: ['boot ok'], exitMode: 'poweroff' })
+  assert.equal(failed.status, 'FAIL')
+  assert.match(failed.reason, /status 1 and the guest did not power the machine off/)
+  const missing = await runBootTest({ ...guestExit(0, 'other'), expect: ['boot ok'], exitMode: 'poweroff' })
+  assert.equal(missing.status, 'FAIL')
+  assert.match(missing.reason, /powered off but these lines never appeared: boot ok/)
+  const forbidden = await runBootTest({ ...guestExit(0, 'exception: x'), expect: ['exception'], forbid: ['exception:'], exitMode: 'poweroff' })
+  assert.equal(forbidden.status, 'FAIL')
 })

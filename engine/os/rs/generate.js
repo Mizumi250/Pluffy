@@ -20,6 +20,9 @@ import { planInterrupts, interruptFiles } from './interrupts.js'
 import { planMemory, memoryFiles } from './memory.js'
 import { planDrivers, driverFiles } from './drivers.js'
 import { planShell, shellRs } from './shell.js'
+import { BARE_ARCHES, planBare, generateBare } from './bare.js'
+import { injectCrateRoot, tomlString, baseName, cargoToml, toolchainToml, constValue, configRs } from './shared.js'
+export { injectCrateRoot }
 import { planScheduler, schedulerFile } from './scheduler.js'
 import { planFilesystem, fsRs } from './fs.js'
 import { planUserland, syscallRs, userlandRs, USER_LD, USER_BUILD_RS, userSysRs, USER_RT_RS, USER_BASE } from './userland.js'
@@ -29,10 +32,10 @@ const RESERVED_CRATES = ['test', 'core', 'std', 'alloc', 'proc_macro', 'self', '
 const GENERATED_MODULES = ['boot', 'serial', 'platform', 'panic_handler', 'config']   // plus shell when os:shell is declared; gdt, idt and time with os:interrupts
 const KERNEL_PARTS = ['kernel', 'lib', 'driver', 'boot']
 
-const baseName = (project, meta) => project.data.name ?? meta?.name ?? 'kernel'
 
 // ---- planning: decide what will be built and refuse what cannot be honored ----
 export function planRustKernel({ os, meta, project, arch, assetsDir }) {
+  if (BARE_ARCHES.includes(arch)) return planBare({ os, meta, project, arch })
   const errors = [], notes = []
   const E = m => errors.push(m)
   const N = m => notes.push(m)
@@ -164,39 +167,7 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
   return { errors, notes, plan }
 }
 
-// ---- crate root: keep the user's entry source verbatim, adding only crate attributes and mod lines ----
-// The generated mod lines go right after the leading inner attributes (#![...]), which Rust requires to
-// come first. Crate attributes the source lacks (no_std, no_main) are added. A module the source
-// already declares itself is not declared twice.
-export function injectCrateRoot(source, { mods, attrs, externCrates = [] }) {
-  const lines = source.replace(/\r\n/g, '\n').split('\n')
-  let i = 0, lastAttr = -1
-  const seen = []
-  while (i < lines.length) {
-    const t = lines[i].trim()
-    if (t === '' || t.startsWith('//')) { i++; continue }
-    if (!t.startsWith('#![')) break
-    let text = t, j = i
-    while (!text.includes(']') && j + 1 < lines.length) { j++; text += ' ' + lines[j].trim() }
-    seen.push(text)
-    lastAttr = j
-    i = j + 1
-  }
-  const hasAttr = name => seen.some(a => new RegExp(`^#!\\[\\s*${name}\\s*[\\]\\(=]`).test(a))
-  const declared = new Set([...source.matchAll(/^\s*(?:pub\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;/gm)].map(m => m[1]))
-  const externs = new Set([...source.matchAll(/^\s*extern\s+crate\s+([a-z_][a-z0-9_]*)\s*;/gm)].map(m => m[1]))
-  const block = [
-    ...attrs.filter(a => !hasAttr(a)).map(a => `#![${a}]`),
-    ...externCrates.filter(c => !externs.has(c)).map(c => `extern crate ${c};`),
-    ...mods.filter(m => !declared.has(m.name)).map(m => (m.macroUse ? '#[macro_use]\n' : '') + `mod ${m.name};`),
-  ]
-  if (!block.length) return lines.join('\n')
-  const at = lastAttr + 1
-  const after = lines.slice(at)
-  return [...lines.slice(0, at), ...block, ...(after.length && after[0].trim() !== '' ? [''] : []), ...after].join('\n')
-}
 
-const tomlString = s => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 
 // Runs the programs marked autostart, in order, before kernel_main.
 const autostart = programs => [...programs].filter(p => p.autostart).sort((a, b) => a.order - b.order).map(p =>
@@ -205,15 +176,6 @@ const autostart = programs => [...programs].filter(p => p.autostart).sort((a, b)
 // One boot step that can fail: print why and stop (a kernel that cannot get memory has nothing to run on).
 const initStep = mod => `    if let Err(error) = crate::${mod}::init() {\n        kprintln!("${mod}: {}", error);\n        crate::platform::halt();\n    }\n`
 
-function cargoToml(plan) {
-  const lines = ['[package]', `name = ${tomlString(plan.crate)}`, `version = ${tomlString(plan.version)}`, 'edition = "2021"']
-  if (plan.description) lines.push(`description = ${tomlString(plan.description)}`)
-  if (plan.license) lines.push(`license = ${tomlString(plan.license)}`)
-  if (plan.author) lines.push(`authors = [${tomlString(plan.author)}]`)
-  lines.push('', '# An empty workspace keeps Cargo from joining a parent workspace.', '[workspace]', '',
-    '[profile.dev]', 'panic = "abort"', '', '[profile.release]', 'panic = "abort"', '')
-  return lines.join('\n')
-}
 
 function cargoConfig(plan) {
   const std = plan.memoryPlan?.heap ? '"core", "alloc", "compiler_builtins"' : '"core", "compiler_builtins"'
@@ -235,31 +197,8 @@ rustflags = [${flags.map(tomlString).join(', ')}]
 `
 }
 
-function toolchainToml(plan) {
-  const channel = plan.toolchain.channel ?? 'nightly'
-  const comps = [...new Set(['rust-src', ...(Array.isArray(plan.toolchain.components) ? plan.toolchain.components : [])])]
-  return `[toolchain]\nchannel = ${tomlString(channel)}\ncomponents = [${comps.map(tomlString).join(', ')}]\n`
-}
 
-function constValue(v) {
-  if (typeof v === 'boolean') return ['bool', String(v)]
-  if (typeof v === 'number') return Number.isInteger(v) ? (v < 0 ? ['i64', String(v)] : ['u64', String(v)]) : ['f64', String(v)]
-  return ['&str', JSON.stringify(String(v))]
-}
 
-function configRs(plan) {
-  const c = plan.config
-  const out = ['//! Kernel constants (generated from os:config).', '', '#![allow(dead_code)]', '']
-  out.push(`pub const LOG_LEVEL: &str = ${JSON.stringify(c.log_level ?? 'info')};`)
-  out.push(`pub const PANIC_MODE: &str = ${JSON.stringify(plan.panicMode)};`)
-  out.push(`pub const DEBUG_ASSERTIONS: bool = ${c.debug_assertions === true};`)
-  out.push(`pub const BANNER: &str = ${JSON.stringify(typeof c.banner === 'string' ? c.banner : '')};`)
-  for (const [k, v] of Object.entries(c.constants ?? {})) {
-    const [ty, lit] = constValue(v)
-    out.push(`pub const ${k}: ${ty} = ${lit};`)
-  }
-  return out.join('\n') + '\n'
-}
 
 function readme(plan, os, imageNames) {
   const body = os.readme?.raw
@@ -323,6 +262,7 @@ function buildScript(plan, formats) {
 }
 
 export function generateRustKernel({ os, meta, project, arch, outDir, year = new Date().getFullYear(), plan: given, assetsDir }) {
+  if (BARE_ARCHES.includes(arch)) return generateBare({ os, meta, project, arch, outDir, year, plan: given })
   const planned = given ? { errors: [], notes: [], plan: given } : planRustKernel({ os, meta, project, arch, assetsDir })
   if (planned.errors.length) return { ok: false, errors: planned.errors, notes: planned.notes, files: [], plan: planned.plan }
   const { plan } = planned

@@ -2,6 +2,7 @@
 import { isDevicePath, osNumber, MIB } from './units.js'
 
 export const QEMU_BINARY = { x86_64: 'qemu-system-x86_64', aarch64: 'qemu-system-aarch64', riscv64: 'qemu-system-riscv64', x86: 'qemu-system-i386' }
+export const DEFAULT_CPU = { aarch64: 'cortex-a72' }   // the virt machine of aarch64 needs a CPU named
 export const DEFAULT_MACHINE = { x86_64: 'q35', aarch64: 'virt', riscv64: 'virt', x86: 'pc' }
 
 // isa-debug-exit: the guest writes a value to port 0xF4 and QEMU exits with (value << 1) | 1.
@@ -20,6 +21,7 @@ export function qemuArgs({ arch = 'x86_64', run = {}, targetMachine, image, seri
 
   args.push('-machine', run.machine ?? targetMachine ?? DEFAULT_MACHINE[arch])
   if (run.cpu) args.push('-cpu', String(run.cpu))
+  else if (DEFAULT_CPU[arch]) args.push('-cpu', DEFAULT_CPU[arch])
   const ram = run.ram !== undefined ? osNumber(run.ram) : undefined
   args.push('-m', String(ram !== undefined ? (ram + MIB - 1n) / MIB : 128n))
   if (run.cores) args.push('-smp', String(run.cores))

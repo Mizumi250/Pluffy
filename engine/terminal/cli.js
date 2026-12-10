@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Pluffy terminal engine: builds, checks and verifies command line programs from @arkzen:term blocks.
 //
-//   node engine/terminal/cli.js build <tatemono> [--lang=ts] [--out=<dir>] [--no-install] [--no-verify]
-//   node engine/terminal/cli.js verify <tatemono> [--lang=ts] [--out=<dir>]
+//   node engine/terminal/cli.js build <tatemono> [--lang=ts|py] [--out=<dir>] [--no-install] [--no-verify]
+//   node engine/terminal/cli.js verify <tatemono> [--lang=ts|py] [--out=<dir>]
 //   node engine/terminal/cli.js check <tatemono>
 //   node engine/terminal/cli.js deps
 import path from 'node:path'
@@ -14,9 +14,32 @@ import { runNpm } from './common/run.js'
 import { generateTs, GenerateError } from './ts/generator.js'
 import { installAndBuild } from './ts/build.js'
 import { checkTsImports } from './ts/checks.js'
+import { generatePy, verifyContextPy } from './py/generator.js'
+import { installAndBuildPy, testPy } from './py/build.js'
+import { checkPyImports } from './py/checks.js'
 import { EXPORT_FORMATS, exportTs, verifyExports } from './ts/export.js'
 
-const GENERATORS = { ts: { generate: generateTs, build: installAndBuild, imports: checkTsImports } }
+const GENERATORS = {
+  ts: {
+    generate: generateTs, build: installAndBuild, imports: checkTsImports,
+    marker: 'package.json',
+    isBuilt: outDir => fs.existsSync(path.join(outDir, 'dist')),
+    verifyContext: (model, outDir) => ({ files: [], warnings: [], launch: { cmd: process.execPath, prefix: [path.join(outDir, 'dist', 'src', 'cli.js')] } }),
+    test: async outDir => {
+      const r = await runNpm(['test'], { cwd: outDir })
+      const name = 'npm test (your tests and the generated example tests)'
+      return r.code === 0 ? { name, status: 'PASS' } : { name, status: 'FAIL', detail: (r.stdout + r.stderr).trim().split('\n').slice(-25).join('\n') }
+    },
+  },
+  py: {
+    generate: generatePy, build: installAndBuildPy,
+    imports: (outDir, result) => checkPyImports(outDir, { packageName: result.package, declared: result.declared }),
+    marker: 'pyproject.toml',
+    isBuilt: outDir => fs.existsSync(path.join(outDir, '.venv')),
+    verifyContext: verifyContextPy,
+    test: testPy,
+  },
+}
 
 const colors = process.stdout.isTTY && !process.env.NO_COLOR
 const paint = (code, text) => (colors ? `\u001b[${code}m${text}\u001b[0m` : text)
@@ -90,12 +113,12 @@ async function cmdBuild(target, flags, { verifyOnly = false } = {}) {
     const outDir = outDirFor(target, lang, flags)
     let result
     if (verifyOnly) {
-      if (!fs.existsSync(path.join(outDir, 'package.json'))) {
+      if (!fs.existsSync(path.join(outDir, gen.marker))) {
         console.log(`    ${paint(31, '✗')} nothing built at ${path.relative(ROOT_DIR, outDir)}. Run build first.`)
         failed = true
         continue
       }
-      result = { launch: { cmd: process.execPath, prefix: [path.join(outDir, 'dist', 'src', 'cli.js')] }, warnings: [] }
+      result = gen.verifyContext(model, outDir)
     } else {
       try { result = gen.generate(model, outDir) } catch (e) {
         if (!(e instanceof GenerateError)) throw e
@@ -110,8 +133,8 @@ async function cmdBuild(target, flags, { verifyOnly = false } = {}) {
 
     const steps = []
     if (!verifyOnly) steps.push(...await gen.build(outDir, { install: !flags['no-install'] }))
-    const built = steps.every(s => s.status === 'PASS') && fs.existsSync(path.join(outDir, 'dist'))
-    const problems = gen.imports(outDir)
+    const built = steps.every(s => s.status === 'PASS') && gen.isBuilt(outDir)
+    const problems = gen.imports(outDir, result)
     steps.push(problems.length
       ? { name: 'imports stay inside the project (no Pluffy)', status: 'FAIL', detail: problems.join('\n') }
       : { name: 'imports stay inside the project (no Pluffy)', status: 'PASS' })
@@ -120,10 +143,7 @@ async function cmdBuild(target, flags, { verifyOnly = false } = {}) {
       steps.push(...await verifyPrompts(model, result.launch))
       steps.push(...await verifyCompletions(model, result.launch))
       if (model.project.mode !== 'cli') steps.push(...await verifyTui(model, result.launch))
-      const r = await runNpm(['test'], { cwd: outDir })
-      steps.push(r.code === 0
-        ? { name: 'npm test (your tests and the generated example tests)', status: 'PASS' }
-        : { name: 'npm test (your tests and the generated example tests)', status: 'FAIL', detail: (r.stdout + r.stderr).trim().split('\n').slice(-25).join('\n') })
+      steps.push(await gen.test(outDir))
     } else if (!built) {
       steps.push({ name: 'run and verify', status: 'UNVERIFIED', detail: 'the program was not built' })
     }
@@ -143,7 +163,7 @@ async function cmdExport(target, flags) {
   const unknown = formats.filter(f => ![...EXPORT_FORMATS, 'single_binary', 'pip', 'cargo_install', 'go_install'].includes(f))
   if (unknown.length) { console.log(paint(31, `✗ unknown format: ${unknown.join(', ')}`)); process.exitCode = 1; return }
   console.log(`Exporting ${paint(1, model.project.binary)} ${model.project.version}: ${formats.join(', ')}`)
-  for (const lang of model.project.runtimes.filter(l => l !== 'ts')) console.log(`  ${paint(33, '~')} ${lang}: no generator for ${lang} yet ${paint(33, '(UNVERIFIED)')}`)
+  for (const lang of model.project.runtimes.filter(l => l !== 'ts')) console.log(`  ${paint(33, '~')} ${lang}: ${GENERATORS[lang] ? 'builds and verifies, but release files are not made for it yet' : `no generator for ${lang} yet`} ${paint(33, '(UNVERIFIED)')}`)
   if (!model.project.runtimes.includes('ts')) { console.log(paint(31, '✗ only the ts runtime can be exported')); process.exitCode = 1; return }
   const outDir = outDirFor(target, 'ts', flags)
   const gen = GENERATORS.ts
@@ -193,9 +213,9 @@ const HELP = `Pluffy terminal engine
   check <tatemono>    parse and validate only
   deps                install this engine's own dependencies
 
-  --lang=ts           build one runtime (default: every runtime the project lists)
+  --lang=ts|py        build one runtime (default: every runtime the project lists)
   --out=<dir>         write somewhere else (default: projects/terminal/<tatemono>/<lang>)
-  --no-install        reuse node_modules in the output folder
+  --no-install        reuse node_modules (ts) or .venv (py) in the output folder
   --no-verify         build only
   --format=a,b        export: which release files (default: the formats in term:export, else archive)
   --release=<dir>     export: where the release files go (default: <output>/release)

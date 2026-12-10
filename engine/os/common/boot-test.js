@@ -28,7 +28,7 @@ export function evaluateOutput(output, expect, forbid) {
   return { matched, missing, forbidden }
 }
 
-// exitMode: 'serial' (pass as soon as every expected line appeared) or 'isa-debug-exit'
+// exitMode: 'serial' (pass as soon as every expected line appeared), 'isa-debug-exit' (x86) or 'poweroff' (aarch64: QEMU exits with status 0)
 // (the guest ends QEMU itself; status 33 is success and 35 is failure).
 // Finds a free loopback port for the emulator's monitor.
 export function freePort() {
@@ -133,6 +133,11 @@ export function runBootTest({ cmd, args, timeoutSec, expect = [], forbid = [], e
         if (code !== EXIT_STATUS.success) return finish('FAIL', `QEMU stopped with status ${code} and the guest did not report success${stderr.trim() ? `: ${stderr.trim().split('\n')[0]}` : ''}`, code)
         if (ev.missing.length) return finish('FAIL', `the guest reported success but these lines never appeared: ${ev.missing.join(', ')}`, code)
         return finish('PASS', 'the guest reported success and every expected line appeared', code)
+      }
+      if (exitMode === 'poweroff') {
+        if (code !== 0) return finish('FAIL', `QEMU stopped with status ${code} and the guest did not power the machine off${stderr.trim() ? `: ${stderr.trim().split('\n')[0]}` : ''}`, code)
+        if (ev.missing.length) return finish('FAIL', `the guest powered off but these lines never appeared: ${ev.missing.join(', ')}`, code)
+        return finish('PASS', 'the guest powered the machine off and every expected line appeared', code)
       }
       if (expectRe.length > 0 && ev.missing.length === 0) return finish('PASS', 'every expected line appeared', code)
       return finish('FAIL', `QEMU stopped (status ${code}) before every expected line appeared: ${ev.missing.join(', ') || 'no expect lines were declared'}${stderr.trim() ? `. ${stderr.trim().split('\n')[0]}` : ''}`, code)

@@ -914,7 +914,45 @@ Limits:
 - `cat` shows bytes outside printable ASCII as `.` and drops CR. `write` and `append` take at most 255 characters.
 - `os:shell` is not mentioned in `PLUFF_GUIDELINES_v14.md` or `PLUFF_DSL_CATALOG.md` yet (step 10).
 
-Next: step 5 (`aarch64` and `riscv64`).
+Next: step 5 (`aarch64` and `riscv64`). It began with part 1 below.
+
+### Step 5, part 1 (done): aarch64 and riscv64 bare kernels
+
+Built on GitHub `9c6f34678` (your merge of step 4 part 4). Step 5 is split: this part makes both architectures boot a real kernel. Memory, interrupts, the scheduler, userland, the filesystem and the shell stay x86_64 only and come in later parts.
+
+What exists (`engine/os/rs/bare.js`, new; `rs/shared.js`, new; small changes in `generate.js`, `common/image.js`, `common/qemu.js`, `common/boot-test.js` and `export.js`):
+- **One generator for both.** `bare.js` has a table per architecture (Rust target, QEMU machine and CPU, load address, boot code, UART, power off, panic actions) and one planner and project writer. `generateRustKernel` and `planRustKernel` hand `aarch64` and `riscv64` to it, so every caller (`bin.js`, `export.js`, the tests) works unchanged. The helpers both generators need (`injectCrateRoot`, `cargoToml`, `toolchainToml`, `configRs` and others) moved from `generate.js` to `shared.js` with no change in output (the 218 existing generator and registration tests still pass).
+- **aarch64** (`virt`, `cortex-a72`): `_start` parks cores other than 0, reads the exception level, drops EL2 to EL1 when the machine has `virtualization=on`, sets the stack, turns on FP, installs 16 vectors, clears `.bss`, calls `boot_main`. PL011 UART (polled, with `try_read_byte`). Power off by PSCI `SYSTEM_OFF`. An exception prints `exception: <kind> (esr, elr, far)` and stops.
+- **riscv64** (`virt`, OpenSBI): `_start` sets `gp` and `sp`, turns on FP, installs a trap handler, clears `.bss`, calls `boot_main(hart, dtb)`. NS16550A UART (polled). Power off and failure through the SiFive test finisher.
+- **Same API on both:** `kprint!`, `kprintln!`, `serial::try_read_byte()`, `platform::{halt, poweroff, reboot, exit_qemu}`, `boot::{dtb_addr, kernel_range}`, panic modes `halt`, `reboot`, `dump`, os:config `banner` and `serial_log`, images `elf` and `bin`, os:run, os:test.
+- **Test exit mode `poweroff`.** `isa-debug-exit` is an x86 device. The new mode passes when QEMU exits with status 0 and every expected line appeared, and fails on any other status (riscv64 reports a guest failure as status 1; aarch64 has no such device, so its `exit_qemu(Failure)` returns and a test sees a timeout). `exit: isa-debug-exit` on these architectures and `exit: poweroff` on x86 are refused with a message.
+- **Refusals.** Everything declared and not generated for these architectures is an error that names the block: `kind: os`, heap, paging, guard pages, `os:interrupts`, `os:scheduler`, `os:syscall`, `os:userland`, `os:fs`, `os:assets`, `os:shell`, other drivers, UEFI, higher half, a triple that is not the architecture's, a load address that is too low or not 4 KiB aligned.
+- Fixtures `os-aarch64-kernel` and `os-riscv64-kernel`.
+
+Verified by booting (QEMU 8.2, `qemu-system-aarch64` and `qemu-system-riscv64` from Ubuntu):
+- Both fixtures: banner, `kernel_main`, kernel range, a sum, power off, both images built (`elf`, `bin`, `SHA256SUMS`).
+- riscv64: a guest that calls `exit_qemu(Failure)` makes the test fail with "status 1".
+- Both: reading an address no device owns prints `exception: ...` and stops (a load access fault on riscv64, a data abort on aarch64).
+- aarch64 on `virtualization=on`: entered at EL2, running at EL1, powers off.
+- Both: bytes typed into the terminal reach the kernel through the UART (the test runs QEMU like `run.sh` and writes to its standard input).
+- Unit tests: planning and refusals for both, the load address, triples, serial base, banner, panic modes, `bin` image script, the boot code shape, `qemuArgs` (CPU for aarch64, no debug exit device), and the harness `poweroff` mode (pass, wrong status, missing line, forbidden line).
+
+Findings from running it:
+- QEMU passes no device tree pointer for an ELF kernel on aarch64: x0 is 0. `dtb_addr()` says so; the virt machine keeps its device tree at the start of RAM. riscv64 gets it from OpenSBI in a1.
+- With `virtualization=on`, PSCI is reached through `smc`, not `hvc`. The first version tried `hvc` and the machine hung (the call trapped to the kernel's own EL2). The kernel now remembers its entry level.
+- riscv64: lld places `__global_pointer$` at `.sdata + 0x800`, which was out of range for the `la gp` in `_start`. The linker script now defines it (`PROVIDE`) next to the kernel start.
+- `os-boot.integration.test.ts` decided `sh` was missing in a sandbox where `/bin/sh` is dash, because the probe ran `sh --version`. It runs `sh -c true` now.
+- This sandbox now has `qemu-system-aarch64` and `qemu-system-riscv64` (the sandbox note in section 3 predates it).
+
+Limits:
+- `kind: os` and everything above bare boot is x86_64 only. Part 2 and later of step 5 bring memory and interrupts (GICv2 or GICv3 and the generic timer on aarch64, PLIC and the CLINT timer on riscv64), then the rest in the order of step 4.
+- No MMU is configured on either architecture: the kernel runs with address translation off (aarch64) or in bare mode (riscv64), on physical addresses.
+- One core runs the kernel. Other cores are parked (aarch64) or left to OpenSBI (riscv64).
+- Only the QEMU `virt` machine, polled serial, `-kernel` loading. No UEFI, no real boards.
+- The `bin` image needs an objcopy that reads the architecture (`llvm-objcopy`, `<arch>-linux-gnu-objcopy` or a multi-target `objcopy`).
+- aarch64 cannot report a guest failure to the host.
+
+Next: step 5 part 2 (memory and interrupts for `aarch64` and `riscv64`).
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.

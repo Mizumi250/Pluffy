@@ -16,7 +16,8 @@ import { planRustKernel, generateRustKernel, TRIPLE } from './rs/generate.js'
 import { cargoBuild } from './rs/build.js'
 
 export const DEFAULT_OUT = path.join(ROOT_DIR, 'projects', 'os')
-const EXIT_MODES = ['serial', 'isa-debug-exit']
+const EXIT_MODES = ['serial', 'isa-debug-exit', 'poweroff']
+const X86 = ['x86_64', 'x86']
 
 // Writes the project into a staging folder, then swaps it in, so a failed generate leaves the old one.
 function stagedWrite(outDir, write) {
@@ -68,7 +69,7 @@ async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root
 
   // User programs are separate crates. Build them first: the kernel embeds their ELF files.
   for (const program of plan.plan.userland?.enabled ? plan.plan.userland.programs : []) {
-    const user = cargoBuild({ rust, projectDir: path.join(outDir, 'userland', program.name), targetDir, triple: TRIPLE, crate: program.name })
+    const user = cargoBuild({ rust, projectDir: path.join(outDir, 'userland', program.name), targetDir, triple: plan.plan.triple ?? TRIPLE, crate: program.name })
     if (!user.ok) {
       res.build = { ok: false, command: user.command, toolchain: rust.note, seconds: Math.round(user.durationMs / 100) / 10 }
       res.status = 'BUILD FAILED'
@@ -77,7 +78,7 @@ async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root
     }
     fs.copyFileSync(user.artifact, path.join(outDir, 'userland', `${program.name}.elf`))
   }
-  const built = cargoBuild({ rust, projectDir: outDir, targetDir, triple: TRIPLE, crate: plan.plan.crate })
+  const built = cargoBuild({ rust, projectDir: outDir, targetDir, triple: plan.plan.triple ?? TRIPLE, crate: plan.plan.crate })
   res.build = { ok: built.ok, command: built.command, toolchain: rust.note, seconds: Math.round(built.durationMs / 100) / 10 }
   if (!built.ok) {
     res.status = 'BUILD FAILED'
@@ -103,6 +104,8 @@ async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root
   for (const t of boots) {
     const d = t.data
     const exitMode = d.exit ?? 'serial'
+    if (exitMode === 'isa-debug-exit' && !X86.includes(arch)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: `exit: isa-debug-exit is an x86 device. Use exit: poweroff (QEMU exits with status 0 when the guest powers off) or exit: serial for ${arch}.` }); continue }
+    if (exitMode === 'poweroff' && X86.includes(arch)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: 'exit: poweroff is for aarch64 and riscv64. Use exit: isa-debug-exit or exit: serial on x86.' }); continue }
     if (!EXIT_MODES.includes(exitMode)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: `exit: ${exitMode} is not supported. Use ${EXIT_MODES.join(' or ')}.` }); continue }
     if (!img.testImage) { res.tests.push({ name: t.name, kind: 'boot', status: 'UNVERIFIED', reason: 'no boot image was built' }); continue }
     if (!(opts.hasTool ?? hasTool)(emulator)) { res.tests.push({ name: t.name, kind: 'boot', status: 'UNVERIFIED', reason: `${emulator} is not installed, so the image was not booted` }); continue }

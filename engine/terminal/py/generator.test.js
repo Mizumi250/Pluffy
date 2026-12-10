@@ -1,0 +1,166 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { readTatemono } from '../common/read.js'
+import { buildModel } from '../common/model.js'
+import { generatePy, checkSupportedPy, packageNameFor } from './generator.js'
+import { GenerateError } from '../ts/generator.js'
+import { checkPyImports, importedModules } from './checks.js'
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-term-py-'))
+let n = 0
+const dir = () => path.join(tmp, `p${n++}`)
+
+async function modelOf(name) {
+  const read = await readTatemono(name)
+  assert.equal(read.valid, true, read.errors.join('\n'))
+  return buildModel(read.parsed, { sourceDir: path.dirname(read.file) })
+}
+
+async function modelFromSource(source) {
+  const d = dir()
+  fs.mkdirSync(d, { recursive: true })
+  fs.writeFileSync(path.join(d, 'core.tsx'), source)
+  const read = await readTatemono(d)
+  assert.equal(read.valid, true, read.errors.join('\n'))
+  return buildModel(read.parsed, { sourceDir: d })
+}
+
+const META = '/* @arkzen:meta\nname: t\nversion: 1.0.0\ndescription: t\nauth: false\n*/\n'
+const PROJECT = (extra = '') => `/* @arkzen:term:project\nname: tool\nbinary: my-tool\nmode: cli\nruntimes: [py]\n${extra}*/\n`
+const CMD = '/* @arkzen:term:command:run\ndescription: Run\n*/\n'
+const HANDLER = '/* @arkzen:term:handler:py:run */\ndef handler(ctx):\n    ctx.out.line("hi")\n/* @arkzen:term:handler:py:run:end */\n'
+const MINIMAL = META + PROJECT() + CMD + HANDLER
+
+test('the py fixture generates the project layout and nothing refers to Pluffy', async () => {
+  const out = dir()
+  const result = generatePy(await modelOf('term-py-features'), out)
+  for (const f of ['pyproject.toml', 'README.md', '.gitignore', 'src/pyfeatures/cli.py', 'src/pyfeatures/runtime.py', 'src/pyfeatures/__main__.py', 'src/pyfeatures/commands/greet.py', 'src/pyfeatures/commands/db_migrate.py', 'src/pyfeatures/scripts/text.py', 'tests/test_examples.py', 'tests/test_text.py']) {
+    assert.ok(result.files.includes(f), `missing ${f}`)
+  }
+  for (const f of result.files) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /arkzen|pluffy/i, f)
+  assert.deepEqual(checkPyImports(out, { packageName: result.package, declared: result.declared }), [])
+})
+
+test('cli.py wires every command, alias, flag and default the way the model says', async () => {
+  const out = dir()
+  generatePy(await modelOf('term-py-features'), out)
+  const cli = fs.readFileSync(path.join(out, 'src/pyfeatures/cli.py'), 'utf8')
+  assert.match(cli, /^# Generated from the terminal blocks/)
+  assert.match(cli, /default_command="status"/)
+  assert.match(cli, /aliases\["m"\] = "migrate"/)
+  assert.match(cli, /\["--color\/--no-color"\], is_flag=True, default=True/)   // a switch that is on by default can be turned off
+  assert.match(cli, /\["-s", "--shout"\], is_flag=True, default=False/)         // a switch that was not given is False
+  assert.match(cli, /multiple=True, default=\[\]/)                               // a repeatable flag is a list
+  assert.match(cli, /envvar="GREET_STYLE"/)
+  assert.match(cli, /hidden=True/)
+  assert.match(cli, /"deprecated": "use status instead"/)
+  assert.match(cli, /type=click\.Choice\(\["staging", "prod"\]\), required=True/)
+  assert.match(cli, /nargs=-1, required=True/)
+})
+
+test('handler bodies are kept verbatim and dotted names become importable modules', async () => {
+  const out = dir()
+  generatePy(await modelOf('term-py-features'), out)
+  assert.match(fs.readFileSync(path.join(out, 'src/pyfeatures/commands/greet.py'), 'utf8'), /from \.\.scripts\.text import shout/)
+  assert.ok(fs.existsSync(path.join(out, 'src/pyfeatures/commands/db_seed_run.py')))
+})
+
+test('pyproject.toml declares click, the dev tools, the script and the python floor', async () => {
+  const out = dir()
+  generatePy(await modelOf('term-py-features'), out)
+  const toml = fs.readFileSync(path.join(out, 'pyproject.toml'), 'utf8')
+  assert.match(toml, /name = "pyfeatures"/)
+  assert.match(toml, /dependencies = \["click>=8\.2,<9"\]/)
+  assert.match(toml, /dev = \["pytest>=8"\]/)
+  assert.match(toml, /pyfeatures = "pyfeatures\.cli:main"/)
+  assert.match(toml, /requires-python = ">=3\.10"/)
+  assert.match(toml, /license = "MIT"/)
+})
+
+test('a min_version below what click needs is raised, with a warning', async () => {
+  const model = await modelFromSource(META + PROJECT() + '/* @arkzen:term:runtime:py\nmin_version: "3.8"\n*/\n' + CMD + HANDLER)
+  const result = generatePy(model, dir())
+  assert.ok(result.warnings.some(w => /raised to 3\.10/.test(w)))
+})
+
+test('the examples test carries every example and the completion and man files are written', async () => {
+  const out = dir()
+  const result = generatePy(await modelOf('term-py-features'), out)
+  const test = fs.readFileSync(path.join(out, 'tests/test_examples.py'), 'utf8')
+  assert.match(test, /pyfeatures greet -n 2 --tag a --tag b Ada/)
+  assert.doesNotMatch(test, /__EXAMPLES__|__BINARY__|__PACKAGE__|__VERSION__/)
+  assert.ok(result.files.includes('completions/pyfeatures.bash'))
+})
+
+test('the package name is an importable identifier', () => {
+  const name = binary => packageNameFor({ project: { binary } })
+  assert.equal(name('my-tool'), 'my_tool')
+  assert.equal(name('3d'), 'cli_3d')
+  assert.equal(name('click'), 'click_cli')
+  assert.equal(name('class'), 'class_cli')
+})
+
+test('a program a py build cannot make is refused with the reason', async () => {
+  const cases = [
+    ['a terminal UI', META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: tui\nruntimes: [py]\n*/\n/* @arkzen:term:data:items\nfields:\n  - name: title\n    type: string\n*/\n/* @arkzen:term:screen:main\npanes:\n  - widget: list\n    data: items\n*/\n', /command line programs only/],
+    ['data', META + PROJECT() + CMD + HANDLER + '/* @arkzen:term:data:items\nfields:\n  - name: title\n    type: string\n*/\n', /data \(term:data\)/],
+    ['config', META + PROJECT() + CMD + HANDLER + '/* @arkzen:term:config\nformat: json\n*/\n', /config \(term:config\)/],
+  ]
+  for (const [label, source, expected] of cases) {
+    const { errors } = checkSupportedPy(await modelFromSource(source))
+    assert.ok(errors.some(e => expected.test(e)), `${label}: ${errors.join(' | ')}`)
+  }
+})
+
+test('a handler without handler(ctx) is refused', async () => {
+  const model = await modelFromSource(META + PROJECT() + CMD + '/* @arkzen:term:handler:py:run */\ndef run(ctx):\n    pass\n/* @arkzen:term:handler:py:run:end */\n')
+  assert.throws(() => generatePy(model, dir()), /must define handler\(ctx\)/)
+})
+
+test('a command whose py handler is missing from the model is refused (the validator normally catches this first)', async () => {
+  const model = await modelFromSource(MINIMAL)
+  delete model.handlers.py.run
+  assert.throws(() => generatePy(model, dir()), /has no @arkzen:term:handler:py block/)
+})
+
+test('it will not write into a folder it did not make', async () => {
+  const out = dir()
+  fs.mkdirSync(out, { recursive: true })
+  fs.writeFileSync(path.join(out, 'notes.txt'), 'mine')
+  const model = await modelOf('term-py-features')
+  assert.throws(() => generatePy(model, out), GenerateError)
+})
+
+test('rebuilding keeps the virtual environment and replaces the rest', async () => {
+  const model = await modelOf('term-py-features')
+  const out = dir()
+  generatePy(model, out)
+  fs.mkdirSync(path.join(out, '.venv'), { recursive: true })
+  fs.writeFileSync(path.join(out, '.venv', 'keep'), '1')
+  fs.writeFileSync(path.join(out, 'stale.txt'), '1')
+  generatePy(model, out)
+  assert.ok(fs.existsSync(path.join(out, '.venv', 'keep')))
+  assert.equal(fs.existsSync(path.join(out, 'stale.txt')), false)
+})
+
+test('the import check names stray imports, missing files and anything pointing at Pluffy', () => {
+  const root = dir()
+  fs.mkdirSync(path.join(root, 'src', 'app', 'commands'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'tests'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'src', 'app', '__init__.py'), '')
+  fs.writeFileSync(path.join(root, 'src', 'app', 'commands', '__init__.py'), '')
+  fs.writeFileSync(path.join(root, 'src', 'app', 'commands', 'a.py'), 'import json\nimport requests\nimport arkzen_core\nfrom .missing import x\nfrom . import __init__\nimport yaml\n')
+  const problems = checkPyImports(root, { packageName: 'app', declared: ['click>=8', 'PyYAML>=6'] })
+  assert.ok(problems.some(p => /imports "requests", but pyproject\.toml does not declare requests/.test(p)))
+  assert.ok(problems.some(p => /imports "arkzen_core", which points at Pluffy/.test(p)))
+  assert.ok(problems.some(p => /\.missing/.test(p)))
+  assert.equal(problems.some(p => /"json"|"yaml"/.test(p)), false)
+})
+
+test('importedModules reads plain, aliased, comma and relative imports and ignores comments', () => {
+  const found = importedModules('import os, sys as s\nfrom a.b import c\nfrom ..x import y\n# import nope\n')
+  assert.deepEqual(found.map(f => `${'.'.repeat(f.level)}${f.module}`), ['os', 'sys', 'a.b', '..x'])
+})

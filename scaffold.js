@@ -818,17 +818,17 @@ add(PKG({ key: 'pkg:readme', sub: 'README markdown body', name: pkgOptionalId,
 
 // ---- Terminal (CLI / TUI) ----
 // @arkzen:term:* blocks. Handler, view, script and test blocks carry a language (:ts, :py, ...).
-// Only TypeScript gets a working body today. Other languages get a one-line placeholder because
-// their handler contract is defined together with their generator.
+// TypeScript and Python CLI handlers get usable starter bodies. Other languages remain placeholders
+// until their generator contracts are implemented.
 const termNeedsProject = source => /^[ \t]*\/\*[ \t]*@arkzen:term:project\b/m.test(source) ? null : 'Add @arkzen:term:project first (node mizumi.js block term:project --mode=cli), then the other terminal blocks.'
 const TERM = g => ({ group: 'Terminal (CLI / TUI)', needs: g.key === 'term:project' ? undefined : termNeedsProject, ...g })
 const TERM_LANGS = ['ts', 'py', 'rs', 'go', 'java', 'cs', 'php']
 const TERM_LANG_LABEL = {
-  ts: 'TypeScript (commander, Ink)', py: 'Python (Typer, Textual)', rs: 'Rust (clap, Ratatui)', go: 'Go (Cobra, Bubble Tea)',
+  ts: 'TypeScript (Commander, Ink)', py: 'Python (Click CLI, Textual TUI)', rs: 'Rust (clap, Ratatui)', go: 'Go (Cobra, Bubble Tea)',
   java: 'Java', cs: 'C# (.NET)', php: 'PHP',
 }
 const termVariants = { list: TERM_LANGS, optional: false, labels: TERM_LANG_LABEL, question: 'ランタイム？ Which terminal runtime?' }
-const TERM_CLI_FRAMEWORK = { ts: 'commander', py: 'typer', rs: 'clap', go: 'cobra' }
+const TERM_CLI_FRAMEWORK = { ts: 'commander', py: 'click', rs: 'clap', go: 'cobra' }
 const TERM_TUI_FRAMEWORK = { ts: 'ink', py: 'textual', rs: 'ratatui', go: 'bubbletea' }
 const termFnName = n => { const w = words(n); return w.length ? w[0].toLowerCase() + w.slice(1).map(x => x[0].toUpperCase() + x.slice(1)).join('') : 'handler' }
 const termPlaceholder = (v, what) => todo(v, `${what}: write the ${v} version here`)
@@ -886,7 +886,9 @@ add(TERM({ key: 'term:handler', sub: 'command body for one language (the name is
   tag: (n, v) => `term:handler:${v}:${n}`,
   build: ({ name, variant }) => shapeC(`term:handler:${variant}:${name}`, variant === 'ts'
     ? `export default async function ${termFnName(name)}({ args, flags, out }) {\n  out.line('${name}')\n}`
-    : termPlaceholder(variant, `${name} handler`)) }))
+    : variant === 'py'
+      ? `def handler(ctx):\n    ctx.out.line('${name}')`
+      : termPlaceholder(variant, `${name} handler`)) }))
 add(TERM({ key: 'term:view', sub: 'custom screen, widget or loop code for one language', name: { prompt: 'View name', def: 'main' }, variants: termVariants,
   tag: (n, v) => `term:view:${v}:${n}`,
   build: ({ name, variant, flags }) => {

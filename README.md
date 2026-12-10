@@ -32,9 +32,9 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 - **Backend:** Laravel (PHP), Express (TypeScript), FastAPI (Python), Spring Boot (Java), ASP.NET Core (C#), Go, or Rust
 - **Database:** SQLite (a file per tatemono) or PostgreSQL (a database per tatemono)
 - **Browser extensions:** WXT-powered Chrome and Firefox (Manifest V3) extensions generated from `@arkzen:ext` blocks: popup, side panel, pages, content scripts, background, commands, menus, network rules and translations, with an optional backend
-- **TUI/CLI:** TypeScript CLI and Ink terminal UI generation, including data-driven screens, terminal games, hybrid mode, and standalone exports; other language runtimes are still in progress.
+- **TUI/CLI:** TypeScript CLI and Ink terminal UI generation, including data-driven screens, terminal games, hybrid mode, and standalone exports. Python command-line programs (Click) build and verify too; Python prompts, data, config, terminal UIs and release files, and the other languages, are still in progress.
 - **Packages:** JavaScript/TypeScript (npm, GitHub Packages, JSR), Python (PyPI), Rust (crates.io), Go modules, Java (Maven), C#/.NET (NuGet) and PHP (Packagist); outputs include libraries, CLIs, components, configs, assets, templates, plugins, SDKs, types, validators and OpenAPI specs
-- **OS:** x86_64 Rust kernel generation with memory, interrupts, scheduler, userland, filesystem, and an interactive kernel shell; other OS phases remain in progress.
+- **OS:** x86_64 Rust kernel generation with memory, interrupts, scheduler, userland, filesystem, and an interactive kernel shell; aarch64 and riscv64 bare kernels (boot, serial, panic handler); other OS phases remain in progress.
 
 Pick the stack you like, and the same tatemono runs on it.
 

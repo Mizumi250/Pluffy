@@ -238,7 +238,7 @@ Game blocks are separate export targets; they are not web or native UI blocks.
 
 ## Terminal CLI and TUI
 
-Terminal programs are standalone exports generated from `term:*` blocks. The TypeScript runtime currently supports Commander CLIs, Ink terminal UIs, data-driven screens, games, and hybrid command/UI mode. Other language blocks can be scaffolded, but their generators are not yet available.
+Terminal programs are standalone programs generated from `term:*` blocks. The TypeScript runtime currently supports Commander CLIs, Ink terminal UIs, data-driven screens, games, and hybrid command/UI mode. The Python runtime generates plain command-line programs with Click (commands, arguments, flags, output kinds, aliases, examples and completions; handlers are `@arkzen:term:handler:py` blocks defining `handler(ctx)`). Python builds and verifies with `engine/terminal/cli.js build|verify`; release export remains TypeScript-only. Other language blocks can be scaffolded, but their generators are not yet available.
 
 | DSL marker | Purpose |
 |---|---|

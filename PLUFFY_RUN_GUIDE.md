@@ -10,7 +10,7 @@ Pluffy has the following targets, plus a backend and a database:
 | App (mobile) | expo, react-native, lynx |
 | Desktop | tauri, electron |
 | Game | godot, unity, unreal |
-| Terminal | TypeScript CLI, Ink TUI, hybrid programs and terminal games |
+| Terminal | TypeScript CLI, Ink TUI, hybrid programs and terminal games; Python command-line programs |
 | Browser extension | wxt (builds for Chrome and Firefox) |
 | Backend | laravel, express, fastapi, spring-boot, aspnet, go, rust |
 | Database | sqlite, postgresql |
@@ -463,7 +463,16 @@ The export is written to `projects/terminal/my-tool/ts/`. Run the generated prog
 node mizumi.js start --only=terminal
 ```
 
-The terminal engine has its own dependencies in `engine/terminal/`. The TypeScript runtime is currently supported; other declared runtimes may be scaffolded but are not yet generated.
+The terminal engine has its own dependencies in `engine/terminal/`. The TypeScript runtime is fully supported. The Python runtime (`runtimes: [py]`) builds plain command-line programs only; other declared runtimes may be scaffolded but are not yet generated.
+
+**Python command-line programs.** List `py` in `term:project` `runtimes`, add a `@arkzen:term:runtime:py` block if you want to set `min_version` or dependencies, and write each command's handler as `@arkzen:term:handler:py:<command>` containing `def handler(ctx):`. The handler gets the same context as the TypeScript runtime, with snake_case names: `ctx.args.numbers`, `ctx.flags.dry_run`, `ctx.out.line(...)`, `ctx.err.line(...)`, `ctx.stdin.read()`, and `ctx.exit(code)`. Returning a number sets the exit code. Handlers and scripts can import each other with relative imports (`from ..scripts.text import shout`).
+
+```bash
+node engine/terminal/cli.js build term-py-features    # venv + pip install + checks (Python 3.10+ with venv)
+node engine/terminal/cli.js verify term-py-features   # run the checks again on what was built
+```
+
+The program is generated with Click into `projects/terminal/<name>/py/`; run it with `.venv/bin/<binary>` or `.venv/bin/python -m <package>` (Windows: `.venv\\Scripts\\<binary>.exe` or `.venv\\Scripts\\python.exe -m <package>`). The build runs the same checks as the TypeScript runtime (help, version, every command and example, a non-interactive run, completions), then `pytest`. Python release files (archive, source, pip package) are not supported yet; `node engine/terminal/cli.js export <name>` currently exports TypeScript only.
 
 ---
 

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "sync:shared": "node scripts/sync-shared.mjs",
-    "test": "node scripts/sync-shared.mjs && tsx --test tests/*.test.ts && node --test --test-concurrency=1 common/*.test.js ts/*.test.js"
+    "test": "node scripts/sync-shared.mjs && tsx --test tests/*.test.ts && node --test --test-concurrency=1 common/*.test.js ts/*.test.js py/*.test.js"
   },
   "dependencies": {
     "fflate": "^0.8.3",

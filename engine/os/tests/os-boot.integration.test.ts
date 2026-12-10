@@ -19,9 +19,13 @@ const rust = findRust()
 const missing: string[] = []
 if (!rust.ok) missing.push(`a Rust toolchain that can build core (${rust.missing.join(', ')})`)
 if (!hasTool('qemu-system-x86_64')) missing.push('qemu-system-x86_64')
+const archTools = Object.fromEntries(['aarch64', 'riscv64'].map(a => [a, hasTool(`qemu-system-${a}`)]))
 if (!hasTool('objcopy')) missing.push('objcopy')
-if (!hasTool('sh')) missing.push('sh (to run generated build.sh and run.sh)')
+if (!hasTool('sh', ['-c', 'true'])) missing.push('sh (to run generated build.sh and run.sh)')
 const skip = process.env.PLUFFY_OS_SKIP_BOOT ? 'PLUFFY_OS_SKIP_BOOT is set' : missing.length ? `not installed: ${missing.join(', ')}` : false
+const skipA64 = skip || (archTools.aarch64 ? false : 'qemu-system-aarch64 is not installed')
+const skipRV64 = skip || (archTools.riscv64 ? false : 'qemu-system-riscv64 is not installed')
+const skipArch = (arch: string) => (arch === 'aarch64' ? skipA64 : skipRV64)
 const skipIso = skip || (hasTool('grub-mkrescue') ? false : 'grub-mkrescue is not installed')
 
 // PLUFFY_OS_TARGET_DIR reuses one compiled core between runs (it is not removed). Without it, core is compiled
@@ -1005,3 +1009,90 @@ test('os-shell: typing in the terminal works (serial input, arrow escape sequenc
     child.kill('SIGKILL')
   }
 })
+
+// ── Step 5, part 1: aarch64 and riscv64 ──────────────────
+
+test('os-aarch64-kernel: boots at EL1 on the virt machine, prints, and powers the machine off', { skip: skipA64, timeout: 900000 }, async () => {
+  const p = only(await exportOs(fixture('os-aarch64-kernel'), opts('a64')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.deepEqual(fs.readdirSync(path.join(p.dir, 'images')).sort(), ['SHA256SUMS', 'a64-aarch64.bin', 'a64-aarch64.elf'])
+  const bin = fs.readFileSync(path.join(p.dir, 'images', 'a64-aarch64.bin'))
+  assert.ok(bin.length > 100 && bin.length < 200000, 'a flat binary of the loaded sections')
+})
+
+test('os-riscv64-kernel: boots through OpenSBI in supervisor mode, prints, and powers the machine off', { skip: skipRV64, timeout: 900000 }, async () => {
+  const p = only(await exportOs(fixture('os-riscv64-kernel'), opts('rv64')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.deepEqual(fs.readdirSync(path.join(p.dir, 'images')).sort(), ['SHA256SUMS', 'rv64-riscv64.bin', 'rv64-riscv64.elf'])
+})
+
+// A kernel for each architecture that fails on purpose or stops on a fault, to show the harness sees it.
+const bareKernelSource = (arch: string, body: string, test: string) => {
+  const src = fs.readFileSync(path.join(fixture('os-' + arch + '-kernel'), 'core.tsx'), 'utf-8')
+  const head = src.slice(0, src.indexOf('/* @arkzen:os:source:rs:main'))
+  const tail = src.slice(src.indexOf('/* @arkzen:os:image'), src.indexOf('/* @arkzen:os:test:boot'))
+  return head + `/* @arkzen:os:source:rs:main\npart: kernel\nentry: true\n*/\nuse crate::platform::{exit_qemu, halt, QemuExit};\n\n#[no_mangle]\npub extern "C" fn kernel_main() -> ! {\n${body}\n}\n/* @arkzen:os:source:rs:main:end */\n\n` + tail + test
+}
+
+test('riscv64: a guest that reports failure through the test finisher fails the test with its status', { skip: skipRV64, timeout: 900000 }, async () => {
+  const src = bareKernelSource('riscv64', '    kprintln!("about to fail");\n    exit_qemu(QemuExit::Failure);\n    halt()', '/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^about to fail$"]\nexit: poweroff\n*/\n')
+  const p = only(await exportOs(writeTatemono(src).dir, opts('rvfail')))
+  assert.equal(p.status, 'TEST FAILED')
+  assert.match(JSON.stringify(p.tests), /status 1 and the guest did not power the machine off/)
+})
+
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`${arch}: a fault prints what it was and stops, and the test sees the "exception:" line`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    // reading an address no device owns is an access fault on both machines
+    const src = bareKernelSource(arch, '    kprintln!("before");\n    let value = unsafe { crate::platform::read32(0x1000_0000_0000) };\n    kprintln!("after {}", value);\n    halt()', '/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^before$", "^exception: "]\nforbid: ["^after"]\nexit: serial\n*/\n')
+    const p = only(await exportOs(writeTatemono(src).dir, opts(arch + 'fault')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+}
+
+test('aarch64: a machine with virtualization=on enters at EL2, drops to EL1, and still powers off', { skip: skipA64, timeout: 900000 }, async () => {
+  const src = fs.readFileSync(path.join(fixture('os-aarch64-kernel'), 'core.tsx'), 'utf-8')
+    .replace('machine: virt\nram: 128M', 'machine: virt,virtualization=on\nram: 128M')
+    .replace('    kprintln!("exception level {}", crate::platform::current_el());', '    kprintln!("exception level {}", crate::platform::current_el());\n    kprintln!("entered at EL{}", crate::boot::entry_el());')
+    .replace('"^exception level 1$"', '"^exception level 1$", "^entered at EL2$"')
+  assert.ok(src.includes('virtualization=on') && src.includes('entered at EL2'))
+  const p = only(await exportOs(writeTatemono(src).dir, opts('a64el2')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+})
+
+// Typing: the UART receive path of each architecture. The test starts QEMU the way run.sh does and writes to
+// its standard input.
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`${arch}: bytes typed into the terminal reach the kernel through the UART`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const body = `    kprintln!("ready");
+    let mut line = [0u8; 64];
+    let mut n = 0;
+    loop {
+        if let Some(b) = crate::serial::try_read_byte() {
+            if b == b'\\r' || b == b'\\n' { break; }
+            if n < line.len() { line[n] = b; n += 1; }
+        }
+    }
+    kprintln!("got {}", core::str::from_utf8(&line[..n]).unwrap_or("?"));
+    exit_qemu(QemuExit::Success);
+    halt()`
+    const src = bareKernelSource(arch, body, '/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^ready$"]\nexit: serial\n*/\n')
+    const p = only(await exportOs(writeTatemono(src).dir, opts(arch + 'rx', { test: false })))
+    assert.equal(p.status, 'BUILT', JSON.stringify(p.errors))
+    const child = spawn('sh', [path.join(p.dir, 'run.sh')], { stdio: ['pipe', 'pipe', 'pipe'] })
+    let output = ''
+    child.stdout.on('data', d => { output += d.toString('latin1') })
+    const exited = new Promise<number | null>(r => child.on('exit', code => r(code)))
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+    try {
+      for (let i = 0; i < 300 && !/^ready$/m.test(output); i++) await sleep(100)
+      assert.match(output, /^ready$/m, output.slice(-300))
+      child.stdin.write('typed over the uart\r')
+      const code = await Promise.race([exited, sleep(30000).then(() => 'timeout' as const)])
+      assert.equal(code, 0, output.slice(-300))
+      assert.match(output, /^got typed over the uart$/m)
+    } finally {
+      child.kill('SIGKILL')
+    }
+  })
+}
