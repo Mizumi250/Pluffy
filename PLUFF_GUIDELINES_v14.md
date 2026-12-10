@@ -1638,6 +1638,14 @@
 
   **What running it looks like.** `free-demo` has no pages and no backend, so the dev server shows nothing for it and there is nothing to open at the web URL. It only writes its files when the watcher builds it. To see the result, open `engine/custom/free-demo/index.html` directly in a browser.
 
+  **In browser-extension tatemonos**
+
+  `@arkzen:file` also works beside `@arkzen:ext:*` blocks. Its `path` is relative to the WXT extension project; a leading `/` means the same root. To keep extension files scoped to the generated extension and protect the shared WXT project, paths must be inside `public/` or `entrypoints/`. Files in `public/` are included as extension assets; files in `entrypoints/` are processed by WXT.
+
+  - Free files are written after generated extension files. A path that replaces a generated file is reported as a warning.
+  - The emitter rebuilds `public/` and `entrypoints/` on every export, so removed or renamed free-file blocks leave no stale output.
+  - `.git`, `node_modules`, `.env*`, paths containing `..`, and paths outside those two folders are rejected. Each file is limited to 5 MB.
+
   **In Godot, Unity and Unreal tatemonos**
 
   `@arkzen:file` also works next to `@arkzen:godot:*`, `@arkzen:unity:*` and `@arkzen:unreal:*` blocks. The game

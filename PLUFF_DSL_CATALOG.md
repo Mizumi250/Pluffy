@@ -287,7 +287,7 @@ In extension code, `ext.api`, `ext.auth`, `ext.storage`, `ext.messages`, `ext.co
 
 | DSL marker | Purpose |
 |---|---|
-| `@arkzen:file:id` | Writes any text file to a `path:` you choose. Default location is `engine/custom/<tatemono-name>/`; `{frontend}`, `{app}`, `{desktop}`, `{backend}` start the path inside the active stack; a leading `/` means the project root. Always overwrites. Valid in a tatemono that has only `@arkzen:meta` and file blocks. Also works in Godot and Unity tatemonos, where `path:` is relative to the generated game project, and in package tatemonos, where `path:` is relative to the package folder (optional `package:`, `registry:` and `ship:` keys). |
+| `@arkzen:file:id` | Writes any text file to a `path:` you choose. Default location is `engine/custom/<tatemono-name>/`; `{frontend}`, `{app}`, `{desktop}`, `{backend}` start the path inside the active stack; a leading `/` means the project root. Always overwrites. Valid in a tatemono that has only `@arkzen:meta` and file blocks. Also works in game tatemonos (generated project root), package tatemonos (package folder; optional `package:`, `registry:` and `ship:` keys), and browser-extension tatemonos (WXT `public/` or `entrypoints/`). |
 
 ## Packages
 

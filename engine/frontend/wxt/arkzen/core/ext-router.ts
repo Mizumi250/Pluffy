@@ -19,11 +19,13 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { ParsedTatemono, ArkzenExtNamedCodeBlock } from '../types'
 import type { ExtMenuItem } from '../runtime/ext-lite'
+import { extractFileBlocks } from './file-writer'
 
 export interface EmittedFile {
   path:      string    // relative to the stack folder
   content?:  string
   copyFrom?: string    // absolute path of a file to copy (icons)
+  freeFile?: boolean
 }
 
 export interface ExtEmit {
@@ -54,6 +56,7 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 
 /** Browsers this emitter builds today. */
 export const SUPPORTED_BROWSERS = ['chrome', 'firefox']
+const MAX_FREE_FILE_BYTES = 5 * 1024 * 1024
 
 // Roles that map to a single manifest slot. WXT recognises these by folder name.
 const SLOT_ROLES = ['options', 'newtab', 'history', 'bookmarks', 'devtools']
@@ -67,6 +70,28 @@ const WXT_ENTRY_NAMES = new Set([
 // What a declarativeNetRequest rule may do (Chrome and Firefox).
 const DNR_ACTIONS = ['block', 'redirect', 'allow', 'upgradeScheme', 'modifyHeaders', 'allowAllRequests']
 const MESSAGE_KEY = /^[A-Za-z0-9_@]+$/
+
+function extensionFreePath(rawPath: string, label: string): string {
+  if (rawPath.includes('\0')) throw new ExtEmitError(`${label}: path contains a null byte.`)
+  let normalized = rawPath.trim().replace(/\\/g, '/')
+  if (normalized.startsWith('//')) throw new ExtEmitError(`${label}: absolute and network paths are not allowed.`)
+  if (normalized.startsWith('/')) normalized = normalized.slice(1)
+  if (/^[A-Za-z]:/.test(normalized)) throw new ExtEmitError(`${label}: drive-letter paths are not allowed.`)
+
+  const segments = normalized.split('/')
+  if (segments.some(segment => segment === '..')) throw new ExtEmitError(`${label}: path cannot contain "..".`)
+  const clean = segments.filter(segment => segment && segment !== '.')
+  if (clean.length < 2 || !['entrypoints', 'public'].includes(clean[0].toLowerCase())) {
+    throw new ExtEmitError(`${label}: extension free-file paths must be inside public/ or entrypoints/.`)
+  }
+  if (clean.some(segment => segment.includes(':') || /[. ]$/.test(segment))) {
+    throw new ExtEmitError(`${label}: path contains a segment that is not portable across supported systems.`)
+  }
+  if (clean.some(segment => ['.git', 'node_modules'].includes(segment.toLowerCase()) || /^\.env(?:\.|$)/i.test(segment))) {
+    throw new ExtEmitError(`${label}: .git, node_modules and .env files are not allowed.`)
+  }
+  return clean.join('/')
+}
 
 // ── small text helpers ────────────────────────────────────────────────
 
@@ -860,6 +885,37 @@ export function emitExtension(parsed: ParsedTatemono, opts: { assetsDir: string;
     { path: 'arkzen/generated/ext.json',      content: JSON.stringify({ slug, name: displayName, version, zipName, browsers, zip, sourcesZip, apiBase: apiBase ?? null, realtime }, null, 2) + '\n' },
   )
 
+  const freeIds = new Set<string>()
+  const freePaths = new Set<string>()
+  const generatedPaths = new Map(files.map(file => [file.path.toLowerCase(), file.path]))
+  let freeBlocks: ReturnType<typeof extractFileBlocks>
+  try {
+    freeBlocks = extractFileBlocks(fs.readFileSync(parsed.filePath, 'utf8'))
+  } catch (error) {
+    throw new ExtEmitError(error instanceof Error ? error.message : String(error))
+  }
+  for (const block of freeBlocks) {
+    const label = `@arkzen:file:${block.id}`
+    if (freeIds.has(block.id)) throw new ExtEmitError(`Duplicate ${label}.`)
+    freeIds.add(block.id)
+    if (!block.path) throw new ExtEmitError(`${label}: add a path: header field.`)
+
+    const filePath = extensionFreePath(block.path, label)
+    const key = filePath.toLowerCase()
+    if (freePaths.has(key)) throw new ExtEmitError(`Two @arkzen:file blocks cannot write ${filePath}.`)
+    freePaths.add(key)
+    const content = `${block.body}\n`
+    if (Buffer.byteLength(content, 'utf8') > MAX_FREE_FILE_BYTES) {
+      throw new ExtEmitError(`${label}: files cannot exceed 5 MB.`)
+    }
+
+    const generatedPath = generatedPaths.get(key)
+    if (generatedPath) {
+      warnings.push(`${label} replaces generated extension file ${generatedPath}.`)
+    }
+    files.push({ path: generatedPath ?? filePath, content, freeFile: true })
+  }
+
   return { slug, name: displayName, version, files, manifest, firefoxManifest, zipName, browsers, zip, sourcesZip, apiBase: apiBase ?? null, realtime, warnings }
 }
 
@@ -872,6 +928,11 @@ const GENERATED_MARKER = path.join('arkzen', 'generated', '.arkzen-generated')
  * It refuses to wipe a folder that has content but was not written by this emitter.
  */
 export function writeEmit(emit: ExtEmit, stackDir: string): void {
+  for (const file of emit.files) {
+    if (file.freeFile && extensionFreePath(file.path, '@arkzen:file') !== file.path) {
+      throw new ExtEmitError(`@arkzen:file: invalid emitted path "${file.path}".`)
+    }
+  }
   const owned   = fs.existsSync(path.join(stackDir, GENERATED_MARKER))
   const folders = ['entrypoints', 'public', 'ext-scripts', path.join('arkzen', 'generated')]
   for (const folder of folders) {

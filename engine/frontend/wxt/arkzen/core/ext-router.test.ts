@@ -38,6 +38,8 @@ function load(src: string, assets: string[] = []) {
 const META    = `/* @arkzen:meta\nname: case\nversion: 1.0.0\ndescription: A test\nauth: false\n*/\n`
 const PROJECT = (extra = '') => `/* @arkzen:ext:project\nname: Case\n${extra}*/\n`
 const POPUP   = `/* @arkzen:ext:popup */\nexport default function Popup() { return <main>Hi</main> }\n/* @arkzen:ext:popup:end */\n`
+const FREE    = (id: string, filePath: string, body = 'custom file') =>
+  `/* @arkzen:file:${id}\npath: ${filePath}\n*/\n${body}\n/* @arkzen:file:${id}:end */\n`
 const page = (name: string, header: string, body = 'export default function P() { return <main/> }') =>
   `/* @arkzen:ext:page:${name}\n${header}\n*/\n${body}\n/* @arkzen:ext:page:${name}:end */\n`
 
@@ -264,6 +266,20 @@ test('nothing to build is an error', () => {
   assert.throws(() => emit(META + PROJECT() + `/* @arkzen:ext:export\nzip: true\n*/\n`), /Nothing to build/)
 })
 
+test('@arkzen:file: emits extension files under public and replaces generated entrypoints with a warning', () => {
+  const e = emit(META + PROJECT() + POPUP + FREE('asset', '/public/extra/data.txt', 'hello') + FREE('popup', 'entrypoints/popup/index.html', '<!doctype html>'))
+  assert.equal(fileOf(e, 'public/extra/data.txt')?.content, 'hello\n')
+  assert.equal(e.files.filter(f => f.path === 'entrypoints/popup/index.html').pop()?.content, '<!doctype html>\n')
+  assert.ok(e.warnings.some(w => w.includes('replaces generated extension file entrypoints/popup/index.html')))
+})
+
+test('@arkzen:file: rejects extension paths outside generated public and entrypoints folders', () => {
+  for (const filePath of ['../public/out.txt', 'package.json', 'arkzen/generated/manifest.json', 'public/.env']) {
+    assert.throws(() => emit(META + PROJECT() + POPUP + FREE('bad', filePath)), /@arkzen:file:bad/)
+  }
+  assert.throws(() => emit(META + PROJECT() + POPUP + FREE('one', 'public/a.txt') + FREE('two', 'public/a.txt')), /cannot write public\/a.txt/)
+})
+
 // ── writeEmit ──
 
 test('writeEmit: writes files, copies icons, replaces its own previous output', () => {
@@ -279,6 +295,15 @@ test('writeEmit: writes files, copies icons, replaces its own previous output', 
   assert.ok(!fs.existsSync(path.join(stack, 'entrypoints/popup')), 'old popup removed')
   assert.ok(!fs.existsSync(path.join(stack, 'public')), 'old public removed')
   assert.ok(fs.existsSync(path.join(stack, 'entrypoints/welcome/Page.tsx')))
+})
+
+test('writeEmit: writes extension free files and removes them when the block is deleted', () => {
+  const stack = fs.mkdtempSync(path.join(TMP, 'stack-'))
+  writeEmit(emit(META + PROJECT() + POPUP + FREE('asset', 'public/custom/data.txt')), stack)
+  assert.equal(fs.readFileSync(path.join(stack, 'public/custom/data.txt'), 'utf8'), 'custom file\n')
+
+  writeEmit(emit(META + PROJECT() + POPUP), stack)
+  assert.ok(!fs.existsSync(path.join(stack, 'public/custom/data.txt')))
 })
 
 test('writeEmit: refuses to wipe a folder it did not write', () => {
