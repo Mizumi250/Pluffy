@@ -133,7 +133,7 @@ export function Chat() {
       ) : <><ActivityIndicator color={c.muted} /><T v="caption">Opening your chat</T></>}
     </View>
   ) : fresh ? (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.lg, paddingRight: space.lg + 24 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.lg }}>
       <T v="title" style={{ textAlign: 'center', fontSize: 26, lineHeight: 32 }}>{greeting()}, Master Mizumi</T>
       <T v="caption" style={{ textAlign: 'center', marginTop: 6, maxWidth: 320 }}>Describe an app and I will write the tatemono. I only touch tatemonos/ and I ask before every change.</T>
       <View style={{ marginTop: space.lg, gap: 10, alignSelf: 'stretch' }}>
@@ -146,7 +146,7 @@ export function Chat() {
     </ScrollView>
   ) : (
     <FlatList ref={list} data={data} keyExtractor={(i) => i.id} onScroll={onScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingLeft: space.md, paddingRight: space.md + 24, paddingTop: space.sm, paddingBottom: space.md, gap: 14 }}
+      contentContainerStyle={{ paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.md, gap: 14 }}
       onContentSizeChange={() => { if (follow.current) list.current?.scrollToEnd({ animated: false }) }}
       renderItem={({ item }) => {
         if (item.k === 'a') return <ApprovalCard a={item.a} onAnswer={(ok) => chat.answer(item.a.id, ok)} />
@@ -161,10 +161,10 @@ export function Chat() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: c.bg }}>
-      {/* the stage: Hana stays large and centred, as on Home in Studio, with her state written above her */}
-      <View style={{ paddingTop: insets.top + 8, paddingRight: 24, height: typing ? insets.top + 92 : insets.top + 236, alignItems: 'center', justifyContent: 'center' }}>
+      {/* Keep Hana prominent on a fresh chat, then compact so an active conversation gets the screen. */}
+      <View style={{ paddingTop: insets.top + 8, height: typing ? insets.top + 92 : insets.top + (fresh ? 236 : 112), alignItems: 'center', justifyContent: 'center' }}>
         {typing ? null : <HanaStatus state={mood} above />}
-        <Hana size={typing ? 56 : 148} state={mood} bob={!typing} />
+        <Hana size={typing ? 56 : fresh ? 148 : 64} state={mood} bob={!typing && fresh} />
         <Pressable accessibilityRole="button" accessibilityLabel={`Hana. ${chat.health?.text ?? ''}. ${chat.agent ? 'Edit on' : 'Edit off'}. Open settings`} onPress={() => setSheet(true)}
           style={({ pressed }) => ({ position: 'absolute', top: insets.top + 8, right: space.md, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 22, backgroundColor: pressed ? c.chipPress : c.surface })}>
           <Icon name={chat.health ? (chat.health.ok ? 'circle-check' : 'circle-x') : 'circle'} size={16} color={chat.health ? (chat.health.ok ? c.ok : c.err) : c.muted} />
@@ -185,7 +185,7 @@ export function Chat() {
         </View>
       ) : null}
 
-      <View style={{ marginHorizontal: space.md, marginBottom: Math.max(insets.bottom, 10), marginRight: space.md + 24, backgroundColor: c.surface, borderRadius: 28, borderWidth: 1, borderColor: c.line, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 10 }}>
+      <View style={{ marginHorizontal: space.md, marginBottom: Math.max(insets.bottom, 10), backgroundColor: c.surface, borderRadius: 28, borderWidth: 1, borderColor: c.line, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 10 }}>
         <TextInput value={text} onChangeText={setText} multiline placeholder="Talk to Hana" placeholderTextColor={c.muted} selectionColor={c.primary}
           accessibilityLabel="Message" editable={chat.ready} onSubmitEditing={() => submit()} blurOnSubmit={false}
           style={{ color: c.ink, fontSize: 16, lineHeight: 22, minHeight: 44, maxHeight: 140, paddingTop: 10, paddingBottom: 6, textAlignVertical: 'top' }} />

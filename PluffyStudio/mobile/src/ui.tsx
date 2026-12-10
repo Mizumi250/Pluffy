@@ -173,7 +173,7 @@ export function TabScreen({ title, right, children, refresh, scroll = true }: { 
         {right}
       </View>
       {scroll
-        ? <ScrollView keyboardShouldPersistTaps="handled" refreshControl={refresh} contentContainerStyle={{ paddingLeft: space.md, paddingRight: space.md + 24, paddingBottom: space.xl }}>{children}</ScrollView>
+        ? <ScrollView keyboardShouldPersistTaps="handled" refreshControl={refresh} contentContainerStyle={{ paddingHorizontal: space.md, paddingBottom: space.xl }}>{children}</ScrollView>
         : <View style={{ flex: 1, paddingHorizontal: space.md }}>{children}</View>}
     </View>
   )

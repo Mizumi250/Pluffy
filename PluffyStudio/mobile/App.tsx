@@ -1,13 +1,12 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { ChatProvider, useChat } from './src/chat'
 import { NavProvider, Page, Tab, useNav } from './src/nav'
-import { Radial, RadialItem } from './src/Radial'
 import { StoreProvider, useStore } from './src/store'
 import { ThemeProvider, space, useTheme } from './src/theme'
-import { Icon, T } from './src/ui'
+import { Icon, Row, Sheet, T } from './src/ui'
 import { Chat } from './src/screens/Chat'
 import { Connect } from './src/screens/Connect'
 import { Tasks } from './src/screens/Tasks'
@@ -20,32 +19,68 @@ import { Tatemonos } from './src/screens/Tatemonos'
 import { Editor, TatemonoView } from './src/screens/TatemonoView'
 import { Laptop } from './src/screens/Laptop'
 
-// Same order and icons as Studio's rail beside Hana: Mizumi commands, Tatemonos, New tatemono, Home, Terminal,
-// Engine. The phone's own pages (Tasks, Laptop, Settings) follow. Studio's Phone and Extensions pages are laptop-only.
-const SCREENS: { k: Tab | 'new'; label: string; icon: string }[] = [
-  { k: 'commands', label: 'Mizumi commands', icon: 'list-tree' },
-  { k: 'tatemonos', label: 'Tatemonos', icon: 'building-2' },
-  { k: 'new', label: 'New tatemono', icon: 'plus' },
+const PRIMARY_TABS: { k: Tab; label: string; icon: string }[] = [
   { k: 'chat', label: 'Home', icon: 'house' },
+  { k: 'tatemonos', label: 'Tatemonos', icon: 'building-2' },
+  { k: 'commands', label: 'Commands', icon: 'list-tree' },
   { k: 'terminals', label: 'Terminal', icon: 'square-terminal' },
+]
+
+const MORE_SCREENS: { k: Tab | 'new'; label: string; icon: string }[] = [
+  { k: 'new', label: 'New Tatemono', icon: 'plus' },
   { k: 'tasks', label: 'Tasks', icon: 'list-checks' },
   { k: 'laptop', label: 'Engine', icon: 'laptop' },
   { k: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
-// The circle menu on the right edge replaces the bottom tab bar.
-function Menu() {
-  const { mode } = useTheme()
+function BottomNavigation() {
+  const { c, mode } = useTheme()
   const st = useStore()
   const nav = useNav()
   const chat = useChat()
+  const insets = useSafeAreaInsets()
+  const [more, setMore] = useState(false)
   const running = st.tasks.filter((t) => t.status === 'running').length
-  const items: RadialItem[] = [
-    ...SCREENS.filter((s) => s.k !== 'new' || st.menu?.items.some((i: any) => i.id === 'new')).map((s) => ({ ...s, badge: (s.k === 'chat' && chat.st.approvals.length > 0) || (s.k === 'tasks' && running > 0) })),
-    { k: 'theme', label: mode === 'dark' ? 'Light mode' : 'Dark mode', icon: mode === 'dark' ? 'sun' : 'moon' },
-  ]
-  return <Radial items={items} current={nav.tab} alert={chat.st.approvals.length > 0 && nav.tab !== 'chat'}
-    onSelect={(k) => { if (k === 'theme') st.setTheme(mode === 'dark' ? 'light' : 'dark'); else if (k === 'new') nav.push({ k: 'form', id: 'new' }); else nav.setTab(k as Tab) }} />
+  const moreItems = MORE_SCREENS.filter((item) => item.k !== 'new' || st.menu?.items.some((menuItem) => menuItem.id === 'new'))
+  const moreActive = !PRIMARY_TABS.some((item) => item.k === nav.tab)
+  const openItem = (key: Tab | 'new') => {
+    setMore(false)
+    if (key === 'new') nav.push({ k: 'form', id: 'new' })
+    else nav.setTab(key)
+  }
+
+  return (
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 8), borderTopWidth: 1, borderColor: c.line, backgroundColor: c.surface }}>
+        {PRIMARY_TABS.map((item) => {
+          const active = nav.tab === item.k
+          const badge = item.k === 'chat' && chat.st.approvals.length > 0
+          return (
+            <Pressable key={item.k} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected: active }} onPress={() => nav.setTab(item.k)}
+              style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: active ? c.primarySoft : pressed ? c.chip : 'transparent' })}>
+              <Icon name={item.icon} size={21} color={active ? c.primaryPress : c.ink} />
+              <T numberOfLines={1} style={{ fontSize: 11, lineHeight: 15, fontWeight: active ? '700' : '500' }}>{item.label}</T>
+              {badge ? <View style={{ position: 'absolute', top: 4, right: 14, width: 9, height: 9, borderRadius: 5, backgroundColor: c.err, borderWidth: 1, borderColor: c.surface }} /> : null}
+            </Pressable>
+          )
+        })}
+        <Pressable accessibilityRole="tab" accessibilityLabel="More screens and settings" accessibilityState={{ selected: moreActive }} onPress={() => setMore(true)}
+          style={({ pressed }) => ({ flex: 1, minWidth: 0, minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: moreActive ? c.primarySoft : pressed ? c.chip : 'transparent' })}>
+          <Icon name="ellipsis" size={21} color={moreActive ? c.primaryPress : c.ink} />
+          <T numberOfLines={1} style={{ fontSize: 11, lineHeight: 15, fontWeight: moreActive ? '700' : '500' }}>More</T>
+          {running > 0 ? <View style={{ position: 'absolute', top: 4, right: 14, width: 9, height: 9, borderRadius: 5, backgroundColor: c.primary, borderWidth: 1, borderColor: c.surface }} /> : null}
+        </Pressable>
+      </View>
+      <Sheet visible={more} onClose={() => setMore(false)} title="More">
+        <View style={{ paddingHorizontal: space.md, paddingBottom: space.md }}>
+          {moreItems.map((item) => <Row key={item.k} title={item.label} icon={item.icon} tile={false} onPress={() => openItem(item.k)} />)}
+          <View style={{ height: 1, backgroundColor: c.line, marginVertical: space.sm }} />
+          <Row title={mode === 'dark' ? 'Light appearance' : 'Dark appearance'} sub="Change the Studio theme" icon={mode === 'dark' ? 'sun' : 'moon'} tile={false}
+            onPress={() => st.setTheme(mode === 'dark' ? 'light' : 'dark')} />
+        </View>
+      </Sheet>
+    </>
+  )
 }
 
 function ApprovalPill() {
@@ -72,7 +107,7 @@ function Toast() {
   const insets = useSafeAreaInsets()
   if (!toast) return null
   return (
-    <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: space.md, right: space.md + 40, bottom: insets.bottom + 150, alignItems: 'center' }}>
+    <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: space.md, right: space.md, bottom: insets.bottom + 150, alignItems: 'center' }}>
       <View style={{ backgroundColor: c.ink, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 12, maxWidth: 480 }}>
         <T style={{ color: c.bg }}>{toast}</T>
       </View>
@@ -101,7 +136,7 @@ function Shell() {
           </Page>
         ))}
       </View>
-      <Menu />
+      <BottomNavigation />
       <ApprovalPill />
       <Toast />
     </View>
