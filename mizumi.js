@@ -727,7 +727,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
   if (stackArg === 'extension') stackArg = 'wxt'   // `export <tat> extension` builds with the wxt stack
 
   // --docker is for web stacks only. Reject early when the stack is already known.
-  if (dockerFlag && stackArg && !supportsDocker(stackArg)) {
+  if (dockerFlag && stackArg && !supportsDocker(stackArg) && !APP_STACKS[stackArg]) {
     error(dockerRejectionMessage(stackArg))
     return
   }
@@ -872,7 +872,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     backend = 'laravel-inertia'
   }
 
-  if (dockerFlag && !supportsDocker(stack)) {
+  if (dockerFlag && !supportsDocker(stack) && !APP_STACKS[stack]) {
     error(dockerRejectionMessage(stack))
     return
   }

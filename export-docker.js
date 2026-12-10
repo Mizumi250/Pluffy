@@ -74,7 +74,7 @@ function names(ctx) {
   const inertia = ctx.stack === 'react-inertia' || ctx.stack === 'vue-inertia'
   const assetsDir = ctx.stack === 'vue-inertia' ? 'build-vue' : 'build'
   const backend = BACKENDS[ctx.backend]
-  const frontend = FRONTENDS[ctx.stack]
+  const frontend = FRONTENDS[ctx.stack] || { label: ctx.stack, port: backend.port }
   const sqliteDir = ctx.backend === 'go' ? 'storage/databases' : 'database/arkzen'
   return {
     inertia, assetsDir, backend, frontend,
@@ -86,6 +86,35 @@ function names(ctx) {
     wantsQueue: ctx.hasBackend && ctx.hasJobs && ['laravel', 'laravel-inertia', 'express', 'fastapi'].includes(ctx.backend),
     wantsReverb: ctx.hasBackend && ctx.hasRealtime && ctx.backend.startsWith('laravel'),
   }
+
+}
+
+function nativeBackendCompose(ctx) {
+  const n = names(ctx)
+  const envBlock = Object.entries(backendEnv(ctx)).map(([k, v]) => `      ${k}: ${q(v)}`).join('\n')
+  const depends = ctx.isPg ? `\n    depends_on:
+      db:
+        condition: service_healthy` : ''
+  return `# Backend container for the native ${ctx.stack} frontend.
+name: ${ctx.tatName}
+services:
+  backend:
+    build:
+      context: ./backend
+    image: ${ctx.tatName}-backend:latest
+    restart: unless-stopped
+    ports:
+      - "\${BACKEND_PORT:-${n.backend.port}}:${n.backend.port}"
+    environment:
+${envBlock}
+      RUN_MIGRATIONS: "1"
+    volumes:
+      - backend-database:${n.backend.workdir}/database
+      - backend-storage:${n.backend.workdir}/storage${depends}
+volumes:
+  backend-database:
+  backend-storage:
+`
 }
 
 // ─────────────────────────────────────────────
@@ -632,6 +661,17 @@ export function writeDockerFiles(ctx) {
   const root = ctx.projectDir
   const keys = Object.keys(backendEnv(ctx))
 
+  if (ctx.nativeBackendOnly) {
+    w(path.join(n.backDir, 'Dockerfile'), backendDockerfile(ctx))
+    w(path.join(n.backDir, 'docker-entrypoint.sh'), entrypointScript(ctx, keys))
+    w(path.join(n.backDir, '.dockerignore'), dockerignore(ctx))
+    w(path.join(root, 'docker-compose.yml'), nativeBackendCompose(ctx))
+    w(path.join(root, 'deploy.env'), deployEnv(ctx, true))
+    w(path.join(root, 'deploy.env.example'), deployEnv(ctx, false))
+    ctx.log.success('backend Dockerfile, docker-compose.yml and deploy.env')
+    return
+  }
+
   if (ctx.hasBackend) {
     w(path.join(n.backDir, 'Dockerfile'), backendDockerfile(ctx))
     w(path.join(n.backDir, 'docker-entrypoint.sh'), entrypointScript(ctx, keys))
@@ -928,9 +968,15 @@ ${fence('bash', ['npm install', 'npm run build'])}
 > Mobile apps are **not** deployed with Docker. They are built into an installable file (APK/AAB for Android, IPA for iOS).
 
 ### Step 1 — Put the backend online first
-This export contains **only the app**. The app talks to a backend over the internet, so deploy the backend before you build:
+${ctx.hasBackend
+  ? ctx.docker
+    ? `This export includes the Laravel backend in \`backend/\`. Start its container from this folder:
+${fence('bash', ['docker compose --env-file deploy.env up -d --build'])}
+Expose the backend service publicly (Render can build \`backend/Dockerfile\`) and use its HTTPS address below.`
+    : `This export includes the Laravel backend in \`backend/\`. Deploy that folder to your PHP host first, then use its HTTPS address below.`
+  : `This export contains **only the app**. The app talks to a backend over the internet, so deploy the backend before you build:
 ${fence('bash', [`node mizumi.js export ${ctx.tatName} nextjs --docker`])}
-That creates \`projects/${ctx.tatName}/\` with a \`DEPLOY.md\` that shows exactly how to put it online (use any web stack — the backend is the same). You get a public address like \`https://yourdomain.com\`.
+That creates \`projects/${ctx.tatName}/\` with a \`DEPLOY.md\` that shows exactly how to put it online. You get a public address like \`https://yourdomain.com\`.`}
 
 ### Step 2 — Tell the app where the backend is
 ${stack === 'expo'

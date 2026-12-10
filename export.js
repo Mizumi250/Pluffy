@@ -91,7 +91,7 @@ const wantsDocker = process.argv.includes('--docker')
 const wantsOpenApi = process.argv.includes('--openapi')
 const apiUrlFlag = process.argv.find(a => a.startsWith('--api-url='))
 const openApiServerUrl = apiUrlFlag ? apiUrlFlag.slice('--api-url='.length) : undefined
-if (wantsDocker && !supportsDocker(shellStack ?? activeStack)) {
+if (wantsDocker && !supportsDocker(shellStack ?? activeStack) && !['native', 'expo', 'react-native', 'lynx'].includes(shellStack ?? activeStack)) {
   console.log(`\n  ✗ ${dockerRejectionMessage(shellStack ?? activeStack)}\n`)
   process.exit(1)
 }
@@ -609,6 +609,10 @@ const tatUsesBackend = content.includes('auth: true')
 const hasBackend  = !noBackend && tatUsesBackend
 const hasRealtime = !noBackend && (content.includes('@arkzen:realtime') || content.includes('@arkzen:notifications'))
 const hasJobs     = !noBackend && (content.includes('@arkzen:jobs') || content.includes('@arkzen:events') || content.includes('@arkzen:console:'))
+if (wantsDocker && isNative && !hasBackend) {
+  console.error('\n  ✗ --docker for a native export requires backend features (auth, API, database, jobs or realtime).\n')
+  process.exit(1)
+}
 const tatSnake    = tatName.replace(/-/g, '_')
 const pgDatabaseName = `${engineEnvValue('ARKZEN_DB_PREFIX', 'pluff')}_${tatSnake}`.toLowerCase()
 
@@ -627,7 +631,7 @@ if (noBackend && tatUsesBackend) {
 console.log(`  Realtime: ${hasRealtime}`)
 console.log(`  Jobs:     ${hasJobs}`)
 if (isInertia) console.log(`  Mode:     Inertia monolith — backend IS the project (no frontend/ folder)`)
-if (isNative)  console.log(`  Mode:     React Native (frontend only, no backend)`)
+if (isNative)  console.log(`  Mode:     React Native${hasBackend ? ' frontend + backend' : ' frontend only'}`)
 if (noBackend) console.log(`  Mode:     Frontend only (--backend=none)`)
 const desktopRenderer = isReactDesktop ? 'React+Vite' : desktopWeb
 if (isTauri)    console.log(`  Mode:     Tauri desktop — ${desktopRenderer} renderer`)
@@ -805,8 +809,12 @@ const BACKEND_EXCLUDE_FILTER = (src) => {
   return true
 }
 
-if (isNative) {
-  skip('Backend (React Native — frontend only, no backend needed)')
+if (isNative && !hasBackend) {
+  skip('Backend (no backend blocks declared)')
+} else if (isNative && hasBackend) {
+  log('Copying Laravel backend for the native frontend...')
+  fs.cpSync(BACKEND_DIR, PROJ_BACK, { recursive: true, filter: BACKEND_EXCLUDE_FILTER })
+  success('Backend copied to backend/')
 } else if (isInertia) {
   // Inertia: backend IS the project. Copy to PROJECT_DIR root directly.
   // There is no frontend/ folder — React pages live inside resources/js/
@@ -1370,9 +1378,9 @@ if (isInertia) {
 // Native:  skip (no backend)
 // ─────────────────────────────────────────────
 
-if (!isNative && hasBackend && isPg) {
+if (hasBackend && isPg) {
   skip(`SQLite copy (PostgreSQL — export uses database ${pgDatabaseName})`)
-} else if (!isNative && hasBackend) {
+} else if (hasBackend) {
   log('Copying SQLite database...')
 
   const databaseRelativeDir = isGo ? path.join('storage', 'databases') : path.join('database', 'arkzen')
@@ -1471,7 +1479,7 @@ if (fs.existsSync(srcCustomPath)) {
 // Skip: Native (no backend), Inertia (monolith manages its own)
 // ─────────────────────────────────────────────
 
-if (!isNative && !isInertia && hasBackend && !isExpress && !isFastapi && !isAspnet && !isSpring && !isGo && !isRust) {
+if (!isInertia && hasBackend && !isExpress && !isFastapi && !isAspnet && !isSpring && !isGo && !isRust) {
   log('Writing standalone bootstrap/app.php...')
 
   fs.mkdirSync(path.join(PROJ_BACK, 'bootstrap'), { recursive: true })
@@ -1525,7 +1533,7 @@ return $app;
 // Skip: Native (no backend), Inertia (Laravel-Inertia handles routes)
 // ─────────────────────────────────────────────
 
-if (!isNative && !isInertia && hasBackend && !isExpress && !isFastapi && !isAspnet && !isSpring && !isGo && !isRust) {
+if (!isInertia && hasBackend && !isExpress && !isFastapi && !isAspnet && !isSpring && !isGo && !isRust) {
   log('Writing ModuleRouteServiceProvider...')
 
   const routeFilePath = `routes/modules/${tatName}.php`
@@ -1581,7 +1589,7 @@ class ModuleRouteServiceProvider extends ServiceProvider
 // Skip: Native (no backend), Inertia (monolith has its own providers)
 // ─────────────────────────────────────────────
 
-if (!isNative && !isInertia && hasBackend && !isExpress && !isFastapi && !isAspnet && !isSpring && !isGo && !isRust) {
+if (!isInertia && hasBackend && !isExpress && !isFastapi && !isAspnet && !isSpring && !isGo && !isRust) {
   const provPath = path.join(PROJ_BACK, 'bootstrap', 'providers.php')
   if (fs.existsSync(provPath)) {
     log('Stripping engine-only providers...')
@@ -1610,7 +1618,7 @@ if (!isNative && !isInertia && hasBackend && !isExpress && !isFastapi && !isAspn
 // Skip: Native.
 // ─────────────────────────────────────────────
 
-if (!isNative && hasBackend) {
+if (hasBackend) {
   log('Writing .env...')
 
   const envExPath = path.join(PROJ_BACK, '.env.example')
@@ -2884,7 +2892,7 @@ if (!isInertia && !isNative) {
 // excluded from the copy and installed fresh in the exported project.
 // ─────────────────────────────────────────────
 
-if (!isNative && hasBackend && isSpring) {
+if (hasBackend && isSpring) {
   log('Resolving Spring Boot (Maven) dependencies...')
   try {
     execSync('mvn -B -q dependency:build-classpath -Dmdep.outputFile=target/classpath.txt', { cwd: PROJ_BACK, stdio: 'pipe' })
@@ -2894,7 +2902,7 @@ if (!isNative && hasBackend && isSpring) {
     const msg = (e.stdout || e.stderr || e.message || '').toString().trim()
     msg.split('\n').slice(0, 5).forEach(l => l.trim() && warn('  ' + l))
   }
-} else if (!isNative && hasBackend && isAspnet) {
+} else if (hasBackend && isAspnet) {
   log('Restoring ASP.NET Core dependencies...')
   try {
     execSync('dotnet restore Pluff.AspNet.csproj', { cwd: PROJ_BACK, stdio: 'pipe' })
@@ -2904,7 +2912,7 @@ if (!isNative && hasBackend && isSpring) {
     const msg = (e.stdout || e.stderr || e.message || '').toString().trim()
     msg.split('\n').slice(0, 5).forEach(l => l.trim() && warn('  ' + l))
   }
-} else if (!isNative && hasBackend && isExpress) {
+} else if (hasBackend && isExpress) {
   log('Installing Express dependencies...')
   try {
     execSync('npm install --no-audit --no-fund', { cwd: PROJ_BACK, stdio: 'pipe' })
@@ -2914,7 +2922,7 @@ if (!isNative && hasBackend && isSpring) {
     const msg = (e.stdout || e.stderr || e.message || '').toString().trim()
     msg.split('\n').slice(0, 5).forEach(l => l.trim() && warn('  ' + l))
   }
-} else if (!isNative && hasBackend && isFastapi) {
+} else if (hasBackend && isFastapi) {
   log('Creating FastAPI virtual environment...')
   const systemPython = findSystemPython()
   if (!systemPython) {
@@ -2940,7 +2948,7 @@ if (!isNative && hasBackend && isSpring) {
       }
     }
   }
-} else if (!isNative && hasBackend && isGo) {
+} else if (hasBackend && isGo) {
   log('Downloading Go dependencies...')
   try {
     execSync('go mod download', { cwd: PROJ_BACK, stdio: 'pipe' })
@@ -2950,7 +2958,7 @@ if (!isNative && hasBackend && isSpring) {
     const msg = (e.stdout || e.stderr || e.message || '').toString().trim()
     msg.split('\n').slice(0, 5).forEach(l => l.trim() && warn('  ' + l))
   }
-} else if (!isNative && hasBackend && isRust) {
+} else if (hasBackend && isRust) {
   log('Downloading Rust dependencies...')
   try {
     execSync('cargo fetch', { cwd: PROJ_BACK, stdio: 'pipe' })
@@ -2960,7 +2968,7 @@ if (!isNative && hasBackend && isSpring) {
     const msg = (e.stdout || e.stderr || e.message || '').toString().trim()
     msg.split('\n').slice(0, 5).forEach(l => l.trim() && warn('  ' + l))
   }
-} else if (!isNative && hasBackend && !isAspnet && !isSpring && !isGo && !isRust) {
+} else if (hasBackend && !isAspnet && !isSpring && !isGo && !isRust) {
   log('Installing Composer dependencies...')
   try {
     execSync('composer install --no-interaction --prefer-dist --optimize-autoloader --quiet', {
@@ -3218,7 +3226,7 @@ const inertiaNote = isInertia
   : ''
 
 const nativeNote = isNative
-  ? `\n> **React Native stack:** No backend in this export. Run \`npm install\` then \`npx expo start\`.\n`
+  ? `\n> **React Native stack:** Run \`npm install\` then \`npx expo start\`.${hasBackend ? ' The Laravel backend is in the `backend/` folder.' : ''}\n`
   : ''
 const noBackendNote = noBackend
   ? `\n> **Frontend only:** This export has no backend. Run \`node start.js\` to start the frontend. ${tatUsesBackend ? 'The tatemono defined backend features (auth, API, database, jobs or realtime) that were not exported, so pages that call \`/api/*\` will not work until you connect your own backend.' : ''}\n`
@@ -3270,9 +3278,9 @@ ${isExpress ? 'npm install\nnpm start' : isFastapi ? 'python -m venv .venv\n.ven
 const deployCtx = {
   projectDir: PROJECT_DIR, projBack: PROJ_BACK, projFront: PROJ_FRONT,
   tatName, stack: activeStack, backend: activeBackend,
-  isPg, hasBackend: isInertia ? true : (!isNative && hasBackend), hasRealtime, hasJobs, pgDatabaseName,
+  isPg, hasBackend: isInertia ? true : hasBackend, hasRealtime, hasJobs, pgDatabaseName,
   dbPrefix: engineEnvValue('ARKZEN_DB_PREFIX', 'pluff'),
-  docker: wantsDocker, springServerClass: SPRING_SERVER_CLASS, prevDeployEnv,
+  docker: wantsDocker, nativeBackendOnly: isNative, springServerClass: SPRING_SERVER_CLASS, prevDeployEnv,
   pg: {
     host: engineEnvValue('DB_HOST', '127.0.0.1'), port: engineEnvValue('DB_PORT', '5432'),
     user: engineEnvValue('DB_USERNAME', 'postgres'), password: engineEnvValue('DB_PASSWORD', ''),

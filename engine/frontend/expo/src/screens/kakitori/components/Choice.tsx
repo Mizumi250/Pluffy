@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — Choice [Expo]
 // Source: @arkzen:native:components (kakitori)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T15:33:08.729Z
+// Generated: 2026-12-10T15:56:32.228Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
