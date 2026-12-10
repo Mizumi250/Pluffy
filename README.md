@@ -2,8 +2,7 @@
 
 **Where one idea becomes your universe.**
 
-Pluffy is a private development engine where a single file called a tatemono becomes the blueprint for an entire ecosystem of software: databases, backends, websites, mobile apps, desktop applications, games, packages, and beyond.
-
+Pluffy is a private development engine where a single file called a tatemono becomes the blueprint for an entire ecosystem of software: databases, backends, websites, mobile apps, desktop applications, games, packages, and beyond. 
 
 DOWNLOAD HERE: [Pluffy Studio](https://pluffy-engine.vercel.app/)
 
