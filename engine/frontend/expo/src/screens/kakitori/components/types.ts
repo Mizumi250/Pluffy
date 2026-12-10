@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE TYPES — kakitori [Expo]
 // Source: @arkzen:native:components (kakitori)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T15:56:32.189Z
+// Generated: 2026-12-10T17:46:15.915Z
 // ============================================================
 
 // ─── Types ────────────────────────────────────────────────────

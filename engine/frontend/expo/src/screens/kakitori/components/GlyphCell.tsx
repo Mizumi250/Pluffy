@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — GlyphCell [Expo]
 // Source: @arkzen:native:components (kakitori)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T15:56:32.230Z
+// Generated: 2026-12-10T17:46:15.938Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE COMPONENT — TabBar [Expo]
 // Source: @arkzen:native:components (kakitori)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T15:56:32.243Z
+// Generated: 2026-12-10T17:46:15.949Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

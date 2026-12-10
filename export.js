@@ -2680,8 +2680,8 @@ if (isNative) {
   log(`Hoisting Expo routes and screens for ${tatName}...`)
 
   // Hoist app/<tatName>/* → app/*
-  const tatAppDir  = path.join(PROJECT_DIR, 'app', tatName)
-  const rootAppDir = path.join(PROJECT_DIR, 'app')
+  const tatAppDir  = path.join(PROJ_FRONT, 'app', tatName)
+  const rootAppDir = path.join(PROJ_FRONT, 'app')
   if (fs.existsSync(tatAppDir)) {
     for (const entry of fs.readdirSync(tatAppDir)) {
       fs.renameSync(path.join(tatAppDir, entry), path.join(rootAppDir, entry))
@@ -2691,8 +2691,8 @@ if (isNative) {
   }
 
   // Hoist src/screens/<tatName>/* → src/screens/*
-  const tatScreensDir  = path.join(PROJECT_DIR, 'src', 'screens', tatName)
-  const rootScreensDir = path.join(PROJECT_DIR, 'src', 'screens')
+  const tatScreensDir  = path.join(PROJ_FRONT, 'src', 'screens', tatName)
+  const rootScreensDir = path.join(PROJ_FRONT, 'src', 'screens')
   if (fs.existsSync(tatScreensDir)) {
     for (const entry of fs.readdirSync(tatScreensDir)) {
       fs.renameSync(path.join(tatScreensDir, entry), path.join(rootScreensDir, entry))
@@ -2713,7 +2713,7 @@ if (isNative) {
     return results
   }
 
-  const nativeFiles = getAllNativeFiles(PROJECT_DIR)
+  const nativeFiles = getAllNativeFiles(PROJ_FRONT)
   let nativeReplaced = 0
   for (const file of nativeFiles) {
     let src = fs.readFileSync(file, 'utf-8')
