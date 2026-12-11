@@ -275,10 +275,11 @@ class Command(_RawEpilog, click.Command):
 class Group(_RawEpilog, click.Group):
     """A group that answers to aliases and can run a default command when none is named."""
 
-    def __init__(self, *args: Any, default_command: str | None = None, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, default_command: str | None = None, root_flags: tuple[str, ...] = (), **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.aliases: dict[str, str] = {}
         self.default_command = default_command
+        self.root_flags = root_flags
 
     def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
         return super().get_command(ctx, cmd_name) or super().get_command(ctx, self.aliases.get(cmd_name, cmd_name))
@@ -287,7 +288,7 @@ class Group(_RawEpilog, click.Group):
         if self.default_command:
             first = args[0] if args else None
             named = first is not None and (first in self.commands or first in self.aliases)
-            asks = first in ("-h", "--help", "-V", "--version")
+            asks = first in ("-h", "--help", "-V", "--version", *self.root_flags)
             if not named and not asks:
                 args = [self.default_command, *args]
         return super().parse_args(ctx, args)

@@ -839,3 +839,20 @@ Decisions and findings:
 Verified here (Linux, Python 3.12, Click 8.5.1): 20 py generator tests, 11 new end-to-end tests (a typed interactive session, a rejected answer asked again, data and config precedence, a broken config file, the scaffolder including overwrite and path-escape refusal) and the 8 earlier py end-to-end tests pass, as do the 127 registration and 243 unit tests. `term-py-prompts` 18 checks pass, `term-py-data` 15, `term-py-site` 14, `term-py-features` 45; the unverified ones are zsh, fish and PowerShell (not installed) and steps that need a typed answer.
 
 Not done for py: terminal UIs (Textual) and games, `sqlite`, release files (`export` builds and verifies py but writes none), Windows (the prompt reader falls back to `getpass` and `readline`, untested). Not started: `rs`, `go`, `java`, `cs`, `php`.
+
+### Step 5 (continued): the `py` runtime, terminal UIs (Textual)
+
+`runtimes: [py]` with `mode: tui` or `mode: hybrid` now generates a Textual terminal UI, built and verified by `node engine/terminal/cli.js build <tatemono>` like the others.
+
+New: `py/templates/tui/` (`keys.py`, `theme.py`, `panes.py`, `app.py`, `run.py`) plus a generated `tui/defs.py`; `parse_input` in `py/templates/data.py`; `Group` in `runtime.py` knows `root_flags`, so a hybrid program's `--tui` is not mistaken for an option of the default command. `ts/generator.js` now exports `checkTui` so both runtimes apply the same rules. Fixtures: `term-py-notes` (inline, two screens, a form), `term-py-shelf` (alternate screen, theme, minimum size) and `term-py-hybrid` (commands plus the UI).
+
+Decisions and findings:
+- One Textual app, drawn from plain state like the Ink one: a mode (browse, form, search, confirm, help), a cursor and filter per pane, and every key handled in one place, so the behavior matches the TypeScript UI rather than relying on Textual widgets. Panes are `Static` widgets with Rich text and a border title; layouts use Textual's `fr` sizes.
+- Textual lets the app inherit no bindings (`inherit_bindings = False`, command palette off), so Ctrl+C reaches the program's own key handling like every other key; mouse reporting is off.
+- `alt_screen: false` runs Textual in inline mode, which sizes the screen to its content; the generated CSS gives the inline screen the full terminal height so the panes keep their size.
+- An Escape followed at once by another key is read by Textual as Alt+key, the usual terminal rule. The end-to-end tests wait for the redraw after Escape before the next key; a person cannot hit this, a script can.
+- The framework rules stay in the shared validator: `textual` for `tui`, `textual` or `click` for `hybrid`, `click` for `cli`.
+
+Verified here (Linux, Python 3.12, Textual 8.2.8, Click 8.5.1): the three fixtures pass every check the verifier makes (including entering and leaving the alternate screen, the cursor coming back, "terminal too small" below `min_size`, and the no-terminal printout). 12 new end-to-end tests drive real sessions in a pseudo-terminal (a typed new record saved to disk, validation errors, editing in place, delete with confirm and cancel, search, help, NO_COLOR, the hybrid program) and passed five runs in a row; the 6 new generator tests, the 127 registration, 249 unit and the earlier Python end-to-end suites (8 CLI, 11 prompts, data and scaffolder) pass, and a TypeScript TUI fixture still builds. The screens were also rendered through a terminal emulator and checked by eye.
+
+Not done for py: games (`term:loop`, `term:view`), release files (`export` builds and verifies py but writes none), mouse input, Windows. Not started: `rs`, `go`, `java`, `cs`, `php`.

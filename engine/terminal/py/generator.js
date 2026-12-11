@@ -17,7 +17,7 @@ import { splitArgs } from '../common/shell.js'
 import { COMPLETION_EXTENSION, SHELLS, commandArgs, shellsFor } from '../ts/options.js'
 import { completionScript } from '../common/completions.js'
 import { buildManPage } from '../common/man.js'
-import { GenerateError } from '../ts/generator.js'
+import { GenerateError, checkTui } from '../ts/generator.js'
 import { listFiles, matchGlobs, cleanAssetPath } from '../common/glob.js'
 import { venvPython } from './build.js'
 
@@ -25,6 +25,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const TEMPLATES = path.join(HERE, 'templates')
 
 export const CLICK_REQUIREMENT = 'click>=8.2,<9'
+export const TEXTUAL_REQUIREMENT = 'textual>=8,<9'
+export const RICH_REQUIREMENT = 'rich>=13'
 export const PYTEST_REQUIREMENT = 'pytest>=8'
 const PYTHON_FLOOR = [3, 10]   // click 8.2 and newer need Python 3.10
 
@@ -60,7 +62,7 @@ function distributionName(model, runtime) {
 }
 
 const hasCompletionCommand = model => model.commands.some(c => c.builtin === 'completion')
-const completionShells = model => (model.export?.completions.length ? model.export.completions : hasCompletionCommand(model) ? SHELLS : [])
+const completionShells = model => (!model.commands.length ? [] : model.export?.completions.length ? model.export.completions : hasCompletionCommand(model) ? SHELLS : [])
 
 function parseVersion(text) {
   const m = /^(\d+)(?:\.(\d+))?/.exec(String(text).trim())
@@ -86,18 +88,26 @@ export const TOML_REQUIREMENT = 'tomli>=2; python_version < "3.11"'
 
 // A prompt command with no py handler is generated: it asks the questions and writes the project templates.
 const isGenerated = (model, cmd) => !!cmd.prompt && !cmd.builtin && !model.handlers.py?.[cmd.name] && (model.assets?.templates.length ?? 0) > 0
+// cli: commands only. tui: screens only. hybrid: both, the terminal UI opened with a flag.
+const hasTui = model => model.project.mode === 'tui' || model.project.mode === 'hybrid'
+const hasCommands = model => model.project.mode === 'cli' || model.project.mode === 'hybrid'
+// A tui program has no commands, so everything built from commands sees none.
+const forMode = model => (hasCommands(model) ? model : { ...model, commands: [], commandTree: [] })
 const usesPrompts = model => model.commands.some(c => c.prompt && !c.builtin)
-const usesExtras = model => model.data.length > 0 || !!model.config
+const usesExtras = model => model.commands.length > 0 && (model.data.length > 0 || !!model.config)
 
 // Returns { errors, warnings }. An error means the program would be missing something it declares, so nothing is generated.
 export function checkSupportedPy(model) {
   const errors = [], warnings = []
   const runtime = model.runtimes.py
-  if (model.project.mode !== 'cli') errors.push(`py generates command line programs only (mode: cli). Mode ${model.project.mode} needs a terminal UI, which is not generated for py yet.`)
-  if (model.views.some(v => v.lang === 'py')) errors.push('term:view blocks need a terminal UI, which is not generated for py yet.')
-  const generated = model.commands.filter(c => isGenerated(model, c))
+  if (hasTui(model)) {
+    checkTui(model, errors, warnings)
+    if (model.loops.length) errors.push('games (term:loop) are not generated for py yet. Screens are.')
+  }
+  if (model.views.some(v => v.lang === 'py') && !model.loops.length) errors.push('term:view blocks are for games, which are not generated for py yet.')
+  const generated = (hasCommands(model) ? model.commands : []).filter(c => isGenerated(model, c))
   if (generated.length > 1) errors.push(`commands ${generated.map(c => `"${c.name}"`).join(' and ')} would both write the same templates. Give all but one of them a handler.`)
-  for (const c of model.commands) {
+  for (const c of hasCommands(model) ? model.commands : []) {
     if (c.prompt && !c.builtin && !model.prompts.some(p => p.name === c.prompt)) errors.push(`command "${c.name}" uses prompt "${c.prompt}", which is not declared.`)
   }
   if (model.assets) {
@@ -108,19 +118,20 @@ export function checkSupportedPy(model) {
     if (d.storage === 'sqlite') errors.push(`data "${d.name}" uses sqlite, which is not generated yet (use json or jsonl).`)
     if (d.softDelete && d.fields.some(f => f.name === 'deleted')) errors.push(`data "${d.name}" has soft_delete, so a field called "deleted" would collide with it.`)
   }
-  if (runtime && runtime.explicit && runtime.framework === 'typer') {
-    warnings.push('py framework "typer": the program is generated with click, the library Typer is built on. Commands behave the same.')
-  } else if (runtime && runtime.framework && !['typer', 'click'].includes(runtime.framework)) {
-    errors.push(`py framework "${runtime.framework}" is not supported for a command line program. Use typer or click.`)
+  const accepted = { cli: ['typer', 'click'], tui: ['textual'], hybrid: ['textual', 'typer', 'click'] }[model.project.mode]
+  if (runtime && runtime.explicit && runtime.framework === 'typer' && hasCommands(model)) {
+    warnings.push('py framework "typer": the commands are generated with click, the library Typer is built on. Commands behave the same.')
+  } else if (runtime && runtime.framework && !accepted.includes(runtime.framework)) {
+    errors.push(`py framework "${runtime.framework}" is not supported for mode ${model.project.mode}. Use ${accepted.join(' or ')}.`)
   }
   const d = model.declared
   const unused = []
-  if (d.theme) unused.push('theme')
-  if (d.keymaps) unused.push('keymaps')
-  if (d.screens) unused.push('screens')
-  if (d.loops) unused.push('loops')
+  if (d.theme && !hasTui(model)) unused.push('theme')
+  if (d.keymaps && !hasTui(model)) unused.push('keymaps')
+  if (d.screens && !hasTui(model)) unused.push('screens')
+  if (d.loops && !hasTui(model)) unused.push('loops')
   if (unused.length) warnings.push(`not used by a command line program: ${unused.join(', ')}.`)
-  for (const c of model.commands) {
+  for (const c of hasCommands(model) ? model.commands : []) {
     if (c.builtin) continue
     const handler = model.handlers.py?.[c.name]
     if (handler && !PY_HANDLER.test(handler.raw)) errors.push(`@arkzen:term:handler:py:${handler.file} must define handler(ctx): "def handler(ctx):".`)
@@ -268,6 +279,8 @@ function buildCli(model, handlerFiles, pkg, dist) {
     lines.push(`${parentVar}.add_command(${v})`, '')
   }
   for (const cmd of model.commandTree) emit(cmd, 'root')
+  // a tui program opens its screens when run; a hybrid one does when run with nothing to do (and --tui always does)
+  const opensTui = model.project.mode === 'tui' || (model.project.mode === 'hybrid' && !model.project.defaultCommand)
 
   const usesCompletion = hasCompletionCommand(model)
   const version = model.export && model.export.embedVersion === false
@@ -295,6 +308,7 @@ function buildCli(model, handlerFiles, pkg, dist) {
     ...(usesPrompts(model) ? ['from .prompt_defs import PROMPTS', 'from .prompts import with_prompt'] : []),
     ...(usesExtras(model) ? ['from .extras import with_extras'] : []),
     ...(model.commands.some(c => isGenerated(model, c)) ? ['from .scaffold import scaffold_handler'] : []),
+    ...(hasTui(model) ? ['from .tui.run import run_tui'] : []),
     ...imports,
     '',
     ...version,
@@ -317,13 +331,33 @@ function buildCli(model, handlerFiles, pkg, dist) {
       '',
     ] : []),
     '',
+    ...(hasTui(model) ? [
+      '',
+      'def _open_tui(**_params: object) -> None:',
+      '    if click.get_current_context().invoked_subcommand is None:',
+      '        code = run_tui()',
+      '        if code:',
+      '            raise click.exceptions.Exit(code)',
+      '',
+      ...(model.project.mode === 'hybrid' ? [
+        '',
+        'def _tui_flag(ctx: click.Context, param: click.Parameter, value: bool) -> None:',
+        '    if value and not ctx.resilient_parsing:',
+        '        ctx.exit(run_tui())',
+        '',
+      ] : []),
+    ] : []),
+    '',
     'root = Group(',
     '    name=BINARY,',
     `    help=${S(model.project.description)},`,
     ...(model.project.defaultCommand ? [`    default_command=${S(model.project.defaultCommand)},`] : []),
+    ...(model.project.mode === 'hybrid' ? [`    root_flags=(${S(model.project.tuiFlag)},),`] : []),
+    ...(opensTui ? ['    invoke_without_command=True,', '    callback=_open_tui,'] : []),
     '    context_settings={"help_option_names": ["-h", "--help"]},',
     '    params=[',
     '        click.Option(["-V", "--version"], is_flag=True, is_eager=True, expose_value=False, callback=_print_version, help="Print the version"),',
+    ...(model.project.mode === 'hybrid' ? [`        click.Option([${S(model.project.tuiFlag)}], is_flag=True, is_eager=True, expose_value=False, callback=_tui_flag, help="Open the terminal UI"),`] : []),
     '    ],',
     ')',
     '',
@@ -342,7 +376,7 @@ function buildCli(model, handlerFiles, pkg, dist) {
 // ── the rest of the project ──────────────────────────────
 
 function pyproject(model, runtime, pkg, warnings) {
-  const deps = [CLICK_REQUIREMENT, ...(model.config?.format === 'yaml' ? [YAML_REQUIREMENT] : model.config?.format === 'toml' ? [TOML_REQUIREMENT] : []), ...Object.entries(runtime.dependencies).map(([n, v]) => (v === '*' ? n : `${n}${/^[<>=!~]/.test(v) ? v : `==${v}`}`))]
+  const deps = [CLICK_REQUIREMENT, ...(hasTui(model) ? [TEXTUAL_REQUIREMENT, RICH_REQUIREMENT] : []), ...(model.config?.format === 'yaml' ? [YAML_REQUIREMENT] : model.config?.format === 'toml' ? [TOML_REQUIREMENT] : []), ...Object.entries(runtime.dependencies).map(([n, v]) => (v === '*' ? n : `${n}${/^[<>=!~]/.test(v) ? v : `==${v}`}`))]
   const dev = [PYTEST_REQUIREMENT, ...Object.entries(runtime.devDependencies).map(([n, v]) => (v === '*' ? n : `${n}${/^[<>=!~]/.test(v) ? v : `==${v}`}`))]
   const p = model.project
   const list = items => `[${items.map(S).join(', ')}]`
@@ -462,6 +496,32 @@ function extrasModule(model) {
   ].join('\n')
 }
 
+function tuiDefs(model) {
+  const p = model.project
+  const project = { binary: p.binary, name: p.name, version: p.version, altScreen: p.altScreen, minSize: p.minSize, color: p.color, unicode: p.unicode, title: p.title ?? null }
+  const keymaps = model.keymaps.map(k => ({ scope: k.scope, actions: k.actions, vim: k.vim, help: k.help }))
+  const datas = Object.fromEntries(model.data.map(d => [d.name, d]))
+  const screens = model.screens.map(s => ({ name: s.name, title: s.title, layout: s.layout, size: s.size, panes: s.panes }))
+  return [
+    '# Generated from the terminal blocks of your tatemono.',
+    'from __future__ import annotations',
+    '',
+    'from typing import Any',
+    '',
+    ...(model.theme ? [] : ['from .theme import EMPTY_THEME', '']),
+    `project: dict[str, Any] = ${lit(project)}`,
+    '',
+    `theme: dict[str, Any] = ${model.theme ? lit(model.theme) : 'EMPTY_THEME'}`,
+    '',
+    `keymaps: list[dict[str, Any]] = ${lit(keymaps)}`,
+    '',
+    `datas: dict[str, dict[str, Any]] = ${lit(datas)}`,
+    '',
+    `screens: list[dict[str, Any]] = ${lit(screens)}`,
+    '',
+  ].join('\n')
+}
+
 function promptDefs(model) {
   const used = new Set(model.commands.filter(c => c.prompt && !c.builtin).map(c => c.prompt))
   const defs = Object.fromEntries(model.prompts.filter(p => used.has(p.name)).map(p => [p.name, {
@@ -482,7 +542,7 @@ function readmeFor(model, pkg) {
     `# ${model.project.name}`, '',
     model.project.description || '', '',
     '## Build', '', '```', 'python -m venv .venv', '.venv/bin/pip install -e ".[dev]"', '```', '',
-    '## Use', '', '```', `.venv/bin/${name} --help`, `.venv/bin/python -m ${pkg} --help`, '```', '',
+    '## Use', '', '```', `.venv/bin/${name} --help`, `.venv/bin/python -m ${pkg} --help`, ...(model.project.mode === 'tui' ? [`.venv/bin/${name}    # opens the terminal UI`] : model.project.mode === 'hybrid' ? [`.venv/bin/${name} ${model.project.tuiFlag}    # opens the terminal UI`] : []), '```', '',
     ...(rows.length ? ['## Commands', '', ...rows, ''] : []),
     ...(model.project.license ? ['## License', '', model.project.license, ''] : []),
   ].join('\n')
@@ -540,17 +600,18 @@ export function verifyContextPy(model, outDir) {
   const pkg = packageNameFor(model)
   return {
     outDir, files: [], warnings: [], package: pkg,
-    declared: [CLICK_REQUIREMENT, PYTEST_REQUIREMENT, ...(model.config?.format === 'yaml' ? [YAML_REQUIREMENT] : model.config?.format === 'toml' ? [TOML_REQUIREMENT] : []), ...Object.keys(runtime?.dependencies ?? {}), ...Object.keys(runtime?.devDependencies ?? {})],
+    declared: [CLICK_REQUIREMENT, PYTEST_REQUIREMENT, ...(hasTui(model) ? [TEXTUAL_REQUIREMENT, RICH_REQUIREMENT] : []), ...(model.config?.format === 'yaml' ? [YAML_REQUIREMENT] : model.config?.format === 'toml' ? [TOML_REQUIREMENT] : []), ...Object.keys(runtime?.dependencies ?? {}), ...Object.keys(runtime?.devDependencies ?? {})],
     launch: { cmd: venvPython(outDir), prefix: ['-m', pkg] },
   }
 }
 
 // Returns { outDir, files, warnings, launch, package, declared } or throws GenerateError.
-export function generatePy(model, outDir) {
-  const runtime = model.runtimes.py
+export function generatePy(rawModel, outDir) {
+  const runtime = rawModel.runtimes.py
   if (!runtime) throw new GenerateError('this tatemono does not list py in @arkzen:term:project runtimes')
-  const { errors, warnings } = checkSupportedPy(model)
+  const { errors, warnings } = checkSupportedPy(rawModel)
   if (errors.length) throw new GenerateError(errors.join('\n'))
+  const model = forMode(rawModel)
   const pkg = packageNameFor(model)
 
   const commandModules = moduleNames(model.commands.filter(c => !c.builtin).map(c => c.name))
@@ -583,14 +644,20 @@ export function generatePy(model, outDir) {
   write(outDir, `${src}/cli.py`, buildCli(model, handlerFiles, pkg, distributionName(model, runtime)), files)
   write(outDir, `${src}/commands/__init__.py`, '', files)
   write(outDir, `${src}/scripts/__init__.py`, '', files)
+  if (hasTui(model)) {
+    const tui = path.join(TEMPLATES, 'tui')
+    write(outDir, `${src}/tui/__init__.py`, '', files)
+    for (const f of ['keys', 'theme', 'panes', 'app', 'run']) write(outDir, `${src}/tui/${f}.py`, fs.readFileSync(path.join(tui, `${f}.py`), 'utf8'), files)
+    write(outDir, `${src}/tui/defs.py`, tuiDefs(model), files)
+  }
   for (const shell of completionShells(model)) write(outDir, `completions/${model.project.binary}.${COMPLETION_EXTENSION[shell]}`, completionScript(model, shell), files)
   if (hasCompletionCommand(model)) {
     const scripts = Object.fromEntries(shellsFor(model).map(s => [s, completionScript(model, s)]))
     write(outDir, `${src}/completions.py`, `# Generated: the shell completion scripts, printed by the completion command.\nCOMPLETIONS = ${lit(scripts)}\n`, files)
   }
-  if (model.export?.manPage) write(outDir, `man/${model.project.binary}.1`, buildManPage(model), files)
+  if (model.export?.manPage && model.commands.length) write(outDir, `man/${model.project.binary}.1`, buildManPage(model), files)
   if (model.data.length) write(outDir, `${src}/data.py`, fs.readFileSync(path.join(TEMPLATES, 'data.py'), 'utf8'), files)
-  if (model.config) write(outDir, `${src}/config.py`, configModule(model), files)
+  if (model.config && model.commands.length) write(outDir, `${src}/config.py`, configModule(model), files)
   if (usesExtras(model)) write(outDir, `${src}/extras.py`, extrasModule(model), files)
   if (usesPrompts(model)) {
     write(outDir, `${src}/prompts.py`, fs.readFileSync(path.join(TEMPLATES, 'prompts.py'), 'utf8'), files)

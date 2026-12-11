@@ -91,7 +91,7 @@ const TUI_LAYOUTS = ['rows', 'columns', 'split', 'stack']
 const TUI_WIDGETS = ['table', 'list', 'form', 'text', 'status']
 const TUI_ACTIONS = ['up', 'down', 'left', 'right', 'top', 'bottom', 'pageup', 'pagedown', 'select', 'new', 'edit', 'delete', 'search', 'sort', 'quit', 'help', 'save', 'cancel', 'next_pane', 'prev_pane', 'next_screen', 'prev_screen']
 
-function checkTui(model, errors, warnings) {
+export function checkTui(model, errors, warnings) {
   const dataNames = new Set(model.data.map(d => d.name))
   const loops = model.loops.length
   if (model.views.some(v => v.kind !== 'loop')) errors.push('custom screens and widgets (term:view with kind: screen or widget) are not generated yet. Only kind: loop is.')

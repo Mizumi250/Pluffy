@@ -106,7 +106,6 @@ test('the package name is an importable identifier', () => {
 test('a program a py build cannot make is refused with the reason', async () => {
   const DATA = '/* @arkzen:term:data:items\nfields:\n  - name: title\n    type: string\n*/\n'
   const cases = [
-    ['a terminal UI', META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: tui\nruntimes: [py]\n*/\n' + DATA + '/* @arkzen:term:screen:main\npanes:\n  - widget: list\n    data: items\n*/\n', /command line programs only/],
     ['sqlite storage', META + PROJECT() + CMD + HANDLER + '/* @arkzen:term:data:items\nstorage: sqlite\nfile: items.db\nfields:\n  - name: title\n    type: string\n*/\n', /uses sqlite/],
     ['soft delete beside a field called deleted', META + PROJECT() + CMD + HANDLER + '/* @arkzen:term:data:items\nsoft_delete: true\nfields:\n  - name: deleted\n    type: bool\n*/\n', /collide/],
   ]
@@ -233,4 +232,81 @@ test('the import check names stray imports, missing files and anything pointing 
 test('importedModules reads plain, aliased, comma and relative imports and ignores comments', () => {
   const found = importedModules('import os, sys as s\nfrom a.b import c\nfrom ..x import y\n# import nope\n')
   assert.deepEqual(found.map(f => `${'.'.repeat(f.level)}${f.module}`), ['os', 'sys', 'a.b', '..x'])
+})
+
+// ── terminal UIs ─────────────────────────────────────────
+
+test('a tui fixture gets the screens, a data store, its definitions and no command modules', async () => {
+  const out = dir()
+  const result = generatePy(await modelOf('term-py-notes'), out)
+  for (const f of ['src/pynotes/tui/app.py', 'src/pynotes/tui/keys.py', 'src/pynotes/tui/theme.py', 'src/pynotes/tui/panes.py', 'src/pynotes/tui/run.py', 'src/pynotes/tui/defs.py', 'src/pynotes/data.py']) {
+    assert.ok(result.files.includes(f), `missing ${f}`)
+  }
+  assert.equal(result.files.some(f => f.includes('/commands/') && f.endsWith('.py') && !f.endsWith('__init__.py')), false)
+  assert.equal(result.files.some(f => f.startsWith('completions/') || f.startsWith('man/')), false)
+  const toml = fs.readFileSync(path.join(out, 'pyproject.toml'), 'utf8')
+  assert.match(toml, /"textual>=8,<9"/)
+  assert.match(toml, /"rich>=13"/)
+  const defs = fs.readFileSync(path.join(out, 'src/pynotes/tui/defs.py'), 'utf8')
+  assert.match(defs, /"altScreen": False/)
+  assert.match(defs, /"unicode": "ascii"/)
+  assert.match(defs, /"layout": "rows"/)
+  assert.match(defs, /^theme: dict\[str, Any\] = EMPTY_THEME$/m)
+  assert.deepEqual(checkPyImports(out, { packageName: result.package, declared: result.declared }), [])
+  for (const f of result.files) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /arkzen|pluffy/i, f)
+})
+
+test('a tui program opens its screens when run, and the terminal library is loaded only then', async () => {
+  const out = dir()
+  generatePy(await modelOf('term-py-notes'), out)
+  const cli = fs.readFileSync(path.join(out, 'src/pynotes/cli.py'), 'utf8')
+  assert.match(cli, /invoke_without_command=True,\n    callback=_open_tui/)
+  assert.match(cli, /from \.tui\.run import run_tui/)
+  assert.doesNotMatch(cli, /textual/i)                        // only run.py's run_tui() imports it, so --help stays quick
+  assert.match(fs.readFileSync(path.join(out, 'src/pynotes/tui/run.py'), 'utf8'), /from \.app import TuiApp/)
+})
+
+test('a themed tui keeps the theme in its definitions', async () => {
+  const out = dir()
+  generatePy(await modelOf('term-py-shelf'), out)
+  const defs = fs.readFileSync(path.join(out, 'src/pyshelf/tui/defs.py'), 'utf8')
+  assert.match(defs, /"palette": \{/)
+  assert.match(defs, /"minSize": \{"width": 60, "height": 18\}/)
+  assert.doesNotMatch(defs, /EMPTY_THEME/)
+})
+
+test('a hybrid program has commands, a --tui flag, and opens the UI when run with nothing to do', async () => {
+  const out = dir()
+  const result = generatePy(await modelOf('term-py-hybrid'), out)
+  const cli = fs.readFileSync(path.join(out, 'src/hshelf/cli.py'), 'utf8')
+  assert.match(cli, /root_flags=\("--tui",\)/)
+  assert.match(cli, /click\.Option\(\["--tui"\], is_flag=True, is_eager=True, expose_value=False, callback=_tui_flag/)
+  assert.match(cli, /invoke_without_command=True,\n    callback=_open_tui/)
+  assert.ok(result.files.some(f => f.endsWith('commands/add.py')) && result.files.includes('src/hshelf/tui/app.py'))
+  assert.ok(result.files.includes('src/hshelf/extras.py'), 'handlers still get ctx.data')
+})
+
+test('a hybrid program with a default command runs it instead of opening the UI', async () => {
+  const model = await modelOf('term-py-hybrid')
+  model.project.defaultCommand = 'list'
+  const out = dir()
+  generatePy(model, out)
+  const cli = fs.readFileSync(path.join(out, 'src/hshelf/cli.py'), 'utf8')
+  assert.match(cli, /default_command="list"/)
+  assert.doesNotMatch(cli, /callback=_open_tui/)
+})
+
+test('what a py terminal UI cannot do yet is refused with the reason', async () => {
+  const DATA = '/* @arkzen:term:data:items\nfields:\n  - name: title\n    type: string\n*/\n'
+  const TUI = META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: tui\nruntimes: [py]\n*/\n'
+  const SCREEN = '/* @arkzen:term:screen:main\npanes:\n  - widget: list\n    data: items\n*/\n'
+  const cases = [
+    ['a game', TUI + DATA + '/* @arkzen:term:loop:game\ntick_rate: 10\n*/\n/* @arkzen:term:view:py:game\nkind: loop\n*/\ndef init(s):\n    return {}\n/* @arkzen:term:view:py:game:end */\n', /games \(term:loop\) are not generated for py yet/],
+    ['screens with no data', TUI + SCREEN, /screens read term:data/],
+    ['a widget that is not generated', TUI + DATA + '/* @arkzen:term:screen:main\npanes:\n  - widget: tabs\n    data: items\n*/\n', /tabs widget, which is not generated yet/],
+  ]
+  for (const [label, source, expected] of cases) {
+    const { errors } = checkSupportedPy(await modelFromSource(source))
+    assert.ok(errors.some(e => expected.test(e)), `${label}: ${errors.join(' | ')}`)
+  }
 })

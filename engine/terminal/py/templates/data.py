@@ -61,6 +61,35 @@ def show(field: dict[str, Any], value: Any) -> str:
     return str(value)
 
 
+def parse_input(field: dict[str, Any], text: str) -> tuple[Any, str | None]:
+    """Turns what was typed into a form into a value. Returns (value, error); a value of None means leave it unset."""
+    t = text.strip()
+    kind = field["type"]
+    if kind == "int":
+        if t == "":
+            return None, None
+        return (int(t), None) if re.fullmatch(r"[+-]?\d+", t) else (None, f"{label(field)} must be a whole number")
+    if kind == "float":
+        if t == "":
+            return None, None
+        try:
+            number = float(t)
+        except ValueError:
+            return None, f"{label(field)} must be a number"
+        if number != number or abs(number) == float("inf"):
+            return None, f"{label(field)} must be a number"
+        return (int(number) if number.is_integer() and "." not in t and "e" not in t.lower() else number), None
+    if kind == "bool":
+        if re.fullmatch(r"(?i)true|yes|y|1", t):
+            return True, None
+        if re.fullmatch(r"(?i)false|no|n|0", t):
+            return False, None
+        return None, f"{label(field)} must be yes or no"
+    if kind == "tags":
+        return ([] if t == "" else [part.strip() for part in t.split(",") if part.strip()]), None
+    return (None if t == "" else text), None
+
+
 def blank(definition: DataDef) -> Record:
     record: Record = {}
     for field in definition["fields"]:
