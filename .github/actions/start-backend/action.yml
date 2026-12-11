@@ -31,9 +31,13 @@ runs:
       working-directory: engine/backend/laravel
       run: |
         mkdir -p "$GITHUB_WORKSPACE/logs"
-        composer install --no-interaction --no-progress
-        cp -n .env.example .env
-        php artisan key:generate --force
+        L="$GITHUB_WORKSPACE/logs/backend-setup.log"
+        php -v 2>&1 | tee -a "$L"
+        composer install --no-interaction --no-progress 2>&1 | tee -a "$L"
+        test "${PIPESTATUS[0]}" -eq 0
+        [ -f .env ] || cp .env.example .env
+        php artisan key:generate --force 2>&1 | tee -a "$L"
+        test "${PIPESTATUS[0]}" -eq 0
         mkdir -p database && touch database/database.sqlite
         nohup php artisan serve --host=127.0.0.1 --port=8000 > "$GITHUB_WORKSPACE/logs/backend.log" 2>&1 &
     - name: Wait for the backend
