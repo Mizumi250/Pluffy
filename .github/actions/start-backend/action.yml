@@ -33,6 +33,8 @@ runs:
         mkdir -p "$GITHUB_WORKSPACE/logs"
         L="$GITHUB_WORKSPACE/logs/backend-setup.log"
         php -v 2>&1 | tee -a "$L"
+        mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
+        chmod -R a+rwX bootstrap/cache storage
         composer install --no-interaction --no-progress 2>&1 | tee -a "$L"
         test "${PIPESTATUS[0]}" -eq 0
         [ -f .env ] || cp .env.example .env
