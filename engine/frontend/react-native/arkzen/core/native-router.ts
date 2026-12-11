@@ -96,6 +96,10 @@ const AUTH_STORE_EXPORTS = new Set([
   'useAuthStore', 'setActiveTatemono',
 ])
 
+// Router hooks bare RN supplies itself (src/hooks/useRouter.ts), so pages written
+// with Expo's useRouter()/usePathname() also run here.
+const ROUTER_HOOK_EXPORTS = new Set(['useRouter', 'usePathname'])
+
 interface ResolveImportsOptions {
   extra?:            string          // pre-built import lines to merge
   reactHooks?:       string[]        // explicit list of hooks to include
@@ -981,6 +985,9 @@ const allSources = [
     'react-native':                         rnRequired,
     '../../../arkzen/core/stores/authStore':   authStoreNamed,
   }
+  const referencedRouterHooks = findReferencedNames(pageStripped, ROUTER_HOOK_EXPORTS)
+    .filter(n => !explicitlyOwned.has(n))
+  if (referencedRouterHooks.length > 0) engineNamed['../../hooks/useRouter'] = referencedRouterHooks
   for (const [rawMod, names] of namedByModule) {
     const mod = rawMod.replace(/^@\/arkzen\//, '../../../arkzen/')
     const ref = findReferencedNames(pageStripped, names)

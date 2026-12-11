@@ -1,0 +1,159 @@
+# Manual check that each generated native runtime talks to a real backend:
+# register, list, create, update, delete, logout, login, through the same Api,
+# AuthStore and query code the apps use. Run from the Actions tab.
+# Every job uploads its logs (including the backend's own log) as an artifact.
+name: Verify live backend
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [express, laravel]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: npm ci --no-audit --no-fund
+      - name: Backend
+        id: backend
+        continue-on-error: true
+        uses: ./.github/actions/start-backend
+        with:
+          backend: ${{ matrix.backend }}
+          tatemonos: flutter-notes compose-desktop-notes
+      - name: Flutter export
+        id: fexport
+        if: steps.backend.outcome == 'success'
+        continue-on-error: true
+        run: |
+          node export.js flutter-notes --stack=flutter --api-url=http://localhost:8000 2>&1 | tee -a logs/flutter-live.log
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Flutter live test
+        id: flutter
+        if: steps.fexport.outcome == 'success'
+        continue-on-error: true
+        working-directory: projects/flutter/flutter-notes
+        run: |
+          dart tool/setup_platforms.dart
+          flutter pub get
+          PKG=$(grep '^name:' pubspec.yaml | awk '{print $2}')
+          mkdir -p test
+          sed "s/__PKG__/$PKG/" "$GITHUB_WORKSPACE/scripts/ci/live/flutter_live_test.dart" > test/live_backend_test.dart
+          flutter test --dart-define=ARKZEN_LIVE=1 test/live_backend_test.dart 2>&1 | tee -a "$GITHUB_WORKSPACE/logs/flutter-live.log"
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Kotlin export
+        id: kexport
+        if: steps.backend.outcome == 'success'
+        continue-on-error: true
+        run: |
+          node export.js compose-desktop-notes --stack=compose-desktop --api-url=http://localhost:8000 2>&1 | tee -a logs/kotlin-live.log
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Kotlin live test
+        id: kotlin
+        if: steps.kexport.outcome == 'success'
+        continue-on-error: true
+        working-directory: projects/compose-desktop/compose-desktop-notes
+        run: |
+          chmod +x gradlew
+          mkdir -p app/src/test/kotlin
+          cp "$GITHUB_WORKSPACE/scripts/ci/live/KotlinLiveTest.kt" app/src/test/kotlin/LiveBackendTest.kt
+          cat >> app/build.gradle.kts <<'GRADLE'
+
+          dependencies {
+              testImplementation(kotlin("test"))
+              testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+          }
+          tasks.withType<Test> {
+              useJUnitPlatform()
+              testLogging { showStandardStreams = true; events("passed", "failed", "skipped") }
+          }
+          GRADLE
+          ARKZEN_LIVE=1 ./gradlew test --stacktrace 2>&1 | tee -a "$GITHUB_WORKSPACE/logs/kotlin-live.log"
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Result
+        if: always()
+        run: |
+          echo "live-linux-${{ matrix.backend }}: backend=${{ steps.backend.outcome }} flutter=${{ steps.flutter.outcome }} kotlin=${{ steps.kotlin.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          for o in ${{ steps.backend.outcome }} ${{ steps.flutter.outcome }} ${{ steps.kotlin.outcome }}; do test "$o" = success || exit 1; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-linux-${{ matrix.backend }}
+          path: logs/
+          if-no-files-found: warn
+
+  apple:
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [express, laravel]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --no-audit --no-fund
+      - run: brew install xcodegen
+      - name: Backend
+        id: backend
+        continue-on-error: true
+        uses: ./.github/actions/start-backend
+        with:
+          backend: ${{ matrix.backend }}
+          tatemonos: ios-notes macos-notes
+      - name: iOS export
+        id: iexport
+        if: steps.backend.outcome == 'success'
+        continue-on-error: true
+        run: |
+          node export.js ios-notes --stack=ios --api-url=http://localhost:8000 2>&1 | tee -a logs/ios-live.log
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: iOS live test
+        id: ios
+        if: steps.iexport.outcome == 'success'
+        continue-on-error: true
+        working-directory: projects/ios/ios-notes
+        run: |
+          sed -e 's/__MODULE__/IosNotes/' -e 's/__SLUG__/ios-notes/' "$GITHUB_WORKSPACE/scripts/ci/live/SwiftLiveTests.swift" > Tests/LiveBackendTests.swift
+          xcodegen generate
+          DEV=$(xcrun simctl list devices available | grep -m1 "iPhone" | sed -E 's/^ *([^()]*) \(.*/\1/' | xargs)
+          echo "simulator: $DEV"
+          TEST_RUNNER_ARKZEN_LIVE=1 xcodebuild -project IosNotes.xcodeproj -scheme IosNotes -destination "platform=iOS Simulator,name=$DEV" -only-testing:IosNotesTests/LiveBackendTests CODE_SIGNING_ALLOWED=NO test 2>&1 | tee -a "$GITHUB_WORKSPACE/logs/ios-live.log"
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: macOS export
+        id: mexport
+        if: steps.backend.outcome == 'success'
+        continue-on-error: true
+        run: |
+          node export.js macos-notes --stack=macos --api-url=http://localhost:8000 2>&1 | tee -a logs/macos-live.log
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: macOS live test
+        id: macos
+        if: steps.mexport.outcome == 'success'
+        continue-on-error: true
+        working-directory: projects/macos/macos-notes
+        run: |
+          sed -e 's/__MODULE__/MacosNotes/' -e 's/__SLUG__/macos-notes/' "$GITHUB_WORKSPACE/scripts/ci/live/SwiftLiveTests.swift" > Tests/LiveBackendTests.swift
+          xcodegen generate
+          TEST_RUNNER_ARKZEN_LIVE=1 xcodebuild -project MacosNotes.xcodeproj -scheme MacosNotes -destination 'platform=macOS' -only-testing:MacosNotesTests/LiveBackendTests CODE_SIGNING_ALLOWED=NO test 2>&1 | tee -a "$GITHUB_WORKSPACE/logs/macos-live.log"
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Result
+        if: always()
+        run: |
+          echo "live-apple-${{ matrix.backend }}: backend=${{ steps.backend.outcome }} ios=${{ steps.ios.outcome }} macos=${{ steps.macos.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          for o in ${{ steps.backend.outcome }} ${{ steps.ios.outcome }} ${{ steps.macos.outcome }}; do test "$o" = success || exit 1; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-apple-${{ matrix.backend }}
+          path: logs/
+          if-no-files-found: warn

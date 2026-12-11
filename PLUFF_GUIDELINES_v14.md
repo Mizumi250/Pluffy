@@ -2917,7 +2917,7 @@
   - Code outside any pair is kept for both targets.
   - A block may contain several pairs side by side (e.g. one pair for imports, another wrapping a stack-specific handler).
   - A block whose only import pair belongs to the other stack is dropped for this stack. This is how you write **one error block per target** (see below).
-  - Expo uses `expo-router` (`useRouter`, `usePathname`); bare RN has no expo-router - put router code in the `expo` pair only, or write RN-specific navigation in the `rn` pair.
+  - Expo uses `expo-router` (`useRouter`, `usePathname`). Bare RN has no expo-router, but its generator supplies its own `useRouter()` and `usePathname()` (`src/hooks/useRouter.ts`, on React Navigation) and imports them into any screen that uses them, so `router.push('/<tatemono>/<page>')` works on both. Other expo-router APIs still go in the `expo` pair, with RN-specific navigation in the `rn` pair.
 
   Always available in native component scope: `React` hooks, RN primitives (`View, Text, TouchableOpacity, Pressable, ScrollView, FlatList, Image, StyleSheet, RefreshControl, TextInput, ActivityIndicator`), `SafeAreaView` from `react-native-safe-area-context`, and `useRouter, usePathname` from `expo-router` (Expo). Animation (optional): `react-native-reanimated`, `moti`.
 

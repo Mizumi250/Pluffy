@@ -1061,6 +1061,16 @@ if (isInertia) {
         if (isThisTatemono(rel, 'src/screens')) return true
         return false
       }
+      // Bare RN: custom layouts (<tat>-<layout>.tsx) and frames (<tat>.frame.tsx) are written per
+      // tatemono; keep this tatemono's. Other tatemonos' files import packages this export lacks.
+      if (activeStack === 'react-native') {
+        if (rel.startsWith('src/layouts/custom/') && rel !== 'src/layouts/custom/') {
+          return ownerOfPrefixed(path.basename(rel).replace(/\.[^.]+$/, '')) === tatName
+        }
+        if (rel.startsWith('src/arkzen/generated/frames/') && rel !== 'src/arkzen/generated/frames/') {
+          return path.basename(rel).startsWith(`${tatName}.`)
+        }
+      }
       // TanStack Start: file routes live in src/routes/<tatName>/. Other tatemonos' routes import
       // pages that are not in the export (build error), and src/routes/index.tsx + api/ are the
       // engine hub and its registry endpoint. routeTree.gen.ts is rebuilt by the TanStack plugin
@@ -1124,6 +1134,45 @@ if (isInertia) {
         .filter(line => !/^\s*\{ name: '/.test(line) || line.includes(`{ name: '${tatName}/`))
       fs.writeFileSync(astroRoutesTs, kept.join('\n'))
       success(`astro routes.ts scoped to ${tatName}`)
+    }
+  }
+
+  // React Native: the route registry is a React Navigation file (ROUTE markers, a param list and
+  // ARKZEN_NATIVE_ROUTES). Keep only this tatemono's entries. The generic React+Vite rewrite below
+  // would replace it with a file that has no ARKZEN_NATIVE_ROUTES, which App.tsx imports.
+  if (activeStack === 'react-native') {
+    const rnRoutesTs = path.join(PROJ_FRONT, 'src', 'arkzen', 'generated', 'routes.ts')
+    if (fs.existsSync(rnRoutesTs)) {
+      const src = fs.readFileSync(rnRoutesTs, 'utf-8').split('\n')
+      const kept = []
+      for (let n = 0; n < src.length; n++) {
+        const line = src[n]
+        if (line.startsWith('// ROUTE:') && !line.startsWith(`// ROUTE:${tatName}:`)) { n++; continue }
+        const param = /^  '([^']+)': undefined$/.exec(line)
+        if (param && !param[1].startsWith(`${tatName}/`)) continue
+        if (line === '  {') {
+          const entry = [line]
+          while (n + 1 < src.length && !/^  \},?$/.test(src[n + 1])) entry.push(src[++n])
+          if (n + 1 < src.length) entry.push(src[++n])
+          if (entry.some(l => l.includes(`tatemono:  '${tatName}'`))) kept.push(...entry)
+          continue
+        }
+        kept.push(line)
+      }
+      fs.writeFileSync(rnRoutesTs, kept.join('\n'))
+      success(`react-native routes.ts scoped to ${tatName}`)
+    }
+    // The frame registry imports one module per tatemono; keep this tatemono's line only.
+    const rnFramesTs = path.join(PROJ_FRONT, 'src', 'arkzen', 'generated', 'frames.ts')
+    if (fs.existsSync(rnFramesTs)) {
+      const kept = fs.readFileSync(rnFramesTs, 'utf-8').split('\n').filter(line => {
+        const imp = /^import \* as Frame_\w+ from '\.\/frames\/([^']+)\.frame'$/.exec(line)
+        if (imp) return imp[1] === tatName
+        const entry = /^  '([^']+)': Frame_\w+ as ArkzenFrameModule,$/.exec(line)
+        if (entry) return entry[1] === tatName
+        return true
+      })
+      fs.writeFileSync(rnFramesTs, kept.join('\n'))
     }
   }
 
@@ -1210,7 +1259,7 @@ if (isInertia) {
   const projRoutesTs = path.join(PROJ_FRONT, 'src', 'arkzen', 'generated', 'routes.ts')
   // Astro's routes.ts has a different format ({ name, path, layout }, no // ROUTE: markers) and is
   // scoped above — regenerating it here produced an empty React-Router style file.
-  if (fs.existsSync(projRoutesTs) && activeStack !== 'astro' && activeStack !== 'vue' && activeStack !== 'svelte' && activeStack !== 'angular') {
+  if (fs.existsSync(projRoutesTs) && activeStack !== 'astro' && activeStack !== 'vue' && activeStack !== 'svelte' && activeStack !== 'angular' && activeStack !== 'react-native') {
     const routeSrc   = fs.readFileSync(projRoutesTs, 'utf-8')
 
     // Extract only ROUTE lines for this tatemono
@@ -2696,11 +2745,41 @@ if (isNative) {
   const tatScreensDir  = path.join(PROJ_FRONT, 'src', 'screens', tatName)
   const rootScreensDir = path.join(PROJ_FRONT, 'src', 'screens')
   if (fs.existsSync(tatScreensDir)) {
+    // Bare RN screens import with relative paths. Moving them up one level changes every
+    // specifier that points outside src/screens/<tatName> (arkzen core, hooks, layouts).
+    if (activeStack === 'react-native') {
+      const relocate = (dir) => {
+        for (const entry of fs.readdirSync(dir)) {
+          const full = path.join(dir, entry)
+          if (fs.statSync(full).isDirectory()) { relocate(full); continue }
+          if (!/\.(tsx?|jsx?)$/.test(full)) continue
+          const newDir = path.dirname(path.join(rootScreensDir, path.relative(tatScreensDir, full)))
+          const text = fs.readFileSync(full, 'utf-8').replace(/(from\s+|import\s*\(?\s*|require\(\s*)(['"])(\.{1,2}\/[^'"]*)\2/g, (m, pre, q, spec) => {
+            const target = path.resolve(path.dirname(full), spec)
+            if (target === tatScreensDir || target.startsWith(tatScreensDir + path.sep)) return m
+            let rel = path.relative(newDir, target).split(path.sep).join('/')
+            if (!rel.startsWith('.')) rel = './' + rel
+            return `${pre}${q}${rel}${q}`
+          })
+          fs.writeFileSync(full, text)
+        }
+      }
+      relocate(tatScreensDir)
+    }
     for (const entry of fs.readdirSync(tatScreensDir)) {
       fs.renameSync(path.join(tatScreensDir, entry), path.join(rootScreensDir, entry))
     }
     fs.rmdirSync(tatScreensDir)
     success(`src/screens/${tatName}/ → src/screens/ (Expo screens hoisted)`)
+  }
+
+  // Bare RN: the engine's build tools (builder, watcher, router) need the shared parser, which a
+  // standalone export does not ship, and nothing in the app imports them.
+  if (activeStack === 'react-native') {
+    for (const f of ['native-builder.ts', 'native-watcher.ts', 'native-router.ts']) {
+      const file = path.join(PROJ_FRONT, 'arkzen', 'core', f)
+      if (fs.existsSync(file)) fs.unlinkSync(file)
+    }
   }
 
   // Rewrite /<tatName>/ route refs in all screen/app files
