@@ -211,7 +211,7 @@ public sealed class DinoRunner : MonoBehaviour
 
         CreateSprite("Ground", null, new Vector2(0f, ${game.ground_y - visuals.ground_thickness / 2}f), new Vector2(${visuals.ground_width}f, ${visuals.ground_thickness}f), groundColor, 0);
         float svgScale = 100f / ${project.pixels_per_unit}f;
-        dinosaur = CreateSprite("Dinosaur", dinosaurSprite, new Vector2(DinosaurX, ${game.ground_y + visuals.dinosaur_size / 2}f), Vector2.one * ${visuals.dinosaur_size}f * svgScale, dinosaurTint, 3);
+        dinosaur = CreateSprite("Dinosaur", dinosaurSprite, new Vector2(DinosaurX, ${game.ground_y + visuals.dinosaur_size / 2}f), Vector2.one * ${visuals.dinosaur_size}f * svgScale, dinosaurTint, 3).GetComponent<SpriteRenderer>();
         grounded = true;
         nextObstacle = Time.time + 1.5f;
     }

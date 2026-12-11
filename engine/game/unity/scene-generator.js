@@ -858,7 +858,7 @@ export function writeUnitySceneProject(model, tatemonoDir, outputDir) {
   fs.writeFileSync(path.join(scriptsDir, 'PluffSceneBootstrap.cs.meta'), scriptMeta(SCRIPT_GUID), 'utf8')
   fs.writeFileSync(path.join(editorDir, 'PluffBuild.cs'), buildScript(model), 'utf8')
   fs.writeFileSync(path.join(editorDir, 'PluffBuild.cs.meta'), scriptMeta(hashGuid('pluff-build-script')), 'utf8')
-  const dependencies = { 'com.unity.modules.physics': '1.0.0', 'com.unity.modules.physics2d': '1.0.0' }
+  const dependencies = { 'com.unity.modules.physics': '1.0.0', 'com.unity.modules.physics2d': '1.0.0', 'com.unity.modules.audio': '1.0.0', 'com.unity.modules.jsonserialize': '1.0.0' }
   if ([...model.assets.values()].some(asset => path.extname(asset).toLowerCase() === '.svg')) dependencies['com.unity.vectorgraphics'] = '2.0.0-preview.25'
   fs.writeFileSync(path.join(outputDir, 'Packages', 'manifest.json'), JSON.stringify({ dependencies }, null, 2) + '\n', 'utf8')
   fs.writeFileSync(path.join(outputDir, 'ProjectSettings', 'ProjectVersion.txt'), `m_EditorVersion: ${model.project.unity_version}\n`, 'utf8')
