@@ -319,7 +319,9 @@ class Out {
   text(rel: string, content: string): void {
     const key = rel.replace(/\\/g, '/')
     if (this.files.has(key)) throw new Error(`Two blocks write the same file: ${key}`)
-    this.files.set(key, content.endsWith('\n') ? content : content + '\n')
+    const body = content.endsWith('\n') ? content : content + '\n'
+    const lint = key.startsWith('lib/') && key.endsWith('.dart') && !body.startsWith('// ignore_for_file:')
+    this.files.set(key, lint ? `${IGNORE_LINT}\n${body}` : body)
   }
   binary(rel: string, content: Buffer): void { this.files.set(rel.replace(/\\/g, '/'), content) }
 }

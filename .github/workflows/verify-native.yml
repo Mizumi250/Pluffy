@@ -148,7 +148,7 @@ jobs:
         with: { name: log-flutter, path: logs/, if-no-files-found: warn }
 
   ios:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -198,7 +198,7 @@ jobs:
         with: { name: log-ios, path: logs/, if-no-files-found: warn }
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
