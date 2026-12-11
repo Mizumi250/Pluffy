@@ -1096,6 +1096,8 @@ const metaBlock = (slug, description, auth = false) => shapeA('meta', `name: ${s
 
 const nativeMeta = (slug, key, extra) => shapeA('meta:native', `label: ${pascal(slug)}\ndescription: ${pascal(slug)}\n${key}:\n  application_id: com.pluff.${slug.replace(/-/g, '')}\n  version: 1.0.0\n  version_code: 1\n  ${extra}\n  orientation: portrait\n  permissions:\n    - android.permission.INTERNET`)
 
+const swiftMeta = (slug, key, deployment) => shapeA('meta:native', `label: ${pascal(slug)}\ndescription: ${pascal(slug)}\n${key}:\n  bundle_id: com.pluff.${slug.replace(/-/g, '')}\n  version: 1.0.0\n  build: 1\n  deployment_target: "${deployment}"`)
+
 const TEMPLATES = {
   web:    { label: 'Web page', sub: 'meta + one web page, no backend',
     make: ({ slug }) => [metaBlock(slug, 'Web page tatemono'), make('web:page', 'index', { slug })] },
@@ -1121,6 +1123,10 @@ const TEMPLATES = {
     make: ({ slug }) => [metaBlock(slug, 'Android tatemono'), nativeMeta(slug, 'android', 'min_sdk: 26'), make('kt:page', 'index', { slug })] },
   compose: { label: 'Compose desktop app', sub: 'meta + desktop:config + one Kotlin screen (compose-desktop)',
     make: ({ slug }) => [metaBlock(slug, 'Compose desktop tatemono'), shapeA('desktop:config', `window:\n  width: 1000\n  height: 720\n  title: ${pascal(slug)}`), make('kt:page', 'index', { slug })] },
+  ios:    { label: 'iOS app (SwiftUI)', sub: 'meta + meta:native (ios) + one Swift screen (ios; needs a Mac to build)',
+    make: ({ slug }) => [metaBlock(slug, 'iOS tatemono'), swiftMeta(slug, 'ios', '16.0'), make('swift:page', 'index', { slug })] },
+  macos:  { label: 'macOS app (SwiftUI)', sub: 'meta + meta:native (macos) + desktop:config + one Swift screen (macos; needs a Mac to build)',
+    make: ({ slug }) => [metaBlock(slug, 'macOS tatemono'), swiftMeta(slug, 'macos', '13.0'), shapeA('desktop:config', `window:\n  width: 1000\n  height: 720\n  title: ${pascal(slug)}`), make('swift:page', 'index', { slug })] },
   lynx:   { label: 'Lynx page', sub: 'meta + one Lynx page',
     make: ({ slug }) => [metaBlock(slug, 'Lynx tatemono'), make('lynx:page', 'index', { slug })] },
   files:  { label: 'Free files only', sub: 'meta + one @arkzen:file block',

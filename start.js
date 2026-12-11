@@ -27,8 +27,9 @@ const DESKTOP_STACKS = ['tauri', 'electron']
 const isDesktop = activeDesktopStack !== null && DESKTOP_STACKS.includes(activeDesktopStack)
 const hasDesktopStack = isDesktop
 // The flutter stack serves both categories: one project, so one watcher even when both categories select it.
-const KT_STACKS = ['android', 'compose-desktop', 'flutter']
-const isKtDesktop = (activeDesktopStack === 'compose-desktop' || activeDesktopStack === 'flutter')
+// ios and macos are generator watchers too (an XcodeGen spec plus SwiftUI sources; building needs a Mac).
+const KT_STACKS = ['android', 'compose-desktop', 'flutter', 'ios', 'macos']
+const isKtDesktop = (activeDesktopStack === 'compose-desktop' || activeDesktopStack === 'flutter' || activeDesktopStack === 'macos')
   && !(activeDesktopStack === 'flutter' && activeAppStack === 'flutter')
 
 // ── PLATFORM SELECTION (CLI flags, does NOT touch arkzen.json) ─
@@ -687,7 +688,7 @@ function startAppStack() {
   pipeLog('app', '[Watcher]', watcher)
 
   if (KT_STACKS.includes(activeAppStack)) {
-    log('app', `${activeAppStack}: the watcher writes ${activeAppStack === 'flutter' ? 'a Flutter project' : 'a Gradle project'} to engine/frontend/${activeAppStack}/generated/`)
+    log('app', `${activeAppStack}: the watcher writes ${activeAppStack === 'flutter' ? 'a Flutter project' : activeAppStack === 'ios' ? 'an Xcode project (XcodeGen spec and SwiftUI sources)' : 'a Gradle project'} to engine/frontend/${activeAppStack}/generated/`)
     return [watcher]
   }
 

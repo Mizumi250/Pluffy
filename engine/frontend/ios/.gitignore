@@ -1,0 +1,4 @@
+node_modules
+generated
+ios-registry.json
+arkzen/core/native-swift

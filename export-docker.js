@@ -19,8 +19,8 @@ import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 
 export const DOCKER_STACKS = ['nextjs', 'react-vite', 'tanstack-start', 'astro', 'react-inertia', 'vue', 'vue-inertia', 'svelte', 'angular', 'nuxt', 'sveltekit']
-export const MOBILE_STACKS = ['expo', 'react-native', 'lynx', 'native', 'android', 'flutter']
-export const DESKTOP_STACKS = ['tauri', 'electron', 'compose-desktop']
+export const MOBILE_STACKS = ['expo', 'react-native', 'lynx', 'native', 'android', 'flutter', 'ios']
+export const DESKTOP_STACKS = ['tauri', 'electron', 'compose-desktop', 'macos']
 
 export const supportsDocker = stack => DOCKER_STACKS.includes(stack)
 export const stackKind = stack =>
@@ -28,7 +28,9 @@ export const stackKind = stack =>
 
 export function dockerRejectionMessage(stack) {
   const kind = stackKind(stack)
-  const how = stack === 'flutter'
+  const how = stack === 'ios' || stack === 'macos'
+    ? 'iOS and macOS apps are built with Xcode on a Mac, not Docker. See the generated project README for the exact steps.'
+    : stack === 'flutter'
     ? 'Flutter targets mobile and desktop, but builds with the Flutter SDK rather than Docker. See the generated project README for the exact steps.'
     : kind === 'mobile'
     ? 'Mobile apps are built with EAS / Gradle / Xcode, not Docker. See DEPLOY.md in the export for the exact steps.'

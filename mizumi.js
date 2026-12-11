@@ -142,12 +142,14 @@ const APP_STACKS = {
   'lynx':         'engine/frontend/lynx',
   'android':      'engine/frontend/android',
   'flutter':      'engine/frontend/flutter',
+  'ios':          'engine/frontend/ios',
 }
 const DESKTOP_STACKS = {
   'tauri':    'engine/frontend/tauri',
   'electron': 'engine/frontend/electron',
   'compose-desktop': 'engine/frontend/compose-desktop',
   'flutter': 'engine/frontend/flutter',
+  'macos':   'engine/frontend/macos',
 }
 const EXTENSION_STACKS = {
   'wxt': 'engine/frontend/wxt',
@@ -171,12 +173,14 @@ const APP_LABELS = {
   'lynx':         'Lynx (Rspeedy / ReactLynx)',
   'android':      'Android (Kotlin, Jetpack Compose, Gradle project)',
   'flutter':      'Flutter (Dart; Android, iOS, Windows, macOS, Linux)',
+  'ios':          'iOS (Swift, SwiftUI, Xcode project; needs a Mac to build)',
 }
 const DESKTOP_LABELS = {
   'tauri':    'Tauri desktop (wraps the running web stack)',
   'electron': 'Electron desktop (wraps the running web stack)',
   'compose-desktop': 'Compose Desktop (Kotlin, Gradle project, no web wrap)',
   'flutter': 'Flutter desktop (Dart; the same project as the flutter app stack, no web wrap)',
+  'macos':   'macOS (Swift, SwiftUI, Xcode project, no web wrap; needs a Mac to build)',
 }
 const EXTENSION_LABELS = {
   'wxt': 'WXT browser extension toolchain',
@@ -827,7 +831,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
       }
 
       // OpenAPI is offered only when the tatemono actually declares an API (or auth).
-      if (!openapiFlag && !['android', 'compose-desktop', 'flutter'].includes(stack) && tatemonoDeclaresApi(tatName)) {
+      if (!openapiFlag && !['android', 'compose-desktop', 'flutter', 'ios', 'macos'].includes(stack) && tatemonoDeclaresApi(tatName)) {
         divider()
         const withOpenApi = await picker('OpenAPI？ Also generate API docs (openapi.json + Swagger UI page)?', [
           { label: 'No',  sub: 'skip',                                         value: false },
@@ -846,8 +850,8 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
   let backend = backendArg
   const gameStack = stack === 'godot' || stack === 'unity' || stack === 'unreal'
   const extensionStack = stack === 'wxt'   // no backend, docker or openapi (an extension is built on its own)
-  const kotlinStack = stack === 'android' || stack === 'compose-desktop' || stack === 'flutter'   // generated native projects (Kotlin, Dart): frontend-only
-  if (kotlinStack && backend) warn('Native Kotlin and Flutter exports are frontend-only; the selected backend is ignored. Export it separately.')
+  const kotlinStack = stack === 'android' || stack === 'compose-desktop' || stack === 'flutter' || stack === 'ios' || stack === 'macos'   // generated native projects (Kotlin, Dart, Swift): frontend-only
+  if (kotlinStack && backend) warn('Native Kotlin, Flutter and Swift exports are frontend-only; the selected backend is ignored. Export it separately.')
   const backendEligible = stack && !gameStack && !extensionStack && !kotlinStack && !APP_STACKS[stack] && stack !== 'expo' && stack !== 'react-native' && stack !== 'lynx' && stack !== 'native'
   if (backendEligible && !INERTIA_STACKS.includes(stack)) {
     if (!backend) {
@@ -1033,7 +1037,7 @@ async function cmdSwitchApp(stackArg) {
   const prev   = config.activeAppStack ?? 'none'
   if (prev === stack) { warn(`すでに ${stack} です — Already on app stack: ${stack}`); return }
   config.activeAppStack = stack
-  if (stack === 'android' || stack === 'flutter') {
+  if (stack === 'android' || stack === 'flutter' || stack === 'ios') {
     config.stacks = config.stacks ?? {}
     config.stacks[stack] = APP_STACKS[stack]
   }
@@ -1079,7 +1083,7 @@ async function cmdSwitchDesktop(stackArg) {
   const prev   = config.activeDesktopStack ?? 'none'
   if (prev === stack) { warn(`すでに ${stack} です — Already on desktop stack: ${stack}`); return }
   config.activeDesktopStack = stack
-  if (stack === 'compose-desktop' || stack === 'flutter') {
+  if (stack === 'compose-desktop' || stack === 'flutter' || stack === 'macos') {
     config.stacks = config.stacks ?? {}
     config.stacks[stack] = DESKTOP_STACKS[stack]
   }
@@ -1644,7 +1648,7 @@ async function interactiveMenu() {
     { label: 'Database切替     Switch database',         sub: 'sqlite / postgresql',          value: 'db'         },
     { label: 'パッケージ管理    Install / uninstall deps', sub: 'stack dependencies + package builder + terminal tools', value: 'deps' },
     { label: 'スタック情報     Stack info',              sub: 'web + app + desktop active stacks',    value: 'stacks'     },
-    { label: '新規タテモノ     New tatemono',            sub: 'start from a template (web, crud, routes, auth, native, multi, lynx, vue, svelte, angular, flutter, android, compose, files, godot, unity, unreal, extension, package, cli, tui, records, game)', value: 'new' },
+    { label: '新規タテモノ     New tatemono',            sub: 'start from a template (web, crud, routes, auth, native, multi, lynx, vue, svelte, angular, flutter, android, compose, ios, macos, files, godot, unity, unreal, extension, package, cli, tui, records, game)', value: 'new' },
     { label: 'ブロック追加     Add DSL block',           sub: 'insert a block + backend variant into a tatemono', value: 'block' },
     { label: 'タテモノ検査     Check tatemono',            sub: 'choose one tatemono to lint for DSL errors and warnings', value: 'check' },
     { label: 'タテモノ一覧     List modules',            sub: 'registered tatemonos',       value: 'modules'    },
@@ -1737,7 +1741,7 @@ function printHelp() {
     ['mizumi stack',             '→ Show active web + app + desktop stacks'],
     ['mizumi stacks',            '→ List all stacks'],
     ['mizumi modules',           '→ List tatemonos'],
-    ['mizumi new <name>',        '→ Create a tatemono (--template=web|crud|routes|auth|native|multi|lynx|vue|svelte|angular|flutter|android|compose|files|godot|unity|unreal|extension|package|cli|tui|records|game)'],
+    ['mizumi new <name>',        '→ Create a tatemono (--template=web|crud|routes|auth|native|multi|lynx|vue|svelte|angular|flutter|android|compose|ios|macos|files|godot|unity|unreal|extension|package|cli|tui|records|game)'],
     ['mizumi block',             '→ Add a DSL block to a tatemono (pick tatemono, DSL, block, backend)'],
     ['mizumi block [t] <block> [names..] --ts', '→ Same, no prompts; t is optional (latest edited), several names add several blocks (--list, --dry, --help)'],
     ['mizumi check [t ...]',      '→ Lint tatemonos without the engine: tag shapes, names, layouts, endpoint/handler cross-references'],
@@ -1756,8 +1760,8 @@ function printHelp() {
   })
   console.log()
   console.log(`  ${paint(c.gray, 'Web:')} nextjs, react-vite, react-inertia, astro, tanstack-start, vue, vue-inertia`)
-  console.log(`  ${paint(c.gray, 'App:')} expo, react-native, lynx, android, flutter`)
-  console.log(`  ${paint(c.gray, 'Desktop:')} tauri, electron, compose-desktop, flutter`)
+  console.log(`  ${paint(c.gray, 'App:')} expo, react-native, lynx, android, flutter, ios`)
+  console.log(`  ${paint(c.gray, 'Desktop:')} tauri, electron, compose-desktop, flutter, macos`)
   console.log(`  ${paint(c.gray, 'Backend:')} laravel, express, fastapi, spring-boot, aspnet, go, rust  (laravel-inertia is automatic with react-inertia and vue-inertia)`)
   console.log()
 }

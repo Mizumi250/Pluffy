@@ -368,7 +368,7 @@
   | Web | `web:page`, `web:layout`, `web:components`, `web:style`, `web:style:name`, `web:animation`, `web:script`, `web:script:name`, `web:error:404`, `web:error:500` |
   | Expo / bare RN | `native:page`, `native:layout`, `native:components`, `native:style`, `native:style:name`, `native:error:404`, `native:error:500`, `native:animation`, `native:script` (the last two take `--variant=expo\|rn`) |
   | Lynx | `lynx:page`, `lynx:layout`, `lynx:components`, `lynx:style`, `lynx:style:name`, `lynx:error:404`, `lynx:error:500`, `lynx:animation`, `lynx:script` |
-  | Frames | `native:frame:expo`, `native:frame:rn`, `native:frame:lynx`, `desktop:frame:electron`, `desktop:frame:tauri`, `native:frame:flutter`, `native:frame:android`, `desktop:frame:flutter`, `desktop:frame:compose` |
+  | Frames | `native:frame:expo`, `native:frame:rn`, `native:frame:lynx`, `desktop:frame:electron`, `desktop:frame:tauri`, `native:frame:flutter`, `native:frame:android`, `native:frame:ios`, `desktop:frame:flutter`, `desktop:frame:compose`, `desktop:frame:macos` |
   | Free files | `file` (with `--path=...`) |
   | Godot | `godot:project`, `godot:input`, `godot:assets`, `godot:world`, `godot:scene`, `godot:behavior:player`, `godot:behavior:camera`, `godot:multiplayer`, `godot:export` |
   | Unity | `unity:project`, `unity:game`, `unity:visuals`, `unity:controls`, `unity:scene`, `unity:environment`, `unity:assets`, `unity:export` |
@@ -1354,7 +1354,7 @@
   - [ ] Login page builds its buttons from `getOAuthProviders()` and uses `oauthLoginUrl()` (web) or `oauthSignIn()` (native)
 
   **FRAMES** (only if the Tatemono needs its own navigator, header, menu or tray)
-  - [ ] One `@arkzen:native:frame:expo|rn|lynx|flutter|android` or `@arkzen:desktop:frame:electron|tauri|flutter|compose` block per target, with `*/` on the opening line and a closing `:end */`
+  - [ ] One `@arkzen:native:frame:expo|rn|lynx|flutter|android|ios` or `@arkzen:desktop:frame:electron|tauri|flutter|compose|macos` block per target, with `*/` on the opening line and a closing `:end */`
   - [ ] Body satisfies its target's required export (Section 19C table); no frame block means the engine default, which is fine
   - [ ] Expo/RN: the frame draws the status bar (the engine wrapper stops once a frame exists); Expo: the frame also handles top and bottom insets
   - [ ] Desktop: no web-stack frame exists; the web nav stays in `@arkzen:web:layout`
@@ -2985,10 +2985,14 @@
   | `@arkzen:desktop:frame:flutter` | Dart | Written to `lib/desktop_frame.dart`, runs before the app starts (desktop only) | `setup()`, optionally `Future<void>` |
   | `@arkzen:native:frame:android` | Kotlin | Written to `FrameImpl.kt` in the generated Android app | `@Composable fun Frame(content: @Composable () -> Unit)` |
   | `@arkzen:desktop:frame:compose` | Kotlin | Runs inside the Compose Desktop window | `fun frame(window: FrameWindowScope, app: ApplicationScope)` |
+  | `@arkzen:native:frame:ios` | Swift | Written to `Sources/Arkzen/Frame.swift` in the generated iOS project | `struct Frame<Content: View>: View` with a `content` |
+  | `@arkzen:desktop:frame:macos` | Swift | Written to `Sources/Arkzen/MacFrame.swift` in the generated macOS app | a SwiftUI `Scene` or `Commands` type |
 
   **Kotlin (`android`, `compose-desktop`).** Screens receive an `Api`; call `api.get("/api/<tat>/...")`, `post`, `put`, `patch` or `delete` (suspending functions that return `JsonElement` and add a Bearer token while signed in). `rememberQuery(api, path, params)` exposes `data`, `isLoading`, `isError`, `error` and `refetch`; it caches for five minutes by default, retries network/server failures three times, and does not retry 4xx responses. `rememberMutation(api, "POST", invalidates = listOf(path))` exposes `mutate(path, body)`. The backend address is a build setting: Android uses `arkzenBackendUrl` in `gradle.properties`, while desktop reads `ARKZEN_BACKEND_URL`. Gradle builds are UNVERIFIED.
 
   **Dart (`flutter`).** Screens receive an `Api`; `await api.get('/api/<tat>/...')`, `post`, `put`, `patch` or `delete` return decoded JSON and add a Bearer token while signed in. `ArkzenQuery(api, path, params: {...})` exposes `data`, `isLoading`, `isError`, `error` and `refetch()`; it caches for five minutes by default, retries network and server failures three times and never retries 4xx answers. `ArkzenMutation(api, method: 'POST', invalidates: [path])` exposes `mutate(path, body)`, `isLoading` and `error`. Create these objects in `initState` or as `late final` fields and `dispose()` them. The backend address is `--dart-define=ARKZEN_BACKEND_URL=...`. Flutter builds are UNVERIFIED.
+
+  **Swift (`ios`, `macos`).** Screens receive an `Api`; `try await api.get("/api/<tat>/...")`, `post`, `put`, `patch` or `delete` return `JSONValue` and add a Bearer token while signed in. `ArkzenQuery(api, path, params: [...])` is an `ObservableObject` exposing `data`, `isLoading`, `isError`, `error` and `refetch()`; it caches for five minutes by default, retries network and server failures three times and never retries 4xx answers. `ArkzenMutation(api, method: "POST", invalidates: [path])` exposes `mutate(path, body)` (async) and `send(path, body)`. Hold them in `@StateObject` or use `ArkzenQueryView` and `ArkzenMutationView`. The backend address is `ARKZEN_BACKEND_URL` (environment or build setting). `xcodegen` and Xcode builds are UNVERIFIED.
 
   **Tag shape (Shape C).** `*/` on the opening line and a closing `:end */`, like the other code blocks. At most one block per target per Tatemono. An empty body, a missing `:end`, or a duplicate block is a parser error; a body that lacks its target's required export is a validator error. Every body brings its own imports.
 

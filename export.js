@@ -315,15 +315,15 @@ if (activeStack === 'terminal') {
 }
 
 // ─────────────────────────────────────────────
-// GENERATED NATIVE PROJECTS (Android and Compose Desktop: Kotlin, Flutter: Dart)
-// Frontend-only export: a Gradle or Flutter project in projects/<stack>/<name>/.
+// GENERATED NATIVE PROJECTS (Android and Compose Desktop: Kotlin, Flutter: Dart, iOS and macOS: Swift)
+// Frontend-only export: a Gradle, Flutter or Xcode (XcodeGen) project in projects/<stack>/<name>/.
 // ─────────────────────────────────────────────
-if (requestedStack === 'android' || requestedStack === 'compose-desktop' || requestedStack === 'flutter') {
+if (requestedStack === 'android' || requestedStack === 'compose-desktop' || requestedStack === 'flutter' || requestedStack === 'ios' || requestedStack === 'macos') {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(tatName)) {
-    console.error('\n  ✗ Android, Compose Desktop and Flutter Tatemono names may contain only lowercase letters, digits, and hyphens.\n')
+    console.error('\n  ✗ Android, Compose Desktop, Flutter, iOS and macOS Tatemono names may contain only lowercase letters, digits, and hyphens.\n')
     process.exit(1)
   }
-  if (wantsOpenApi) warn('--openapi is ignored for android, compose-desktop and flutter (no backend is exported).')
+  if (wantsOpenApi) warn('--openapi is ignored for android, compose-desktop, flutter, ios and macos (no backend is exported).')
 
   const ktStackDir = path.join(ENGINE_DIR, 'frontend', requestedStack)
   const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm'
@@ -355,14 +355,16 @@ if (requestedStack === 'android' || requestedStack === 'compose-desktop' || requ
       '--out', outDir,
       ...(openApiServerUrl ? [`--api-url=${openApiServerUrl}`] : []),
     ], { cwd: ktStackDir, stdio: 'inherit' })
-    if (result.error || result.status !== 0) throw new Error(`The ${requestedStack === 'flutter' ? 'Dart' : 'Kotlin'} generator failed`)
+    if (result.error || result.status !== 0) throw new Error(`The ${requestedStack === 'flutter' ? 'Dart' : (requestedStack === 'ios' || requestedStack === 'macos') ? 'Swift' : 'Kotlin'} generator failed`)
 
     divider()
-    success(`${requestedStack === 'flutter' ? 'Flutter' : 'Gradle'} project generated: ${path.relative(ROOT_DIR, outDir)}`)
+    success(`${requestedStack === 'flutter' ? 'Flutter' : (requestedStack === 'ios' || requestedStack === 'macos') ? 'Xcode' : 'Gradle'} project generated: ${path.relative(ROOT_DIR, outDir)}`)
     log(requestedStack === 'android'
       ? 'Open it in Android Studio or build it with gradlew.bat assembleDebug (Windows) / ./gradlew assembleDebug.'
       : requestedStack === 'flutter'
         ? 'Needs the Flutter SDK. In that folder run: dart tool/setup_platforms.dart, then flutter pub get and flutter run (see README.md there).'
+        : (requestedStack === 'ios' || requestedStack === 'macos')
+          ? 'Needs a Mac with Xcode and XcodeGen. In that folder run: xcodegen generate, then xcodebuild or open the .xcodeproj (see README.md there).'
         : 'Run gradlew.bat run (Windows) / ./gradlew run from the generated project folder.')
     log('The web/backend stack and active Pluff configuration were not used. Export the backend separately.')
     divider()

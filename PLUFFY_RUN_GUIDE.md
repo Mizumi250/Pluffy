@@ -268,6 +268,18 @@ node mizumi.js start --only=app  # generates engine/frontend/android/generated
 
 Needs a JDK and the Android SDK (Android Studio). Build and install from `engine/frontend/android/generated`: `gradlew assembleDebug`, or open the folder in Android Studio. The emulator reaches the backend at `10.0.2.2:8000`. Start a tatemono with `node mizumi.js new <name> android`.
 
+### 1.6 iOS (SwiftUI)
+
+UNVERIFIED: `xcodegen` and `xcodebuild` have not been run in this repo's test environment (no Mac). Needs a Mac with Xcode 15 or newer and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```bash
+node mizumi.js app ios
+node setup.js
+node mizumi.js start --only=app  # generates engine/frontend/ios/generated
+```
+
+On a Mac the watcher runs `xcodegen generate` for you; elsewhere it prints a hint. Then open `engine/frontend/ios/generated/<Module>.xcodeproj` (the module is the PascalCase tatemono name, `ios-notes` gives `IosNotes`) and run it on a simulator, or build with `xcodebuild`. The default backend URL is `http://localhost:8000`; change it with the `ARKZEN_BACKEND_URL` build setting or scheme environment variable. Minimum iOS 16. Start a tatemono with `node mizumi.js new <name> ios`.
+
 ---
 
 ## 2. Desktop stacks
@@ -328,6 +340,18 @@ node mizumi.js desktop compose-desktop
 node setup.js
 node mizumi.js start --only=desktop
 ```
+
+### 2.4 macOS (SwiftUI)
+
+UNVERIFIED: `xcodegen` and `xcodebuild` have not been run in this repo's test environment (no Mac). Needs a Mac with Xcode 15 or newer and XcodeGen.
+
+```bash
+node mizumi.js desktop macos
+node setup.js
+node mizumi.js start --only=desktop  # generates engine/frontend/macos/generated
+```
+
+Open `engine/frontend/macos/generated/<Module>.xcodeproj` and run. The window comes from `desktop:config`; the app is sandboxed with outgoing network access. Set the backend with `ARKZEN_BACKEND_URL`. Minimum macOS 13. Start a tatemono with `node mizumi.js new <name> macos`.
 
 It does not start a web stack. From `engine/frontend/compose-desktop/generated/` run `gradlew.bat run` (`./gradlew run` on macOS and Linux). The backend address comes from `ARKZEN_BACKEND_URL` (default `http://localhost:8000`).
 
@@ -546,7 +570,7 @@ node mizumi.js export <name> <stack> --backend=none    # frontend only
 node mizumi.js export <name> <stack> --docker          # add Dockerfile and compose (web stacks only)
 node mizumi.js export <name> extension                 # browser extension, see Section 6B
 node mizumi.js export <name> terminal                  # standalone TypeScript CLI/TUI
-node mizumi.js export <name> flutter --api-url=<url>   # generated Flutter / android / compose-desktop project, frontend only (--api-url is baked in)
+node mizumi.js export <name> flutter --api-url=<url>   # generated Flutter / android / compose-desktop / ios / macos project, frontend only (--api-url is baked in)
 node mizumi.js publish                                 # choose an individual export folder to push to GitHub
 node mizumi.js publish <path>                          # push projects/<path>, including nested package outputs
 ```
