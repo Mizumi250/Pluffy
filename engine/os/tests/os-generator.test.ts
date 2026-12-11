@@ -1457,10 +1457,10 @@ for (const arch of ['aarch64', 'riscv64']) {
   test(`${arch}: a bare kernel generates boot code, a UART, a linker script and QEMU scripts, none of them x86`, () => {
     const g = bgen(arch)
     assert.equal(g.ok, true, JSON.stringify(g.errors))
-    assert.deepEqual(g.files.filter((f: string) => f.startsWith('src/')), ['src/boot.rs', 'src/main.rs', 'src/panic_handler.rs', 'src/platform.rs', 'src/serial.rs'])
+    assert.deepEqual(g.files.filter((f: string) => f.startsWith('src/')), ['src/boot.rs', 'src/dtb.rs', 'src/main.rs', 'src/memory.rs', 'src/panic_handler.rs', 'src/platform.rs', 'src/serial.rs'])
     const triple = arch === 'aarch64' ? 'aarch64-unknown-none-softfloat' : 'riscv64gc-unknown-none-elf'
     assert.match(text(g, '.cargo/config.toml'), new RegExp(`target = "${triple}"`))
-    assert.match(text(g, 'src/main.rs'), /mod serial;\nmod platform;\nmod boot;/)
+    assert.match(text(g, 'src/main.rs'), /mod serial;\nmod platform;\nmod boot;\nmod dtb;\nmod memory;/)
     assert.ok(text(g, 'src/main.rs').includes('#[macro_use]'), 'the serial macros come first')
     const all = g.files.map((f: string) => text(g, f)).join('\n')
     assert.ok(!/multiboot|gdt|idt|0x3F8|outb|isa-debug-exit/i.test(all.replace(/the first .*? is kept free/g, '')), 'nothing from x86')
@@ -1499,12 +1499,9 @@ for (const arch of ['aarch64', 'riscv64']) {
       ['higher half', 'higher_half: true is not generated for', { boot: '/* @arkzen:os:boot\nfirmware: direct\nloader: custom\nhigher_half: true\n*/\n' }],
     ]
     for (const [, needle, changes] of cases) assert.ok(bplan(arch, '', changes).errors.some((e: string) => e.includes(needle)), needle)
-    const heap = bare(arch).replace('physical: bitmap\n', 'physical: bitmap\nheap:\n  allocator: bump\n  initial_size: 1M\n')
-    const h = parseOs(heap)
-    assert.ok(planRustKernel({ os: h.os, meta: h.meta, project: h.os.projects[0], arch }).errors.some((e: string) => e.includes('os:memory heap is not generated')))
+    const guard = parseOs(bare(arch).replace('physical: bitmap\n', 'physical: bitmap\nguard_pages: true\n'))
+    assert.ok(planRustKernel({ os: guard.os, meta: guard.meta, project: guard.os.projects[0], arch }).errors.some((e: string) => e.includes('os:memory guard_pages is not generated')))
     const blocks: [string, string][] = [
-      ['os:interrupts', '/* @arkzen:os:interrupts\ncontroller: pic\n*/\n'],
-      ['os:scheduler', '/* @arkzen:os:scheduler\npolicy: round_robin\npreemptive: false\n*/\n'],
       ['os:shell', '/* @arkzen:os:shell\nprompt: "> "\n*/\n'],
       ['os:fs', '/* @arkzen:os:fs\ntype: tarfs\nroot: rootfs\n*/\n'],
       ['os:driver:keyboard', '/* @arkzen:os:driver:keyboard\nclass: keyboard\nbus: platform\nmodel: polling\nexposes: keyboard\n*/\n'],
@@ -1538,7 +1535,7 @@ test('aarch64: the boot code drops from EL2, parks other cores and installs 16 v
   const a = text(bgen('aarch64'), 'src/boot.rs')
   assert.match(a, /cbnz\s+x1, \.Lpark/)
   assert.match(a, /msr\s+hcr_el2/)
-  assert.equal((a.match(/^\s+vector \d+$/gm) ?? []).length, 16)
+  assert.equal((a.match(/^\s+vector \d+$/gm) ?? []).length + (a.match(/^\s+b\s+irq_entry$/gm) ?? []).length, 16)
   assert.match(a, /\.balign 2048/)
   assert.match(a, /msr\s+vbar_el1/)
   const r = text(bgen('riscv64'), 'src/boot.rs')
@@ -1580,4 +1577,187 @@ test('harness: poweroff mode passes on status 0 with every line, and fails on an
   assert.match(missing.reason, /powered off but these lines never appeared: boot ok/)
   const forbidden = await runBootTest({ ...guestExit(0, 'exception: x'), expect: ['exception'], forbid: ['exception:'], exitMode: 'poweroff' })
   assert.equal(forbidden.status, 'FAIL')
+})
+
+// ── Step 5, part 2: memory and interrupts ────────────────
+const sysBlocks = (arch: string, memory = 'physical: bitmap\nheap:\n  allocator: linked_list\n  initial_size: 1M\n  max_size: 2M\n', interrupts = '') => {
+  const line = arch === 'aarch64' ? 33 : 10
+  const ctrl = arch === 'aarch64' ? 'gic' : 'plic'
+  const source = arch === 'aarch64' ? 'generic' : 'sbi'
+  return { memory, interrupts: interrupts || `controller: ${ctrl}\ntimer:\n  source: ${source}\n  hz: 250\nirqs:\n  - name: uart\n    line: ${line}\n    handler: handlers::on_uart\n`, line }
+}
+const sysKernel = (arch: string, memory?: string, interrupts?: string, extraBlocks = '') => {
+  const b = sysBlocks(arch, memory, interrupts)
+  const base = bare(arch, extraBlocks + sourceBlock('rs', 'handlers', 'part: kernel\n', 'pub fn on_uart() {}'))
+  return { src: base.replace(/\/\* @arkzen:os:memory[\s\S]*?\*\/\n/, `/* @arkzen:os:memory\n${b.memory}*/\n`) + `/* @arkzen:os:interrupts\n${b.interrupts}*/\n`, line: b.line }
+}
+const sysPlan = (arch: string, memory?: string, interrupts?: string, extra = '') => { const { src } = sysKernel(arch, memory, interrupts ?? undefined, extra); const { os, meta } = parseOs(src); return planRustKernel({ os, meta, project: os.projects[0], arch }) }
+const sysGen = (arch: string, memory?: string, interrupts?: string, extra = '') => { const { src } = sysKernel(arch, memory, interrupts ?? undefined, extra); const { os, meta } = parseOs(src); return generateRustKernel({ os, meta, project: os.projects[0], arch, year: 2026 }) }
+
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`${arch}: memory, a heap, interrupts and a timer generate the modules, the boot order and the irq table`, () => {
+    const g = sysGen(arch, undefined, '')
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    const names = ['dtb', 'heap', 'interrupts', 'memory', 'time']
+    for (const n of names) assert.ok(g.files.includes(`src/${n}.rs`), n)
+    const main = text(g, 'src/main.rs')
+    assert.match(main, /extern crate alloc;/)
+    assert.match(main, /mod boot;\nmod dtb;\nmod memory;\nmod heap;\nmod interrupts;\nmod time;/)
+    assert.match(text(g, '.cargo/config.toml'), /build-std = \["core", "alloc", "compiler_builtins"\]/)
+    const boot = text(g, 'src/boot.rs')
+    const order = ['crate::memory::init()', 'crate::heap::init()', 'crate::interrupts::init();', 'crate::time::init();', 'crate::platform::enable_interrupts();', 'crate::kernel_main()'].map(x => boot.indexOf(x))
+    assert.ok(order.every((x: number) => x > 0) && order.every((x: number, i: number) => i === 0 || x > order[i - 1]), JSON.stringify(order))
+    assert.match(boot, /kprintln!\("memory: \{\}", message\);/)
+    const irq = text(g, 'src/interrupts.rs')
+    const line = arch === 'aarch64' ? 33 : 10
+    assert.match(irq, new RegExp(`${line} => crate::handlers::on_uart\\(\\),`))
+    assert.match(irq, new RegExp(`enable_irq\\(${line}\\);`))
+    if (arch === 'aarch64') {
+      assert.match(irq, /30 => \{\n\s+crate::time::tick\(\);/)
+      assert.match(text(g, 'src/time.rs'), /pub const HZ: u32 = 250;/)
+      assert.match(text(g, 'src/time.rs'), /cntp_tval_el0/)
+      assert.match(text(g, 'src/boot.rs'), /irq_entry:[\s\S]*bl\s+irq_handler[\s\S]*eret/)
+      assert.match(text(g, 'src/boot.rs'), /crate::interrupts::irq\(\);/)
+    } else {
+      assert.match(irq, /5 => \{\n\s+crate::time::tick\(\);/)
+      assert.match(irq, /csrs sie/)
+      assert.match(text(g, 'src/time.rs'), /0x5449_4D45/)
+      assert.match(text(g, 'src/boot.rs'), /interrupts::dispatch\(cause & 0xFFF\)/)
+      assert.match(text(g, 'src/boot.rs'), /trap_entry:[\s\S]*call\s+trap_handler[\s\S]*sret/)
+    }
+  })
+
+  test(`${arch}: without os:interrupts nothing of the interrupt code is generated and an IRQ stops with a message`, () => {
+    const g = bgen(arch)
+    assert.ok(!g.files.some((f: string) => /interrupts|time|heap/.test(f)))
+    assert.ok(!/extern crate alloc/.test(text(g, 'src/main.rs')))
+    assert.ok(!/enable_interrupts\(\);\n    crate::kernel_main/.test(text(g, 'src/boot.rs')))
+    if (arch === 'aarch64') assert.match(text(g, 'src/boot.rs'), /this kernel declares no os:interrupts/)
+  })
+
+  test(`${arch}: the frame allocator is a bitmap or a free list, the RAM falls back to os:run ram, and bump and linked list heaps both generate`, () => {
+    const bitmap = text(sysGen(arch, undefined, ''), 'src/memory.rs')
+    assert.match(bitmap, /static mut BITMAP/)
+    assert.match(bitmap, /const RAM_FALLBACK_SIZE: u64 = 134217728;/)
+    assert.match(bitmap, arch === 'aarch64' ? /RAM_FALLBACK_BASE: u64 = 0x40000000;/ : /RAM_FALLBACK_BASE: u64 = 0x80000000;/)
+    const free = text(sysGen(arch, 'physical: freelist\nheap:\n  allocator: bump\n  initial_size: 1M\n', ''), 'src/memory.rs')
+    assert.match(free, /static mut HEAD/)
+    assert.ok(!/static mut BITMAP/.test(free))
+    const bump = text(sysGen(arch, 'physical: bitmap\nheap:\n  allocator: bump\n  initial_size: 1M\n', ''), 'src/heap.rs')
+    assert.match(bump, /allocator: bump/)
+    assert.match(bump, /const MAX_SIZE: usize = 1048576;/)
+    const big = `/* @arkzen:os:run\nemulator: qemu\nmachine: virt\nram: 256M\n*/\n`
+    assert.match(text(sysGen(arch, undefined, '', big), 'src/memory.rs'), /RAM_FALLBACK_SIZE: u64 = 268435456;/)
+  })
+
+  test(`${arch}: bad memory and interrupt declarations are refused with the reason`, () => {
+    const cases: [string | undefined, string | undefined, string][] = [
+      ['physical: buddy\n', '', 'physical: buddy is not generated yet'],
+      ['physical: bitmap\nheap:\n  allocator: slab\n', '', 'allocator: slab is not generated yet'],
+      ['physical: bitmap\nheap:\n  start: 0x40200123\n', '', 'heap start must be page aligned'],
+      ['physical: bitmap\nguard_pages: true\n', '', 'guard_pages is not generated'],
+      ['physical: bitmap\npaging:\n  kernel_mapping: identity\n', '', 'paging is not generated'],
+      [undefined, 'controller: pic\n', 'controller: pic is not for'],
+      [undefined, `controller: ${arch === 'aarch64' ? 'gic' : 'plic'}\nexceptions: [page_fault]\n`, 'exceptions is not generated'],
+      [undefined, `controller: ${arch === 'aarch64' ? 'gic' : 'plic'}\ntimer:\n  source: pit\n  hz: 100\n`, 'timer source: pit is not generated'],
+      [undefined, `controller: ${arch === 'aarch64' ? 'gic' : 'plic'}\ntimer:\n  source: ${arch === 'aarch64' ? 'generic' : 'sbi'}\n`, 'timer needs hz'],
+      [undefined, `controller: ${arch === 'aarch64' ? 'gic' : 'plic'}\nirqs:\n  - name: bad\n    line: ${arch === 'aarch64' ? 5 : 2000}\n    handler: handlers::on_uart\n`, 'must be from'],
+    ]
+    for (const [memory, interrupts, needle] of cases) {
+      const p = sysPlan(arch, memory, interrupts)
+      assert.ok(p.errors.some((e: string) => e.includes(needle)), `${needle}: ${JSON.stringify(p.errors)}`)
+    }
+    if (arch === 'aarch64') {
+      const t = sysPlan(arch, undefined, 'controller: gic\ntimer:\n  source: generic\n  hz: 100\nirqs:\n  - name: t\n    line: 30\n    handler: handlers::on_uart\n')
+      assert.ok(t.errors.some((e: string) => e.includes('which is the timer')))
+    }
+  })
+
+  test(`${arch}: a source named like a generated module clashes only when that module is generated`, () => {
+    const clash = (name: string) => sourceBlock('rs', name, 'part: lib\n', 'pub fn x() {}')
+    assert.ok(sysPlan(arch, undefined, '', clash('time')).errors.some((e: string) => e.includes('the module "time"')))
+    assert.deepEqual(bplan(arch, clash('time')).errors, [])
+    assert.ok(bplan(arch, clash('memory')).errors.some((e: string) => e.includes('the module "memory"')))
+    assert.deepEqual(bplan(arch, clash('interrupts')).errors, [])
+  })
+}
+
+test('aarch64: the serial driver arms both the receive and the receive timeout interrupt; riscv64 turns on its data interrupt', () => {
+  const a = text(bgen('aarch64'), 'src/serial.rs')
+  assert.match(a, /pub const IRQ: u32 = 33;/)
+  assert.match(a, /\(1 << 4\) \| \(1 << 6\)/)
+  const r = text(bgen('riscv64'), 'src/serial.rs')
+  assert.match(r, /pub const IRQ: u32 = 10;/)
+  assert.match(r, /write8\(BASE \+ IER, 1\)/)
+})
+
+test('platform: interrupt masking is the same four functions on both architectures', () => {
+  for (const arch of ['aarch64', 'riscv64']) {
+    const p = text(bgen(arch), 'src/platform.rs')
+    for (const fn of ['interrupts_enabled', 'enable_interrupts', 'disable_interrupts', 'without_interrupts', 'wait_for_interrupt']) assert.match(p, new RegExp(`pub fn ${fn}`))
+  }
+})
+
+// ── Step 5, part 3: the scheduler ────────────────────────
+const SCHED_PRE = '/* @arkzen:os:scheduler\npolicy: round_robin\npreemptive: true\ntick_hz: 125\nmax_tasks: 6\nstack_size: 16K\n*/\n'
+const SCHED_COOP = '/* @arkzen:os:scheduler\npolicy: cooperative\nmax_tasks: 4\n*/\n'
+
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`${arch}: a scheduler generates scheduler.rs with this processor's context switch, boot order and timer tick`, () => {
+    const g = sysGen(arch, undefined, '', SCHED_PRE)
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    const rs = text(g, 'src/scheduler.rs')
+    assert.match(rs, /pub const MAX_TASKS: usize = 6;/)
+    assert.match(rs, /pub const PREEMPTIVE: bool = true;/)
+    assert.match(rs, /pub fn spawn\(name: &'static str, entry: fn\(\)\)/)
+    if (arch === 'aarch64') {
+      assert.match(rs, /stp\s+x19, x20, \[sp, #0\][\s\S]*str\s+x2, \[x0\][\s\S]*mov\s+sp, x1[\s\S]*ret/)
+      assert.match(rs, /task_trampoline:\n\s+msr\s+daifclr, #2\n\s+mov\s+x0, x19/)
+      assert.match(rs, /words\.add\(11\)\.write\(task_trampoline as usize\)/)
+      assert.match(rs, /asm!\("mrs \{\}, daif", "msr daifset, #2"/)
+    } else {
+      assert.match(rs, /sd\s+ra, 0\(sp\)[\s\S]*sd\s+sp, 0\(a0\)[\s\S]*mv\s+sp, a1[\s\S]*ret/)
+      assert.match(rs, /task_trampoline:\n\s+csrsi\s+sstatus, 2\n\s+mv\s+a0, s0/)
+      assert.match(rs, /words\.add\(0\)\.write\(task_trampoline as usize\);\n\s+words\.add\(1\)\.write\(entry as usize\)/)
+      assert.match(rs, /csrrci \{\}, sstatus, 2/)
+    }
+    assert.ok(!/hlt|sti\b|x86/.test(rs), 'nothing from x86')
+    const main = text(g, 'src/main.rs')
+    assert.match(main, /mod time;\nmod scheduler;/)
+    const boot = text(g, 'src/boot.rs')
+    const order = ['crate::time::init();', 'crate::scheduler::init();', 'crate::platform::enable_interrupts();'].map(x => boot.indexOf(x))
+    assert.ok(order.every((x: number, i: number) => x > 0 && (i === 0 || x > order[i - 1])), JSON.stringify(order))
+    const irq = text(g, 'src/interrupts.rs')
+    assert.match(irq, /crate::time::tick\(\);\n\s+crate::scheduler::tick\(\);/)
+    if (arch === 'aarch64') assert.ok(irq.indexOf('GICC + 0x10') < irq.indexOf('match id {', irq.indexOf('pub fn irq')), 'the GIC interrupt ends before the handler runs')
+  })
+
+  test(`${arch}: a cooperative scheduler still runs the tick (it wakes sleepers), and without a scheduler nothing of it is generated`, () => {
+    const coop = sysGen(arch, undefined, '', SCHED_COOP)
+    assert.equal(coop.ok, true, JSON.stringify(coop.errors))
+    assert.match(text(coop, 'src/scheduler.rs'), /pub const PREEMPTIVE: bool = false;/)
+    assert.match(text(coop, 'src/interrupts.rs'), /crate::scheduler::tick\(\);/)
+    const none = sysGen(arch)
+    assert.ok(!none.files.includes('src/scheduler.rs'))
+    assert.ok(!/scheduler/.test(text(none, 'src/boot.rs')) && !/scheduler/.test(text(none, 'src/main.rs')))
+  })
+
+  test(`${arch}: scheduler declarations that cannot be honored are refused`, () => {
+    const noTimer = sysPlan(arch, undefined, `controller: ${arch === 'aarch64' ? 'gic' : 'plic'}\n`, SCHED_PRE)
+    assert.ok(noTimer.errors.some((e: string) => /timer/.test(e)), JSON.stringify(noTimer.errors))
+    const slow = sysPlan(arch, undefined, '', '/* @arkzen:os:scheduler\npolicy: round_robin\npreemptive: true\ntick_hz: 100\nmax_tasks: 4\n*/\n')
+    assert.ok(slow.errors.some((e: string) => e.includes('must divide')), JSON.stringify(slow.errors))
+    const none = bplan(arch, SCHED_PRE)
+    assert.ok(none.errors.some((e: string) => e.includes('needs an os:interrupts timer')), JSON.stringify(none.errors))
+    const clash = sysPlan(arch, undefined, '', SCHED_COOP + sourceBlock('rs', 'scheduler', 'part: lib\n', 'pub fn x() {}'))
+    assert.ok(clash.errors.some((e: string) => e.includes('the module "scheduler"')))
+    assert.deepEqual(bplan(arch, sourceBlock('rs', 'scheduler', 'part: lib\n', 'pub fn x() {}')).errors, [])
+  })
+}
+
+test('x86_64: the scheduler template with the x86 pieces filled in is what it was before it took pieces', () => {
+  const rs = text(generate(scheduler('policy: round_robin\npreemptive: true\ntick_hz: 100\nmax_tasks: 4\n')), 'src/scheduler.rs')
+  assert.match(rs, /\.global switch_context\nswitch_context:\n\s+push rbp/)
+  assert.match(rs, /asm!\("sti", "hlt", "cli"/)
+  assert.match(rs, /words\.add\(6\)\.write\(task_trampoline as usize\)/)
 })

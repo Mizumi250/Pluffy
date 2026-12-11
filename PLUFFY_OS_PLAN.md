@@ -952,7 +952,63 @@ Limits:
 - The `bin` image needs an objcopy that reads the architecture (`llvm-objcopy`, `<arch>-linux-gnu-objcopy` or a multi-target `objcopy`).
 - aarch64 cannot report a guest failure to the host.
 
-Next: step 5 part 2 (memory and interrupts for `aarch64` and `riscv64`).
+Next: step 5 part 2 (memory and interrupts for `aarch64` and `riscv64`). Done below.
+
+### Step 5, part 2 (done): memory, heap, interrupts and the timer on aarch64 and riscv64
+
+Built on GitHub `9c6f34678` with part 1 merged. New: `engine/os/rs/bare-system.js`; changes in `bare.js`.
+
+What exists:
+- **`dtb.rs`**, a small flattened device tree reader (RAM, and any 32 bit property such as `timebase-frequency`).
+- **`memory.rs`** from `os:memory`: the RAM and a 4 KiB frame allocator, `bitmap` or `freelist`, same API as x86_64. The RAM is the device tree's when there is one, else `os:run ram`. Frames below the end of the kernel image are never handed out (firmware, device tree and kernel are there). The bitmap tracks up to 4 GiB.
+- **`heap.rs`** from `os:memory heap`: the `linked_list` and `bump` allocators of x86_64, reused unchanged through the same template. `extern crate alloc` and `alloc` in `build-std` are added when there is a heap.
+- **`interrupts.rs` and `time.rs`** from `os:interrupts`. aarch64: GICv2 (distributor `0x08000000`, CPU interface `0x08010000`), the EL1 physical timer on interrupt 30, any shared device interrupt, an IRQ vector that saves all 31 registers and `elr` and `spsr` and returns with `eret`. riscv64: the PLIC (supervisor context of the boot hart), the supervisor timer through the SBI TIME extension, `sie.STIE` and `sie.SEIE`, a trap entry that saves all registers and returns with `sret`. A fault still prints `exception: ...` and stops (it never returns).
+- `platform::{interrupts_enabled, enable_interrupts, disable_interrupts, without_interrupts, wait_for_interrupt}`, `serial::{IRQ, enable_rx_interrupt}`.
+- Boot order: serial, banner, memory, heap, interrupt controller, timer, enable interrupts, `kernel_main`. A failure in memory or heap prints `memory: ...` or `heap: ...` and stops.
+- Fixtures `os-aarch64-system` and `os-riscv64-system`.
+
+Verified by booting:
+- Both fixtures: frames allocate, are distinct, aligned, and come back; a `Vec`, `Box` and `format!` work on the heap; interrupts are on at `kernel_main`; `wait_ticks(20)` returns after 20 ticks and the clock is in range; `without_interrupts` masks and restores.
+- **A device interrupt end to end, on both:** the test types into QEMU's standard input, the UART raises its interrupt, the GIC or PLIC delivers it, the handler declared in `os:interrupts` counts six bytes, and the kernel (asleep in `wfi`) wakes, prints and powers off.
+- The free list frame allocator with the bump heap, on both. `os:run ram: 256M` gives a kernel that manages about 256 MiB. A heap placed outside RAM stops at boot with `heap: ...` before `kernel_main`.
+- Unit tests: generated files, module order, boot order, irq tables, the vector and trap code shape, every refusal (buddy, slab, unaligned heap start, guard pages, paging, wrong controller, exception handlers, wrong timer source, no `hz`, irq line out of range, irq on the timer line), module name clashes only for generated modules.
+
+Findings from running it:
+- QEMU gives an aarch64 ELF kernel no device tree at all (x0 is 0 and no copy is in RAM; it is only prepared for a Linux style `Image`). The first version looked in RAM, found nothing and stopped at boot. The RAM size now falls back to `os:run ram`.
+- The PL011 receive interrupt does not fire for a few bytes with the FIFO enabled (it waits for half full) unless the receive timeout interrupt is also on. `enable_rx_interrupt()` sets both and a 1/8 FIFO level.
+
+Limits:
+- GICv2 only (the virt machine default). `-machine virt,gic-version=3` is not supported.
+- One core. The RAM is read as one range. No page tables: aarch64 runs with the MMU off, riscv64 in bare mode, so there is no memory protection and no guard pages.
+- Interrupt priorities are fixed. No nesting, no per-irq enable at runtime beyond `enable_irq` and `disable_irq`.
+- aarch64 ELF kernels have no device tree, so only `os:run ram` and the virt machine's fixed addresses are used.
+
+Next: step 5 part 3 (the scheduler, then syscalls and userland for `aarch64` and `riscv64`). The scheduler is done below.
+
+### Step 5, part 3 (done): the scheduler on aarch64 and riscv64
+
+Built on GitHub `d8702053a`. Step 5 part 2 was not on GitHub yet when this part was built, so the zip for this part contains both.
+
+What exists:
+- **The scheduler template takes the processor's pieces.** `scheduler.js` now has `X86_PARTS` (the context switch and trampoline assembly, interrupt save and restore, the idle loop, the first stack frame of a new task, the wait and the halt loop) and `schedulerFile(s, parts)`. x86_64 output is byte for byte what it was (checked for all eight combinations of preemptive, timer and idle task, and by the existing tests). `bare.js` supplies the aarch64 and riscv64 parts.
+- **aarch64:** `switch_context` saves `x19` to `x30` and `sp`; a new task starts at `task_trampoline`, which unmasks IRQs and calls the task through `x19`. Interrupt masking through `daif`; idle and wait through `wfi`.
+- **riscv64:** `switch_context` saves `ra`, `s0` to `s11` and `sp`; the trampoline sets `sstatus.SIE` and calls the task through `s0`. Masking through `sstatus`; idle and wait through `wfi`.
+- Same API, options, planning and refusals as x86_64 (`planScheduler` is shared). The timer interrupt calls `scheduler::tick()` (it also wakes sleepers when the scheduler is cooperative). `scheduler::init()` runs after the timer is set up and before interrupts are switched on.
+- **The GIC interrupt is ended before its handler runs.** A task switch inside the timer handler does not come back to the same place for a while, and an interrupt that is not ended blocks the controller. IRQs stay masked while the handler runs, so nothing nests.
+- Fixtures `os-aarch64-scheduler` and `os-riscv64-scheduler`.
+
+Verified by booting, on both:
+- Three tasks that never yield and never sleep share the CPU through preemption (all three run, within a factor of 3 of each other, many switches), main sleeps 50 ticks and wakes after 50 to 69, tasks that return free their slot (20 short tasks through 8 slots), and a task keeps counting after being preempted many times.
+- A cooperative scheduler runs two tasks in exact turn (`ping 0`, `pong 0`, `ping 1` and so on) only when they yield.
+- With no idle task the CPU waits inside the scheduler for a sleeper, and main wakes after the right number of ticks.
+- A task keeps working while a device interrupt is handled: a spinner task, the UART interrupt handler and main (waiting for typed bytes) share the CPU, and all of it completes.
+- Unit tests for the generated assembly, boot order, tick wiring, the cooperative case, the refusals (no timer, `tick_hz` not dividing the timer rate, a source named `scheduler`) and that x86_64 still has its own pieces.
+
+Limits:
+- One core. No priorities, no blocking primitives beyond `sleep_ticks`.
+- The floating point registers are not saved (the targets are soft float and the generated code uses none).
+
+Next: step 5 part 4. Syscalls and userland need a user mode and memory protection (no page tables yet on these architectures), so the filesystem and the shell come first, then page tables, then syscalls and userland.
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.

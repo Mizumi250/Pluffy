@@ -8,11 +8,13 @@
 // userland, the filesystem, the shell, and drivers other than the serial port.
 import fs from 'node:fs'
 import path from 'node:path'
-import { osNumber, hex, KIB } from '../common/units.js'
+import { osNumber, hex, KIB, MIB } from '../common/units.js'
 import { qemuArgs, commandLine } from '../common/qemu.js'
 import { licenseText } from '../common/license.js'
 import { PANIC_RS, BUILD_RS, fill } from './templates.js'
 import { injectCrateRoot, tomlString, cargoToml, toolchainToml, configRs } from './shared.js'
+import { planBareMemory, planBareInterrupts, systemFiles } from './bare-system.js'
+import { planScheduler, schedulerFile } from './scheduler.js'
 
 const RESERVED_CRATES = ['test', 'core', 'std', 'alloc', 'proc_macro', 'self', 'super', 'crate']
 const GENERATED_MODULES = ['boot', 'serial', 'platform', 'panic_handler', 'config']
@@ -95,7 +97,8 @@ vectors:
     vector 2
     vector 3
     vector 4
-    vector 5
+    .balign 128
+    b       irq_entry
     vector 6
     vector 7
     vector 8
@@ -110,6 +113,52 @@ vectors:
 exception_common:
     bl      exception_entry
     b       exception_common
+
+    // An interrupt taken while the kernel runs: keep every register, call irq_handler, return to the code
+    // that was interrupted.
+irq_entry:
+    sub     sp, sp, #272
+    stp     x0, x1, [sp, #0]
+    stp     x2, x3, [sp, #16]
+    stp     x4, x5, [sp, #32]
+    stp     x6, x7, [sp, #48]
+    stp     x8, x9, [sp, #64]
+    stp     x10, x11, [sp, #80]
+    stp     x12, x13, [sp, #96]
+    stp     x14, x15, [sp, #112]
+    stp     x16, x17, [sp, #128]
+    stp     x18, x19, [sp, #144]
+    stp     x20, x21, [sp, #160]
+    stp     x22, x23, [sp, #176]
+    stp     x24, x25, [sp, #192]
+    stp     x26, x27, [sp, #208]
+    stp     x28, x29, [sp, #224]
+    str     x30, [sp, #240]
+    mrs     x0, elr_el1
+    mrs     x1, spsr_el1
+    stp     x0, x1, [sp, #248]
+    bl      irq_handler
+    ldp     x0, x1, [sp, #248]
+    msr     elr_el1, x0
+    msr     spsr_el1, x1
+    ldp     x0, x1, [sp, #0]
+    ldp     x2, x3, [sp, #16]
+    ldp     x4, x5, [sp, #32]
+    ldp     x6, x7, [sp, #48]
+    ldp     x8, x9, [sp, #64]
+    ldp     x10, x11, [sp, #80]
+    ldp     x12, x13, [sp, #96]
+    ldp     x14, x15, [sp, #112]
+    ldp     x16, x17, [sp, #128]
+    ldp     x18, x19, [sp, #144]
+    ldp     x20, x21, [sp, #160]
+    ldp     x22, x23, [sp, #176]
+    ldp     x24, x25, [sp, #192]
+    ldp     x26, x27, [sp, #208]
+    ldp     x28, x29, [sp, #224]
+    ldr     x30, [sp, #240]
+    add     sp, sp, #272
+    eret
 "#);
 
 static mut DTB: usize = 0;
@@ -142,7 +191,7 @@ extern "C" fn boot_main(dtb: usize, el: u64) -> ! {
         core::ptr::addr_of_mut!(ENTRY_EL).write(el as u8);
     }
     crate::serial::init();
-@@BANNER@@    crate::kernel_main()
+@@BANNER@@@@INIT@@@@ENABLE@@    crate::kernel_main()
 }
 
 const KINDS: [&str; 16] = [
@@ -163,6 +212,10 @@ const KINDS: [&str; 16] = [
     "FIQ, lower EL (AArch32)",
     "SError, lower EL (AArch32)",
 ];
+
+#[no_mangle]
+extern "C" fn irq_handler() {
+@@IRQ_BODY@@}
 
 #[no_mangle]
 extern "C" fn exception_entry(kind: u64) -> ! {
@@ -244,6 +297,43 @@ pub unsafe fn read32(address: usize) -> u32 {
 pub unsafe fn write32(address: usize, value: u32) {
     core::ptr::write_volatile(address as *mut u32, value)
 }
+
+pub unsafe fn write8(address: usize, value: u8) {
+    core::ptr::write_volatile(address as *mut u8, value)
+}
+
+/// True when IRQs are unmasked on this core.
+pub fn interrupts_enabled() -> bool {
+    let daif: u64;
+    unsafe { asm!("mrs {}, daif", out(reg) daif, options(nomem, nostack)) };
+    daif & (1 << 7) == 0
+}
+
+/// Unmasks IRQs.
+pub fn enable_interrupts() {
+    unsafe { asm!("msr daifclr, #2", options(nomem, nostack)) }
+}
+
+/// Masks IRQs.
+pub fn disable_interrupts() {
+    unsafe { asm!("msr daifset, #2", options(nomem, nostack)) }
+}
+
+/// Sleeps the core until an interrupt arrives.
+pub fn wait_for_interrupt() {
+    unsafe { asm!("wfi", options(nomem, nostack)) }
+}
+
+/// Runs f with IRQs masked, and unmasks them afterwards if they were unmasked before.
+pub fn without_interrupts<T>(f: impl FnOnce() -> T) -> T {
+    let was_enabled = interrupts_enabled();
+    disable_interrupts();
+    let result = f();
+    if was_enabled {
+        enable_interrupts();
+    }
+    result
+}
 `
 
 const AARCH64_SERIAL = String.raw`//! Serial driver (generated from @@DRIVER@@): the PL011 UART of the QEMU virt machine at @@BASE@@, polled.
@@ -276,6 +366,18 @@ pub fn write_byte(byte: u8) {
     unsafe {
         while crate::platform::read32(BASE + FR) & FR_TXFF != 0 {}
         crate::platform::write32(BASE + DR, byte as u32);
+    }
+}
+
+/// The interrupt id of this UART on the QEMU virt machine (for os:interrupts irqs).
+pub const IRQ: u32 = 33;
+
+/// Makes the UART raise an interrupt when bytes arrive (at once for a few bytes, and after a short pause for
+/// a single byte). Add IRQ to os:interrupts irqs to handle it, and read until try_read_byte gives None.
+pub fn enable_rx_interrupt() {
+    unsafe {
+        crate::platform::write32(BASE + 0x34, 0);                  // receive FIFO level: 1/8
+        crate::platform::write32(BASE + 0x38, (1 << 4) | (1 << 6)); // receive and receive timeout interrupts
     }
 }
 
@@ -367,13 +469,83 @@ _start:
     wfi
     j       3b
 
+    // A trap taken while the kernel runs: keep every register, call trap_handler, return to the code that
+    // was interrupted (only interrupts return; a fault prints and stops).
     .balign 4
     .global trap_entry
 trap_entry:
+    addi    sp, sp, -272
+    sd      ra, 0(sp)
+    sd      gp, 8(sp)
+    sd      tp, 16(sp)
+    sd      t0, 24(sp)
+    sd      t1, 32(sp)
+    sd      t2, 40(sp)
+    sd      s0, 48(sp)
+    sd      s1, 56(sp)
+    sd      a0, 64(sp)
+    sd      a1, 72(sp)
+    sd      a2, 80(sp)
+    sd      a3, 88(sp)
+    sd      a4, 96(sp)
+    sd      a5, 104(sp)
+    sd      a6, 112(sp)
+    sd      a7, 120(sp)
+    sd      s2, 128(sp)
+    sd      s3, 136(sp)
+    sd      s4, 144(sp)
+    sd      s5, 152(sp)
+    sd      s6, 160(sp)
+    sd      s7, 168(sp)
+    sd      s8, 176(sp)
+    sd      s9, 184(sp)
+    sd      s10, 192(sp)
+    sd      s11, 200(sp)
+    sd      t3, 208(sp)
+    sd      t4, 216(sp)
+    sd      t5, 224(sp)
+    sd      t6, 232(sp)
+    csrr    t0, sepc
+    sd      t0, 240(sp)
+    csrr    t0, sstatus
+    sd      t0, 248(sp)
     call    trap_handler
-4:
-    wfi
-    j       4b
+    ld      t0, 240(sp)
+    csrw    sepc, t0
+    ld      t0, 248(sp)
+    csrw    sstatus, t0
+    ld      ra, 0(sp)
+    ld      gp, 8(sp)
+    ld      tp, 16(sp)
+    ld      t0, 24(sp)
+    ld      t1, 32(sp)
+    ld      t2, 40(sp)
+    ld      s0, 48(sp)
+    ld      s1, 56(sp)
+    ld      a0, 64(sp)
+    ld      a1, 72(sp)
+    ld      a2, 80(sp)
+    ld      a3, 88(sp)
+    ld      a4, 96(sp)
+    ld      a5, 104(sp)
+    ld      a6, 112(sp)
+    ld      a7, 120(sp)
+    ld      s2, 128(sp)
+    ld      s3, 136(sp)
+    ld      s4, 144(sp)
+    ld      s5, 152(sp)
+    ld      s6, 160(sp)
+    ld      s7, 168(sp)
+    ld      s8, 176(sp)
+    ld      s9, 184(sp)
+    ld      s10, 192(sp)
+    ld      s11, 200(sp)
+    ld      t3, 208(sp)
+    ld      t4, 216(sp)
+    ld      t5, 224(sp)
+    ld      t6, 232(sp)
+    addi    sp, sp, 272
+    sret
 "#);
 
 static mut HART: usize = 0;
@@ -405,7 +577,7 @@ extern "C" fn boot_main(hart: usize, dtb: usize) -> ! {
         core::ptr::addr_of_mut!(DTB).write(dtb);
     }
     crate::serial::init();
-@@BANNER@@    crate::kernel_main()
+@@BANNER@@@@INIT@@@@ENABLE@@    crate::kernel_main()
 }
 
 fn cause_name(cause: usize) -> &'static str {
@@ -443,7 +615,7 @@ extern "C" fn trap_handler() {
         asm!("csrr {}, sepc", out(reg) epc, options(nomem, nostack));
         asm!("csrr {}, stval", out(reg) tval, options(nomem, nostack));
     }
-    kprintln!("exception: {} (scause {:#x}, sepc {:#x}, stval {:#x})", cause_name(cause), cause, epc, tval);
+@@TRAP_INTERRUPT@@    kprintln!("exception: {} (scause {:#x}, sepc {:#x}, stval {:#x})", cause_name(cause), cause, epc, tval);
     crate::platform::halt()
 }
 `
@@ -510,6 +682,39 @@ pub unsafe fn read32(address: usize) -> u32 {
 pub unsafe fn write32(address: usize, value: u32) {
     core::ptr::write_volatile(address as *mut u32, value)
 }
+
+/// True when supervisor interrupts are enabled on this hart.
+pub fn interrupts_enabled() -> bool {
+    let status: usize;
+    unsafe { asm!("csrr {}, sstatus", out(reg) status, options(nomem, nostack)) };
+    status & (1 << 1) != 0
+}
+
+/// Enables supervisor interrupts.
+pub fn enable_interrupts() {
+    unsafe { asm!("csrsi sstatus, 2", options(nomem, nostack)) }
+}
+
+/// Disables supervisor interrupts.
+pub fn disable_interrupts() {
+    unsafe { asm!("csrci sstatus, 2", options(nomem, nostack)) }
+}
+
+/// Sleeps the hart until an interrupt arrives.
+pub fn wait_for_interrupt() {
+    unsafe { asm!("wfi", options(nomem, nostack)) }
+}
+
+/// Runs f with interrupts disabled, and enables them afterwards if they were enabled before.
+pub fn without_interrupts<T>(f: impl FnOnce() -> T) -> T {
+    let was_enabled = interrupts_enabled();
+    disable_interrupts();
+    let result = f();
+    if was_enabled {
+        enable_interrupts();
+    }
+    result
+}
 `
 
 const RISCV64_SERIAL = String.raw`//! Serial driver (generated from @@DRIVER@@): the NS16550A UART of the QEMU virt machine at @@BASE@@, polled.
@@ -539,6 +744,14 @@ pub fn write_byte(byte: u8) {
         while crate::platform::read8(BASE + LSR) & 0x20 == 0 {}
         crate::platform::write8(BASE + THR, byte);
     }
+}
+
+/// The interrupt source of this UART on the QEMU virt machine (for os:interrupts irqs).
+pub const IRQ: u32 = 10;
+
+/// Makes the UART raise an interrupt when a byte arrives. Add IRQ to os:interrupts irqs to handle it.
+pub fn enable_rx_interrupt() {
+    unsafe { crate::platform::write8(BASE + IER, 1) };
 }
 
 /// The next byte the UART has received, or None when nothing is waiting (polling, never blocks).
@@ -590,6 +803,160 @@ const RISCV64_PANIC = {
   dump: '    let (start, end) = crate::boot::kernel_range();\n    kprintln!("kernel image: {:#x}..{:#x}", start, end);\n    kprintln!("hart {}, device tree at {:#x}", crate::boot::hart_id(), crate::boot::dtb_addr());\n    crate::platform::halt()\n',
 }
 
+// ---- scheduler: the pieces that depend on the processor ----
+const AARCH64_SCHEDULER = {
+  ASM: String.raw`global_asm!(r#"
+.text
+.global switch_context
+switch_context:
+    sub     sp, sp, #96
+    stp     x19, x20, [sp, #0]
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    stp     x29, x30, [sp, #80]
+    mov     x2, sp
+    str     x2, [x0]
+    mov     sp, x1
+    ldp     x19, x20, [sp, #0]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x25, x26, [sp, #48]
+    ldp     x27, x28, [sp, #64]
+    ldp     x29, x30, [sp, #80]
+    add     sp, sp, #96
+    ret
+
+.global task_trampoline
+task_trampoline:
+    msr     daifclr, #2
+    mov     x0, x19
+    bl      task_main
+    brk     #0
+"#);
+
+extern "C" {
+    fn switch_context(save: *mut usize, next: usize);
+    fn task_trampoline();
+}
+`,
+  IRQ: String.raw`fn irq_save() -> u64 {
+    let daif: u64;
+    unsafe { asm!("mrs {}, daif", "msr daifset, #2", out(reg) daif, options(nomem, nostack)) }
+    daif
+}
+
+fn irq_restore(flags: u64) {
+    if flags & (1 << 7) == 0 {
+        unsafe { asm!("msr daifclr, #2", options(nomem, nostack)) }
+    }
+}
+`,
+  IDLE_FN: String.raw`fn idle() {
+    loop {
+        unsafe { asm!("wfi", options(nomem, nostack)) }
+    }
+}
+`,
+  STACK_INIT: String.raw`    // Twelve words are restored by switch_context (x19 to x30), which then returns through x30. The entry goes
+    // in x19, where the trampoline reads it. Once the frame is dropped the stack pointer is 16 byte aligned.
+    let sp = top - 16 - 12 * 8;
+    let words = sp as *mut usize;
+    for i in 0..12 {
+        words.add(i).write(0);
+    }
+    words.add(0).write(entry as usize);
+    words.add(11).write(task_trampoline as usize);
+`,
+  WAIT: '        asm!("msr daifclr, #2", "wfi", "msr daifset, #2", options(nomem, nostack));\n',
+  HALT_LOOP: '    loop {\n        unsafe { asm!("wfi") }\n    }\n',
+}
+
+const RISCV64_SCHEDULER = {
+  ASM: String.raw`global_asm!(r#"
+.text
+.global switch_context
+switch_context:
+    addi    sp, sp, -112
+    sd      ra, 0(sp)
+    sd      s0, 8(sp)
+    sd      s1, 16(sp)
+    sd      s2, 24(sp)
+    sd      s3, 32(sp)
+    sd      s4, 40(sp)
+    sd      s5, 48(sp)
+    sd      s6, 56(sp)
+    sd      s7, 64(sp)
+    sd      s8, 72(sp)
+    sd      s9, 80(sp)
+    sd      s10, 88(sp)
+    sd      s11, 96(sp)
+    sd      sp, 0(a0)
+    mv      sp, a1
+    ld      ra, 0(sp)
+    ld      s0, 8(sp)
+    ld      s1, 16(sp)
+    ld      s2, 24(sp)
+    ld      s3, 32(sp)
+    ld      s4, 40(sp)
+    ld      s5, 48(sp)
+    ld      s6, 56(sp)
+    ld      s7, 64(sp)
+    ld      s8, 72(sp)
+    ld      s9, 80(sp)
+    ld      s10, 88(sp)
+    ld      s11, 96(sp)
+    addi    sp, sp, 112
+    ret
+
+.global task_trampoline
+task_trampoline:
+    csrsi   sstatus, 2
+    mv      a0, s0
+    call    task_main
+1:
+    wfi
+    j       1b
+"#);
+
+extern "C" {
+    fn switch_context(save: *mut usize, next: usize);
+    fn task_trampoline();
+}
+`,
+  IRQ: String.raw`fn irq_save() -> u64 {
+    let flags: u64;
+    unsafe { asm!("csrrci {}, sstatus, 2", out(reg) flags, options(nomem, nostack)) }
+    flags
+}
+
+fn irq_restore(flags: u64) {
+    if flags & 2 != 0 {
+        unsafe { asm!("csrsi sstatus, 2", options(nomem, nostack)) }
+    }
+}
+`,
+  IDLE_FN: String.raw`fn idle() {
+    loop {
+        unsafe { asm!("wfi", options(nomem, nostack)) }
+    }
+}
+`,
+  STACK_INIT: String.raw`    // switch_context restores ra and s0 to s11 from a 112 byte frame, then returns through ra. The entry goes in
+    // s0, where the trampoline reads it. Once the frame is dropped the stack pointer is 16 byte aligned.
+    let sp = top - 16 - 112;
+    let words = sp as *mut usize;
+    for i in 0..14 {
+        words.add(i).write(0);
+    }
+    words.add(0).write(task_trampoline as usize);
+    words.add(1).write(entry as usize);
+`,
+  WAIT: '        asm!("csrsi sstatus, 2", "wfi", "csrci sstatus, 2", options(nomem, nostack));\n',
+  HALT_LOOP: '    loop {\n        unsafe { asm!("wfi") }\n    }\n',
+}
+
 const linkerScriptFor = (spec, plan) => `/* Linker script for ${plan.arch} (generated). Edit os:memory or os:boot to change the layout.
    The kernel is loaded at ${hex(plan.loadAddress)} (${plan.loadSource}).
    Declared regions, for reference:
@@ -630,7 +997,8 @@ export const BARE = {
     triples: ['aarch64-unknown-none-softfloat', 'aarch64-unknown-none'],
     machine: 'virt', cpu: 'cortex-a72',
     base: 0x4008_0000n, minLoad: 0x4008_0000n, minLoadWhy: 'RAM on the virt machine starts at 0x40000000, and the first 512 KiB is kept free for the device tree',
-    uart: { base: 0x0900_0000n, name: 'PL011' },
+    uart: { base: 0x0900_0000n, name: 'PL011' }, ramBase: 0x4000_0000n,
+    schedulerParts: AARCH64_SCHEDULER,
     boot: AARCH64_BOOT, platform: AARCH64_PLATFORM, serial: AARCH64_SERIAL, panic: AARCH64_PANIC, linker: linkerScriptFor,
     describe: 'the 64-bit Arm architecture on the QEMU virt machine',
     emulator: 'qemu-system-aarch64', gnuPrefix: 'aarch64-linux-gnu',
@@ -641,7 +1009,8 @@ export const BARE = {
     triples: ['riscv64gc-unknown-none-elf', 'riscv64imac-unknown-none-elf'],
     machine: 'virt', cpu: null,
     base: 0x8020_0000n, minLoad: 0x8020_0000n, minLoadWhy: 'RAM on the virt machine starts at 0x80000000, and OpenSBI uses the first 2 MiB',
-    uart: { base: 0x1000_0000n, name: 'NS16550A' },
+    uart: { base: 0x1000_0000n, name: 'NS16550A' }, ramBase: 0x8000_0000n,
+    schedulerParts: RISCV64_SCHEDULER,
     boot: RISCV64_BOOT, platform: RISCV64_PLATFORM, serial: RISCV64_SERIAL, panic: RISCV64_PANIC, linker: linkerScriptFor,
     describe: 'the 64-bit RISC-V architecture on the QEMU virt machine',
     emulator: 'qemu-system-riscv64', gnuPrefix: 'riscv64-linux-gnu',
@@ -685,13 +1054,12 @@ export function planBare({ os, meta, project, arch }) {
   if (loadAddress % 4096n !== 0n) E(`the kernel load address ${hex(loadAddress)} (${loadSource}) must be 4 KiB aligned.`)
 
   // what is not generated for this architecture yet
-  const later = (what, why = '') => E(`${what} is not generated for ${arch} yet${why}. For ${arch} this step builds boot, the serial port, the panic handler and your kernel_main.`)
-  if (memory.heap) later('os:memory heap', ' (there is no memory manager)')
-  if (memory.paging) later('os:memory paging', ' (no page tables)')
-  if (memory.guard_pages) later('os:memory guard_pages', ' (no page tables)')
-  if (memory.physical) N(`os:memory physical: ${memory.physical} is accepted, but no memory manager is generated for ${arch} yet. os:memory only sets the load address.`)
-  if (os.interrupts) later('os:interrupts')
-  if (os.scheduler) later('os:scheduler')
+  const later = (what, why = '') => E(`${what} is not generated for ${arch} yet${why}. For ${arch} this step builds boot, the serial port, memory, interrupts and the timer, the panic handler and your kernel_main.`)
+  const memoryPlan = planBareMemory(os, arch, errors, notes)
+  const interrupts = planBareInterrupts(os, arch, errors, notes, spec)
+  const scheduler = planScheduler(os)
+  errors.push(...scheduler.errors)
+  notes.push(...scheduler.notes)
   if (os.syscalls?.length) later('os:syscall')
   if (os.userland?.length) later('os:userland')
   if (os.fs) later('os:fs')
@@ -722,6 +1090,9 @@ export function planBare({ os, meta, project, arch }) {
   if (entry && !/\bfn\s+kernel_main\b/.test(entry.raw)) E(`the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
   if (RESERVED_CRATES.includes(p.name)) E(`the project name "${p.name}" is reserved by Rust or Cargo. Choose another.`)
 
+  const generated = [...GENERATED_MODULES, ...(memoryPlan.enabled ? ['memory'] : []), ...(memoryPlan.heap ? ['heap'] : []), ...(interrupts.enabled ? ['interrupts'] : []), ...(interrupts.hz ? ['time'] : []), ...(scheduler.enabled ? ['scheduler'] : []), 'dtb']
+  const needsDtb = memoryPlan.enabled || (arch === 'riscv64' && !!interrupts.hz)
+  if (needsDtb === false) generated.splice(generated.indexOf('dtb'), 1)
   const modules = []
   for (const s of rsSources) {
     if (s === entry) continue
@@ -732,7 +1103,7 @@ export function planBare({ os, meta, project, arch }) {
       else rel = given
     }
     const mod = path.posix.basename(rel, '.rs')
-    if (mod === 'main' || GENERATED_MODULES.includes(mod)) E(`source rs:${s.name} would be the module "${mod}", which the generator already uses. Rename the source.`)
+    if (mod === 'main' || generated.includes(mod)) E(`source rs:${s.name} would be the module "${mod}", which the generator already uses. Rename the source.`)
     if (modules.some(m => m.mod === mod)) E(`two sources would be the module "${mod}". Rename one.`)
     modules.push({ mod, rel, source: s })
   }
@@ -740,7 +1111,7 @@ export function planBare({ os, meta, project, arch }) {
   const hasPanicHandler = rsKernel.some(s => /#\s*\[\s*panic_handler\s*\]/.test(s.raw))
   if (Array.isArray(memory.regions) && memory.regions.length > 1) N('os:memory regions: only the code region sets the load address. The others are listed in linker.ld for reference.')
   const features = Array.isArray(config.features) ? config.features : []
-  for (const f of features) if (f !== 'serial_log') N(`os:config feature "${f}" is declared but nothing is generated for it for ${arch} yet.`)
+  for (const f of features) if (!['serial_log', 'heap'].includes(f)) N(`os:config feature "${f}" is declared but nothing is generated for it for ${arch} yet.`)
   const formats = os.image?.data?.formats ?? []
   for (const f of formats) if (!['elf', 'bin'].includes(f)) N(`os:image format "${f}" is not built for ${arch} yet (built: elf, bin).`)
 
@@ -750,7 +1121,7 @@ export function planBare({ os, meta, project, arch }) {
     license: p.license, author: p.author, arch, triple, spec,
     firmware, loader, direct: true, grub: false,
     loadAddress, loadSource, stackSize,
-    interrupts: { enabled: false }, memoryPlan: { enabled: false }, drivers: {}, shell: { enabled: false }, scheduler: { enabled: false }, userland: { enabled: false }, fs: { enabled: false },
+    interrupts, memoryPlan, needsDtb, scheduler: { ...scheduler, tickFromTimer: scheduler.enabled && scheduler.hasTimer }, ramSize: os.run?.data?.ram !== undefined ? osNumber(os.run.data.ram) : 128n * MIB, drivers: {}, shell: { enabled: false }, userland: { enabled: false }, fs: { enabled: false },
     serialBase, serialDriver: serial?.name ?? 'default',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
     panicMode: config.panic ?? 'halt', hasPanicHandler,
@@ -766,13 +1137,13 @@ function cargoConfig(plan) {
   const flags = [...plan.spec.rustflags]
   if (plan.target.cpu) flags.push('-C', `target-cpu=${plan.target.cpu}`)
   if (Array.isArray(plan.target.features) && plan.target.features.length) flags.push('-C', `target-feature=${plan.target.features.join(',')}`)
-  return `# Builds core from source for the bare-metal target. This needs a nightly toolchain with the rust-src
+  return `# Builds core (and alloc, when there is a heap) from source for the bare-metal target. This needs a nightly toolchain with the rust-src
 # component (see rust-toolchain.toml).
 [build]
 target = "${plan.triple}"
 
 [unstable]
-build-std = ["core", "compiler_builtins"]
+build-std = [${plan.memoryPlan.heap ? '"core", "alloc", "compiler_builtins"' : '"core", "compiler_builtins"'}]
 build-std-features = ["compiler-builtins-mem"]
 
 [target.${plan.triple}]
@@ -861,7 +1232,19 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
     if (!lic.complete) notes.push(`LICENSE only names ${plan.license} and links its text. Add the full license text before publishing.`)
   }
 
-  put('src/boot.rs', fill(spec.boot, { BANNER: plan.banner ? '    kprintln!("{}", crate::config::BANNER);\n' : '' }))
+  const mem = plan.memoryPlan, ir = plan.interrupts
+  const failing = (call, label) => `    if let Err(message) = ${call} {\n        kprintln!("${label}: {}", message);\n        crate::platform::halt()\n    }\n`
+  const init = (mem.enabled ? failing('crate::memory::init()', 'memory') : '')
+    + (mem.heap ? failing('crate::heap::init()', 'heap') : '')
+    + (ir.enabled ? '    crate::interrupts::init();\n' : '')
+    + (ir.hz ? '    crate::time::init();\n' : '')
+    + (plan.scheduler.enabled ? '    crate::scheduler::init();\n' : '')
+  put('src/boot.rs', fill(spec.boot, {
+    BANNER: plan.banner ? '    kprintln!("{}", crate::config::BANNER);\n' : '',
+    INIT: init,
+    ENABLE: ir.enabled && ir.enableAtBoot ? '    crate::platform::enable_interrupts();\n' : '',
+    ...(plan.arch === 'aarch64' ? { IRQ_BODY: ir.enabled ? '    crate::interrupts::irq();\n' : '    kprintln!("exception: IRQ, current EL (this kernel declares no os:interrupts)");\n    crate::platform::halt()\n' } : { TRAP_INTERRUPT: ir.enabled ? '    if cause >> 63 == 1 && crate::interrupts::dispatch(cause & 0xFFF) {\n        return;\n    }\n' : '' }),
+  }))
   put('src/platform.rs', spec.platform)
   put('src/serial.rs', fill(spec.serial, { BASE: `0x${plan.serialBase.toString(16).toUpperCase().padStart(8, '0')}`, DRIVER: plan.serialDriver === 'default' ? `the default ${spec.uart.name}` : `the "${plan.serialDriver}" driver` }))
   if (os.config) put('src/config.rs', configRs(plan))
@@ -871,11 +1254,19 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
     put('src/panic_handler.rs', fill(PANIC_RS, { MODE: plan.panicMode, ACTION: spec.panic[plan.panicMode] }))
   }
 
+  for (const [rel, text] of systemFiles(plan)) put(rel, text)
+  if (plan.scheduler.enabled) put('src/scheduler.rs', schedulerFile(plan.scheduler, spec.schedulerParts))
   const mods = [{ name: 'serial', macroUse: true }, { name: 'platform' }, { name: 'boot' }]
   if (os.config) mods.push({ name: 'config' })
+  if (plan.needsDtb) mods.push({ name: 'dtb' })
+  if (mem.enabled) mods.push({ name: 'memory' })
+  if (mem.heap) mods.push({ name: 'heap' })
+  if (ir.enabled) mods.push({ name: 'interrupts' })
+  if (ir.hz) mods.push({ name: 'time' })
+  if (plan.scheduler.enabled) mods.push({ name: 'scheduler' })
   if (!plan.hasPanicHandler) mods.push({ name: 'panic_handler' })
   for (const m of plan.modules) { mods.push({ name: m.mod }); put(m.rel, m.source.raw + '\n') }
-  put('src/main.rs', injectCrateRoot(plan.entry.raw, { mods, attrs: ['no_std', 'no_main'] }) + '\n')
+  put('src/main.rs', injectCrateRoot(plan.entry.raw, { mods, attrs: ['no_std', 'no_main'], externCrates: mem.heap ? ['alloc'] : [] }) + '\n')
 
   put('build.sh', buildScript(plan, imageFormats), true)
   const run = qemuArgs({ arch: plan.arch, run: plan.run, targetMachine: plan.target.machine, image: { kind: 'kernel', path: `images/${base}.elf` }, display: plan.run.display })

@@ -1096,3 +1096,175 @@ for (const arch of ['aarch64', 'riscv64']) {
     }
   })
 }
+
+// ── Step 5, part 2: memory and interrupts on aarch64 and riscv64 ──────────────────
+
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`os-${arch}-system: frames, heap, timer ticks and interrupt masking`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const p = only(await exportOs(fixture(`os-${arch}-system`), opts(arch + 'sys')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  // A device interrupt end to end: bytes typed into the terminal raise the UART interrupt, the controller
+  // (GIC or PLIC) delivers it, and the handler declared in os:interrupts counts them.
+  test(`${arch}: typed bytes raise the UART interrupt and reach the handler declared in os:interrupts`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const src = fs.readFileSync(path.join(fixture(`os-${arch}-system`), 'core.tsx'), 'utf-8')
+    const start = src.indexOf('    kprintln!("boot ok");')
+    const end = src.indexOf('/* @arkzen:os:source:rs:main:end */')
+    const body = `    kprintln!("ready");
+    crate::serial::enable_rx_interrupt();
+    let mut idle = 0u64;
+    while crate::handlers::RECEIVED.load(core::sync::atomic::Ordering::Relaxed) < 6 {
+        crate::platform::wait_for_interrupt();
+        idle += 1;
+    }
+    kprintln!("received {} bytes, woke {}", crate::handlers::RECEIVED.load(core::sync::atomic::Ordering::Relaxed), idle > 0);
+    exit_qemu(QemuExit::Success);
+    halt()
+}
+`
+    const variant = src.slice(0, start) + body + src.slice(end)
+    const p = only(await exportOs(writeTatemono(variant.replace(/\/\* @arkzen:os:test:boot[\s\S]*$/, '/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^ready$"]\nexit: serial\n*/\n')).dir, opts(arch + 'irq', { test: false })))
+    assert.equal(p.status, 'BUILT', JSON.stringify(p.errors))
+    const child = spawn('sh', [path.join(p.dir, 'run.sh')], { stdio: ['pipe', 'pipe', 'pipe'] })
+    let output = ''
+    child.stdout.on('data', d => { output += d.toString('latin1') })
+    const exited = new Promise<number | null>(r => child.on('exit', code => r(code)))
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+    try {
+      for (let i = 0; i < 300 && !/^ready$/m.test(output); i++) await sleep(100)
+      assert.match(output, /^ready$/m, output.slice(-300))
+      child.stdin.write('hello\r')
+      const code = await Promise.race([exited, sleep(30000).then(() => 'timeout' as const)])
+      assert.equal(code, 0, output.slice(-300))
+      assert.match(output, /^received 6 bytes, woke true$/m)
+    } finally {
+      child.kill('SIGKILL')
+    }
+  })
+}
+
+for (const arch of ['aarch64', 'riscv64']) {
+  const system = () => fs.readFileSync(path.join(fixture(`os-${arch}-system`), 'core.tsx'), 'utf-8')
+
+  test(`${arch}: a free list frame allocator with a bump heap runs the same program`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const src = system().replace('physical: bitmap', 'physical: freelist').replace('allocator: linked_list', 'allocator: bump')
+    assert.ok(src.includes('freelist') && src.includes('allocator: bump'))
+    const p = only(await exportOs(writeTatemono(src).dir, opts(arch + 'freelist')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  test(`${arch}: os:run ram sets how much memory the kernel manages`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const src = system().replace('ram: 128M', 'ram: 256M').replace('"^frames [0-9]+ free of [0-9]+$"', '"^frames 6[0-9]{4} free of 6[0-9]{4}$"')
+    assert.ok(src.includes('ram: 256M') && src.includes('6[0-9]{4}'))
+    const p = only(await exportOs(writeTatemono(src).dir, opts(arch + 'ram256')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  test(`${arch}: a heap placed outside RAM stops at boot with the reason, before kernel_main`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const src = system().replace('allocator: linked_list', 'allocator: linked_list\n  start: 0x20000000')
+      .replace(/\/\* @arkzen:os:test:boot[\s\S]*$/, '/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^heap: "]\nforbid: ["^boot ok$"]\nexit: serial\n*/\n')
+    assert.ok(src.includes('start: 0x20000000'))
+    const p = only(await exportOs(writeTatemono(src).dir, opts(arch + 'bigheap')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+}
+
+// ── Step 5, part 3: the scheduler on aarch64 and riscv64 ──────────────────
+
+const schedulerVariant = (arch: string, scheduler: string, body: string, expect: string[]) => {
+  const src = fs.readFileSync(path.join(fixture(`os-${arch}-scheduler`), 'core.tsx'), 'utf-8')
+  const head = src.slice(0, src.indexOf('/* @arkzen:os:scheduler'))
+  const tail = src.slice(src.indexOf('/* @arkzen:os:image'), src.indexOf('/* @arkzen:os:test:preemption'))
+  return head + `/* @arkzen:os:scheduler\n${scheduler}*/\n\n/* @arkzen:os:source:rs:main\npart: kernel\nentry: true\n*/\nuse crate::platform::{exit_qemu, halt, QemuExit};\nuse core::sync::atomic::{AtomicU64, Ordering};\n${body}\n/* @arkzen:os:source:rs:main:end */\n\n` + tail +
+    `/* @arkzen:os:test:variant\nkind: boot\ntimeout: 40\nexpect: ${JSON.stringify(expect)}\nforbid: ["exception:", "panic"]\nexit: poweroff\n*/\n`
+}
+
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`os-${arch}-scheduler: three tasks that never yield share the CPU, tasks end and their slots are reused`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const p = only(await exportOs(fixture(`os-${arch}-scheduler`), opts(arch + 'sched')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  test(`${arch}: a cooperative scheduler runs tasks in turn, each only when another yields`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const body = `static SEQ: AtomicU64 = AtomicU64::new(0);
+fn ping() { for i in 0..3 { kprintln!("ping {} seq {}", i, SEQ.fetch_add(1, Ordering::Relaxed)); scheduler::yield_now(); } }
+fn pong() { for i in 0..3 { kprintln!("pong {} seq {}", i, SEQ.fetch_add(1, Ordering::Relaxed)); scheduler::yield_now(); } }
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    scheduler::spawn("ping", ping).unwrap();
+    scheduler::spawn("pong", pong).unwrap();
+    for _ in 0..8 { scheduler::yield_now(); }
+    kprintln!("preemptive {} tasks left {}", scheduler::PREEMPTIVE, scheduler::task_count());
+    exit_qemu(QemuExit::Success);
+    halt()
+}`
+    const expect = ['^ping 0 seq 0$', '^pong 0 seq 1$', '^ping 1 seq 2$', '^pong 1 seq 3$', '^ping 2 seq 4$', '^pong 2 seq 5$', '^preemptive false tasks left 1$']
+    const src = schedulerVariant(arch, 'policy: cooperative\nmax_tasks: 6\n', body, expect)
+    const p = only(await exportOs(writeTatemono(src).dir, opts(arch + 'coop')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  test(`${arch}: with no idle task the CPU waits inside the scheduler until a sleeper is due`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const body = `fn sleeper() { scheduler::sleep_ticks(5); kprintln!("sleeper woke"); }
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    scheduler::spawn("sleeper", sleeper).unwrap();
+    let start = time::ticks();
+    scheduler::sleep_ticks(20);
+    let ticks = time::ticks() - start;
+    kprintln!("main woke after {} ticks, in range {}", ticks, ticks >= 20 && ticks < 60);
+    exit_qemu(QemuExit::Success);
+    halt()
+}`
+    const src = schedulerVariant(arch, 'policy: round_robin\npreemptive: false\nmax_tasks: 4\nidle_task: false\n', body, ['^sleeper woke$', '^main woke after [0-9]+ ticks, in range true$'])
+    const p = only(await exportOs(writeTatemono(src).dir, opts(arch + 'noidle')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  test(`${arch}: a task keeps working while a device interrupt is handled in between`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    // a spinner and the UART interrupt handler share the CPU with main, which waits for typed bytes
+    const base = fs.readFileSync(path.join(fixture(`os-${arch}-system`), 'core.tsx'), 'utf-8')
+    const line = arch === 'aarch64' ? 33 : 10
+    const src = base.replace('/* @arkzen:os:driver:serial', '/* @arkzen:os:scheduler\npolicy: round_robin\npreemptive: true\ntick_hz: 100\nmax_tasks: 4\n*/\n\n/* @arkzen:os:driver:serial')
+      .replace(/\/\* @arkzen:os:source:rs:main\n[\s\S]*?\/\* @arkzen:os:source:rs:main:end \*\//, `/* @arkzen:os:source:rs:main
+part: kernel
+entry: true
+*/
+use crate::platform::{exit_qemu, halt, QemuExit};
+use core::sync::atomic::{AtomicU64, Ordering};
+static SPIN: AtomicU64 = AtomicU64::new(0);
+fn spinner() { loop { SPIN.fetch_add(1, Ordering::Relaxed); } }
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    scheduler::spawn("spin", spinner).unwrap();
+    kprintln!("ready");
+    crate::serial::enable_rx_interrupt();
+    while crate::handlers::RECEIVED.load(Ordering::Relaxed) < 6 { scheduler::yield_now(); }
+    let seen = SPIN.load(Ordering::Relaxed);
+    scheduler::sleep_ticks(5);
+    kprintln!("received {} spinner counts {}", crate::handlers::RECEIVED.load(Ordering::Relaxed), SPIN.load(Ordering::Relaxed) > seen);
+    exit_qemu(QemuExit::Success);
+    halt()
+}
+/* @arkzen:os:source:rs:main:end */`).replace(/\/\* @arkzen:os:test:boot[\s\S]*$/, '/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^ready$"]\nexit: serial\n*/\n')
+    assert.ok(src.includes('scheduler::spawn') && src.includes(`line: ${line}`))
+    const p = only(await exportOs(writeTatemono(src).dir, opts(arch + 'schedirq', { test: false })))
+    assert.equal(p.status, 'BUILT', JSON.stringify(p.errors))
+    const child = spawn('sh', [path.join(p.dir, 'run.sh')], { stdio: ['pipe', 'pipe', 'pipe'] })
+    let output = ''
+    child.stdout.on('data', d => { output += d.toString('latin1') })
+    const exited = new Promise<number | null>(r => child.on('exit', code => r(code)))
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+    try {
+      for (let i = 0; i < 300 && !/^ready$/m.test(output); i++) await sleep(100)
+      assert.match(output, /^ready$/m, output.slice(-300))
+      child.stdin.write('hello\r')
+      const code = await Promise.race([exited, sleep(30000).then(() => 'timeout' as const)])
+      assert.equal(code, 0, output.slice(-300))
+      assert.match(output, /^received 6 spinner counts true$/m)
+    } finally {
+      child.kill('SIGKILL')
+    }
+  })
+}

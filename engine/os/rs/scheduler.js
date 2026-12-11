@@ -41,6 +41,74 @@ export function planScheduler(os) {
   return { enabled: errors.length === 0, errors, notes, policy, preemptive, maxTasks, stackSize: stackSize ?? 16n * KIB, idle, slice, hasTimer: !!timerHz, timerHz: timerHz ?? 0 }
 }
 
+
+// The pieces that depend on the processor. x86_64 is here; bare.js supplies the ones for aarch64 and riscv64.
+export const X86_PARTS = {
+  ASM: String.raw`global_asm!(r#"
+.text
+.global switch_context
+switch_context:
+    push rbp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [rdi], rsp
+    mov rsp, rsi
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
+
+.global task_trampoline
+task_trampoline:
+    sti
+    mov rdi, r12
+    call task_main
+    ud2
+"#);
+
+extern "C" {
+    fn switch_context(save: *mut usize, next: usize);
+    fn task_trampoline();
+}
+`,
+  IRQ: String.raw`fn irq_save() -> u64 {
+    let flags: u64;
+    unsafe { asm!("pushfq", "pop {}", "cli", out(reg) flags) }
+    flags
+}
+
+fn irq_restore(flags: u64) {
+    if flags & (1 << 9) != 0 {
+        unsafe { asm!("sti", options(nomem, nostack)) }
+    }
+}
+`,
+  IDLE_FN: String.raw`fn idle() {
+    loop {
+        unsafe { asm!("hlt", options(nomem, nostack)) }
+    }
+}
+`,
+  STACK_INIT: String.raw`    // Seven words are popped and returned through: r15 r14 r13 r12 rbx rbp, then the return address. After
+    // the return the stack pointer is 16 byte aligned, as the trampoline's call expects.
+    let sp = top - 16 - 7 * 8;
+    let words = sp as *mut usize;
+    for i in 0..6 {
+        words.add(i).write(0);
+    }
+    words.add(3).write(entry as usize);
+    words.add(6).write(task_trampoline as usize);
+`,
+  WAIT: '        asm!("sti", "hlt", "cli", options(nomem, nostack));\n',
+  HALT_LOOP: '    loop {\n        unsafe { asm!("hlt") }\n    }\n',
+}
+
 export const SCHEDULER_RS = String.raw`//! Scheduler (generated from os:scheduler, policy @@POLICY@@, @@MODE@@).
 //!
 //! Tasks are kernel functions with their own stack. The boot context (kernel_main) is task 0, called "main".
@@ -92,55 +160,12 @@ static mut IDLE: usize = usize::MAX;
 static mut SWITCHES: u64 = 0;
 static mut SLICE_LEFT: u64 = SLICE_TICKS;
 
-global_asm!(r#"
-.text
-.global switch_context
-switch_context:
-    push rbp
-    push rbx
-    push r12
-    push r13
-    push r14
-    push r15
-    mov [rdi], rsp
-    mov rsp, rsi
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop rbx
-    pop rbp
-    ret
-
-.global task_trampoline
-task_trampoline:
-    sti
-    mov rdi, r12
-    call task_main
-    ud2
-"#);
-
-extern "C" {
-    fn switch_context(save: *mut usize, next: usize);
-    fn task_trampoline();
-}
-
+@@ASM@@
 fn tasks() -> *mut Task {
     unsafe { addr_of_mut!(TASKS).cast::<Task>() }
 }
 
-fn irq_save() -> u64 {
-    let flags: u64;
-    unsafe { asm!("pushfq", "pop {}", "cli", out(reg) flags) }
-    flags
-}
-
-fn irq_restore(flags: u64) {
-    if flags & (1 << 9) != 0 {
-        unsafe { asm!("sti", options(nomem, nostack)) }
-    }
-}
-
+@@IRQ@@
 /// Where a new task begins: the trampoline calls task_main with the entry function, then exits.
 #[no_mangle]
 extern "C" fn task_main(entry: usize) -> ! {
@@ -149,12 +174,7 @@ extern "C" fn task_main(entry: usize) -> ! {
     exit()
 }
 
-fn idle() {
-    loop {
-        unsafe { asm!("hlt", options(nomem, nostack)) }
-    }
-}
-
+@@IDLE_FN@@
 /// Makes the boot context task 0 ("main") and creates the idle task. Run once, before spawn.
 pub fn init() {
     unsafe {
@@ -180,16 +200,7 @@ unsafe fn create(name: &'static str, entry: fn()) -> Result<TaskId, &'static str
     }
     let id = slot.ok_or("no free task slot")?;
     let top = addr_of_mut!(STACKS).cast::<Stack>().add(id) as usize + STACK_SIZE;
-    // Seven words are popped and returned through: r15 r14 r13 r12 rbx rbp, then the return address. After
-    // the return the stack pointer is 16 byte aligned, as the trampoline's call expects.
-    let sp = top - 16 - 7 * 8;
-    let words = sp as *mut usize;
-    for i in 0..6 {
-        words.add(i).write(0);
-    }
-    words.add(3).write(entry as usize);
-    words.add(6).write(task_trampoline as usize);
-    *tasks().add(id) = Task { state: State::Ready, rsp: sp, name, wake: 0 };
+@@STACK_INIT@@    *tasks().add(id) = Task { state: State::Ready, rsp: sp, name, wake: 0 };
     Ok(id)
 }
 
@@ -233,8 +244,7 @@ unsafe fn switch_to_next() {
             break current;
         }
         // No idle task and nothing ready: wait here for an interrupt to wake somebody.
-        asm!("sti", "hlt", "cli", options(nomem, nostack));
-        wake_sleepers();
+@@WAIT@@        wake_sleepers();
     };
     (*tasks().add(next)).state = State::Running;
     if next == current {
@@ -261,10 +271,7 @@ pub fn exit() -> ! {
         (*tasks().add(current)).state = State::Dead;
         switch_to_next();
     }
-    loop {
-        unsafe { asm!("hlt") }
-    }
-}
+@@HALT_LOOP@@}
 @@SLEEP@@
 /// Called from the timer interrupt, after the interrupt was acknowledged.
 pub fn tick() {
@@ -301,7 +308,7 @@ pub fn switches() -> u64 {
 }
 `
 
-export function schedulerFile(s) {
+export function schedulerFile(s, arch = X86_PARTS) {
   const sleep = s.hasTimer ? String.raw`
 /// Puts the current task to sleep for n timer ticks. Interrupts must be enabled or it never wakes.
 pub fn sleep_ticks(n: u64) {
@@ -327,5 +334,6 @@ pub fn sleep_ticks(n: u64) {
     SLEEP_DOC: s.hasTimer ? '//!   sleep_ticks(n)    sleep for n timer ticks\n' : '',
     IDLE_DOC: s.idle ? 'An idle task runs when nothing else can.' : 'With no idle task, the CPU waits inside the scheduler when nothing is ready.',
     SLEEP: sleep, WAKE: wake, PREEMPT_STEP: preempt,
+    ASM: arch.ASM, IRQ: arch.IRQ, IDLE_FN: arch.IDLE_FN, STACK_INIT: arch.STACK_INIT, WAIT: arch.WAIT, HALT_LOOP: arch.HALT_LOOP,
   })
 }

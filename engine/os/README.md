@@ -11,7 +11,7 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 2. `engine/os/common/` and the Rust `x86_64` bare kernel: boot, serial driver, image, headless QEMU boot test | done |
 | 3. Memory, interrupts, core drivers | done: interrupts, timer, memory, keyboard, VGA text console |
 | 4. Scheduler, syscalls, userland, filesystem, shell | implemented: scheduler, syscalls, ring 3 userland with an ELF loader, filesystem and kernel shell |
-| 5. `aarch64` and `riscv64` | part 1 done: bare kernels (boot, serial port, panic handler, `kernel_main`, QEMU virt machine). Memory, interrupts, scheduler, userland, filesystem and shell are x86_64 only so far |
+| 5. `aarch64` and `riscv64` | parts 1 to 3 done: bare kernels with boot, serial, panic handler, memory (frames and a heap), interrupts (GICv2 or PLIC), a timer, device interrupts and the scheduler, on the QEMU virt machine. Syscalls, userland, filesystem and shell are x86_64 only so far |
 | 6 to 10. Bootloader kinds, firmware, distro, host drivers, tooling | not started |
 
 ## What builds today
@@ -37,11 +37,26 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | Failure to the host | none (the caller halts, a test times out) | finisher exit code (status 1) |
 | Boot | EL2 is dropped to EL1, other cores parked, 16 exception vectors, FP on | gp, sp, FP on, `stvec` trap handler, `sstatus` |
 
-What you get: `boot.rs` (entry, vectors or trap handler, `boot_main`, `dtb_addr()`, `kernel_range()`, plus `entry_el()` or `hart_id()`), `serial.rs` (`kprint!`, `kprintln!`, `try_read_byte()`), `platform.rs` (`halt`, `poweroff`, `reboot`, `exit_qemu`, register access), the panic handler (`halt`, `reboot` or `dump`), `linker.ld`, `build.sh` and `run.sh`. Images: `elf` (the kernel ELF, QEMU `-kernel` boots it) and `bin` (flat binary, needs an objcopy that reads the architecture). `os:config` banner and `serial_log` work as on x86_64.
+What you get: `boot.rs` (entry, vectors or trap handler, `boot_main`, `dtb_addr()`, `kernel_range()`, plus `entry_el()` or `hart_id()`), `serial.rs` (`kprint!`, `kprintln!`, `try_read_byte()`, `enable_rx_interrupt()`, `IRQ`), `platform.rs` (`halt`, `poweroff`, `reboot`, `exit_qemu`, interrupt masking, register access), the panic handler (`halt`, `reboot` or `dump`), `linker.ld`, `build.sh` and `run.sh`. Images: `elf` (the kernel ELF, QEMU `-kernel` boots it) and `bin` (flat binary, needs an objcopy that reads the architecture). `os:config` banner and `serial_log` work as on x86_64.
+
+`os:memory` (required for `kind: kernel`) generates `memory.rs`: the RAM, and a 4 KiB frame allocator (`physical: bitmap` or `freelist`) with the same API as x86_64 (`alloc_frame`, `free_frame`, `free_frames`, `total_frames`, `regions`). RAM comes from the device tree when the machine passes one (riscv64 does, through `dtb.rs`), else from `os:run ram` (the default is 128 MiB, which is what QEMU gets): QEMU gives an aarch64 ELF kernel no device tree. Nothing below the end of the kernel image is handed out. With `heap:` it also generates `heap.rs`, the same `linked_list` and `bump` global allocators as x86_64 (`extern crate alloc` and `alloc` in build-std are added for you). There are no page tables: aarch64 runs with the MMU off and riscv64 in bare mode, so `paging`, `guard_pages` and `physical: buddy` are refused.
+
+`os:interrupts` generates `interrupts.rs` and, with `timer:`, `time.rs`:
+
+| | `aarch64` | `riscv64` |
+|---|---|---|
+| `controller` | `gic` (GICv2 of the virt machine) | `plic` |
+| `timer.source` | `generic` (EL1 physical timer, interrupt 30) | `sbi` or `clint` (the SBI timer OpenSBI provides) |
+| `irqs[].line` | GIC id, 16 to 1019 (32 and up are shared devices, the PL011 is `serial::IRQ` = 33) | PLIC source, 1 to 1023 (the NS16550 is `serial::IRQ` = 10) |
+| Interrupts on | `msr daifclr` | `sstatus.SIE`, `sie.STIE` and `sie.SEIE` |
+
+An irq handler is `module::function`, called as `fn()` with the line enabled, the same as on x86_64. `time::{ticks, millis, wait_ticks, HZ}` match x86_64. Interrupts are switched on just before `kernel_main` when a timer or irq is declared. `platform::{interrupts_enabled, enable_interrupts, disable_interrupts, without_interrupts, wait_for_interrupt}` are the same on both. The registers are saved and restored around every interrupt. `exceptions:` handlers are refused: a fault prints `exception: ...` and stops.
+
+`os:scheduler` generates `scheduler.rs` with the same API and options as x86_64 (`spawn`, `yield_now`, `exit`, `sleep_ticks`, `current_id`, `task_count`, `switches`; `policy: round_robin` or `cooperative`, `preemptive`, `tick_hz`, `max_tasks`, `stack_size`, `idle_task`). Only the context switch differs: aarch64 saves `x19` to `x30`, riscv64 saves `ra` and `s0` to `s11`, and a new task starts with interrupts on. A preemptive scheduler needs a timer, and the timer interrupt calls `scheduler::tick()` after the interrupt is over (on aarch64 the GIC interrupt is ended before any handler runs, so a task switch inside it never holds the controller).
 
 Tests use `exit: poweroff` (the boot test passes when QEMU exits with status 0 and every expected line appeared) or `exit: serial`. `exit: isa-debug-exit` is x86 only and is refused for these architectures.
 
-Declared but not generated for these architectures yet, each refused with its own message: `kind: os`, `os:memory` heap, paging and guard pages, `os:interrupts`, `os:scheduler`, `os:syscall`, `os:userland`, `os:fs`, `os:assets`, `os:shell`, drivers other than the serial port, and UEFI.
+Declared but not generated for these architectures yet, each refused with its own message: `kind: os`, paging and guard pages, `os:syscall`, `os:userland`, `os:fs`, `os:assets`, `os:shell`, drivers other than the serial port, and UEFI.
 
 On top of that, these blocks generate real code. The test suite includes boot coverage when the required Rust, QEMU and shell tools are installed:
 
