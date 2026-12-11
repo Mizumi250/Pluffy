@@ -11,6 +11,10 @@
 // not resolve on your machine, change it here, run `npm run sync:shared`
 // in engine/frontend/android and engine/frontend/compose-desktop, and
 // regenerate.
+//
+// CI run 2026-12-11: compose-desktop compileKotlin passed. The android
+// build failed in checkDebugAarMetadata because Compose 1.12.x needs
+// compileSdk 37; compileSdk is now 37 and targetSdk stays 36.
 // ============================================================
 
 export const KT_VERSIONS = {
@@ -21,6 +25,7 @@ export const KT_VERSIONS = {
   coroutines: '1.11.0',
   serialization: '1.12.0',
   activityCompose: '1.13.0',
-  compileSdk: 36,
+  compileSdk: 37,
+  targetSdk: 36,
   minSdkDefault: 26,
 } as const

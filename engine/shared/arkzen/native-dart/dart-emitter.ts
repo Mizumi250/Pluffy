@@ -144,6 +144,9 @@ const STD_IMPORTS = [
   "'package:flutter/material.dart'",
 ]
 
+/** Generated files import the shared barrels whether or not a given file uses them. */
+const IGNORE_LINT = '// ignore_for_file: unused_import, deprecated_member_use'
+
 /** Leading `import` lines of a body are hoisted above the declarations; the rest is returned untouched. */
 export function splitImports(body: string): { imports: string[]; rest: string } {
   const lines = body.replace(/\r\n/g, '\n').split('\n')
@@ -162,7 +165,7 @@ export function splitImports(body: string): { imports: string[]; rest: string } 
 function fileHeader(body: string, extraImports: string[] = []): string {
   const { imports, rest } = splitImports(body)
   const all = Array.from(new Set([...STD_IMPORTS, ...extraImports, ...imports]))
-  return `${all.map(i => `import ${i};`).join('\n')}\n\n${rest}\n`
+  return `${IGNORE_LINT}\n${all.map(i => `import ${i};`).join('\n')}\n\n${rest}\n`
 }
 
 export interface DartParam { name: string; type: string; named: boolean; required: boolean; hasDefault: boolean }
@@ -795,7 +798,8 @@ function emitTatemono(out: Out, pkg: string, u: Routing, warnings: string[]): vo
       }`
     : 'null'
 
-  out.text(`${dir}/routes.dart`, `import 'package:flutter/material.dart';
+  out.text(`${dir}/routes.dart`, `${IGNORE_LINT}
+import 'package:flutter/material.dart';
 import 'package:${pkg}/arkzen/arkzen.dart';
 import 'package:${pkg}/tat/${u.id}/tat.dart';
 

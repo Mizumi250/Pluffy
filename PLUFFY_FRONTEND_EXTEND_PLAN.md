@@ -759,3 +759,9 @@ Phases 0 to 9 done. Phase 10 (`android` and `compose-desktop`), Phase 11 (`flutt
   - Verified: install, sync, strict TypeScript check, generation of both fixtures (27 and 28 files across all tatemonos, no warnings), tree-sitter-swift syntax check of every generated file (0 errors), validator (0 errors on both fixtures and the `ios` and `macos` templates), `export.js` for both stacks, `node --check` on the edited scripts.
   - UNVERIFIED: `xcodegen generate`, `xcodebuild` build and test, simulator and macOS runs, Swift type checking and concurrency semantics (no compiler), Info.plist, ATS and sandbox entitlements, font registration, app icon catalog, live fetch from Laravel and Express.
   - Note: `engine/frontend/flutter/arkzen/core/parser.ts` differs from `engine/shared/arkzen/engine-core/parser.ts` (stale copy); `npm run sync:shared` in the flutter stack refreshes it.
+
+- 2026-12-11: first CI run of `.github/workflows/verify-native.yml` (logs from the Actions artifacts).
+  - `compose-desktop-notes`: `gradlew compileKotlin` BUILD SUCCESSFUL.
+  - `flutter-notes`: `flutter pub get`, `flutter test` (3 tests) and `flutter build apk --debug` passed. `flutter analyze` reported 47 issues, no errors: unused imports in generated files, the new `material.dart` deprecation info, and one `unnecessary_underscores` info in the fixture. Fixed: generated Dart files now start with `// ignore_for_file: unused_import, deprecated_member_use`, and the fixture uses named separator parameters.
+  - `android-notes`: `assembleDebug` failed in `checkDebugAarMetadata` because Compose 1.12.x needs compileSdk 37 (8 dependencies). Fixed: `compileSdk` is 37, `targetSdk` stays 36 (new `targetSdk` in `native-kt/versions.ts`). Re-run needed.
+  - Still UNVERIFIED: android `assembleDebug` after the fix, `flutter analyze` after the fix, a desktop Flutter build, `ios` and `macos` (their CI logs were not sent yet), live backend fetches.

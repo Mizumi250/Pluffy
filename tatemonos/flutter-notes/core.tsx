@@ -423,7 +423,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         } else {
           content = ListView.separated(
             itemCount: items.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            separatorBuilder: (context, index) => const SizedBox(height: 10),
             itemBuilder: (context, i) {
               final n = items[i];
               final id = '${n['id']}';

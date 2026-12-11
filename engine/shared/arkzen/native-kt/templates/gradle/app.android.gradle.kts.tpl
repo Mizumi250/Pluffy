@@ -13,7 +13,7 @@ android {
     defaultConfig {
         applicationId = "__APPLICATION_ID__"
         minSdk = __MIN_SDK__
-        targetSdk = __COMPILE_SDK__
+        targetSdk = __TARGET_SDK__
         versionCode = __VERSION_CODE__
         versionName = "__VERSION__"
 

@@ -343,6 +343,7 @@ export function generateKotlinProject(opts: KtGenerateOptions): KtGenerateResult
     ...versionVars,
     APPLICATION_ID: applicationId,
     COMPILE_SDK: KT_VERSIONS.compileSdk,
+    TARGET_SDK: KT_VERSIONS.targetSdk,
     MIN_SDK: minSdk,
     VERSION_CODE: versionCode,
     VERSION: version,
