@@ -13,7 +13,7 @@ runs:
     - uses: shivammathur/setup-php@v2
       if: inputs.backend == 'laravel'
       with:
-        php-version: '8.3'
+        php-version: '8.4'
         extensions: mbstring, pdo_sqlite, sqlite3, curl, zip, intl, bcmath, fileinfo
         tools: composer:v2
     - name: Start Express
