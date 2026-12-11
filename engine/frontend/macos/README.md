@@ -2,7 +2,7 @@
 
 Pluff stack for macOS apps (Swift and SwiftUI). It reads the `@arkzen:native:*:swift` blocks of every tatemono in `tatemonos/` and writes an XcodeGen project plus SwiftUI sources to `generated/`. It is the `desktop` stack.
 
-**Status:** written in Phase 13. `xcodegen`, `xcodebuild` and runs are UNVERIFIED because the sandbox had no Mac (see `Documentation/Frontend-Stack-Contract.md`, section 10.3).
+**Status:** written in Phase 13. `xcodegen generate`, `xcodebuild` build and test pass in CI (2026-12-11, `macos-latest`); running the app and live backend requests are UNVERIFIED (see `Documentation/Frontend-Stack-Contract.md`, section 10.3).
 
 ## Use
 

@@ -2,7 +2,7 @@
 
 Pluff stack for native Android apps in Kotlin and Jetpack Compose. It reads the `@arkzen:native:*:kt` blocks of every tatemono in `tatemonos/` and writes a complete Gradle project to `generated/`.
 
-**Status:** Phase 10 implementation is present. Gradle and Android SDK builds are UNVERIFIED (see `Documentation/Frontend-Stack-Contract.md`, section 10.1).
+**Status:** Phase 10 implementation is present. `gradlew assembleDebug` passes in CI (2026-12-11); running the app against a backend is UNVERIFIED (see `Documentation/Frontend-Stack-Contract.md`, section 10.1).
 
 ## Use
 

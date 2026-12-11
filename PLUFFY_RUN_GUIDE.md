@@ -238,7 +238,7 @@ npm run preview
 
 ### 1.4 Flutter (app and desktop)
 
-One stack for phone and desktop. UNVERIFIED: the Flutter builds have not been run in this repo's test environment.
+One stack for phone and desktop. Verified in CI: `flutter test` and an Android debug build. UNVERIFIED: the other platform builds and running the app against a backend.
 
 ```bash
 node mizumi.js app flutter       # or: node mizumi.js desktop flutter
@@ -258,7 +258,7 @@ The default backend URL is `http://localhost:8000`. Start a tatemono with `node 
 
 ### 1.5 Android (Jetpack Compose)
 
-UNVERIFIED: the Gradle builds have not been run in this repo's test environment.
+Verified in CI: `gradlew assembleDebug`. UNVERIFIED: running the app against a backend.
 
 ```bash
 node mizumi.js app android
@@ -270,7 +270,7 @@ Needs a JDK and the Android SDK (Android Studio). Build and install from `engine
 
 ### 1.6 iOS (SwiftUI)
 
-UNVERIFIED: `xcodegen` and `xcodebuild` have not been run in this repo's test environment (no Mac). Needs a Mac with Xcode 15 or newer and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+Verified in CI: `xcodegen generate`, `xcodebuild build` and `xcodebuild test`. UNVERIFIED: running the app on a simulator against a backend. Needs a Mac with Xcode 15 or newer and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```bash
 node mizumi.js app ios
@@ -333,7 +333,7 @@ npm run build
 
 ### 2.3 Compose Desktop (Kotlin)
 
-UNVERIFIED: the Gradle build has not been run in this repo's test environment. Needs a JDK 17 or newer. Flutter also works as a desktop stack (section 1.4).
+Verified in CI: `gradlew compileKotlin`. UNVERIFIED: running the app against a backend. Needs a JDK 17 or newer. Flutter also works as a desktop stack (section 1.4).
 
 ```bash
 node mizumi.js desktop compose-desktop
@@ -343,7 +343,7 @@ node mizumi.js start --only=desktop
 
 ### 2.4 macOS (SwiftUI)
 
-UNVERIFIED: `xcodegen` and `xcodebuild` have not been run in this repo's test environment (no Mac). Needs a Mac with Xcode 15 or newer and XcodeGen.
+Verified in CI: `xcodegen generate`, `xcodebuild build` and `xcodebuild test`. UNVERIFIED: running the app against a backend. Needs a Mac with Xcode 15 or newer and XcodeGen.
 
 ```bash
 node mizumi.js desktop macos

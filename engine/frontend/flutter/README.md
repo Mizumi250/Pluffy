@@ -2,7 +2,7 @@
 
 Pluff stack for Flutter apps (Dart). It reads the `@arkzen:native:*:dart` blocks of every tatemono in `tatemonos/` and writes a Flutter project to `generated/`. One project runs on Android, iOS, Windows, macOS and Linux, so the stack can be chosen as the `app` stack and as the `desktop` stack.
 
-**Status:** written in Phase 11. `flutter analyze` and `flutter build` are UNVERIFIED (see `Documentation/Frontend-Stack-Contract.md`, section 10.2).
+**Status:** written in Phase 11. `flutter test` and `flutter build apk --debug` pass in CI (2026-12-11); other platform builds and running against a backend are UNVERIFIED (see `Documentation/Frontend-Stack-Contract.md`, section 10.2).
 
 ## Use
 

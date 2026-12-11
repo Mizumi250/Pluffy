@@ -24,9 +24,9 @@ Every tatemono is its own small world. It gets its own database, its own users, 
 
 **One description, many places to run it.**
 
-- **Web:** Next.js, React + Vite, TanStack Start, Astro, React with Inertia, Vue, Svelte, Vue with Inertia, Sveltekit, Angular
-- **Mobile:** Expo, bare React Native, Lynx, Flutter (Dart), Android with Jetpack Compose (Kotlin), or iOS with SwiftUI; the Flutter, Android and iOS builds are not yet verified
-- **Desktop:** Tauri, Electron, Flutter (Dart), Compose Desktop (Kotlin), or macOS with SwiftUI; the Flutter, Compose and macOS builds are not yet verified
+- **Web:** Next.js, React + Vite, TanStack Start, Astro, React with Inertia, Vue, Nuxt, Svelte, Vue with Inertia, Sveltekit, Angular
+- **Mobile:** Expo, bare React Native, Lynx, Flutter (Dart), Android with Jetpack Compose (Kotlin), or iOS with SwiftUI; the Flutter, Android and iOS builds pass in CI, running them against a backend is not yet verified
+- **Desktop:** Tauri, Electron, Flutter (Dart), Compose Desktop (Kotlin), or macOS with SwiftUI; the Compose and macOS builds pass in CI (Flutter desktop builds are not yet verified), running them against a backend is not yet verified
 - **Games:** Godot 4, Unity and Unreal Engine 5 projects generated from dedicated game DSLs
 - **Backend:** Laravel (PHP), Express (TypeScript), FastAPI (Python), Spring Boot (Java), ASP.NET Core (C#), Go, or Rust
 - **Database:** SQLite (a file per tatemono) or PostgreSQL (a database per tatemono)

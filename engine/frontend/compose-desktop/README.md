@@ -2,7 +2,7 @@
 
 Pluff stack for desktop apps in Kotlin and Compose Multiplatform (JVM). It shares the emitter with `android` (`engine/shared/arkzen/native-kt/`) and writes a Gradle project to `generated/`.
 
-**Status:** Phase 10 implementation is present. Gradle builds are UNVERIFIED (see `Documentation/Frontend-Stack-Contract.md`, section 10.1).
+**Status:** Phase 10 implementation is present. `gradlew compileKotlin` passes in CI (2026-12-11); running the app against a backend is UNVERIFIED (see `Documentation/Frontend-Stack-Contract.md`, section 10.1).
 
 ## Use
 
