@@ -113,7 +113,7 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
     const componentKeys = new Set([
       'type', 'size', 'center', 'radius', 'height', 'mass', 'use_gravity',
       'is_kinematic', 'speed', 'jump_height', 'gravity', 'keys', 'axis',
-      'target', 'offset', 'smooth_speed', 'zoom', 'clip', 'volume', 'loop',
+      'target', 'offset', 'smooth_speed', 'zoom', 'orbit', 'clip', 'volume', 'loop',
       'play_on_awake', 'body_type', 'gravity_scale', 'jump_velocity', 'camera_relative',
     ])
     for (const key of Object.keys(component)) assert(componentKeys.has(key), `${context} component "${component.type}" has unsupported key "${key}"`)
@@ -160,6 +160,17 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
         assert(zoomMin < zoomMax, `${context}.camera_follow.zoom.min_distance must be smaller than max_distance`)
         assert(component.offset.some(value => value !== 0), `${context}.camera_follow.offset cannot be [0, 0, 0] when zoom is set`)
         component.zoom = { min_distance: zoomMin, max_distance: zoomMax, step: zoomStep }
+      }
+      if (component.orbit !== undefined) {
+        assert(component.orbit && typeof component.orbit === 'object' && !Array.isArray(component.orbit), `${context}.camera_follow.orbit must be a mapping`)
+        for (const key of Object.keys(component.orbit)) assert(['mouse_sensitivity', 'min_pitch', 'max_pitch'].includes(key), `${context}.camera_follow.orbit has unsupported key "${key}"`)
+        const sensitivity = validateNumber(component.orbit.mouse_sensitivity, `${context}.camera_follow.orbit.mouse_sensitivity`, 0.0055, 0.000001)
+        const minPitch = validateNumber(component.orbit.min_pitch, `${context}.camera_follow.orbit.min_pitch`, 0.4, 0)
+        const maxPitch = validateNumber(component.orbit.max_pitch, `${context}.camera_follow.orbit.max_pitch`, 1.45, 0)
+        assert(maxPitch <= Math.PI, `${context}.camera_follow.orbit.max_pitch must not exceed PI`)
+        assert(maxPitch > minPitch, `${context}.camera_follow.orbit.max_pitch must be greater than min_pitch`)
+        assert(component.offset.some(value => value !== 0), `${context}.camera_follow.offset cannot be [0, 0, 0] when orbit is set`)
+        component.orbit = { mouse_sensitivity: sensitivity, min_pitch: minPitch, max_pitch: maxPitch }
       }
       targets.push({ from: context, target: component.target })
     } else if (component.type === 'audio_source') {
@@ -381,12 +392,14 @@ using UnityEngine;
     public PluffNodeData[] children;
 }
 [Serializable] public sealed class PluffZoomData { public float min_distance, max_distance, step; }
+[Serializable] public sealed class PluffOrbitData { public float mouse_sensitivity, min_pitch, max_pitch; }
 [Serializable] public sealed class PluffComponentData
 {
     public string type, target, clip, body_type;
     public float[] size, center, axis, offset;
     public float radius, height, mass, speed, jump_height, gravity, smooth_speed, volume, gravity_scale, jump_velocity;
     public PluffZoomData zoom;
+    public PluffOrbitData orbit;
     public bool use_gravity, is_kinematic, loop, play_on_awake, camera_relative;
     public string forward, backward, left, right, up, down, jump;
 }
@@ -599,6 +612,12 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
                         follow.zoomMax = data.zoom.max_distance;
                         follow.zoomStep = data.zoom.step;
                     }
+                    if (data.orbit != null && data.orbit.mouse_sensitivity > 0)
+                    {
+                        follow.orbitSensitivity = data.orbit.mouse_sensitivity;
+                        follow.orbitMinPitch = data.orbit.min_pitch;
+                        follow.orbitMaxPitch = data.orbit.max_pitch;
+                    }
                     followers.Add(follow);
                     break;
                 }
@@ -684,15 +703,40 @@ public sealed class PluffCameraFollow : MonoBehaviour
     public Vector3 offset = new Vector3(0, 4, -7);
     public float smoothSpeed = 8;
     public float zoomMin, zoomMax, zoomStep, currentDistance;
+    public float orbitSensitivity, orbitMinPitch, orbitMaxPitch;
+    float orbitYaw, orbitPitch;
+    bool orbitReady;
+    Vector3 lastMouse;
     void LateUpdate()
     {
         if (target == null) return;
         Vector3 activeOffset = offset;
+        float distance = offset.magnitude;
         if (zoomStep > 0)
         {
             if (currentDistance <= 0) currentDistance = Mathf.Clamp(offset.magnitude, zoomMin, zoomMax);
             currentDistance = Mathf.Clamp(currentDistance - Input.mouseScrollDelta.y * zoomStep, zoomMin, zoomMax);
+            distance = currentDistance;
             activeOffset = offset.normalized * currentDistance;
+        }
+        if (orbitSensitivity > 0)
+        {
+            if (!orbitReady)
+            {
+                orbitPitch = Mathf.Acos(Mathf.Clamp(offset.y / Mathf.Max(offset.magnitude, 0.0001f), -1f, 1f));
+                orbitYaw = Mathf.Atan2(offset.x, offset.z);
+                lastMouse = Input.mousePosition;
+                orbitReady = true;
+            }
+            Vector3 mouse = Input.mousePosition;
+            if (Input.GetMouseButton(1))
+            {
+                Vector3 delta = mouse - lastMouse;
+                orbitYaw -= delta.x * orbitSensitivity;
+                orbitPitch = Mathf.Clamp(orbitPitch + delta.y * orbitSensitivity, orbitMinPitch, orbitMaxPitch);
+            }
+            lastMouse = mouse;
+            activeOffset = new Vector3(Mathf.Sin(orbitPitch) * Mathf.Sin(orbitYaw), Mathf.Cos(orbitPitch), Mathf.Sin(orbitPitch) * Mathf.Cos(orbitYaw)) * distance;
         }
         transform.position = Vector3.Lerp(transform.position, target.position + activeOffset, smoothSpeed * Time.deltaTime);
         transform.LookAt(target);

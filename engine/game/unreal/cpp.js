@@ -130,8 +130,16 @@ public:
     float ZoomMaxCm = 0.0f;
     float ZoomStepCm = 0.0f;
 
+    // Right-drag orbit (off when OrbitSensitivity is 0). Pitch is measured from straight up, in radians.
+    float OrbitSensitivity = 0.0f;
+    float OrbitMinPitch = 0.4f;
+    float OrbitMaxPitch = 1.45f;
+
 private:
     float CurrentDistanceCm = 0.0f;
+    float OrbitYaw = 0.0f;
+    float OrbitPitch = 0.0f;
+    bool bOrbitReady = false;
 };
 `
 }
@@ -181,21 +189,38 @@ void UPluffCameraFollowComponent::TickComponent(float DeltaTime, ELevelTick Tick
 
     const FVector TargetLocation = Target->GetActorLocation();
     FVector ActiveOffset = Offset;
+    float Distance = Offset.Size();
+    const UWorld* World = GetWorld();
+    APlayerController* Controller = World ? World->GetFirstPlayerController() : nullptr;
     if (ZoomStepCm > 0.0f)
     {
         if (CurrentDistanceCm <= 0.0f)
         {
             CurrentDistanceCm = FMath::Clamp(Offset.Size(), ZoomMinCm, ZoomMaxCm);
         }
-        if (const UWorld* World = GetWorld())
+        if (Controller)
         {
-            if (APlayerController* Controller = World->GetFirstPlayerController())
-            {
-                const float Wheel = Controller->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
-                CurrentDistanceCm = FMath::Clamp(CurrentDistanceCm - Wheel * ZoomStepCm, ZoomMinCm, ZoomMaxCm);
-            }
+            const float Wheel = Controller->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
+            CurrentDistanceCm = FMath::Clamp(CurrentDistanceCm - Wheel * ZoomStepCm, ZoomMinCm, ZoomMaxCm);
         }
+        Distance = CurrentDistanceCm;
         ActiveOffset = Offset.GetSafeNormal() * CurrentDistanceCm;
+    }
+    if (OrbitSensitivity > 0.0f)
+    {
+        if (!bOrbitReady)
+        {
+            const float Length = FMath::Max(Offset.Size(), KINDA_SMALL_NUMBER);
+            OrbitPitch = FMath::Acos(FMath::Clamp(Offset.Z / Length, -1.0f, 1.0f));
+            OrbitYaw = FMath::Atan2(Offset.Y, Offset.X);
+            bOrbitReady = true;
+        }
+        if (Controller && Controller->IsInputKeyDown(EKeys::RightMouseButton))
+        {
+            OrbitYaw -= Controller->GetInputAnalogKeyState(EKeys::MouseX) * OrbitSensitivity;
+            OrbitPitch = FMath::Clamp(OrbitPitch + Controller->GetInputAnalogKeyState(EKeys::MouseY) * OrbitSensitivity, OrbitMinPitch, OrbitMaxPitch);
+        }
+        ActiveOffset = FVector(FMath::Sin(OrbitPitch) * FMath::Cos(OrbitYaw), FMath::Sin(OrbitPitch) * FMath::Sin(OrbitYaw), FMath::Cos(OrbitPitch)) * Distance;
     }
     const FVector Desired = TargetLocation + ActiveOffset;
     const FVector Next = FMath::VInterpTo(Owner->GetActorLocation(), Desired, DeltaTime, SmoothSpeed);
@@ -955,6 +980,9 @@ AActor* APluffGameMode::SpawnNode(const TSharedPtr<FJsonObject>& Node, AActor* P
         Follow->ZoomMinCm = static_cast<float>(ReadNumber(FollowSpec, TEXT("zoom_min_cm"), 0.0));
         Follow->ZoomMaxCm = static_cast<float>(ReadNumber(FollowSpec, TEXT("zoom_max_cm"), 0.0));
         Follow->ZoomStepCm = static_cast<float>(ReadNumber(FollowSpec, TEXT("zoom_step_cm"), 0.0));
+        Follow->OrbitSensitivity = static_cast<float>(ReadNumber(FollowSpec, TEXT("orbit_sensitivity"), 0.0));
+        Follow->OrbitMinPitch = static_cast<float>(ReadNumber(FollowSpec, TEXT("orbit_min_pitch"), 0.4));
+        Follow->OrbitMaxPitch = static_cast<float>(ReadNumber(FollowSpec, TEXT("orbit_max_pitch"), 1.45));
         Follow->RegisterComponent();
 
         FPluffPendingFollow Pending;

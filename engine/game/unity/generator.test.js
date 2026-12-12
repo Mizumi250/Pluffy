@@ -373,3 +373,24 @@ test('rejects invalid camera_follow zoom settings in Unity', () => {
     assert.throws(() => generateUnityStarter(tempDir, 'zoom-key', withZoom('          speed: 3')), /zoom has unsupported key "speed"/)
   })
 })
+
+test('camera_follow orbit reaches the Unity scene data and the follow script', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'orbit-game', source => source.replace('smooth_speed: 8', 'smooth_speed: 8\n        orbit:\n          mouse_sensitivity: 0.01\n          min_pitch: 0.5\n          max_pitch: 1.3'))
+    const sceneJson = fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+    assert.match(sceneJson, /"mouse_sensitivity":\s*0\.01/)
+    assert.match(sceneJson, /"max_pitch":\s*1\.3/)
+    const scripts = fs.readdirSync(path.join(outputDir, 'Assets', 'Scripts')).map(file => fs.readFileSync(path.join(outputDir, 'Assets', 'Scripts', file), 'utf8')).join('\n')
+    assert.match(scripts, /Input\.GetMouseButton\(1\)/)
+    assert.match(scripts, /PluffOrbitData/)
+  })
+})
+
+test('rejects invalid camera_follow orbit settings in Unity', () => {
+  withTempDir(tempDir => {
+    const withOrbit = orbit => source => source.replace('smooth_speed: 8', `smooth_speed: 8\n        orbit:\n${orbit}`)
+    assert.throws(() => generateUnityStarter(tempDir, 'orbit-order', withOrbit('          min_pitch: 1.2\n          max_pitch: 0.5')), /max_pitch must be greater than min_pitch/)
+    assert.throws(() => generateUnityStarter(tempDir, 'orbit-pi', withOrbit('          max_pitch: 4')), /max_pitch must not exceed PI/)
+    assert.throws(() => generateUnityStarter(tempDir, 'orbit-key', withOrbit('          speed: 3')), /orbit has unsupported key "speed"/)
+  })
+})

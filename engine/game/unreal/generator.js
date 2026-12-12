@@ -63,7 +63,7 @@ const NODE_KEYS = new Set([
 ])
 const COMPONENT_KEYS = new Set([
   'type', 'mass', 'use_gravity', 'speed', 'jump_height', 'gravity', 'camera_relative', 'keys',
-  'axis', 'target', 'offset', 'smooth_speed', 'zoom',
+  'axis', 'target', 'offset', 'smooth_speed', 'zoom', 'orbit',
 ])
 // Unreal FKey names.
 const KEY_NAMES = ['W', 'A', 'S', 'D', 'SpaceBar', 'Up', 'Down', 'Left', 'Right', 'LeftShift', 'Enter']
@@ -183,6 +183,17 @@ function validateNode(node, context, state, depth = 0, topLevel = true) {
         assert(component.offset.some(value => value !== 0), `${context}.camera_follow.offset cannot be [0, 0, 0] when zoom is set`)
         component.zoom = { min_distance: zoomMin, max_distance: zoomMax, step: zoomStep }
       }
+      if (component.orbit !== undefined) {
+        assert(component.orbit && typeof component.orbit === 'object' && !Array.isArray(component.orbit), `${context}.camera_follow.orbit must be a mapping`)
+        for (const key of Object.keys(component.orbit)) assert(['mouse_sensitivity', 'min_pitch', 'max_pitch'].includes(key), `${context}.camera_follow.orbit has unsupported key "${key}"`)
+        const sensitivity = validateNumber(component.orbit.mouse_sensitivity, `${context}.camera_follow.orbit.mouse_sensitivity`, 0.0055, 0.000001)
+        const minPitch = validateNumber(component.orbit.min_pitch, `${context}.camera_follow.orbit.min_pitch`, 0.4, 0)
+        const maxPitch = validateNumber(component.orbit.max_pitch, `${context}.camera_follow.orbit.max_pitch`, 1.45, 0)
+        assert(maxPitch <= Math.PI, `${context}.camera_follow.orbit.max_pitch must not exceed PI`)
+        assert(maxPitch > minPitch, `${context}.camera_follow.orbit.max_pitch must be greater than min_pitch`)
+        assert(component.offset.some(value => value !== 0), `${context}.camera_follow.offset cannot be [0, 0, 0] when orbit is set`)
+        component.orbit = { mouse_sensitivity: sensitivity, min_pitch: minPitch, max_pitch: maxPitch }
+      }
       state.targets.push({ from: context, target: component.target })
     }
   }
@@ -285,6 +296,11 @@ function convertComponent(component) {
     follow.zoom_min_cm = clean(component.zoom.min_distance * CM_PER_METER)
     follow.zoom_max_cm = clean(component.zoom.max_distance * CM_PER_METER)
     follow.zoom_step_cm = clean(component.zoom.step * CM_PER_METER)
+  }
+  if (component.orbit) {
+    follow.orbit_sensitivity = component.orbit.mouse_sensitivity
+    follow.orbit_min_pitch = component.orbit.min_pitch
+    follow.orbit_max_pitch = component.orbit.max_pitch
   }
   return follow
 }

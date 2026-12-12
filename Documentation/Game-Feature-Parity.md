@@ -34,7 +34,7 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | Dynamic physics bodies | ➕ `RigidBody3D` | ✅ `rigidbody`, `rigidbody_2d` | ✅ `physics` |
 | 2D gameplay | 🟡 `Node2D` allowed, nothing else 2D | ✅ top-down and platformer | ❌ |
 | Character controller | ✅ run, jump, accel/decel, camera-relative | ✅ speed, jump, gravity, keys | ✅ same as Unity |
-| Camera follow | ✅ plus zoom and orbit | ✅ offset, smoothing, ➕ wheel zoom | ✅ offset, smoothing, ➕ wheel zoom |
+| Camera follow | ✅ plus zoom and orbit | ✅ offset, smoothing, ➕ wheel zoom, ➕ orbit | ✅ offset, smoothing, ➕ wheel zoom, ➕ orbit |
 | Rotate component | ➕ node-level `rotate` | ✅ | ✅ |
 | Audio playback | ❌ audio files are copied, no player node | ✅ `audio_source` | ❌ |
 | Central input actions block | ✅ `godot:input` | ❌ keys live in each controller | ❌ keys live in each controller |
@@ -80,7 +80,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 | B3 | Place imported models in a scene | Godot, Unreal | open |
 | B4 | Central input actions block, with run/sprint and accel/decel | Unity, Unreal | open |
 | B5 | Camera wheel zoom | Unity, Unreal | ➕ done |
-| B5b | Camera orbit (right-drag) | Unity, Unreal | open |
+| B5b | Camera orbit (right-drag) | Unity, Unreal | ➕ done |
 | B6 | Sprite support | Unreal | open |
 | B7 | Collider components | Unreal | open |
 | B8 | CI workflow | Godot, Unreal | open |
@@ -123,6 +123,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 - **A4.** Godot nodes can take `rotate: { axis, speed }` (local axis, degrees per second, defaults `[0, 1, 0]` and 45). The generated `main.gd` registers each rotating node and turns it every frame with `rotate_object_local`. It is accepted on `Node3D`, `MeshInstance3D`, `StaticBody3D`, lights and sprites, and rejected on other node types, with a zero axis or with unknown keys.
 - **B1.** `RigidBody3D` is an accepted Godot node type, with `mass`, `gravity_scale` and other Godot properties passed through `properties`.
 - **B5.** `camera_follow` takes an optional `zoom: { min_distance, max_distance, step }` in Unity and Unreal, in meters with defaults 2, 16 and 1. The mouse wheel moves the camera along its offset direction between the limits, like the Godot camera zoom. Unity reads `Input.mouseScrollDelta`; Unreal converts to centimeters and reads `EKeys::MouseWheelAxis`. Scenes without `zoom` generate exactly what they did before.
+- **B5b.** `camera_follow` takes an optional `orbit: { mouse_sensitivity, min_pitch, max_pitch }` in Unity and Unreal with the Godot defaults (0.0055, 0.4 and 1.45). Holding the right mouse button turns the camera around its target; pitch is in radians from straight up, like Godot. It works with or without `zoom`. Unity reads `Input.mousePosition` and Unreal reads `EKeys::MouseX`, `EKeys::MouseY` and `EKeys::RightMouseButton`, so the feel of the sensitivity may need tuning per engine.
 - **A5 and A6** were corrected: Godot already handled camera properties and mesh color and emission, so no code was needed.
 
 ## How to close a gap

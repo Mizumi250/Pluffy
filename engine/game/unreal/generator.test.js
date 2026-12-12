@@ -371,3 +371,31 @@ test('rejects invalid camera_follow zoom settings in Unreal', () => {
     assert.throws(() => generate(tempDir, 'zoom-step', withZoom('          step: 0')), /zoom\.step must be a number/)
   })
 })
+
+test('camera_follow orbit uses Godot defaults and reaches the Unreal C++ component', () => {
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter')
+      .replace('smooth_speed: 8', 'smooth_speed: 8\n        orbit: {}')
+    const { outputDir } = generate(tempDir, 'orbit-game', source)
+    const scene = readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json'))
+    const camera = scene.nodes.find(node => node.name === 'MainCamera')
+    assert.deepEqual(camera.components[0], {
+      type: 'camera_follow', target: 'Player', offset_cm: [-700, 0, 400], smooth_speed: 8,
+      orbit_sensitivity: 0.0055, orbit_min_pitch: 0.4, orbit_max_pitch: 1.45,
+    })
+    const components = text(outputDir, 'Source', 'OrbitGame', 'PluffComponents.cpp')
+    assert.match(components, /EKeys::RightMouseButton/)
+    assert.match(components, /EKeys::MouseX/)
+    assert.match(text(outputDir, 'Source', 'OrbitGame', 'PluffGameMode.cpp'), /orbit_sensitivity/)
+  })
+})
+
+test('rejects invalid camera_follow orbit settings in Unreal', () => {
+  withTempDir(tempDir => {
+    const withOrbit = orbit => readSource('unreal-scene-starter').replace('smooth_speed: 8', `smooth_speed: 8\n        orbit:\n${orbit}`)
+    assert.throws(() => generate(tempDir, 'orbit-order', withOrbit('          min_pitch: 1.2\n          max_pitch: 0.5')), /max_pitch must be greater than min_pitch/)
+    assert.throws(() => generate(tempDir, 'orbit-pi', withOrbit('          max_pitch: 4')), /max_pitch must not exceed PI/)
+    assert.throws(() => generate(tempDir, 'orbit-key', withOrbit('          speed: 3')), /orbit has unsupported key "speed"/)
+    assert.throws(() => generate(tempDir, 'orbit-sens', withOrbit('          mouse_sensitivity: 0')), /mouse_sensitivity must be a number/)
+  })
+})
