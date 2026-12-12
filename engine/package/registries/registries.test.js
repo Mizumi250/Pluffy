@@ -9,7 +9,7 @@ import { importSymbols } from '../common/verify-import.js'
 import { buildCratesPackage } from './crates.js'
 import { buildGoPackage } from './go.js'
 import { buildMavenPackage } from './maven.js'
-import { buildNuGetPackage } from './nuget.js'
+import { buildNuGetPackage, consumerProgram } from './nuget.js'
 import { buildPackagistPackage } from './packagist.js'
 
 const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures')
@@ -39,12 +39,19 @@ for (const [fixture, registry] of [['greet-rs', 'crates'], ['greet-go', 'go'], [
     const r = build(fixture, registry)
     try {
       assert.ok(staticSteps(r).every(s => s.status === 'passed'), JSON.stringify(r.report.steps, null, 1))
-      assert.ok(['passed', 'unverified'].includes(r.report.verified), r.report.verified)
+      assert.ok(['passed', 'unverified'].includes(r.report.verified), `verified=${r.report.verified}\n${r.report.steps.filter(s => s.status === 'failed').map(s => `${s.name}: ${s.detail}`).join('\n')}`)
       assert.ok(fs.existsSync(path.join(r.out, 'README.md')) && fs.existsSync(path.join(r.out, 'LICENSE')))
       assert.ok(fs.existsSync(path.join(r.out, 'PLUFFY_REPORT.json')))
     } finally { done(r) }
   })
 }
+
+test('nuget: the consumer program imports the package namespaces so bare verify.import symbols resolve', () => {
+  const program = consumerProgram(['Greeter'], ['Demo.Greet'])
+  assert.ok(program.startsWith('using Demo.Greet;\n'), program)
+  assert.ok(program.indexOf('using Demo.Greet;') < program.indexOf('typeof(Greeter)'), program)
+  assert.equal(consumerProgram([], []), 'System.Console.WriteLine("ok");\n')
+})
 
 test('verify.import: a list, or a map by registry / language / default', () => {
   assert.deepEqual(importSymbols(['a', 'b'], 'npm', 'ts'), ['a', 'b'])

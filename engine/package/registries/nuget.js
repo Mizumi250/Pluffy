@@ -118,13 +118,21 @@ function planner({ tatemono, pkg }) {
       try {
         const fw = frameworks[frameworks.length - 1]
         fs.writeFileSync(path.join(tmp, 'consumer.csproj'), `<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>${fw.startsWith('netstandard') ? 'net8.0' : fw}</TargetFramework>\n    <RestoreSources>${esc(dist)};https://api.nuget.org/v3/index.json</RestoreSources>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include="${esc(id)}" Version="${esc(b.version)}" />\n  </ItemGroup>\n</Project>\n`)
-        const types = plan.symbols.map(s => `_ = typeof(${s});`).join('\n    ')
-        fs.writeFileSync(path.join(tmp, 'Program.cs'), `System.Console.WriteLine("ok");\n${plan.symbols.length ? `\n// referenced so the compiler resolves them\nstatic void Touch()\n{\n    ${types}\n}\n` : ''}`)
+        const namespaces = [...new Set(b.sources.map(s => nsOf(s.raw)).filter(Boolean))]
+        fs.writeFileSync(path.join(tmp, 'Program.cs'), consumerProgram(plan.symbols, namespaces))
         const r = run('dotnet', ['run', '--nologo'], { cwd: tmp, timeout: 900000 })
         step(steps, 'consumer project installs the .nupkg and runs', r.ok ? 'passed' : 'failed', r.ok ? 'restored from the packed package, compiled and ran' : tail(r.stdout + r.stderr))
       } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
     },
   }
+}
+
+// Program.cs of the throwaway consumer project. It has no implicit usings, so a bare symbol such as `Greeter` only
+// resolves when the namespaces the package declares are imported.
+export const consumerProgram = (symbols, namespaces) => {
+  const usings = namespaces.map(n => `using ${n};`).join('\n')
+  const types = symbols.map(sym => `_ = typeof(${sym});`).join('\n    ')
+  return `${usings ? `${usings}\n\n` : ''}System.Console.WriteLine("ok");\n${symbols.length ? `\n// referenced so the compiler resolves them\nstatic void Touch()\n{\n    ${types}\n}\n` : ''}`
 }
 
 export const buildNuGetPackage = opts => buildRegistry({ ...opts, registry: 'nuget', planner })
