@@ -258,7 +258,7 @@
   | `go`              | `:go`       | implemented foundation (Chi; endpoint and route bodies are interpreted) | decoupled web stacks, and app stacks |
   | `rust`            | `:rs`       | implemented foundation (Axum; endpoint and handler bodies are compiled) | decoupled web stacks, and app stacks |
 
-  Toolchains: Laravel needs PHP and Composer, Express needs Node, FastAPI needs Python 3, Spring Boot needs JDK 17+ and Maven, ASP.NET Core needs the .NET 8 SDK, Go needs Go 1.22+, Rust needs rustup and Cargo. `node setup.js --backend <name>` installs one backend.
+  Toolchains: Laravel needs PHP and Composer, Express needs Node, FastAPI needs Python 3, Spring Boot needs JDK 27+ and Maven 3.10.3+, ASP.NET Core needs the .NET 11 SDK, Go needs Go 1.27.5+, Rust needs rustup and Cargo. `node setup.js --backend <name>` installs one backend.
 
   Desktop targets reuse the web blocks for their rendered UI. A small desktop-specific config block controls the desktop shell window; it does not create separate desktop pages or components.
 

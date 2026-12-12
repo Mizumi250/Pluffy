@@ -2,7 +2,7 @@
 
 Server rendered Svelte 5 on SvelteKit 3. It reads the same `web:*:svelte` blocks as the `svelte` stack and gets the `svelte-core` runtime through `shared-sync.ts`.
 
-Needs Node 22.17 or newer.
+Needs Node 26.15 or newer.
 
 ```
 node mizumi.js web sveltekit

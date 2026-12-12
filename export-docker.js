@@ -217,7 +217,7 @@ function backendEnv(ctx) {
 // DOCKERFILES
 // ─────────────────────────────────────────────
 
-const NODE_IMAGE = 'node:22-bookworm-slim'
+const NODE_IMAGE = 'node:26.15-bookworm-slim'
 
 function entrypointScript(ctx, keys) {
   const n = names(ctx)
@@ -307,7 +307,7 @@ ENV APP_DIR=/app
 EXPOSE ${p} 8080
 ${tail(['npm', 'start'])}`
     case 'fastapi':
-      return `FROM python:3.12-slim
+      return `FROM python:3.13.3-slim
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONUTF8=1 APP_DIR=/app
 COPY requirements.txt ./
@@ -316,7 +316,7 @@ COPY . .
 EXPOSE ${p} 8080
 ${tail(['python', '-m', 'uvicorn', 'pluff.server:app', '--host', '0.0.0.0', '--port', String(p)])}`
     case 'aspnet':
-      return `FROM mcr.microsoft.com/dotnet/sdk:8.0
+      return `FROM mcr.microsoft.com/dotnet/sdk:11.0
 WORKDIR /app
 ENV APP_DIR=/app DOTNET_CLI_TELEMETRY_OPTOUT=1
 COPY *.csproj ./
@@ -325,7 +325,7 @@ COPY . .
 EXPOSE ${p} 8080
 ${tail(['dotnet', 'run', '--no-restore', '--project', 'Pluff.AspNet.csproj'])}`
     case 'spring-boot':
-      return `FROM maven:3.9-eclipse-temurin-17
+      return `FROM maven:3.10.3-eclipse-temurin-27
 WORKDIR /app
 ENV APP_DIR=/app
 COPY pom.xml ./
@@ -335,7 +335,7 @@ RUN mvn -B -q compile
 EXPOSE ${p} 8080
 ${tail(['sh', '-c', `exec java -cp "target/classes:$(cat target/classpath.txt)" ${ctx.springServerClass}`])}`
     case 'go':
-      return `FROM golang:1.22-bookworm
+      return `FROM golang:1.27.5-bookworm
 WORKDIR /app/backend
 ENV APP_DIR=/app/backend
 COPY go.mod go.sum ./
@@ -345,7 +345,7 @@ RUN go build -o /usr/local/bin/pluff-server ./cmd/server
 EXPOSE ${p} 8080
 ${tail(['pluff-server'])}`
     case 'rust':
-      return `FROM rust:1-bookworm
+      return `FROM rust:1.100.1-bookworm
 WORKDIR /app/backend
 ENV APP_DIR=/app/backend
 COPY . .
@@ -706,30 +706,30 @@ const MANUAL_BACKEND = {
   'laravel': { need: ['PHP 8.6 or newer with these extensions: pdo_sqlite (or pdo_pgsql for PostgreSQL), mbstring, openssl, bcmath, zip, intl, gd', 'Composer 2'],
     run: ['cd backend', 'composer install --no-dev --optimize-autoloader', 'cp .env.example .env   # skip if backend/.env already exists', 'php artisan key:generate --force', 'php artisan migrate --force', 'php artisan storage:link', 'php artisan serve --host=0.0.0.0 --port=8001'],
     queue: 'php artisan queue:work --queue=default,heavy --sleep=3 --tries=3', rt: 'php artisan reverb:start --host=0.0.0.0 --port=8081' },
-  'laravel-inertia': { need: ['PHP 8.6 or newer with these extensions: pdo_sqlite (or pdo_pgsql for PostgreSQL), mbstring, openssl, bcmath, zip, intl, gd', 'Composer 2', 'Node.js 22'],
+  'laravel-inertia': { need: ['PHP 8.6 or newer with these extensions: pdo_sqlite (or pdo_pgsql for PostgreSQL), mbstring, openssl, bcmath, zip, intl, gd', 'Composer 2', 'Node.js 26.15'],
     run: ['composer install --no-dev --optimize-autoloader', 'npm ci', 'npm run build', 'cp .env.example .env   # skip if .env already exists', 'php artisan key:generate --force', 'php artisan migrate --force', 'php artisan storage:link', 'php artisan serve --host=0.0.0.0 --port=8000'],
     queue: 'php artisan queue:work --queue=default,heavy --sleep=3 --tries=3', rt: 'php artisan reverb:start --host=0.0.0.0 --port=8081' },
-  'express': { need: ['Node.js 22'], run: ['cd backend', 'npm ci', 'npm start'], queue: 'npm run queue', rt: null },
-  'fastapi': { need: ['Python 3.11 or newer'],
+  'express': { need: ['Node.js 26.15'], run: ['cd backend', 'npm ci', 'npm start'], queue: 'npm run queue', rt: null },
+  'fastapi': { need: ['Python 3.13.3 or newer'],
     run: ['cd backend', 'python3 -m venv .venv', '.venv/bin/pip install -r requirements.txt', '.venv/bin/python -m uvicorn pluff.server:app --host 0.0.0.0 --port 8001'],
     queue: '.venv/bin/python -m pluff.worker', rt: null },
-  'aspnet': { need: ['.NET SDK 8.0'], run: ['cd backend', 'dotnet restore Pluff.AspNet.csproj', 'ASPNETCORE_URLS=http://0.0.0.0:8001 dotnet run --no-restore --project Pluff.AspNet.csproj'], queue: null, rt: null },
-  'spring-boot': { need: ['JDK 17 or newer', 'Apache Maven 3.9'],
+  'aspnet': { need: ['.NET SDK 11.0'], run: ['cd backend', 'dotnet restore Pluff.AspNet.csproj', 'ASPNETCORE_URLS=http://0.0.0.0:8001 dotnet run --no-restore --project Pluff.AspNet.csproj'], queue: null, rt: null },
+  'spring-boot': { need: ['JDK 27 or newer', 'Apache Maven 3.10.3'],
     run: ['cd backend', 'mvn -B dependency:build-classpath -Dmdep.outputFile=target/classpath.txt', 'mvn -B compile', 'PORT=8001 java -cp "target/classes:$(cat target/classpath.txt)" dev.pluff.Server'], queue: null, rt: null },
-  'go': { need: ['Go 1.22 or newer'], run: ['cd backend', 'go build -o pluff-server ./cmd/server', 'PORT=8001 PLUFF_ROOT=.. ./pluff-server'], queue: null, rt: null },
-  'rust': { need: ['Rust (install with rustup)'], run: ['cd backend', 'cargo build --release', 'PORT=8001 PLUFF_ROOT=.. ./target/release/pluff-rust-backend'], queue: null, rt: null },
+  'go': { need: ['Go 1.27.5 or newer'], run: ['cd backend', 'go build -o pluff-server ./cmd/server', 'PORT=8001 PLUFF_ROOT=.. ./pluff-server'], queue: null, rt: null },
+  'rust': { need: ['Rust 1.100.1 (install with rustup)'], run: ['cd backend', 'cargo build --release', 'PORT=8001 PLUFF_ROOT=.. ./target/release/pluff-rust-backend'], queue: null, rt: null },
 }
 
 const MANUAL_FRONTEND = {
-  'nextjs': { run: ['cd frontend', 'npm ci', 'npm run build', 'npm start        # listens on port 3001'], need: 'Node.js 22' },
-  'react-vite': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22', staticDir: 'frontend/dist' },
-  'vue': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22', staticDir: 'frontend/dist' },
-  'svelte': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22', staticDir: 'frontend/dist' },
-  'angular': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 22.22.3 or newer (24.15.0 or newer also works)', staticDir: 'frontend/dist' },
-  'tanstack-start': { run: ['cd frontend', 'npm ci', 'npm run build', 'npm start        # listens on port 3001'], need: 'Node.js 22' },
-  'astro': { run: ['cd frontend', 'npm ci', 'npm run build', 'HOST=0.0.0.0 PORT=3001 node dist/server/entry.mjs'], need: 'Node.js 22' },
-  'sveltekit': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/build', 'PORT=3001 npm start   # server rendered; set BACKEND_URL to your backend address', '# or: npm run build:static   # plain static files in frontend/build-static (single page app)'], need: 'Node.js 22.17 or newer' },
-  'nuxt': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/.output', 'PORT=3001 npm start   # server rendered; set BACKEND_URL to your backend address'], need: 'Node.js 22.22.3 or newer (24.15.0 or newer also works)' },
+  'nextjs': { run: ['cd frontend', 'npm ci', 'npm run build', 'npm start        # listens on port 3001'], need: 'Node.js 26.15' },
+  'react-vite': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 26.15', staticDir: 'frontend/dist' },
+  'vue': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 26.15', staticDir: 'frontend/dist' },
+  'svelte': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 26.15', staticDir: 'frontend/dist' },
+  'angular': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/dist — plain static files'], need: 'Node.js 26.15 or newer', staticDir: 'frontend/dist' },
+  'tanstack-start': { run: ['cd frontend', 'npm ci', 'npm run build', 'npm start        # listens on port 3001'], need: 'Node.js 26.15' },
+  'astro': { run: ['cd frontend', 'npm ci', 'npm run build', 'HOST=0.0.0.0 PORT=3001 node dist/server/entry.mjs'], need: 'Node.js 26.15' },
+  'sveltekit': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/build', 'PORT=3001 npm start   # server rendered; set BACKEND_URL to your backend address', '# or: npm run build:static   # plain static files in frontend/build-static (single page app)'], need: 'Node.js 26.15.17 or newer' },
+  'nuxt': { run: ['cd frontend', 'npm ci', 'npm run build   # creates frontend/.output', 'PORT=3001 npm start   # server rendered; set BACKEND_URL to your backend address'], need: 'Node.js 26.15 or newer' },
 }
 
 function guideHeader(ctx) {
@@ -1013,9 +1013,9 @@ Follow the \`DEPLOY.md\` it creates. You get a public address like \`https://you
 Search \`frontend/\` (ignore \`node_modules\`) for \`8001\` and \`localhost\` and replace those local addresses with your public address. If nothing is found, this tatemono does not call a backend and you can skip this step.
 
 ### Step 3 — Install the tools
-${tauri ? `- Node.js 22
-- Rust (install with rustup)
-- Tauri system requirements for your OS: tauri.app/start/prerequisites` : '- Node.js 22'}
+${tauri ? `- Node.js 26.15
+- Rust 1.100.1 (install with rustup)
+- Tauri system requirements for your OS: tauri.app/start/prerequisites` : '- Node.js 26.15'}
 
 ### Step 4 — Build the installer
 ${fence('bash', tauri ? ['cd frontend', 'npm install', 'npm run tauri:build'] : ['cd frontend', 'npm install', 'npm run   # lists the scripts; run the one that packages the app (it calls electron-builder)'])}

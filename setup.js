@@ -373,7 +373,7 @@ function installAspnetBackend({ force = false } = {}) {
     return false
   }
   if (!commandExists('dotnet')) {
-    error('.NET SDK not found — install the .NET 8 SDK before using the ASP.NET backend')
+    error('.NET SDK not found — install the .NET 11 SDK before using the ASP.NET backend')
     return false
   }
   if (force && fs.existsSync(path.join(dir, 'obj'))) removeDir(path.join(dir, 'obj'))
@@ -415,7 +415,7 @@ function installGoBackend() {
     return false
   }
   if (!commandExists('go')) {
-    error('Go SDK not found — install Go 1.22 or newer before using the Go backend')
+    error('Go SDK not found — install Go 1.27.5 or newer before using the Go backend')
     return false
   }
   log('Downloading Go backend dependencies...')
@@ -469,16 +469,16 @@ function installSpringBootBackend({ force = false } = {}) {
     return false
   }
   if (!commandExists('java')) {
-    error('Java not found — install JDK 17+ before using the Spring Boot backend')
+    error('Java not found — install JDK 27+ before using the Spring Boot backend')
     return false
   }
   const javaMajor = javaMajorVersion()
-  if (javaMajor !== null && javaMajor < 17) {
-    error(`Java ${javaMajor} found — the Spring Boot backend needs JDK 17 or newer`)
+  if (javaMajor !== null && javaMajor < 27) {
+    error(`Java ${javaMajor} found — the Spring Boot backend needs JDK 27 or newer`)
     return false
   }
   if (!commandExists('mvn')) {
-    error('Maven not found — install Apache Maven 3.9+ before using the Spring Boot backend')
+    error('Maven not found — install Apache Maven 3.10.3+ before using the Spring Boot backend')
     return false
   }
   if (springBootInstalled() && !force) {
@@ -800,9 +800,9 @@ function printSetupHelp() {
     node setup.js --backend laravel-inertia
     node setup.js --backend express            (Node only, no PHP needed)
     node setup.js --backend fastapi            (Python 3 required)
-    node setup.js --backend aspnet             (.NET 8 SDK required)
-    node setup.js --backend spring-boot        (JDK 17+ and Maven required)
-    node setup.js --backend go                 (Go 1.22+ required)
+    node setup.js --backend aspnet             (.NET 11 SDK required)
+    node setup.js --backend spring-boot        (JDK 27+ and Maven 3.10.3+ required)
+    node setup.js --backend go                 (Go 1.27.5+ required)
     node setup.js --backend rust               (rustup / Cargo required)
     node setup.js --database          (apply sqlite / pgsql from arkzen.json to installed backends)
 
@@ -838,12 +838,12 @@ function checkRequirements({ desktop = true } = {}) {
       allGood = false
     }
   } else if (SELECTED_BACKEND === 'aspnet') {
-    checks.push({ cmd: 'dotnet', name: '.NET SDK 8+' })
+    checks.push({ cmd: 'dotnet', name: '.NET SDK 11+' })
   } else if (SELECTED_BACKEND === 'spring-boot') {
-    checks.push({ cmd: 'java', name: 'Java JDK 17+' })
+    checks.push({ cmd: 'java', name: 'Java JDK 27+' })
     checks.push({ cmd: 'mvn', name: 'Apache Maven' })
   } else if (SELECTED_BACKEND === 'go') {
-    checks.push({ cmd: 'go', name: 'Go 1.22+' })
+    checks.push({ cmd: 'go', name: 'Go 1.27.5+' })
   } else if (SELECTED_BACKEND === 'rust') {
     checks.push({ cmd: 'cargo', name: 'Cargo (Rust toolchain)' })
   } else if (SELECTED_BACKEND !== 'express') {

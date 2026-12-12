@@ -1,8 +1,9 @@
 name: Package engine tests
 
-# Runs engine/package tests on a runner that has a real JDK and Maven, so the
-# Maven toolchain step (mvn package: compile, JUnit, jar) is executed instead of
-# reported as UNVERIFIED.
+# Runs engine/package tests with every toolchain installed at its pinned version, so each registry's
+# toolchain step (cargo, go, mvn, dotnet, python, npm) is executed instead of reported as UNVERIFIED.
+#
+# Pinned versions: Node 26.15, Rust 1.100.1, Python 3.13.3, Maven 3.10.3, Java 27, .NET 11 (C# 15), Go 1.27.5.
 
 on:
   workflow_dispatch:
@@ -29,25 +30,60 @@ jobs:
       - name: Checkout Pluffy
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 26.15
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '26.15'
           cache: npm
           cache-dependency-path: engine/package/package-lock.json
 
-      - name: Setup Java
+      - name: Setup Java 27
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
-          cache: maven
+          java-version: 27
+
+      - name: Setup Maven 3.10.3
+        run: |
+          set -euo pipefail
+          V=3.10.3
+          F="apache-maven-$V-bin.tar.gz"
+          curl -fsSL "https://dlcdn.apache.org/maven/maven-3/$V/binaries/$F" -o "$RUNNER_TEMP/$F" \
+            || curl -fsSL "https://archive.apache.org/dist/maven/maven-3/$V/binaries/$F" -o "$RUNNER_TEMP/$F"
+          tar -xzf "$RUNNER_TEMP/$F" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apache-maven-$V/bin" >> "$GITHUB_PATH"
+
+      - name: Setup Go 1.27.5
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Setup Rust 1.100.1
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+
+      - name: Setup Python 3.13.3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.3'
+
+      - name: Setup .NET 11 (C# 15)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
 
       - name: Show toolchain versions
         run: |
           node -v
           java -version
           mvn -v
+          go version
+          rustc --version
+          cargo --version
+          python --version
+          dotnet --version
 
       - name: Install dependencies
         run: npm ci

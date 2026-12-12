@@ -17,7 +17,7 @@
 //             If server ends in /chat/completions it is used exactly as written (e.g. Gemini).
 // Env vars: PLUFFY_REVIEW_PROVIDER, PLUFFY_REVIEW_SERVER, PLUFFY_REVIEW_MODEL, PLUFFY_REVIEW_KEY
 //
-// Needs Node 18+.
+// Needs Node 26.15+.
 
 import fs from 'node:fs'
 import path from 'node:path'

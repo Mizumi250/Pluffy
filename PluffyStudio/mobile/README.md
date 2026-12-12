@@ -12,7 +12,7 @@ It prints the addresses and a 6 digit PIN. The PIN works once and expires after 
 
 ## 2. Run or build the app
 
-Needs Node 22.13 or newer.
+Needs Node 26.15 or newer.
 
 ### Run during development
 

@@ -3319,13 +3319,13 @@ const aspnetNote = isAspnet
   ? `\n> **ASP.NET Core status:** Auth, CRUD validation, update/delete policies, C# endpoint/middleware variants, and Pusher-compatible realtime are supported. Jobs/events run through an in-process queue (not durable across restarts); cron scheduling and file storage are not implemented.\n`
   : ''
 const springNote = isSpring
-  ? `\n> **Spring Boot status:** JDK 17+ and Apache Maven are required. Jobs use in-process workers and commands use an in-process cron scheduler; queued work is not durable across restarts. Pusher-compatible realtime is supported.\n`
+  ? `\n> **Spring Boot status:** JDK 27+ and Apache Maven 3.10.3+ are required. Jobs use in-process workers and commands use an in-process cron scheduler; queued work is not durable across restarts. Pusher-compatible realtime is supported.\n`
   : ''
 const fastapiNote = isFastapi
   ? `\n> **FastAPI backend:** Python 3 is required. The exported backend uses a local virtual environment; install Ollama separately if this Tatemono uses Ollama Studio.\n`
   : ''
 const goNote = isGo
-  ? `\n> **Go backend:** Go 1.22+ is required. Common CRUD, SQLite, module auth, restricted CRUD update/delete policies, Pusher-compatible realtime, a database-backed job queue with retries, and cron scheduling are supported. SQLite and PostgreSQL are both supported (set \`ARKZEN_DB_DRIVER=sqlite\` or \`pgsql\` in \`backend/.env\`). Job and console execution currently emulates the built-in \`job-test\` and \`scheduler-test\` variants; arbitrary custom \`:go\` handlers and custom middleware are not available yet.\n`
+  ? `\n> **Go backend:** Go 1.27.5+ is required. Common CRUD, SQLite, module auth, restricted CRUD update/delete policies, Pusher-compatible realtime, a database-backed job queue with retries, and cron scheduling are supported. SQLite and PostgreSQL are both supported (set \`ARKZEN_DB_DRIVER=sqlite\` or \`pgsql\` in \`backend/.env\`). Job and console execution currently emulates the built-in \`job-test\` and \`scheduler-test\` variants; arbitrary custom \`:go\` handlers and custom middleware are not available yet.\n`
   : ''
 const rustNote = isRust
   ? `\n> **Rust backend:** Install rustup with Cargo. Common CRUD API routes, module auth, and schema setup are supported on both SQLite and PostgreSQL (set \`ARKZEN_DB_DRIVER=sqlite\` or \`pgsql\` plus the \`DB_*\` values in \`backend/.env\`; PostgreSQL needs a user allowed to create databases). Custom \`:rs\` handlers, middleware/auth policies, queues, and realtime are not available yet.\n`

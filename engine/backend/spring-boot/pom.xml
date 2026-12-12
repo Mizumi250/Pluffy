@@ -17,7 +17,7 @@
   <description>Pluff Spring Boot backend target. Implements the same /arkzen engine contract as the Laravel backend and generates Java from :java DSL variants.</description>
 
   <properties>
-    <java.version>17</java.version>
+    <java.version>27</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
 

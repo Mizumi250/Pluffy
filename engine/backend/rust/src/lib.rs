@@ -38,7 +38,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{Mutex, RwLock};
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowHeaders, Any, CorsLayer};
 
 pub use engine::validate_payload;
 
@@ -256,9 +256,8 @@ fn load_modules(directory: &Path) -> Result<BTreeMap<String, Value>, String> {
 }
 
 pub fn app(state: AppState) -> Router {
-    let engine_secret_header = "x-arkzen-secret"
-        .parse::<axum::http::HeaderName>()
-        .expect("static header name is valid");
+    // Same policy as the other backends: any origin, any method, and whatever headers the browser asks for
+    // (a literal "*" does not cover Authorization, so the preflight request's own list is mirrored back).
     let cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods([
@@ -269,7 +268,7 @@ pub fn app(state: AppState) -> Router {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::CONTENT_TYPE, header::ACCEPT, engine_secret_header]);
+        .allow_headers(AllowHeaders::mirror_request());
 
     Router::new()
         .route("/arkzen/health", get(health))

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // pluffy-ai.js — generate a Tatemono (tatemonos/<slug>/core.tsx) with your fine-tuned Pluffy model.
-// Put this file in the repo root (next to mizumi.js). Needs Node 18+, no npm packages.
+// Put this file in the repo root (next to mizumi.js). Needs Node 26.15+, no npm packages.
 //
 // 1) Start the model (needs -c 8192, temp 0):
 //    llama-server -m <your.gguf> -c 8192 -t <cpu cores> --temp 0 --port 8080
