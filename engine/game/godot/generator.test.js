@@ -350,3 +350,70 @@ test('rejects light node types that Godot does not support in the DSL', () => {
     assert.throws(() => generateGodotProject({ tatemonoPath, outputDir: path.join(tempDir, 'output') }), /unsupported node type "PointLight3D"/)
   })
 })
+
+function generateWithSunPatch(tempDir, name, sunReplacement) {
+  const fixtureDir = path.join(tempDir, name)
+  fs.mkdirSync(fixtureDir)
+  copyTatemonoAssets(path.join(fixtureDir, 'assets'))
+  const source = fs.readFileSync(TATEMONO_PATH, 'utf8')
+    .replace('name: godot-game', `name: ${name}`)
+    .replace('  - name: Sun\n    type: DirectionalLight3D', sunReplacement)
+  const tatemonoPath = path.join(fixtureDir, 'core.tsx')
+  fs.writeFileSync(tatemonoPath, source)
+  const outputDir = path.join(tempDir, 'output')
+  generateGodotProject({ tatemonoPath, outputDir })
+  return outputDir
+}
+
+test('generates a rotate field that spins a node every frame', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateWithSunPatch(tempDir, 'spin-game', '  - name: Sun\n    type: DirectionalLight3D\n    rotate:\n      axis: [0, 1, 0]\n      speed: 30')
+    const mainScript = fs.readFileSync(path.join(outputDir, 'scripts', 'main.gd'), 'utf8')
+    assert.match(mainScript, /rotate\\+":\{\\+"axis\\+":\[0,1,0\],\\+"speed\\+":30\}/)
+    assert.match(mainScript, /func _process\(delta: float\) -> void:\n\t_update_rotators\(delta\)/)
+    assert.match(mainScript, /func _update_rotators\(delta: float\) -> void:\n\tfor rotator in _rotators:/)
+    assert.match(mainScript, /rotate_object_local/)
+  })
+})
+
+test('rejects invalid rotate settings', () => {
+  withTempDir(tempDir => {
+    assert.throws(() => generateWithSunPatch(tempDir, 'zero-axis', '  - name: Sun\n    type: DirectionalLight3D\n    rotate:\n      axis: [0, 0, 0]'), /rotate\.axis must be three numbers that are not all zero/)
+  })
+  withTempDir(tempDir => {
+    assert.throws(() => generateWithSunPatch(tempDir, 'bad-key', '  - name: Sun\n    type: DirectionalLight3D\n    rotate:\n      rpm: 3'), /rotate has unsupported key "rpm"/)
+  })
+  withTempDir(tempDir => {
+    assert.throws(() => generateWithSunPatch(tempDir, 'bad-type', '  - name: Sun\n    type: WorldEnvironment\n    rotate:\n      speed: 10\n  - name: Sun2\n    type: DirectionalLight3D'), /rotate is not supported on WorldEnvironment nodes/)
+  })
+})
+
+test('supports RigidBody3D physics bodies with a collision shape and mesh', () => {
+  withTempDir(tempDir => {
+    const crate = [
+      '  - name: Crate',
+      '    type: RigidBody3D',
+      '    properties:',
+      '      mass: 2.5',
+      '      gravity_scale: 1.0',
+      '      position: [3, 4, 0]',
+      '    components:',
+      '      - type: CollisionShape3D',
+      '        name: CrateShape',
+      '        shape:',
+      '          type: BoxShape3D',
+      '          size: [1, 1, 1]',
+      '      - type: MeshInstance3D',
+      '        name: CrateMesh',
+      '        mesh:',
+      '          type: BoxMesh',
+      '  - name: Sun',
+      '    type: DirectionalLight3D',
+    ].join('\n')
+    const outputDir = generateWithSunPatch(tempDir, 'crate-game', crate)
+    const mainScript = fs.readFileSync(path.join(outputDir, 'scripts', 'main.gd'), 'utf8')
+    assert.match(mainScript, /RigidBody3D/)
+    assert.match(mainScript, /mass\\+":2\.5/)
+    assert.match(mainScript, /type\\+":\\+"RigidBody3D/)
+  })
+})

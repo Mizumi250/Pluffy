@@ -10,8 +10,12 @@ const { load: parseYaml } = requireFromNext('js-yaml')
 
 const NODE_TYPES = new Set([
   'Node', 'Node2D', 'Node3D', 'WorldEnvironment', 'DirectionalLight3D', 'OmniLight3D', 'SpotLight3D',
-  'MeshInstance3D', 'StaticBody3D', 'CharacterBody3D', 'CollisionShape3D',
+  'MeshInstance3D', 'StaticBody3D', 'RigidBody3D', 'CharacterBody3D', 'CollisionShape3D',
   'Camera3D', 'Sprite3D', 'AnimatedSprite3D',
+])
+// Node types that can carry a `rotate: { axis, speed }` field (Unity and Unreal call this the rotate component).
+const ROTATABLE_NODE_TYPES = new Set([
+  'Node3D', 'MeshInstance3D', 'StaticBody3D', 'DirectionalLight3D', 'OmniLight3D', 'SpotLight3D', 'Sprite3D', 'AnimatedSprite3D',
 ])
 const MESH_TYPES = new Set(['PlaneMesh', 'BoxMesh', 'CapsuleMesh', 'SphereMesh', 'CylinderMesh'])
 const SHAPE_TYPES = new Set(['BoxShape3D', 'CapsuleShape3D', 'SphereShape3D'])
@@ -298,6 +302,14 @@ function validateNodeConfig(config, context) {
   assert(NODE_TYPES.has(config.type), `${context} uses unsupported node type "${config.type}"`)
   assert(!config.mesh || MESH_TYPES.has(config.mesh.type), `${context} uses unsupported mesh type "${config.mesh?.type}"`)
   assert(!config.shape || SHAPE_TYPES.has(config.shape.type), `${context} uses unsupported collision shape "${config.shape?.type}"`)
+  if (config.rotate !== undefined) {
+    assert(ROTATABLE_NODE_TYPES.has(config.type), `${context} rotate is not supported on ${config.type} nodes`)
+    assert(config.rotate && typeof config.rotate === 'object' && !Array.isArray(config.rotate), `${context} rotate must be a mapping`)
+    for (const key of Object.keys(config.rotate)) assert(['axis', 'speed'].includes(key), `${context} rotate has unsupported key "${key}"`)
+    const { axis = [0, 1, 0], speed = 45 } = config.rotate
+    assert(Array.isArray(axis) && axis.length === 3 && axis.every(Number.isFinite) && axis.some(value => value !== 0), `${context} rotate.axis must be three numbers that are not all zero`)
+    assert(Number.isFinite(speed), `${context} rotate.speed must be a number of degrees per second`)
+  }
   if (config.type === 'AnimatedSprite3D') {
     const animation = config.animation
     assert(animation && Number.isInteger(animation.columns) && animation.columns > 0, `${context} AnimatedSprite3D needs a positive animation.columns`)
@@ -707,6 +719,7 @@ var _dialogue_text: Label
 var _dialogue_open := false
 var _active_npc: Dictionary = {}
 var _dialogue_line := 0
+var _rotators: Array[Dictionary] = []
 
 func _ready() -> void:
 \t_world_data = JSON.parse_string(WORLD_JSON)
@@ -720,6 +733,7 @@ ${multiplayer ? `\t_create_multiplayer_ui()
 ` : ''}
 
 func _process(delta: float) -> void:
+\t_update_rotators(delta)
 \t_update_npcs(delta)
 \t_update_interaction()
 \t_update_minimap()
@@ -1413,6 +1427,7 @@ func _spawn_node(config: Dictionary, parent: Node) -> Node:
 \t\t_apply_material(node, config.get("material", {}))
 \t\t_apply_world_environment(node)
 \t\t_apply_sprite(node, config)
+\t\t_register_rotator(node, config.get("rotate", {}))
 \tvar behaviors: Dictionary = JSON.parse_string(BEHAVIORS_JSON)
 \tif behaviors.has(str(config.get("name", ""))):
 \t\tnode.set_script(load(str(behaviors[str(config.get("name", ""))])))
@@ -1439,6 +1454,19 @@ func _apply_properties(node: Node, properties: Dictionary) -> void:
 \t\t\tnode.set(str(key), value)
 \t\telse:
 \t\t\tpush_warning("Ignoring unsupported property '%s' on %s" % [key, node.get_class()])
+
+func _register_rotator(node: Node, config: Dictionary) -> void:
+\tif config.is_empty() or not node is Node3D:
+\t\treturn
+\tvar axis_values: Array = config.get("axis", [0, 1, 0])
+\tvar axis := Vector3(axis_values[0], axis_values[1], axis_values[2]).normalized()
+\t_rotators.append({"node": node, "axis": axis, "speed": float(config.get("speed", 45))})
+
+func _update_rotators(delta: float) -> void:
+\tfor rotator in _rotators:
+\t\tvar target := rotator["node"] as Node3D
+\t\tif is_instance_valid(target):
+\t\t\ttarget.rotate_object_local(rotator["axis"], deg_to_rad(float(rotator["speed"]) * delta))
 
 func _has_property(node: Object, property_name: String) -> bool:
 \tfor property_info in node.get_property_list():

@@ -28,14 +28,14 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | Camera options (projection, FOV, ortho size) | 🟡 through node `properties` | ✅ plus background color | ✅ no background color |
 | Directional light | ✅ | ✅ | ✅ |
 | Point and spot lights | ➕ `OmniLight3D`, `SpotLight3D` | ✅ | ✅ |
-| Color and emission on meshes | 🟡 through material properties | ✅ | ✅ emission is a point-light approximation |
+| Color and emission on meshes | ✅ `material.color`, `material.emission` | ✅ | ✅ emission is a point-light approximation |
 | Nested children | ✅ node tree | ✅ | ✅ |
 | Static colliders | ✅ box, capsule, sphere shapes | ✅ 3D and 2D | 🟡 capsule derived from scale |
-| Dynamic physics bodies | ❌ no `RigidBody3D` | ✅ `rigidbody`, `rigidbody_2d` | ✅ `physics` |
+| Dynamic physics bodies | ➕ `RigidBody3D` | ✅ `rigidbody`, `rigidbody_2d` | ✅ `physics` |
 | 2D gameplay | 🟡 `Node2D` allowed, nothing else 2D | ✅ top-down and platformer | ❌ |
 | Character controller | ✅ run, jump, accel/decel, camera-relative | ✅ speed, jump, gravity, keys | ✅ same as Unity |
 | Camera follow | ✅ plus zoom and orbit | ✅ offset, smoothing | ✅ offset, smoothing |
-| Rotate component | ❌ | ✅ | ✅ |
+| Rotate component | ➕ node-level `rotate` | ✅ | ✅ |
 | Audio playback | ❌ audio files are copied, no player node | ✅ `audio_source` | ❌ |
 | Central input actions block | ✅ `godot:input` | ❌ keys live in each controller | ❌ keys live in each controller |
 | Neutral key names | n/a (own `godot:input` names) | ➕ | ➕ |
@@ -63,9 +63,10 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 | A1 | Point and spot lights | Godot | ➕ done |
 | A2 | Neutral key names (`Space`, `Up`, `Shift`, `Enter`) | Unity, Unreal | ➕ done |
 | A3 | Doc and code mismatch for `SphereShape3D` | Godot docs | ➕ done |
-| A4 | `rotate` component | Godot | open |
-| A5 | Camera options and background color as first-class fields | Godot, Unreal | open |
-| A6 | Mesh color and emission as first-class fields | Godot | open |
+| A4 | `rotate` component | Godot | ➕ done |
+| A5 | Camera options (projection, FOV, size) | Godot | already works through node `properties`; no change needed |
+| A5b | Camera background color | Unreal | open (Unreal draws a sky, there is no flat background) |
+| A6 | Mesh color and emission | Godot | already supported through `material`; the first version of this doc was wrong |
 | A7 | `assets` block for images, models and audio | Unreal | open |
 | A8 | Cone and quad across engines (Unity has no cone, Unreal has no quad) | Unity, Unreal | open |
 | A9 | Capsule primitive | Unreal | open |
@@ -74,7 +75,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 
 | ID | Gap | Engine | Status |
 |---|---|---|---|
-| B1 | Dynamic physics bodies (`RigidBody3D`) | Godot | open |
+| B1 | Dynamic physics bodies (`RigidBody3D`) | Godot | ➕ done |
 | B2 | Audio playback node | Godot, Unreal | open |
 | B3 | Place imported models in a scene | Godot, Unreal | open |
 | B4 | Central input actions block, with run/sprint and accel/decel | Unity, Unreal | open |
@@ -115,6 +116,12 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 - **A2.** `normalizeKeyName()` in `engine/game/common/index.js` maps neutral key names to each engine's spelling. Unity (3D controller, top-down and platformer 2D controllers) and Unreal (`character_controller`) use it. The names each engine accepted before still work. One behavior change: Unreal used to reject `Space`, and now treats it as an alias of `SpaceBar`. Unknown names such as `F13` are still rejected.
 - **A3.** The Godot appendix now lists `SphereShape3D`, which the validator already accepted.
 - Tests were added for each change and one outdated Unreal assertion was updated to use `F13` as the invalid key.
+
+### Second pass
+
+- **A4.** Godot nodes can take `rotate: { axis, speed }` (local axis, degrees per second, defaults `[0, 1, 0]` and 45). The generated `main.gd` registers each rotating node and turns it every frame with `rotate_object_local`. It is accepted on `Node3D`, `MeshInstance3D`, `StaticBody3D`, lights and sprites, and rejected on other node types, with a zero axis or with unknown keys.
+- **B1.** `RigidBody3D` is an accepted Godot node type, with `mass`, `gravity_scale` and other Godot properties passed through `properties`.
+- **A5 and A6** were corrected: Godot already handled camera properties and mesh color and emission, so no code was needed.
 
 ## How to close a gap
 

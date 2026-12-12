@@ -4006,11 +4006,25 @@ Fields you leave out come from `meta:web`.
 
   ### Scene declarations
 
-  Supported root and child node types include `Node`, `Node2D`, `Node3D`, `WorldEnvironment`, `DirectionalLight3D`, `OmniLight3D` (point light), `SpotLight3D`, `MeshInstance3D`, `StaticBody3D`, `CharacterBody3D`, `CollisionShape3D`, `Camera3D`, `Sprite3D`, and `AnimatedSprite3D`.
+  Supported root and child node types include `Node`, `Node2D`, `Node3D`, `WorldEnvironment`, `DirectionalLight3D`, `OmniLight3D` (point light), `SpotLight3D`, `MeshInstance3D`, `StaticBody3D`, `RigidBody3D`, `CharacterBody3D`, `CollisionShape3D`, `Camera3D`, `Sprite3D`, and `AnimatedSprite3D`.
 
   Supported mesh and shape types are limited to `PlaneMesh`, `BoxMesh`, `CapsuleMesh`, `SphereMesh`, `CylinderMesh`, `BoxShape3D`, `CapsuleShape3D`, and `SphereShape3D`.
 
   Point and spot lights are plain nodes whose Godot properties go under `properties`, for example `light_energy`, `light_color`, `shadow_enabled`, `omni_range` (`OmniLight3D`) and `spot_range` / `spot_angle` (`SpotLight3D`). Unknown properties are ignored with a warning at runtime, like for every other node.
+
+  `RigidBody3D` is a dynamic physics body. Give it a `CollisionShape3D` component and, if it should be visible, a `MeshInstance3D` component; tune it with Godot properties under `properties` such as `mass`, `gravity_scale` (0 for no gravity) and `freeze`. It is the Godot counterpart of the Unity `rigidbody` and Unreal `physics` components.
+
+  A node of type `Node3D`, `MeshInstance3D`, `StaticBody3D`, `DirectionalLight3D`, `OmniLight3D`, `SpotLight3D`, `Sprite3D` or `AnimatedSprite3D` can take a node-level `rotate` field that spins it about its local axis every frame, matching the Unity and Unreal `rotate` component:
+
+  ```yaml
+  - name: Beacon
+    type: MeshInstance3D
+    rotate:
+      axis: [0, 1, 0]   # default, three numbers that are not all zero
+      speed: 45          # degrees per second, default 45
+  ```
+
+  `rotate` is rejected on `CharacterBody3D`, `RigidBody3D`, cameras, `WorldEnvironment`, `Node` and `Node2D`.
 
   ```tsx
   /* @arkzen:godot:scene:player
