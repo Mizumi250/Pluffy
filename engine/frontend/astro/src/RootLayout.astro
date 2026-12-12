@@ -5,6 +5,9 @@ interface Props {
   title?:       string
   description?: string
   favicon?:     string
+  canonical?:   string
+  robots?:      string
+  themeColor?:  string
   og?: {
     title?:       string
     description?: string
@@ -24,6 +27,9 @@ const {
   title       = 'Pluff',
   description,
   favicon,
+  canonical,
+  robots,
+  themeColor,
   og,
   twitter,
 } = Astro.props
@@ -47,6 +53,9 @@ function faviconHref(f: string): string {
 
     {favicon && <link rel="icon" href={faviconHref(favicon)} />}
     {description && <meta name="description" content={description} />}
+    {canonical && <link rel="canonical" href={canonical} />}
+    {robots && <meta name="robots" content={robots} />}
+    {themeColor && <meta name="theme-color" content={themeColor} />}
 
     <!-- Open Graph -->
     <meta property="og:title" content={og?.title ?? title} />

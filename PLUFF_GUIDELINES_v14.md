@@ -76,6 +76,7 @@
   - **[PART B - FILE SETUP - META, CONFIG & FREE FILES](#part-b--file-setup--meta-config--free-files)**
     - [SECTION 5 - @arkzen:meta](#section-5--arkzenmeta)
     - [SECTION 5B - @arkzen:meta:web](#section-5b--arkzenmetaweb)
+    - [SECTION 5B-2 - @arkzen:meta:page](#section-5b-2---arkzenmetapagename-per-page-metadata)
     - [SECTION 5C - @arkzen:meta:native](#section-5c--arkzenmetanative)
     - [SECTION 6 - @arkzen:web:config](#section-6--arkzenwebconfig)
     - [SECTION 6B - @arkzen:native:config](#section-6b--arkzennativeconfig)
@@ -1509,6 +1510,39 @@
 
   A glyph from a real icon set (for example an Iconify URL, as `kotoba` does) is also fine. Tatemonos created before this date keep their emoji or image favicons; do not rewrite them.
 
+
+## SECTION 5B-2 - @arkzen:meta:page:<name> (per-page metadata)
+
+Overrides `@arkzen:meta:web` for one page. `<name>` is the page block name (`@arkzen:web:page:<name>`, any web framework). No `:end`. Put it anywhere; the order does not matter.
+
+```
+/* @arkzen:meta:page:settings
+title: Settings
+description: Manage your account
+image: /tatemonos/my-app/assets/images/settings.png
+canonical: https://example.com/settings
+robots: noindex
+theme_color: "#111111"
+web:
+  og: { type: article }
+*/
+```
+
+| Field | Meaning |
+|---|---|
+| `title`, `description` | Page title and description, also used for `og:` and `twitter:` unless set there |
+| `image` | Link preview image (`og:image` and `twitter:image`) |
+| `favicon` | Emoji, URL or path |
+| `canonical`, `robots`, `theme_color` | Canonical link, search rules, browser bar color |
+| `og`, `twitter` | Same keys as `meta:web` |
+| `web` | Web-only overrides of any field above |
+
+Fields you leave out come from `meta:web`.
+
+- A name with no matching page prints a warning while developing; `export` stops with an error.
+- Terminal screens (`term:screen`) and extension popup, side panel and pages take only `title`, and only when they set none themselves.
+- Not applied yet: native screens (mobile and desktop toolkits), game scenes, terminal commands, OS, packages and backends. `mobile:` and `desktop:` keys warn.
+- Link previews: Next.js, TanStack Start, Astro, Nuxt and SvelteKit put the tags in the page they serve. React + Vite, Vue, Svelte, Angular and the Inertia stacks set them in the browser, so most social apps will not see them.
 
 ## SECTION 5C - @arkzen:meta:native
 

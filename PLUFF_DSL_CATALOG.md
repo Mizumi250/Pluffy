@@ -12,6 +12,7 @@ generator.
 |---|---|
 | `@arkzen:meta` | Identifies the Tatemono and configures shared app settings such as its name and authentication. |
 | `@arkzen:meta:web` | Web title, branding, SEO/social metadata, favicon, and PWA settings. |
+| `@arkzen:meta:page:<name>` | Per-page title, description, preview image, canonical, robots and theme color for one web page; `<name>` matches the page block. |
 | `@arkzen:meta:native` | Shared native app labels and supported Expo app metadata. |
 | `@arkzen:web:config` | Web runtime configuration. |
 | `@arkzen:native:config` | Native theme, fonts, and other native configuration. |

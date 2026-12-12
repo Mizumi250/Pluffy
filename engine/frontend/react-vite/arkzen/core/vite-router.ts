@@ -45,6 +45,7 @@ import { emitTatemonoStyles } from './lib/dsl-style-emitter'
 import { copyAssetsToPublic, cleanOldAssets } from './assets'
 import { writeSitemap } from './sitemap'
 import { getRegistry } from './registry'
+import { pageHeadTags, headLiteral, CLIENT_HEAD_HELPER } from './parser'
 
 const SRC_DIR       = path.resolve(process.cwd(), 'src')
 const PAGES_DIR     = path.join(SRC_DIR, 'pages')
@@ -1242,6 +1243,8 @@ function generatePageFile(tatemono: ParsedTatemono, page: ArkzenPage, hasGlobalS
   const componentName = extractComponentName(page.name, page.raw)
   const wrapperName   = `ArkzenPage_${toPascalCase(tatName)}_${toPascalCase(page.name)}`
 
+  const pageHead = pageHeadTags(tatemono, page.name)
+
   return `// ============================================================
 // ARKZEN GENERATED PAGE — ${tatName}/${page.name} [React+Vite]
 // Layout: ${page.layout} | Auth: ${isAuthLayout} | Guest: ${isGuestLayout}
@@ -1254,10 +1257,10 @@ ${canonicalBlock}
 // ── Page component from @arkzen:page:${page.name} ─────────────────────────────
 ${strippedPageCode}
 
-// ── Arkzen wrapper ─────────────────────────────────────────────────────────────
+${pageHead ? CLIENT_HEAD_HELPER + '\n' : ''}// ── Arkzen wrapper ─────────────────────────────────────────────────────────────
 const ${wrapperName} = () => {
   const pageRef = useRef<HTMLDivElement>(null)
-
+${pageHead ? `  useEffect(() => arkzenApplyHead(${headLiteral(pageHead)}), [])\n` : ''}
   useEffect(() => {
     if (!pageRef.current) return
     ${autoAnimFnName ? `const cleanup = ${autoAnimFnName}(pageRef)\n    return cleanup` : '// Animation is managed by the page or not defined'}

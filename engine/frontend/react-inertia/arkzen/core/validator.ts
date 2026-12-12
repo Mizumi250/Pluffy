@@ -17,7 +17,7 @@
 import * as fs   from 'fs'
 import * as path from 'path'
 import { spawnSync } from 'child_process'
-import { parsePageLayoutDecl, parseTatemono, findMissingBackendVariants, activeUiToken } from './parser'
+import { parsePageMeta, parsePageLayoutDecl, parseTatemono, findMissingBackendVariants, activeUiToken } from './parser'
 import { activeBackendVariant, resolveActiveBackend } from './backends'
 import { hasFileBlocks, validateFileBlocks } from './file-writer'
 import type { ParsedTatemono, ValidationResult, ArkzenDatabase, ArkzenPkgBlock } from '../types'
@@ -3285,6 +3285,9 @@ export function validateTatemono(filePath: string): ValidationResult {
     const msg = e instanceof Error ? e.message : String(e)
     return { valid: false, errors: [msg], warnings }
   }
+
+  // ── Page metadata ────────────────────────────
+  warnings.push(...parsePageMeta(fs.readFileSync(filePath, 'utf-8')).warnings)
 
   // ── 1. Structure ─────────────────────────────
 

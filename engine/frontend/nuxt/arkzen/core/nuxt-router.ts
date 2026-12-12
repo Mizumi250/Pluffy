@@ -41,6 +41,7 @@ import { emitTatemonoStyles } from './lib/dsl-style-emitter'
 import { copyAssetsToPublic, cleanOldAssets } from './assets'
 import { writeSitemap } from './sitemap'
 import { getRegistry } from './registry'
+import { pageHeadTags, mergeHeadTags, headLiteral } from './parser'
 import { parsePWAConfig } from './pwa-builder.shared'
 
 const APP_DIR       = path.resolve(process.cwd(), 'app')
@@ -696,6 +697,16 @@ function swFor(tatemono: ParsedTatemono): { url: string; scope: string } | null 
   return { url: `/sw-${tatemono.meta.name}.js`, scope: `/${tatemono.meta.name}/` }
 }
 
+/** Full head for each page that has @arkzen:meta:page metadata, keyed by page name. */
+function pageHeads(tatemono: ParsedTatemono, pages: ArkzenFrameworkPage[]): Record<string, unknown> {
+  const heads: Record<string, unknown> = {}
+  for (const page of pages) {
+    const tags = pageHeadTags(tatemono, page.name)
+    if (tags) heads[page.name] = mergeHeadTags(headFor(tatemono), tags)
+  }
+  return heads
+}
+
 /** The useHead() argument for one tatemono: meta:web title, description, favicon, og, twitter, and the PWA tags. */
 function headFor(tatemono: ParsedTatemono): Record<string, unknown> {
   const webMeta = tatemono.webMeta
@@ -877,7 +888,7 @@ export function registerNuxtPages(tatemono: ParsedTatemono): void {
   // page scanner (and with it the route table) stays untouched by metadata edits.
   ensureDir(GENERATED_DIR)
   writeIfChanged(path.join(GENERATED_DIR, `${tatName}.meta.ts`),
-    `// ARKZEN GENERATED — ${tatName} head + config [Nuxt]. DO NOT EDIT — edit the tatemono instead.\nexport default {\n  config: ${configLiteral(tatemono)},\n  head: ${JSON.stringify(headFor(tatemono))},\n  sw: ${JSON.stringify(swFor(tatemono))},\n}\n`)
+    `// ARKZEN GENERATED — ${tatName} head + config [Nuxt]. DO NOT EDIT — edit the tatemono instead.\nexport default {\n  config: ${configLiteral(tatemono)},\n  head: ${headLiteral(headFor(tatemono))},\n  pages: ${headLiteral(pageHeads(tatemono, blocks.pages))},\n  sw: ${JSON.stringify(swFor(tatemono))},\n}\n`)
   let routeCount = 0
   for (const page of blocks.pages) {
     generatePageFiles(tatemono, blocks, page, tatDir, names, styleInfo.hasGlobalStyle, !!animContent, has500)

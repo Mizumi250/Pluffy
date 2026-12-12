@@ -208,6 +208,24 @@ if (!fs.existsSync(tatPath)) {
   process.exit(1)
 }
 
+// @arkzen:meta:page:<name> with no matching page is only a warning while developing; an export stops.
+{
+  const source = fs.readFileSync(tatPath, 'utf-8').replace(/`(?:\\[\s\S]|[^`\\])*`/g, '``')
+  const names = new Set()
+  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:(?:web:page|native:page|term:screen|ext:page|godot:scene|unity:scene|unreal:scene):(?:(?:vue|svelte|angular|lynx|dart|kt|swift):)?([A-Za-z0-9_-]+)/g)) {
+    if (m[1] !== 'layout') names.add(m[1])
+  }
+  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:ext:(popup|sidepanel)\b/g)) names.add(m[1])
+  const orphans = [...source.matchAll(/\/\*[ \t]*@arkzen:meta:page:([A-Za-z0-9_-]+)(?!:end)\b/g)]
+    .map(m => m[1])
+    .filter(name => !names.has(name))
+  if (orphans.length) {
+    for (const name of new Set(orphans)) console.log(`\n  ✗ @arkzen:meta:page:${name} has no matching page in tatemonos/${tatName}/core.tsx`)
+    console.log(`    Pages found: ${[...names].join(', ') || 'none'}\n`)
+    process.exit(1)
+  }
+}
+
 if (activeStack === 'godot') {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(tatName)) {
     console.error('\n  ✗ Godot Tatemono names may contain only lowercase letters, digits, and hyphens.\n')

@@ -16,7 +16,7 @@
   import { setActiveTatemono } from '@/arkzen/core/stores/authStore'
 
   type Head = { title: string; meta: Record<string, string>[]; link: Record<string, string>[] }
-  type TatemonoMeta = { config: Record<string, unknown>; head: Head; sw: { url: string; scope: string } | null }
+  type TatemonoMeta = { config: Record<string, unknown>; head: Head; pages?: Record<string, Head>; sw: { url: string; scope: string } | null }
 
   let { children }: { children?: Snippet } = $props()
 
@@ -28,6 +28,13 @@
   const current = $derived.by<TatemonoMeta | undefined>(() => {
     const name = tatemonoName()
     return name ? metas[`../arkzen/generated/${name}.meta.ts`] : undefined
+  })
+
+  // @arkzen:meta:page: the last path segment names the page; the tatemono root is "index"
+  const head = $derived.by<Head | undefined>(() => {
+    if (!current) return undefined
+    const last = page.url.pathname.split('/').filter(Boolean).pop()
+    return current.pages?.[!last || last === tatemonoName() ? 'index' : last] ?? current.head
   })
 
   // Runs during server rendering and hydration too, before the shell below
@@ -61,12 +68,12 @@
 </script>
 
 <svelte:head>
-  {#if current}
-    <title>{current.head.title}</title>
-    {#each current.head.meta as m}
+  {#if head}
+    <title>{head.title}</title>
+    {#each head.meta as m}
       <meta {...m} />
     {/each}
-    {#each current.head.link as l}
+    {#each head.link as l}
       <link {...l} />
     {/each}
   {/if}

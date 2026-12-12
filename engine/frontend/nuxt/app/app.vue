@@ -14,7 +14,7 @@ import { setArkzenConfig } from '@/arkzen/core/lib/config'
 // client alike and again on every navigation. That also resets the config per request on the server,
 // so one visitor's tatemono config never leaks into another's render. Keeping this out of the route
 // files means metadata edits never touch Nuxt's page scanner.
-type TatemonoMeta = { config: Record<string, unknown>; head: Record<string, unknown>; sw: { url: string; scope: string } | null }
+type TatemonoMeta = { config: Record<string, unknown>; head: Record<string, unknown>; pages?: Record<string, Record<string, unknown>>; sw: { url: string; scope: string } | null }
 const metas = import.meta.glob<TatemonoMeta>('./arkzen/generated/*.meta.ts', { eager: true, import: 'default' })
 const route = useRoute()
 const current = computed<TatemonoMeta | undefined>(() => {
@@ -22,7 +22,14 @@ const current = computed<TatemonoMeta | undefined>(() => {
   return name ? metas[`./arkzen/generated/${name}.meta.ts`] : undefined
 })
 watchEffect(() => setArkzenConfig(current.value?.config as never))
-useHead(() => (current.value?.head ?? {}) as never)
+// @arkzen:meta:page: the last path segment names the page; the tatemono root is "index"
+const head = computed(() => {
+  const meta = current.value
+  if (!meta) return {}
+  const last = route.path.split('/').filter(Boolean).pop()
+  return meta.pages?.[!last || last === route.meta.tatemono ? 'index' : last] ?? meta.head
+})
+useHead(() => head.value as never)
 
 // PWA: register the tatemono's service worker once the page has loaded (client only, production only).
 // Done here and not with an inline head <script>: that breaks Vite's dev CSS handling in Nuxt.

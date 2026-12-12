@@ -31,6 +31,7 @@ import { emitTatemonoStyles }            from './lib/dsl-style-emitter'
 import { copyAssetsToPublic, cleanOldAssets } from './assets'
 import { writeSitemap } from './sitemap'
 import { getRegistry } from './registry'
+import { getPageMeta, withPageMeta, headLiteral } from './parser'
 
 const SRC_DIR       = path.resolve(process.cwd(), 'src')
 const PAGES_DIR     = path.join(SRC_DIR, 'pages')
@@ -1072,23 +1073,42 @@ function generateAstroPageShell(
   const islandName  = `ArkzenIsland_${toPascalCase(tatemono.meta.name)}_${toPascalCase(page.name)}`
   const cssImport   = hasGlobalStyle ? `import './styles/global.css'` : ''
 
-  const webMeta     = tatemono.webMeta
+  const pageMeta    = getPageMeta(tatemono, page.name)
+  const webMeta     = withPageMeta(tatemono, page.name).webMeta
   const meta        = tatemono.meta
   const baseTitle   = webMeta?.title ?? webMeta?.label ?? toPascalCase(meta.name)
   const pageLabel   = toPascalCase(page.name)
-  const title       = page.name === 'index' ? baseTitle : `${baseTitle} — ${pageLabel}`
+  const title       = pageMeta?.title ?? (page.name === 'index' ? baseTitle : `${baseTitle} — ${pageLabel}`)
   const description = webMeta?.description ?? meta.description ?? ''
   const favicon     = webMeta?.favicon ?? meta.favicon
   const og          = webMeta?.og
   const twitter     = webMeta?.twitter
 
   // Build RootLayout props string
-  const props: string[] = [`title="${title}"`]
+  const props: string[] = [pageMeta?.title !== undefined ? `title={${headLiteral(title)}}` : `title="${title}"`]
+  if (pageMeta?.canonical)   props.push(`canonical={${headLiteral(pageMeta.canonical)}}`)
+  if (pageMeta?.robots)      props.push(`robots={${headLiteral(pageMeta.robots)}}`)
+  if (pageMeta?.theme_color) props.push(`themeColor={${headLiteral(pageMeta.theme_color)}}`)
   if (description)         props.push(`description="${description.replace(/"/g, '&quot;')}"`)
   if (favicon)             props.push(`favicon="${favicon}"`)
   if (og?.title)           props.push(`og={{ title: "${og.title.replace(/"/g, '&quot;')}"${og.description ? `, description: "${og.description.replace(/"/g, '&quot;')}"` : ''}${og.image ? `, image: "${og.image}"` : ''}${og.url ? `, url: "${og.url}"` : ''}${og.type ? `, type: "${og.type}"` : ''} }}`)
   else if (og)             props.push(`og={{ ${og.description ? `description: "${(og.description ?? '').replace(/"/g, '&quot;')}"` : ''}${og.image ? `, image: "${og.image}"` : ''}${og.url ? `, url: "${og.url}"` : ''} }}`)
   if (twitter)             props.push(`twitter={{ card: "${twitter.card ?? 'summary_large_image'}"${twitter.title ? `, title: "${twitter.title.replace(/"/g, '&quot;')}"` : ''}${twitter.description ? `, description: "${twitter.description.replace(/"/g, '&quot;')}"` : ''}${twitter.image ? `, image: "${twitter.image}"` : ''} }}`)
+
+  // Page metadata goes in as JavaScript values: entities such as &quot; are not decoded inside {{ }}
+  if (pageMeta) {
+    const set = (name: string, value: unknown) => {
+      if (value === undefined) return
+      const at = props.findIndex(p => p.startsWith(`${name}=`))
+      const prop = `${name}={${headLiteral(value)}}`
+      if (at >= 0) props[at] = prop
+      else props.push(prop)
+    }
+    set('description', description || undefined)
+    set('favicon', favicon)
+    set('og', webMeta?.og)
+    set('twitter', webMeta?.twitter)
+  }
 
   return `---
 // ============================================================

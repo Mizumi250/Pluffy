@@ -203,7 +203,11 @@ function extractSection(content: string, marker: string): string | null {
   const startMarker = `/* @arkzen:${marker}`
   const endMarker   = `/* @arkzen:${marker}:end */`
 
-  const startIndex = content.indexOf(startMarker)
+  let startIndex = content.indexOf(startMarker)
+  // "meta" must not match meta:web, meta:native or meta:page:<name> written above it
+  while (marker === 'meta' && startIndex !== -1 && content[startIndex + startMarker.length] === ':') {
+    startIndex = content.indexOf(startMarker, startIndex + 1)
+  }
   if (startIndex === -1) return null
 
   const openingEnd = content.indexOf('*/', startIndex)
@@ -330,6 +334,30 @@ function stripTemplateLiterals(src: string): string {
   let result = ''
   let i = 0
   while (i < src.length) {
+    if (src[i] === "'" || src[i] === '"') {
+      const quote = src[i]
+      const start = i++
+      while (i < src.length) {
+        if (src[i] === '\\') { i += 2; continue }
+        if (src[i] === quote) { i++; break }
+        i++
+      }
+      result += src.slice(start, i)
+      continue
+    }
+    if (src[i] === '/' && src[i + 1] === '/') {
+      const start = i
+      while (i < src.length && src[i] !== '\n') i++
+      result += src.slice(start, i)
+      continue
+    }
+    if (src[i] === '/' && src[i + 1] === '*') {
+      const start = i
+      const close = src.indexOf('*/', i + 2)
+      i = close === -1 ? src.length : close + 2
+      result += src.slice(start, i)
+      continue
+    }
     if (src[i] === '`') {
       result += ' '     // replace opening backtick
       i++
@@ -554,6 +582,250 @@ function parseMeta(content: string): ArkzenMeta {
     ...(oauth ? { oauth } : {}),
   } as ArkzenMeta
 }
+
+// ─────────────────────────────────────────────
+// PAGE METADATA — @arkzen:meta:page:<name>
+// Per-page override of @arkzen:meta:web. <name> matches the page block name
+// (web:page:<name>, term:screen:<name>, ext:page:<name>, ext:popup, ext:sidepanel).
+//
+//   /* @arkzen:meta:page:settings
+//   title: Settings
+//   description: Manage your account
+//   image: /tatemonos/app/assets/images/settings.png   # og + twitter image
+//   canonical: https://example.com/settings
+//   robots: noindex
+//   theme_color: "#111111"
+//   web:                # optional: web-only overrides of the fields above
+//     og: { type: article }
+//   */
+//
+// A name with no matching page is a warning while developing (export.js makes it an error).
+// ─────────────────────────────────────────────
+
+export interface ArkzenPageMeta {
+  name:         string
+  title?:       string
+  description?: string
+  image?:       string
+  favicon?:     string
+  canonical?:   string
+  robots?:      string
+  theme_color?: string
+  og?:          Record<string, string>
+  twitter?:     Record<string, string>
+}
+
+export interface ArkzenHeadTags {
+  title?: string
+  meta:   Array<Record<string, string>>
+  link:   Array<Record<string, string>>
+}
+
+const PAGE_META_TEXT = ['title', 'description', 'image', 'favicon', 'canonical', 'robots', 'theme_color'] as const
+const PAGE_META_MAPS: Record<'og' | 'twitter', readonly string[]> = {
+  og:      ['title', 'description', 'image', 'url', 'type'],
+  twitter: ['card', 'title', 'description', 'image'],
+}
+
+// Every screen-like block a page name can point at. web = per-page metadata is applied there today.
+function findPageTargets(safe: string): Map<string, Set<string>> {
+  const found = new Map<string, Set<string>>()
+  const add = (name: string, kind: string) => {
+    if (!found.has(name)) found.set(name, new Set())
+    found.get(name)!.add(kind)
+  }
+  const re = /\/\*[ \t]*@arkzen:(web:page|native:page|term:screen|ext:page|godot:scene|unity:scene|unreal:scene):(?:(?:vue|svelte|angular|lynx|dart|kt|swift):)?([A-Za-z0-9_-]+)/g
+  for (let m = re.exec(safe); m; m = re.exec(safe)) {
+    if (m[2] === 'layout') continue
+    add(m[2], m[1].split(':')[0])
+  }
+  const single = /\/\*[ \t]*@arkzen:ext:(popup|sidepanel)\b/g
+  for (let m = single.exec(safe); m; m = single.exec(safe)) add(m[1], 'ext')
+  return found
+}
+
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    row = next
+  }
+  return row[b.length]
+}
+
+export function parsePageMeta(content: string): { pages: Record<string, ArkzenPageMeta>; warnings: string[] } {
+  const pages: Record<string, ArkzenPageMeta> = {}
+  const warnings: string[] = []
+  if (!content.includes('@arkzen:meta:page:')) return { pages, warnings }
+
+  // Same positions as content, with template literal text blanked, so demo code is ignored
+  const safe = stripTemplateLiterals(content)
+  const targets = findPageTargets(safe)
+  const opener = /\/\*[ \t]*@arkzen:meta:page:([A-Za-z0-9_-]+)/g
+
+  for (let m = opener.exec(safe); m; m = opener.exec(safe)) {
+    const name = m[1]
+    const bodyStart = m.index + m[0].length
+    if (safe.startsWith(':end', bodyStart)) continue
+    const tag = `@arkzen:meta:page:${name}`
+    const end = findOpeningCommentEnd(safe, m.index, bodyStart)
+    if (end === -1) throw new Error(`[Arkzen Parser] ${tag} is not closed with */`)
+    if (pages[name]) throw new Error(`[Arkzen Parser] Duplicate ${tag}`)
+
+    let data: unknown
+    try { data = yaml.load(content.slice(bodyStart, end).trim() || '{}') }
+    catch (e) { throw new Error(`[Arkzen Parser] ${tag} has invalid YAML: ${e instanceof Error ? e.message : String(e)}`) }
+    if (data === null || data === undefined) data = {}
+    if (typeof data !== 'object' || Array.isArray(data)) throw new Error(`[Arkzen Parser] ${tag} must contain "key: value" lines`)
+
+    const page: ArkzenPageMeta = { name }
+    const read = (source: Record<string, unknown>, where: string) => {
+      for (const [key, value] of Object.entries(source)) {
+        if ((PAGE_META_TEXT as readonly string[]).includes(key)) {
+          if (value !== null && value !== undefined) (page as any)[key] = String(value)
+        } else if (key === 'og' || key === 'twitter') {
+          for (const [k, v] of Object.entries((value ?? {}) as Record<string, unknown>)) {
+            if (!PAGE_META_MAPS[key].includes(k)) warnings.push(`${tag}: unknown field "${where}${key}.${k}" is ignored`)
+            else if (v !== null && v !== undefined) (page[key] ??= {})[k] = String(v)
+          }
+        } else if (key === 'web' && !where) {
+          continue
+        } else if (key === 'mobile' || key === 'desktop') {
+          warnings.push(`${tag}: "${key}:" settings are not applied yet`)
+        } else {
+          warnings.push(`${tag}: unknown field "${where}${key}" is ignored`)
+        }
+      }
+    }
+    read(data as Record<string, unknown>, '')
+    const web = (data as Record<string, unknown>).web
+    if (web && typeof web === 'object') read(web as Record<string, unknown>, 'web.')
+    pages[name] = page
+
+    const kinds = targets.get(name)
+    if (!kinds) {
+      const near = [...targets.keys()]
+        .map(n => ({ n, d: editDistance(name, n) }))
+        .filter(x => x.d <= 2)
+        .sort((a, b) => a.d - b.d)[0]
+      warnings.push(`${tag} has no matching page.${near ? ` Did you mean "${near.n}"?` : ''}`)
+    } else if (![...kinds].some(k => k === 'web' || k === 'term' || k === 'ext')) {
+      warnings.push(`${tag}: page metadata is not applied to native screens or game scenes yet`)
+    }
+  }
+  return { pages, warnings }
+}
+
+export function getPageMeta(tatemono: unknown, pageName: string): ArkzenPageMeta | undefined {
+  return (tatemono as { pageMeta?: Record<string, ArkzenPageMeta> }).pageMeta?.[pageName]
+}
+
+/** The tatemono as one page sees it: webMeta with that page's metadata merged over it. */
+export function withPageMeta<T extends ParsedTatemono>(tatemono: T, pageName: string): T {
+  const page = getPageMeta(tatemono, pageName)
+  if (!page) return tatemono
+  const base: any = tatemono.webMeta ?? {}
+  const own = (values: Record<string, string | undefined>) =>
+    Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined))
+  const shared = own({ title: page.title, description: page.description, image: page.image })
+
+  const webMeta: any = { ...base, ...own({ title: page.title, description: page.description, favicon: page.favicon }) }
+  if (base.og || page.og || Object.keys(shared).length) webMeta.og = { ...base.og, ...shared, ...page.og }
+  if (base.twitter || page.twitter || page.image) webMeta.twitter = { ...base.twitter, ...shared, ...page.twitter }
+  return { ...tatemono, webMeta }
+}
+
+export function faviconHref(favicon: string): string {
+  return [...favicon].length <= 2
+    ? `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>${favicon}</text></svg>`
+    : favicon
+}
+
+/** Only the tags this page changes. null when the page has no metadata. */
+export function pageHeadTags(tatemono: ParsedTatemono, pageName: string): ArkzenHeadTags | null {
+  const page = getPageMeta(tatemono, pageName)
+  if (!page) return null
+  const tags: ArkzenHeadTags = { meta: [], link: [] }
+  const put = (key: 'name' | 'property', id: string, content: string | undefined) => {
+    if (content !== undefined) tags.meta.push({ [key]: id, content })
+  }
+  if (page.title !== undefined) tags.title = page.title
+  put('name', 'description', page.description)
+  put('name', 'robots', page.robots)
+  put('name', 'theme-color', page.theme_color)
+  put('property', 'og:title', page.og?.title ?? page.title)
+  put('property', 'og:description', page.og?.description ?? page.description)
+  put('property', 'og:image', page.og?.image ?? page.image)
+  put('property', 'og:url', page.og?.url)
+  put('property', 'og:type', page.og?.type)
+  put('name', 'twitter:card', page.twitter?.card)
+  put('name', 'twitter:title', page.twitter?.title ?? page.title)
+  put('name', 'twitter:description', page.twitter?.description ?? page.description)
+  put('name', 'twitter:image', page.twitter?.image ?? page.image)
+  if (page.canonical) tags.link.push({ rel: 'canonical', href: page.canonical })
+  if (page.favicon) tags.link.push({ rel: 'icon', href: faviconHref(page.favicon) })
+  return tags
+}
+
+/** A full head with one page's tags laid over it (same name, property or rel replaces). */
+export function mergeHeadTags<T extends { title?: unknown; meta?: unknown; link?: unknown }>(base: T, page: ArkzenHeadTags | null): T {
+  if (!page) return base
+  const id = (tag: Record<string, string>) => tag.property ?? tag.name ?? tag.rel
+  const merge = (from: unknown, over: Array<Record<string, string>>) => [
+    ...((from ?? []) as Array<Record<string, string>>).filter(t => !over.some(o => id(o) === id(t))),
+    ...over,
+  ]
+  return { ...base, title: page.title ?? base.title, meta: merge(base.meta, page.meta), link: merge(base.link, page.link) }
+}
+
+/** JSON that is safe to place inside generated source, including <script> blocks. */
+export function headLiteral(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c')
+}
+
+/**
+ * Source of a self-contained helper for client-rendered stacks: applyHead(tags) sets the tags
+ * and returns a function that restores what was there. Safe when the next page mounts before
+ * the previous one has left.
+ */
+export const CLIENT_HEAD_HELPER = `// Page metadata (@arkzen:meta:page)
+function arkzenApplyHead(head: { title?: string; meta: Array<Record<string, string>>; link: Array<Record<string, string>> }): () => void {
+  if (typeof document === 'undefined') return () => {}
+  const w = window as unknown as { __arkzenHead?: { stack: unknown[]; undo: Array<() => void> } }
+  const state = (w.__arkzenHead ??= { stack: [], undo: [] })
+  const render = () => {
+    state.undo.splice(0).reverse().forEach(undo => undo())
+    const top = state.stack[state.stack.length - 1] as typeof head | undefined
+    if (!top) return
+    if (top.title !== undefined) {
+      const before = document.title
+      document.title = top.title
+      state.undo.push(() => { document.title = before })
+    }
+    const upsert = (tag: 'meta' | 'link', key: string, attrs: Record<string, string>) => {
+      const found = document.head.querySelector(tag + '[' + key + '="' + attrs[key] + '"]')
+      const el = found ?? document.head.appendChild(document.createElement(tag))
+      const before = Object.keys(attrs).map(name => [name, el.getAttribute(name)] as const)
+      Object.entries(attrs).forEach(([name, value]) => el.setAttribute(name, value))
+      state.undo.push(() => {
+        if (!found) el.remove()
+        else before.forEach(([name, value]) => (value === null ? el.removeAttribute(name) : el.setAttribute(name, value)))
+      })
+    }
+    top.meta.forEach(m => upsert('meta', m.property ? 'property' : 'name', m))
+    top.link.forEach(l => upsert('link', 'rel', l))
+  }
+  state.stack.push(head)
+  render()
+  return () => {
+    const at = state.stack.lastIndexOf(head)
+    if (at >= 0) { state.stack.splice(at, 1); render() }
+  }
+}
+`
 
 // ─────────────────────────────────────────────
 // PARSE WEB META — v9.0
@@ -3597,6 +3869,20 @@ export function parseTatemono(filePath: string): ParsedTatemono {
   validateTableNames(databases)
   validateNoDuplicateTables(databases)
   validateNoDuplicateControllers(apis)
+  // Per-page metadata. Screens without their own title take the one from meta:page.
+  const { pages: pageMeta, warnings: pageMetaWarnings } = parsePageMeta(content)
+  for (const warning of pageMetaWarnings) console.warn(`[Arkzen Parser] ⚠ ${warning}`)
+  for (const screen of term?.screens ?? []) {
+    const data = screen.data as Record<string, unknown> | null
+    const title = pageMeta[screen.name]?.title
+    if (data && typeof data === 'object' && title && !data.title) data.title = title
+  }
+  for (const [name, block] of [['popup', ext?.popup], ['sidepanel', ext?.sidepanel], ...(ext?.pages ?? []).map(p => [p.name, p] as const)] as const) {
+    const title = pageMeta[name as string]?.title
+    const header = (block as { header?: Record<string, unknown> } | undefined)?.header
+    if (header && title && !header.title) header.title = title
+  }
+
   validatePages(pages, errorHandlers, nativePages, nativeLynxPages, content.includes('/* @arkzen:file:'), ext !== undefined, pkg !== undefined, term !== undefined, os !== undefined, fwBlocks.some(b => b.kind === 'page'))
 
   const hasBackend =
@@ -3617,6 +3903,8 @@ export function parseTatemono(filePath: string): ParsedTatemono {
     fileName,
     meta,
     webMeta,       // v9.0
+    // Cast keeps each stack's types/index.ts untouched
+    ...(Object.keys(pageMeta).length ? ({ pageMeta } as object) : {}),
     nativeMeta,    // v10.0
     config,
     nativeConfig,  // v10.0

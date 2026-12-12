@@ -42,6 +42,7 @@ import { emitTatemonoStyles } from './lib/dsl-style-emitter'
 import { copyAssetsToPublic, cleanOldAssets } from './assets'
 import { writeSitemap } from './sitemap'
 import { getRegistry } from './registry'
+import { pageHeadTags, headLiteral, CLIENT_HEAD_HELPER } from './parser'
 
 // Pages + generated files land INSIDE the laravel-inertia backend.
 // process.cwd() is engine/frontend/react-inertia/ at runtime.
@@ -1437,6 +1438,8 @@ import { useArkzenRouter, useArkzenPathname } from '@/arkzen/core/adapters/route
   const wrapperName   = `ArkzenPage_${toPascalCase(tatName)}_${toPascalCase(page.name)}`
   const propsTypeName = `${toPascalCase(tatName)}${toPascalCase(page.name)}Props`
 
+  const pageHead = pageHeadTags(tatemono, page.name)
+
   return `// ============================================================
 // ARKZEN GENERATED PAGE — ${tatName}/${page.name} [React+Inertia]
 // Layout: ${decl.layout ?? decl.guard ?? 'none'} | Auth: ${isAuthLayout} | Guest-only: ${isGuestOnly}
@@ -1457,11 +1460,11 @@ export type ${propsTypeName} = {
 // ── Page component from @arkzen:page:${page.name} ─────────────────────────────
 ${strippedPageCode}
 
-// ── Arkzen Inertia wrapper ─────────────────────────────────────────────────────
+${pageHead ? CLIENT_HEAD_HELPER + '\n' : ''}// ── Arkzen Inertia wrapper ─────────────────────────────────────────────────────
 function ${wrapperName}() {
   const props   = usePage<${propsTypeName}>().props
   const pageRef = useRef<HTMLDivElement>(null)
-
+${pageHead ? `  useEffect(() => arkzenApplyHead(${headLiteral(pageHead)}), [])\n` : ''}
   useEffect(() => {
     if (!pageRef.current) return
     ${hasAnimationFunction ? `const cleanup = ${animFnName}(pageRef)\n    return cleanup` : '// No animation initializer'}

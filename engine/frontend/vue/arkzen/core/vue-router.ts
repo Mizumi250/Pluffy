@@ -37,6 +37,7 @@ import { emitTatemonoStyles } from './lib/dsl-style-emitter'
 import { copyAssetsToPublic, cleanOldAssets } from './assets'
 import { writeSitemap } from './sitemap'
 import { getRegistry } from './registry'
+import { pageHeadTags, headLiteral, CLIENT_HEAD_HELPER } from './parser'
 
 const SRC_DIR       = path.resolve(process.cwd(), 'src')
 const PAGES_DIR     = path.join(SRC_DIR, 'pages')
@@ -551,6 +552,13 @@ function generatePageFiles(
     }
   }
 
+  const pageHead = pageHeadTags(tatemono, page.name)
+  const headScript = pageHead
+    ? `\n${CLIENT_HEAD_HELPER}let releaseHead: (() => void) | undefined
+onMounted(() => { releaseHead = arkzenApplyHead(${headLiteral(pageHead)}) })
+onBeforeUnmount(() => releaseHead?.())\n`
+    : ''
+
   const animFnName = toCamelCase(tatName) + 'Animations'
   const animImport = hasAnimation
     ? `import * as arkzenAnimations from '@/arkzen/generated/${tatName}.animations'`
@@ -597,7 +605,7 @@ onMounted(() => {
   cleanup = animate({ current: pageEl.value, value: pageEl.value })
 })
 onBeforeUnmount(() => { if (typeof cleanup === 'function') cleanup() })
-</script>
+${headScript}</script>
 
 <template>
 ${lines.join('\n')}

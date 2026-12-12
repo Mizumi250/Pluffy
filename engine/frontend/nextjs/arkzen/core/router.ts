@@ -15,6 +15,7 @@ import * as ts from 'typescript'
 import type { ParsedTatemono, ArkzenPage, ArkzenLayout, ArkzenErrorHandler } from '../types'
 import { writeSitemap } from './sitemap'
 import { getRegistry } from './registry'
+import { getPageMeta, withPageMeta, faviconHref } from './parser'
 import { copyAssetsToPublic, cleanOldAssets } from './assets'
 import { emitTatemonoStyles } from './lib/dsl-style-emitter'
 
@@ -1517,6 +1518,77 @@ ${hasAnyMeta ? metadataCode + '\n' : ''}export default function ${toPascalCase(m
 }
 
 // ─────────────────────────────────────────────
+// PAGE METADATA (@arkzen:meta:page:<name>)
+// Next.js only reads `metadata` from a server file and every page is a client
+// component, so a page with metadata becomes page-client.tsx plus a server
+// page.tsx. Next replaces openGraph and twitter whole (no deep merge), so the
+// page exports the fully merged values.
+// ─────────────────────────────────────────────
+
+function generatePageMetadataWrapper(tatemono: ParsedTatemono, pageName: string): string {
+  const page    = getPageMeta(tatemono, pageName)!
+  const view    = withPageMeta(tatemono, pageName)
+  const webMeta = view.webMeta ?? {}
+  const meta    = view.meta
+
+  const favicon     = webMeta.favicon ?? meta.favicon
+  const title       = webMeta.title ?? webMeta.label ?? meta.name
+  const description = webMeta.description ?? meta.description
+  const { og, twitter } = webMeta
+
+  const metadata = {
+    title,
+    description: description || undefined,
+    icons:       favicon ? { icon: faviconHref(favicon) } : undefined,
+    openGraph: {
+      type:        og?.type ?? 'website',
+      title:       og?.title ?? title,
+      description: (og?.description ?? description) || undefined,
+      images:      og?.image ? [og.image] : undefined,
+      url:         og?.url,
+    },
+    twitter: twitter
+      ? {
+          card:        twitter.card ?? 'summary_large_image',
+          title:       twitter.title ?? title,
+          description: (twitter.description ?? description) || undefined,
+          images:      twitter.image ? [twitter.image] : undefined,
+        }
+      : undefined,
+    robots:     page.robots,
+    alternates: page.canonical ? { canonical: page.canonical } : undefined,
+  }
+  const viewport = page.theme_color
+    ? `\nexport const viewport: Viewport = ${JSON.stringify({ themeColor: page.theme_color })}\n`
+    : ''
+
+  return `// ============================================================
+// ARKZEN GENERATED PAGE — ${meta.name}/${pageName} [metadata]
+// Auto-generated from @arkzen:meta:page:${pageName} — do not edit directly.
+// ============================================================
+import type { Metadata${viewport ? ', Viewport' : ''} } from 'next'
+import PageClient from './page-client'
+
+export const metadata: Metadata = ${JSON.stringify(metadata, null, 2)}
+${viewport}
+export default function Page() {
+  return <PageClient />
+}
+`
+}
+
+function writeAppPage(tatemono: ParsedTatemono, pageName: string, pageDir: string, pageContent: string): void {
+  const clientPath = path.join(pageDir, 'page-client.tsx')
+  if (getPageMeta(tatemono, pageName)) {
+    atomicWrite(clientPath, pageContent)
+    atomicWrite(path.join(pageDir, 'page.tsx'), generatePageMetadataWrapper(tatemono, pageName))
+  } else {
+    atomicWrite(path.join(pageDir, 'page.tsx'), pageContent)
+    if (fs.existsSync(clientPath)) fs.unlinkSync(clientPath)
+  }
+}
+
+// ─────────────────────────────────────────────
 // GENERATE CSS STYLES (shared emitter)
 // ─────────────────────────────────────────────
 
@@ -1613,6 +1685,7 @@ export function registerPage(tatemono: ParsedTatemono): void {
 
     const rootRedirect = generateRootRedirect(tatemono)
     if (rootRedirect) {
+      fs.rmSync(path.join(tatemonoDir, 'page-client.tsx'), { force: true })
       atomicWrite(path.join(tatemonoDir, 'page.tsx'), rootRedirect)
       const target = tatemono.meta.auth
         ? (tatemono.pages.find(p => p.layout === 'guest') ?? tatemono.pages[0])
@@ -1622,15 +1695,14 @@ export function registerPage(tatemono: ParsedTatemono): void {
 
     for (const page of tatemono.pages) {
       if (page.name === 'index') {
-        const pagePath = path.join(tatemonoDir, 'page.tsx')
         const pageContent = generatePageFile(tatemono, page, animFnName, './components')
-        atomicWrite(pagePath, pageContent)
+        writeAppPage(tatemono, page.name, tatemonoDir, pageContent)
         console.log(`[Arkzen Router] ✓ /${tatemono.meta.name} [${page.layout}]`)
       } else {
         const pageDir = path.join(tatemonoDir, page.name)
         fs.mkdirSync(pageDir, { recursive: true })
         const pageContent = generatePageFile(tatemono, page, animFnName, '../components')
-        atomicWrite(path.join(pageDir, 'page.tsx'), pageContent)
+        writeAppPage(tatemono, page.name, pageDir, pageContent)
         console.log(`[Arkzen Router] ✓ /${tatemono.meta.name}/${page.name} [${page.layout}]`)
       }
     }

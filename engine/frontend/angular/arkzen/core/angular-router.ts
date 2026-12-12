@@ -42,6 +42,7 @@ import { emitTatemonoStyles } from './lib/dsl-style-emitter'
 import { copyAssetsToPublic, cleanOldAssets } from './assets'
 import { writeSitemap } from './sitemap'
 import { getRegistry } from './registry'
+import { pageHeadTags, headLiteral, CLIENT_HEAD_HELPER } from './parser'
 
 const SRC_DIR       = path.resolve(process.cwd(), 'src')
 const PAGES_DIR     = path.join(SRC_DIR, 'pages')
@@ -743,6 +744,7 @@ function generatePageFiles(
   if (hasBoundary) lines.push(indent(--depth) + `</ark-${tatName}-error-boundary>`)
   for (const l of [...layoutRefs].reverse()) lines.push(indent(--depth) + `</${l.ref.selector}>`)
 
+  const pageHead = pageHeadTags(tatemono, page.name)
   const animFnName = toCamelCase(tatName) + 'Animations'
   const cls = routeClass(page.name)
   const wrapper = `${tsHeader(`${tatName}/${page.name}`, `Layout: ${page.layout}`)}
@@ -755,7 +757,7 @@ ${imports.join('\n')}
 ${hasAnimation ? `import * as arkzenAnimations from '@/arkzen/generated/${tatName}.animations'\n` : ''}${hasBoundary ? `import { ArkzenErrorBoundary } from './error-boundary'\n` : ''}import { ${pageCls} } from './${pascal}Page'
 
 type PageRef = { current: HTMLElement | null; value: HTMLElement | null }
-
+${pageHead ? '\n' + CLIENT_HEAD_HELPER : ''}
 ${hasAnimation
     ? `const pageVariants = ((arkzenAnimations as Record<string, unknown>)['pageVariants'] ?? null) as Variants | null
 const animate = (arkzenAnimations as Record<string, unknown>)['${animFnName}'] as ((pageRef: PageRef) => void | (() => void)) | undefined`
@@ -776,7 +778,7 @@ export default class ${cls} implements AfterViewInit {
 
   constructor() {
     setActiveTatemono('${tatName}')
-    setArkzenConfig(${configLiteral(tatemono)})
+    setArkzenConfig(${configLiteral(tatemono)})${pageHead ? `\n    this.destroyRef.onDestroy(arkzenApplyHead(${headLiteral(pageHead)}))` : ''}
   }
 
   ngAfterViewInit(): void {

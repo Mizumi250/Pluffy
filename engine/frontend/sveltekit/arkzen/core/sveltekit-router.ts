@@ -41,6 +41,7 @@ import { emitTatemonoStyles } from './lib/dsl-style-emitter'
 import { copyAssetsToPublic, cleanOldAssets } from './assets'
 import { writeSitemap } from './sitemap'
 import { getRegistry } from './registry'
+import { pageHeadTags, mergeHeadTags, headLiteral } from './parser'
 import { parsePWAConfig } from './pwa-builder'
 
 const SRC_DIR       = path.resolve(process.cwd(), 'src')
@@ -691,6 +692,16 @@ function swFor(tatemono: ParsedTatemono): { url: string; scope: string } | null 
   return { url: `/sw-${tatemono.meta.name}.js`, scope: `/${tatemono.meta.name}/` }
 }
 
+/** Full head for each page that has @arkzen:meta:page metadata, keyed by page name. */
+function pageHeads(tatemono: ParsedTatemono, pages: ArkzenFrameworkPage[]): Record<string, unknown> {
+  const heads: Record<string, unknown> = {}
+  for (const page of pages) {
+    const tags = pageHeadTags(tatemono, page.name)
+    if (tags) heads[page.name] = mergeHeadTags(headFor(tatemono), tags)
+  }
+  return heads
+}
+
 /** Head tags for one tatemono: meta:web title, description, favicon, og, twitter, and the PWA tags. */
 function headFor(tatemono: ParsedTatemono): { title: string; meta: Record<string, string>[]; link: Record<string, string>[] } {
   const webMeta = tatemono.webMeta
@@ -898,7 +909,7 @@ export function registerSvelteKitPages(tatemono: ParsedTatemono): void {
   for (const f of [...writtenRouteFiles]) if (f.startsWith(routesDir + path.sep)) writtenRouteFiles.delete(f)
 
   writeIfChanged(path.join(GENERATED_DIR, `${tatName}.meta.ts`),
-    `// ARKZEN GENERATED — ${tatName} head + config [SvelteKit]. DO NOT EDIT — edit the tatemono instead.\nexport default {\n  config: ${configLiteral(tatemono)},\n  head: ${JSON.stringify(headFor(tatemono))},\n  sw: ${JSON.stringify(swFor(tatemono))},\n}\n`)
+    `// ARKZEN GENERATED — ${tatName} head + config [SvelteKit]. DO NOT EDIT — edit the tatemono instead.\nexport default {\n  config: ${configLiteral(tatemono)},\n  head: ${headLiteral(headFor(tatemono))},\n  pages: ${headLiteral(pageHeads(tatemono, blocks.pages))},\n  sw: ${JSON.stringify(swFor(tatemono))},\n}\n`)
 
   let routeCount = 0
   for (const page of blocks.pages) {

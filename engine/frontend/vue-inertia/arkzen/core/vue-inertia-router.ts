@@ -37,6 +37,7 @@ import { emitTatemonoStyles } from './lib/dsl-style-emitter'
 import { copyAssetsToPublic, cleanOldAssets } from './assets'
 import { writeSitemap } from './sitemap'
 import { getRegistry } from './registry'
+import { pageHeadTags, headLiteral, CLIENT_HEAD_HELPER } from './parser'
 import { parsePWAConfig } from './pwa-builder'
 
 const ROOT_DIR      = path.resolve(process.cwd(), '..', '..', '..')
@@ -555,6 +556,13 @@ function generatePageFiles(
     }
   }
 
+  const pageHead = pageHeadTags(tatemono, page.name)
+  const headScript = pageHead
+    ? `\n${CLIENT_HEAD_HELPER}let releaseHead: (() => void) | undefined
+onMounted(() => { releaseHead = arkzenApplyHead(${headLiteral({ ...pageHead, title: undefined })}) })
+onBeforeUnmount(() => releaseHead?.())\n`
+    : ''
+
   const animFnName = toCamelCase(tatName) + 'Animations'
   const animImport = hasAnimation
     ? `import * as arkzenAnimations from '@/arkzen/generated/${tatName}.animations'`
@@ -580,7 +588,7 @@ function generatePageFiles(
   // tatemono's meta, so each page sets its own) plus, for PWA, the manifest
   // link and theme color (there is no index.html on this stack).
   const pwa = (tatemono.meta.pwa || tatemono.webMeta?.pwa) ? parsePWAConfig(tatemono) : null
-  const pageTitle = String(tatemono.webMeta?.title ?? tatemono.webMeta?.label ?? tatemono.meta.name)
+  const pageTitle = String(pageHead?.title ?? tatemono.webMeta?.title ?? tatemono.webMeta?.label ?? tatemono.meta.name)
   const headLines = [`    <title>${pageTitle.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</title>`]
   if (pwa) {
     headLines.push(`    <link rel="manifest" href="/manifest-${tatName}.json" />`)
@@ -631,7 +639,7 @@ onMounted(() => {
   cleanup = animate({ current: pageEl.value, value: pageEl.value })
 })
 onBeforeUnmount(() => { if (typeof cleanup === 'function') cleanup() })
-</script>
+${headScript}</script>
 
 <template>
 ${headBlock}${lines.join('\n')}
