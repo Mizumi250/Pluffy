@@ -114,3 +114,20 @@ test('stageAndReplace swaps in new output and keeps old output when the build fa
     assert.deepEqual(fs.readdirSync(tempDir).sort(), ['out'])
   })
 })
+
+test('normalizeKeyName maps neutral key names to each engine spelling', async () => {
+  const { normalizeKeyName } = await import('./index.js')
+  assert.equal(normalizeKeyName('unity', 'SPACE'), 'Space')
+  assert.equal(normalizeKeyName('unreal', 'space'), 'SpaceBar')
+  assert.equal(normalizeKeyName('unreal', 'SpaceBar'), 'SpaceBar')
+  assert.equal(normalizeKeyName('unity', 'Up'), 'UpArrow')
+  assert.equal(normalizeKeyName('unity', 'UpArrow'), 'UpArrow')
+  assert.equal(normalizeKeyName('unreal', 'UpArrow'), 'Up')
+  assert.equal(normalizeKeyName('unreal', 'Shift'), 'LeftShift')
+  assert.equal(normalizeKeyName('unity', 'Enter'), 'Return')
+  assert.equal(normalizeKeyName('unreal', 'Return'), 'Enter')
+  assert.equal(normalizeKeyName('unity', 'w'), 'W')
+  // unknown names stay unchanged so each engine's validator still rejects them
+  assert.equal(normalizeKeyName('unity', 'F13'), 'F13')
+  assert.equal(normalizeKeyName('unity', 42), 42)
+})

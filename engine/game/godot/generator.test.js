@@ -317,3 +317,36 @@ test('preserves the existing project if regeneration fails', () => {
     assert.equal(fs.readdirSync(tempDir).filter(name => name.startsWith('.output-staging-')).length, 0)
   })
 })
+
+test('supports point and spot lights next to the directional sun', () => {
+  withTempDir(tempDir => {
+    const fixtureDir = path.join(tempDir, 'lamp-game')
+    fs.mkdirSync(fixtureDir)
+    copyTatemonoAssets(path.join(fixtureDir, 'assets'))
+    const lamps = `  - name: Lamp\n    type: OmniLight3D\n    properties:\n      light_energy: 2.0\n      omni_range: 8.0\n      position: [2, 3, 2]\n  - name: Spot\n    type: SpotLight3D\n    properties:\n      spot_range: 12.0\n      spot_angle: 35.0\n      position: [0, 5, 0]\n  - name: Sun\n    type: DirectionalLight3D`
+    const source = fs.readFileSync(TATEMONO_PATH, 'utf8')
+      .replace('name: godot-game', 'name: lamp-game')
+      .replace('  - name: Sun\n    type: DirectionalLight3D', lamps)
+    assert.ok(source.includes('OmniLight3D'), 'fixture should contain the point light')
+    const tatemonoPath = path.join(fixtureDir, 'core.tsx')
+    fs.writeFileSync(tatemonoPath, source)
+    generateGodotProject({ tatemonoPath, outputDir: path.join(tempDir, 'output') })
+    const mainScript = fs.readFileSync(path.join(tempDir, 'output', 'scripts', 'main.gd'), 'utf8')
+    assert.match(mainScript, /OmniLight3D/)
+    assert.match(mainScript, /SpotLight3D/)
+  })
+})
+
+test('rejects light node types that Godot does not support in the DSL', () => {
+  withTempDir(tempDir => {
+    const fixtureDir = path.join(tempDir, 'bad-light-game')
+    fs.mkdirSync(fixtureDir)
+    copyTatemonoAssets(path.join(fixtureDir, 'assets'))
+    const source = fs.readFileSync(TATEMONO_PATH, 'utf8')
+      .replace('name: godot-game', 'name: bad-light-game')
+      .replace('  - name: Sun\n    type: DirectionalLight3D', '  - name: Sun\n    type: PointLight3D')
+    const tatemonoPath = path.join(fixtureDir, 'core.tsx')
+    fs.writeFileSync(tatemonoPath, source)
+    assert.throws(() => generateGodotProject({ tatemonoPath, outputDir: path.join(tempDir, 'output') }), /unsupported node type "PointLight3D"/)
+  })
+})

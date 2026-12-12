@@ -4,6 +4,7 @@ import {
   createAssert,
   createValidators,
   hashHex,
+  normalizeKeyName,
   readNamedYamlBlocks,
   readYamlBlock,
   resolveAssetFile,
@@ -140,7 +141,7 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
       component.keys ??= { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.character_controller.keys must be a mapping`)
       for (const action of ['forward', 'backward', 'left', 'right', 'jump']) {
-        component[action] = component.keys[action] ?? { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }[action]
+        component[action] = normalizeKeyName('unity', component.keys[action] ?? { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }[action])
         assert(['W', 'A', 'S', 'D', 'Space', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow', 'LeftShift', 'Return'].includes(component[action]), `${context}.character_controller.keys.${action} is not a supported Unity key`)
       }
     } else if (component.type === 'rotate') {
@@ -174,7 +175,7 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
       component.keys ??= { up: 'W', down: 'S', left: 'A', right: 'D' }
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.top_down_controller_2d.keys must be a mapping`)
       for (const action of ['up', 'down', 'left', 'right']) {
-        component[action] = component.keys[action] ?? { up: 'W', down: 'S', left: 'A', right: 'D' }[action]
+        component[action] = normalizeKeyName('unity', component.keys[action] ?? { up: 'W', down: 'S', left: 'A', right: 'D' }[action])
         assert(['W', 'A', 'S', 'D', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow'].includes(component[action]), `${context}.top_down_controller_2d.keys.${action} is not a supported Unity key`)
       }
     } else if (component.type === 'platform_controller_2d') {
@@ -183,7 +184,7 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
       component.keys ??= { left: 'A', right: 'D', jump: 'Space' }
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.platform_controller_2d.keys must be a mapping`)
       for (const action of ['left', 'right', 'jump']) {
-        component[action] = component.keys[action] ?? { left: 'A', right: 'D', jump: 'Space' }[action]
+        component[action] = normalizeKeyName('unity', component.keys[action] ?? { left: 'A', right: 'D', jump: 'Space' }[action])
         assert(['A', 'D', 'Space', 'UpArrow', 'LeftArrow', 'RightArrow', 'W'].includes(component[action]), `${context}.platform_controller_2d.keys.${action} is not a supported Unity key`)
       }
     }

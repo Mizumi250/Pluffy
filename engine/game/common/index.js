@@ -154,6 +154,35 @@ export function resolveAssetFile(assert, tatemonoDir, source, name, label = 'ass
   return current
 }
 
+// Engine-neutral key names. A tatemono may write a key as "Space", "SPACE", "Up", "UpArrow", "Shift",
+// "Enter" or "Return" and every engine maps it to its own spelling, so the same key names work in the
+// Unity and Unreal DSLs. Names an engine already accepted (for example Unreal "SpaceBar", Unity "UpArrow")
+// still map to themselves. Unknown names are returned unchanged so each validator keeps rejecting them.
+const KEY_ALIASES = {
+  space: { unity: 'Space', unreal: 'SpaceBar' },
+  spacebar: { unity: 'Space', unreal: 'SpaceBar' },
+  up: { unity: 'UpArrow', unreal: 'Up' },
+  uparrow: { unity: 'UpArrow', unreal: 'Up' },
+  down: { unity: 'DownArrow', unreal: 'Down' },
+  downarrow: { unity: 'DownArrow', unreal: 'Down' },
+  left: { unity: 'LeftArrow', unreal: 'Left' },
+  leftarrow: { unity: 'LeftArrow', unreal: 'Left' },
+  right: { unity: 'RightArrow', unreal: 'Right' },
+  rightarrow: { unity: 'RightArrow', unreal: 'Right' },
+  shift: { unity: 'LeftShift', unreal: 'LeftShift' },
+  leftshift: { unity: 'LeftShift', unreal: 'LeftShift' },
+  enter: { unity: 'Return', unreal: 'Enter' },
+  return: { unity: 'Return', unreal: 'Enter' },
+}
+
+export function normalizeKeyName(engine, value) {
+  if (typeof value !== 'string') return value
+  const trimmed = value.trim()
+  if (/^[a-z]$/i.test(trimmed)) return trimmed.toUpperCase()
+  const alias = KEY_ALIASES[trimmed.toLowerCase()]
+  return alias?.[engine] ?? value
+}
+
 export function hashHex(value, algorithm = 'md5') {
   return crypto.createHash(algorithm).update(value).digest('hex')
 }

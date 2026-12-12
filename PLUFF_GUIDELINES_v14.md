@@ -45,7 +45,7 @@
   | Desktop window (Electron / Tauri) | [1D](#section-1d--desktop-window-configuration) |
   | Navigator, header, tab bar, status bar, desktop menu / tray (frames) | [19C](#section-19c--frames-native-and-desktop) |
   | Plain files written anywhere (HTML, config, scripts) | [30](#section-30--free-files-arkzenfile) |
-  | Game (Godot / Unity / Unreal) | [Godot](#appendix--godot-4-game-dsl), [Unity](#appendix--unity-game-dsl), [Unreal](#appendix--unreal-engine-game-dsl) |
+  | Game (Godot / Unity / Unreal) | [Godot](#appendix--godot-4-game-dsl), [Unity](#appendix--unity-game-dsl), [Unreal](#appendix--unreal-engine-game-dsl); cross-engine status in `Documentation/Game-Feature-Parity.md` |
   | Package (npm, PyPI, JSR, GitHub Packages): library, cli, components, config, assets, template, plugin, sdk, types, validators, openapi | [32](#section-32---package-tatemonos-overview-commands-verified-status), [32B](#section-32b---the-arkzenpkg-blocks), [32C](#section-32c---kinds-and-registries), [32D](#section-32d---what-is-checked-and-gotchas) |
   | Checking your work, real examples | [29](#section-29--ai-generation-checklist), [28B](#️-section-28b--known-engine-quirks-verify-after-building), [28](#section-28--examples--fixture-references), [27](#section-27--active-tatemonos-50), [31](#section-31--online-tatemono-index-fetch-real-examples) |
 
@@ -4006,9 +4006,11 @@ Fields you leave out come from `meta:web`.
 
   ### Scene declarations
 
-  Supported root and child node types include `Node`, `Node2D`, `Node3D`, `WorldEnvironment`, `DirectionalLight3D`, `MeshInstance3D`, `StaticBody3D`, `CharacterBody3D`, `CollisionShape3D`, `Camera3D`, `Sprite3D`, and `AnimatedSprite3D`.
+  Supported root and child node types include `Node`, `Node2D`, `Node3D`, `WorldEnvironment`, `DirectionalLight3D`, `OmniLight3D` (point light), `SpotLight3D`, `MeshInstance3D`, `StaticBody3D`, `CharacterBody3D`, `CollisionShape3D`, `Camera3D`, `Sprite3D`, and `AnimatedSprite3D`.
 
-  Supported mesh and shape types are limited to `PlaneMesh`, `BoxMesh`, `CapsuleMesh`, `SphereMesh`, `CylinderMesh`, `BoxShape3D`, and `CapsuleShape3D`.
+  Supported mesh and shape types are limited to `PlaneMesh`, `BoxMesh`, `CapsuleMesh`, `SphereMesh`, `CylinderMesh`, `BoxShape3D`, `CapsuleShape3D`, and `SphereShape3D`.
+
+  Point and spot lights are plain nodes whose Godot properties go under `properties`, for example `light_energy`, `light_color`, `shadow_enabled`, `omni_range` (`OmniLight3D`) and `spot_range` / `spot_angle` (`SpotLight3D`). Unknown properties are ignored with a warning at runtime, like for every other node.
 
   ```tsx
   /* @arkzen:godot:scene:player
@@ -4299,7 +4301,7 @@ Fields you leave out come from `meta:web`.
   Supported scene components:
 
   - `box_collider` (`size`, `center`), `sphere_collider` (`radius`, `center`), and `capsule_collider` (`radius`, `height`, `center`) configure 3D collision shapes; `rigidbody` sets `mass`, `use_gravity`, and `is_kinematic`.
-  - `character_controller` provides configurable WASD/arrow movement and jumping using Unity's `CharacterController`; `speed`, `jump_height`, `gravity`, `keys`, and `camera_relative` customize it.
+  - `character_controller` provides configurable WASD/arrow movement and jumping using Unity's `CharacterController`; `speed`, `jump_height`, `gravity`, `keys`, and `camera_relative` customize it. Key names may be written in the engine-neutral spelling (`Space`, `SPACE`, `Up`, `Shift`, `Enter`); the generator maps them to Unity's `KeyCode` names (`Space`, `UpArrow`, `LeftShift`, `Return`), and the Unity names keep working.
   - `rotate` applies local-axis rotation; `camera_follow` follows a named scene object with offset and smoothing.
   - `box_collider_2d` (`size`, `offset`), `circle_collider_2d` (`radius`, `offset`), and `rigidbody_2d` (`body_type`, `gravity_scale`) expose Unity 2D physics.
   - `top_down_controller_2d` and `platform_controller_2d` provide key-configurable Rigidbody2D movement; each requires `rigidbody_2d` and a 2D collider. Top-down dynamic bodies need `gravity_scale: 0` (or use a kinematic body); platformer bodies must be dynamic.
@@ -4430,7 +4432,7 @@ Fields you leave out come from `meta:web`.
   - Lights: `light_type: directional|point|spot` (default directional), `intensity` (a multiplier on Unreal's default for that light type; default 1), `range` (meters, point and spot), `spot_angle` (full cone in degrees, up to 160), `shadows`, `color`.
   - Components (`components:` list; each type at most once per object):
     - `physics` (mesh objects only, top-level only): `mass` (kg), `use_gravity`. The object simulates physics and collides.
-    - `character_controller` (one per scene; mesh or empty object; top-level): the player. `speed` (m/s), `jump_height` (m), `gravity` (negative, default -20), `camera_relative`, `keys` (`forward`, `backward`, `left`, `right`, `jump`). Key names are Unreal key names: `W A S D SpaceBar Up Down Left Right LeftShift Enter`. The object's mesh is the visible body and `scale` sizes the collision capsule (a `cylinder` with `scale: [1, 2, 1]` gives a 1 m wide, 2 m tall capsule).
+    - `character_controller` (one per scene; mesh or empty object; top-level): the player. `speed` (m/s), `jump_height` (m), `gravity` (negative, default -20), `camera_relative`, `keys` (`forward`, `backward`, `left`, `right`, `jump`). Key names are Unreal key names: `W A S D SpaceBar Up Down Left Right LeftShift Enter`. The engine-neutral spellings `Space`, `SPACE`, `Shift`, `Return`, `UpArrow`, `DownArrow`, `LeftArrow` and `RightArrow` are accepted too and mapped to the Unreal names, so the same key names work in the Unity and Unreal DSLs. The object's mesh is the visible body and `scale` sizes the collision capsule (a `cylinder` with `scale: [1, 2, 1]` gives a 1 m wide, 2 m tall capsule).
     - `rotate`: `axis` (default `[0, 1, 0]`), `speed` (degrees per second). Cannot be combined with `physics` or `character_controller`.
     - `camera_follow` (camera objects only): `target` (another object's name in the same scene), `offset` (world-space meters, default `[0, 4, -7]`), `smooth_speed`.
   - `@arkzen:unreal:environment`: `ambient_color`, `ambient_intensity` (adds a sky light), `fog_enabled`, `fog_color`, `fog_density` (Unreal's exponential height fog density; default 0.02).
@@ -4452,7 +4454,7 @@ Fields you leave out come from `meta:web`.
   - [ ] Each scene has unique object names, exactly one `main: true` camera, and at most one `character_controller`.
   - [ ] Positions are meters with y up; sizes use primitives that are 1 m at scale 1.
   - [ ] `physics` and `character_controller` objects are top-level; `rotate` is not combined with them; `camera_follow` is on a camera and targets an existing object.
-  - [ ] Key names are Unreal names (`SpaceBar`, not `Space`).
+  - [ ] Key names are Unreal names or an accepted neutral alias (`SpaceBar` or `Space`); anything else (for example `F13`) is rejected.
   - [ ] Export targets are from `windows`, `linux`, `macos`.
 
   Reference projects: `tatemonos/unreal-scene-starter/core.tsx`, `tatemonos/unreal-physics-playground/core.tsx`, `tatemonos/unreal-sky-garden/core.tsx`. Generator: `engine/game/unreal/generator.js`; shared helpers: `engine/game/common/`.

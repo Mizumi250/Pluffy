@@ -1,0 +1,125 @@
+# Game Feature Parity
+
+This reference compares the Godot 4, Unity and Unreal Engine 5 game targets and tracks the gaps to close before any new capability is added. It follows the same idea as [`Backend-Feature-Parity.md`](./Backend-Feature-Parity.md): every engine uses its own native runtime, but a feature should behave the same from the Tatemono's point of view.
+
+Parity means the same observable behavior, not identical pixels. Lighting, physics feel and rendering differ between engines. Where an engine has a built-in for something it should use it, and where it does not, the generator emits custom code.
+
+Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs under `engine/game/`, and the validators in each `generator.js`. Nothing here was run in Godot, Unity or Unreal; the statuses describe what each generator accepts and emits.
+
+## Status legend
+
+| Mark | Meaning |
+|---|---|
+| ✅ | Supported by the generator |
+| ➕ | Added in the parity pass (see "Changes in this pass") |
+| 🟡 | Partly supported, see the note |
+| ❌ | Not supported yet |
+| n/a | Does not apply to that engine |
+
+## Feature matrix
+
+| Area | Godot | Unity | Unreal |
+|---|---|---|---|
+| Project settings (version, window size) | ✅ plus display, renderer | ✅ | ✅ plus `default_map` |
+| Multiple scenes | ✅ | ✅ | ✅ (`-PluffScene=`) |
+| Mesh primitives | plane, box, capsule, sphere, cylinder | cube, sphere, capsule, cylinder, plane, quad | cube, sphere, cylinder, cone, plane |
+| Sprites | ✅ `Sprite3D`, `AnimatedSprite3D` | ✅ `sprite` | ❌ |
+| Imported models placed in a scene | ❌ (files are copied only) | ✅ `model` | ❌ |
+| Camera options (projection, FOV, ortho size) | 🟡 through node `properties` | ✅ plus background color | ✅ no background color |
+| Directional light | ✅ | ✅ | ✅ |
+| Point and spot lights | ➕ `OmniLight3D`, `SpotLight3D` | ✅ | ✅ |
+| Color and emission on meshes | 🟡 through material properties | ✅ | ✅ emission is a point-light approximation |
+| Nested children | ✅ node tree | ✅ | ✅ |
+| Static colliders | ✅ box, capsule, sphere shapes | ✅ 3D and 2D | 🟡 capsule derived from scale |
+| Dynamic physics bodies | ❌ no `RigidBody3D` | ✅ `rigidbody`, `rigidbody_2d` | ✅ `physics` |
+| 2D gameplay | 🟡 `Node2D` allowed, nothing else 2D | ✅ top-down and platformer | ❌ |
+| Character controller | ✅ run, jump, accel/decel, camera-relative | ✅ speed, jump, gravity, keys | ✅ same as Unity |
+| Camera follow | ✅ plus zoom and orbit | ✅ offset, smoothing | ✅ offset, smoothing |
+| Rotate component | ❌ | ✅ | ✅ |
+| Audio playback | ❌ audio files are copied, no player node | ✅ `audio_source` | ❌ |
+| Central input actions block | ✅ `godot:input` | ❌ keys live in each controller | ❌ keys live in each controller |
+| Neutral key names | n/a (own `godot:input` names) | ➕ | ➕ |
+| Imported assets (images, audio, models) | ✅ images, audio, fonts, models, videos, data | ✅ images/SVG, models, audio | ❌ no `assets` block |
+| Procedural world (grid, props, seed) | ✅ | ❌ | ❌ |
+| NPCs, dialogue, minimap, interact prompt | ✅ | ❌ | ❌ |
+| Sky, fog, ambient | ✅ shader sky, volumetric fog | 🟡 ambient and fog | 🟡 ambient (sky light) and fog |
+| Post-processing | ✅ tonemap, glow, SSAO, SSIL, SSR | ❌ | ❌ |
+| Sprite sheet animation | ✅ directional walk/run/idle | ❌ | ❌ |
+| UI | 🟡 only generated dialogue and multiplayer panels | ❌ | ❌ |
+| Multiplayer | ✅ ENet host/join | ❌ deferred | ❌ |
+| Free files (`@arkzen:file`) | ✅ | ✅ | ✅ |
+| Export targets | windows, linux, macos, web | windows, linux, macos, webgl | windows, linux, macos (development/shipping) |
+| CI workflow | ❌ | ✅ GameCI | ❌ |
+| Special modes | none | `dino_runner` template | none |
+
+## Gap backlog
+
+Gaps are grouped by the order they are best closed in. Each item names the engine that needs the work.
+
+### A. Cheap and consistent (no new engine systems)
+
+| ID | Gap | Engine | Status |
+|---|---|---|---|
+| A1 | Point and spot lights | Godot | ➕ done |
+| A2 | Neutral key names (`Space`, `Up`, `Shift`, `Enter`) | Unity, Unreal | ➕ done |
+| A3 | Doc and code mismatch for `SphereShape3D` | Godot docs | ➕ done |
+| A4 | `rotate` component | Godot | open |
+| A5 | Camera options and background color as first-class fields | Godot, Unreal | open |
+| A6 | Mesh color and emission as first-class fields | Godot | open |
+| A7 | `assets` block for images, models and audio | Unreal | open |
+| A8 | Cone and quad across engines (Unity has no cone, Unreal has no quad) | Unity, Unreal | open |
+| A9 | Capsule primitive | Unreal | open |
+
+### B. Shared behavior that needs engine-native code
+
+| ID | Gap | Engine | Status |
+|---|---|---|---|
+| B1 | Dynamic physics bodies (`RigidBody3D`) | Godot | open |
+| B2 | Audio playback node | Godot, Unreal | open |
+| B3 | Place imported models in a scene | Godot, Unreal | open |
+| B4 | Central input actions block, with run/sprint and accel/decel | Unity, Unreal | open |
+| B5 | Camera zoom and orbit | Unity, Unreal | open |
+| B6 | Sprite support | Unreal | open |
+| B7 | Collider components | Unreal | open |
+| B8 | CI workflow | Godot, Unreal | open |
+
+### C. Larger Godot features to port
+
+| ID | Gap | Engine | Status |
+|---|---|---|---|
+| C1 | Procedural world, props and seed | Unity, Unreal | open |
+| C2 | NPCs, dialogue, minimap and interact prompt | Unity, Unreal | open |
+| C3 | Sky, volumetric fog and post-processing | Unity, Unreal | open |
+| C4 | Sprite sheet animation | Unity, Unreal | open |
+
+### D. New capability areas (after A to C)
+
+| ID | Gap | Engine | Status |
+|---|---|---|---|
+| D1 | UI layer (canvases, HUD, menus) | all three | open |
+| D2 | Multiplayer | Unity, Unreal | open |
+| D3 | 2D gameplay parity | Godot, Unreal | open |
+| D4 | Web target | Unreal | open |
+
+## DSL inconsistencies to keep in mind
+
+1. **Block shape.** Godot builds scenes from a `root` plus `components` (the Godot node tree). Unity and Unreal use a flat `nodes:` list with generic types. A shared feature has to be described as a neutral concept, not as a Godot node.
+2. **Key names.** Unity and Unreal now accept the neutral spellings (A2). Godot still uses its own names in `godot:input`.
+3. **Closing rules.** Godot blocks always end with `:end`. Unity blocks end with a bare `*/` except `unity:scene:<n>`. Unreal ends with a bare `*/` and requires `:end` on scenes.
+4. **Required blocks.** Godot requires `behavior:player` and `behavior:camera`. Unity and Unreal use optional components instead.
+5. **No mixing.** A tatemono cannot mix `godot:*`, `unity:*` and `unreal:*` blocks. A neutral game DSL would sit above the three, not replace them.
+
+## Changes in this pass
+
+- **A1.** `OmniLight3D` and `SpotLight3D` are accepted as Godot node types. Godot instantiates nodes through `ClassDB`, so their light properties (`omni_range`, `spot_range`, `spot_angle`, `light_energy`, `light_color`, `shadow_enabled`) pass through `properties`.
+- **A2.** `normalizeKeyName()` in `engine/game/common/index.js` maps neutral key names to each engine's spelling. Unity (3D controller, top-down and platformer 2D controllers) and Unreal (`character_controller`) use it. The names each engine accepted before still work. One behavior change: Unreal used to reject `Space`, and now treats it as an alias of `SpaceBar`. Unknown names such as `F13` are still rejected.
+- **A3.** The Godot appendix now lists `SphereShape3D`, which the validator already accepted.
+- Tests were added for each change and one outdated Unreal assertion was updated to use `F13` as the invalid key.
+
+## How to close a gap
+
+1. Define the Tatemono-level behavior in one sentence (for example "an NPC wanders inside radius R and shows a prompt when the player is within D").
+2. Add the validator rules and the DSL fields to each engine that lacks it, using the shared helpers in `engine/game/common/`.
+3. Implement it natively per engine: a built-in node or component where one exists, generated custom code where it does not.
+4. Add a generator test per engine and a line in the DSL appendix.
+5. Move the row in this document from open to done.

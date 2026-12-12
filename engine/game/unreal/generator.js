@@ -15,6 +15,7 @@ import {
   createAssert,
   createValidators,
   hashHex,
+  normalizeKeyName,
   readNamedYamlBlocks,
   readYamlBlock,
   stageAndReplace,
@@ -161,7 +162,7 @@ function validateNode(node, context, state, depth = 0, topLevel = true) {
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.character_controller.keys must be a mapping`)
       for (const action of Object.keys(component.keys)) assert(Object.hasOwn(DEFAULT_KEYS, action), `${context}.character_controller.keys has unsupported action "${action}"`)
       for (const action of Object.keys(DEFAULT_KEYS)) {
-        component.keys[action] ??= DEFAULT_KEYS[action]
+        component.keys[action] = normalizeKeyName('unreal', component.keys[action] ?? DEFAULT_KEYS[action])
         assert(KEY_NAMES.includes(component.keys[action]), `${context}.character_controller.keys.${action} must be one of ${KEY_NAMES.join(', ')}`)
       }
     } else if (component.type === 'rotate') {

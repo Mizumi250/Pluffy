@@ -9,7 +9,7 @@ const requireFromNext = createRequire(path.join(ENGINE_DIR, 'frontend', 'nextjs'
 const { load: parseYaml } = requireFromNext('js-yaml')
 
 const NODE_TYPES = new Set([
-  'Node', 'Node2D', 'Node3D', 'WorldEnvironment', 'DirectionalLight3D',
+  'Node', 'Node2D', 'Node3D', 'WorldEnvironment', 'DirectionalLight3D', 'OmniLight3D', 'SpotLight3D',
   'MeshInstance3D', 'StaticBody3D', 'CharacterBody3D', 'CollisionShape3D',
   'Camera3D', 'Sprite3D', 'AnimatedSprite3D',
 ])

@@ -323,3 +323,21 @@ nodes:
     assert.match(runtime, /PluffTopDownController2D/)
   })
 })
+
+test('accepts engine-neutral key names in Unity scene controllers', () => {
+  withTempDir(tempDir => {
+    const source = fs.readFileSync(path.join(ROOT_DIR, 'tatemonos', 'unity-scene-starter', 'core.tsx'), 'utf8')
+      .replace('name: unity-scene-starter', 'name: neutral-keys')
+      .replace('forward: W', 'forward: Up')
+      .replace('jump: Space', 'jump: SPACE')
+    const tatemonoDir = path.join(tempDir, 'neutral-keys')
+    fs.mkdirSync(tatemonoDir, { recursive: true })
+    const tatemonoPath = path.join(tatemonoDir, 'core.tsx')
+    fs.writeFileSync(tatemonoPath, source)
+    const outputDir = path.join(tempDir, 'output')
+    generateUnityProject({ tatemonoPath, outputDir })
+    const sceneJson = fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+    assert.match(sceneJson, /"forward":\s*"UpArrow"/)
+    assert.match(sceneJson, /"jump":\s*"Space"/)
+  })
+})

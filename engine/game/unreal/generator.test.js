@@ -278,7 +278,7 @@ const invalidCases = [
   ['follow target missing', s => s.replace('target: Player', 'target: Nobody'), /missing camera-follow target "Nobody"/],
   ['camera_follow on a mesh', s => s.replace('type: rotate\n        axis: [0, 1, 0]\n        speed: 35', 'type: camera_follow\n        target: Player'), /camera_follow requires a camera object/],
   ['two player controllers', s => s.replace('  - name: Sun', '  - name: Player2\n    type: cylinder\n    components:\n      - type: character_controller\n  - name: Sun'), /can only have one character_controller/],
-  ['unsupported key name', s => s.replace('jump: SpaceBar', 'jump: Space'), /keys\.jump must be one of W, A, S, D, SpaceBar/],
+  ['unsupported key name', s => s.replace('jump: SpaceBar', 'jump: F13'), /keys\.jump must be one of W, A, S, D, SpaceBar/],
   ['unsupported key action', s => s.replace('jump: SpaceBar', 'jump: SpaceBar\n          crouch: S'), /keys has unsupported action "crouch"/],
   ['positive gravity', s => s.replace('speed: 5\n        jump_height', 'speed: 5\n        gravity: 9.8\n        jump_height'), /gravity must be a negative number/],
   ['rotate with character', s => s.replace('        camera_relative: true', '        camera_relative: true\n      - type: rotate'), /rotate cannot be combined with physics or character_controller/],
@@ -322,5 +322,25 @@ test('requires a core.tsx file whose meta name matches its folder', () => {
     fs.mkdirSync(folder)
     fs.writeFileSync(path.join(folder, 'core.tsx'), readSource('unreal-scene-starter'))
     assert.throws(() => generateUnrealProject({ tatemonoPath: path.join(folder, 'core.tsx'), outputDir: path.join(tempDir, 'out') }), /must match its Tatemono folder/)
+  })
+})
+
+test('accepts engine-neutral key names and maps them to Unreal key names', () => {
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter')
+      .replace('forward: W', 'forward: Up')
+      .replace('jump: SpaceBar', 'jump: Space')
+    const { outputDir } = generate(tempDir, 'neutral-keys', source)
+    const scene = readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json'))
+    const player = JSON.stringify(scene)
+    assert.match(player, /"forward":"Up"/)
+    assert.match(player, /"jump":"SpaceBar"/)
+  })
+})
+
+test('still rejects unknown Unreal key names', () => {
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter').replace('jump: SpaceBar', 'jump: F13')
+    assert.throws(() => generate(tempDir, 'bad-key', source), /keys\.jump must be one of/)
   })
 })
