@@ -344,3 +344,30 @@ test('still rejects unknown Unreal key names', () => {
     assert.throws(() => generate(tempDir, 'bad-key', source), /keys\.jump must be one of/)
   })
 })
+
+test('camera_follow zoom is converted to centimeters and wired into the C++ component', () => {
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter')
+      .replace('smooth_speed: 8', 'smooth_speed: 8\n        zoom:\n          min_distance: 3\n          max_distance: 12\n          step: 0.5')
+    const { outputDir } = generate(tempDir, 'zoom-keys', source)
+    const scene = readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json'))
+    const camera = scene.nodes.find(node => node.name === 'MainCamera')
+    assert.deepEqual(camera.components[0], {
+      type: 'camera_follow', target: 'Player', offset_cm: [-700, 0, 400], smooth_speed: 8,
+      zoom_min_cm: 300, zoom_max_cm: 1200, zoom_step_cm: 50,
+    })
+    const components = text(outputDir, 'Source', 'ZoomKeys', 'PluffComponents.cpp')
+    assert.match(components, /EKeys::MouseWheelAxis/)
+    assert.match(components, /ActiveOffset = Offset\.GetSafeNormal\(\) \* CurrentDistanceCm/)
+    assert.match(text(outputDir, 'Source', 'ZoomKeys', 'PluffGameMode.cpp'), /zoom_step_cm/)
+  })
+})
+
+test('rejects invalid camera_follow zoom settings in Unreal', () => {
+  withTempDir(tempDir => {
+    const withZoom = zoom => readSource('unreal-scene-starter').replace('smooth_speed: 8', `smooth_speed: 8\n        zoom:\n${zoom}`)
+    assert.throws(() => generate(tempDir, 'zoom-order', withZoom('          min_distance: 10\n          max_distance: 4')), /min_distance must be smaller than max_distance/)
+    assert.throws(() => generate(tempDir, 'zoom-key', withZoom('          speed: 3')), /zoom has unsupported key "speed"/)
+    assert.throws(() => generate(tempDir, 'zoom-step', withZoom('          step: 0')), /zoom\.step must be a number/)
+  })
+})

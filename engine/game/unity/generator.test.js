@@ -341,3 +341,35 @@ test('accepts engine-neutral key names in Unity scene controllers', () => {
     assert.match(sceneJson, /"jump":\s*"Space"/)
   })
 })
+
+function generateUnityStarter(tempDir, name, patch) {
+  const source = patch(fs.readFileSync(path.join(ROOT_DIR, 'tatemonos', 'unity-scene-starter', 'core.tsx'), 'utf8')
+    .replace('name: unity-scene-starter', `name: ${name}`))
+  const tatemonoDir = path.join(tempDir, name)
+  fs.mkdirSync(tatemonoDir, { recursive: true })
+  const tatemonoPath = path.join(tatemonoDir, 'core.tsx')
+  fs.writeFileSync(tatemonoPath, source)
+  const outputDir = path.join(tempDir, `${name}-out`)
+  generateUnityProject({ tatemonoPath, outputDir })
+  return outputDir
+}
+
+test('camera_follow zoom reaches the Unity scene data and the follow script', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'zoom-game', source => source.replace('smooth_speed: 8', 'smooth_speed: 8\n        zoom:\n          min_distance: 3\n          max_distance: 12\n          step: 0.5'))
+    const sceneJson = fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+    assert.match(sceneJson, /"min_distance":\s*3/)
+    assert.match(sceneJson, /"step":\s*0\.5/)
+    const scripts = fs.readdirSync(path.join(outputDir, 'Assets', 'Scripts')).map(file => fs.readFileSync(path.join(outputDir, 'Assets', 'Scripts', file), 'utf8')).join('\n')
+    assert.match(scripts, /Input\.mouseScrollDelta\.y \* zoomStep/)
+    assert.match(scripts, /PluffZoomData/)
+  })
+})
+
+test('rejects invalid camera_follow zoom settings in Unity', () => {
+  withTempDir(tempDir => {
+    const withZoom = zoom => source => source.replace('smooth_speed: 8', `smooth_speed: 8\n        zoom:\n${zoom}`)
+    assert.throws(() => generateUnityStarter(tempDir, 'zoom-order', withZoom('          min_distance: 10\n          max_distance: 4')), /min_distance must be smaller than max_distance/)
+    assert.throws(() => generateUnityStarter(tempDir, 'zoom-key', withZoom('          speed: 3')), /zoom has unsupported key "speed"/)
+  })
+})

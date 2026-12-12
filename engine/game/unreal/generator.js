@@ -63,7 +63,7 @@ const NODE_KEYS = new Set([
 ])
 const COMPONENT_KEYS = new Set([
   'type', 'mass', 'use_gravity', 'speed', 'jump_height', 'gravity', 'camera_relative', 'keys',
-  'axis', 'target', 'offset', 'smooth_speed',
+  'axis', 'target', 'offset', 'smooth_speed', 'zoom',
 ])
 // Unreal FKey names.
 const KEY_NAMES = ['W', 'A', 'S', 'D', 'SpaceBar', 'Up', 'Down', 'Left', 'Right', 'LeftShift', 'Enter']
@@ -173,6 +173,16 @@ function validateNode(node, context, state, depth = 0, topLevel = true) {
       assert(typeof component.target === 'string' && component.target.trim(), `${context}.camera_follow.target must be an object name`)
       component.offset = validateVector(component.offset, `${context}.camera_follow.offset`, [0, 4, -7])
       component.smooth_speed = validateNumber(component.smooth_speed, `${context}.camera_follow.smooth_speed`, 8)
+      if (component.zoom !== undefined) {
+        assert(component.zoom && typeof component.zoom === 'object' && !Array.isArray(component.zoom), `${context}.camera_follow.zoom must be a mapping`)
+        for (const key of Object.keys(component.zoom)) assert(['min_distance', 'max_distance', 'step'].includes(key), `${context}.camera_follow.zoom has unsupported key "${key}"`)
+        const zoomMin = validateNumber(component.zoom.min_distance, `${context}.camera_follow.zoom.min_distance`, 2, 0.001)
+        const zoomMax = validateNumber(component.zoom.max_distance, `${context}.camera_follow.zoom.max_distance`, 16, 0.001)
+        const zoomStep = validateNumber(component.zoom.step, `${context}.camera_follow.zoom.step`, 1, 0.001)
+        assert(zoomMin < zoomMax, `${context}.camera_follow.zoom.min_distance must be smaller than max_distance`)
+        assert(component.offset.some(value => value !== 0), `${context}.camera_follow.offset cannot be [0, 0, 0] when zoom is set`)
+        component.zoom = { min_distance: zoomMin, max_distance: zoomMax, step: zoomStep }
+      }
       state.targets.push({ from: context, target: component.target })
     }
   }
@@ -265,12 +275,18 @@ function convertComponent(component) {
   if (component.type === 'rotate') {
     return { type: 'rotate', axis: toUnrealAxis(component.axis), degrees_per_second: component.speed }
   }
-  return {
+  const follow = {
     type: 'camera_follow',
     target: component.target,
     offset_cm: toUnrealPosition(component.offset),
     smooth_speed: component.smooth_speed,
   }
+  if (component.zoom) {
+    follow.zoom_min_cm = clean(component.zoom.min_distance * CM_PER_METER)
+    follow.zoom_max_cm = clean(component.zoom.max_distance * CM_PER_METER)
+    follow.zoom_step_cm = clean(component.zoom.step * CM_PER_METER)
+  }
+  return follow
 }
 
 function convertNode(node, aspect) {

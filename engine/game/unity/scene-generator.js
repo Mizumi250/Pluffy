@@ -113,7 +113,7 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
     const componentKeys = new Set([
       'type', 'size', 'center', 'radius', 'height', 'mass', 'use_gravity',
       'is_kinematic', 'speed', 'jump_height', 'gravity', 'keys', 'axis',
-      'target', 'offset', 'smooth_speed', 'clip', 'volume', 'loop',
+      'target', 'offset', 'smooth_speed', 'zoom', 'clip', 'volume', 'loop',
       'play_on_awake', 'body_type', 'gravity_scale', 'jump_velocity', 'camera_relative',
     ])
     for (const key of Object.keys(component)) assert(componentKeys.has(key), `${context} component "${component.type}" has unsupported key "${key}"`)
@@ -151,6 +151,16 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
       assert(typeof component.target === 'string' && component.target.trim(), `${context}.camera_follow.target must be an object name`)
       component.offset = validateVector(component.offset, `${context}.camera_follow.offset`, [0, 4, -7])
       component.smooth_speed = validateNumber(component.smooth_speed, `${context}.camera_follow.smooth_speed`, 8)
+      if (component.zoom !== undefined) {
+        assert(component.zoom && typeof component.zoom === 'object' && !Array.isArray(component.zoom), `${context}.camera_follow.zoom must be a mapping`)
+        for (const key of Object.keys(component.zoom)) assert(['min_distance', 'max_distance', 'step'].includes(key), `${context}.camera_follow.zoom has unsupported key "${key}"`)
+        const zoomMin = validateNumber(component.zoom.min_distance, `${context}.camera_follow.zoom.min_distance`, 2, 0.001)
+        const zoomMax = validateNumber(component.zoom.max_distance, `${context}.camera_follow.zoom.max_distance`, 16, 0.001)
+        const zoomStep = validateNumber(component.zoom.step, `${context}.camera_follow.zoom.step`, 1, 0.001)
+        assert(zoomMin < zoomMax, `${context}.camera_follow.zoom.min_distance must be smaller than max_distance`)
+        assert(component.offset.some(value => value !== 0), `${context}.camera_follow.offset cannot be [0, 0, 0] when zoom is set`)
+        component.zoom = { min_distance: zoomMin, max_distance: zoomMax, step: zoomStep }
+      }
       targets.push({ from: context, target: component.target })
     } else if (component.type === 'audio_source') {
       assert(typeof component.clip === 'string', `${context}.audio_source.clip is required`)
@@ -370,11 +380,13 @@ using UnityEngine;
     public PluffComponentData[] components;
     public PluffNodeData[] children;
 }
+[Serializable] public sealed class PluffZoomData { public float min_distance, max_distance, step; }
 [Serializable] public sealed class PluffComponentData
 {
     public string type, target, clip, body_type;
     public float[] size, center, axis, offset;
     public float radius, height, mass, speed, jump_height, gravity, smooth_speed, volume, gravity_scale, jump_velocity;
+    public PluffZoomData zoom;
     public bool use_gravity, is_kinematic, loop, play_on_awake, camera_relative;
     public string forward, backward, left, right, up, down, jump;
 }
@@ -581,6 +593,12 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
                     follow.targetName = data.target;
                     follow.offset = Vector3From(data.offset, new Vector3(0, 4, -7));
                     follow.smoothSpeed = data.smooth_speed;
+                    if (data.zoom != null && data.zoom.step > 0)
+                    {
+                        follow.zoomMin = data.zoom.min_distance;
+                        follow.zoomMax = data.zoom.max_distance;
+                        follow.zoomStep = data.zoom.step;
+                    }
                     followers.Add(follow);
                     break;
                 }
@@ -665,10 +683,18 @@ public sealed class PluffCameraFollow : MonoBehaviour
     public Transform target;
     public Vector3 offset = new Vector3(0, 4, -7);
     public float smoothSpeed = 8;
+    public float zoomMin, zoomMax, zoomStep, currentDistance;
     void LateUpdate()
     {
         if (target == null) return;
-        transform.position = Vector3.Lerp(transform.position, target.position + offset, smoothSpeed * Time.deltaTime);
+        Vector3 activeOffset = offset;
+        if (zoomStep > 0)
+        {
+            if (currentDistance <= 0) currentDistance = Mathf.Clamp(offset.magnitude, zoomMin, zoomMax);
+            currentDistance = Mathf.Clamp(currentDistance - Input.mouseScrollDelta.y * zoomStep, zoomMin, zoomMax);
+            activeOffset = offset.normalized * currentDistance;
+        }
+        transform.position = Vector3.Lerp(transform.position, target.position + activeOffset, smoothSpeed * Time.deltaTime);
         transform.LookAt(target);
     }
 }

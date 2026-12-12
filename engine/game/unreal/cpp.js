@@ -124,6 +124,14 @@ public:
     // World-space offset from the target, in centimeters.
     FVector Offset = FVector::ZeroVector;
     float SmoothSpeed = 8.0f;
+
+    // Mouse-wheel zoom distance limits in centimeters (zoom is off when ZoomStepCm is 0).
+    float ZoomMinCm = 0.0f;
+    float ZoomMaxCm = 0.0f;
+    float ZoomStepCm = 0.0f;
+
+private:
+    float CurrentDistanceCm = 0.0f;
 };
 `
 }
@@ -131,7 +139,10 @@ public:
 export function componentsSource(moduleName) {
   return `#include "PluffComponents.h"
 
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 #include "Kismet/KismetMathLibrary.h"
 
 UPluffRotateComponent::UPluffRotateComponent()
@@ -169,7 +180,24 @@ void UPluffCameraFollowComponent::TickComponent(float DeltaTime, ELevelTick Tick
     }
 
     const FVector TargetLocation = Target->GetActorLocation();
-    const FVector Desired = TargetLocation + Offset;
+    FVector ActiveOffset = Offset;
+    if (ZoomStepCm > 0.0f)
+    {
+        if (CurrentDistanceCm <= 0.0f)
+        {
+            CurrentDistanceCm = FMath::Clamp(Offset.Size(), ZoomMinCm, ZoomMaxCm);
+        }
+        if (const UWorld* World = GetWorld())
+        {
+            if (APlayerController* Controller = World->GetFirstPlayerController())
+            {
+                const float Wheel = Controller->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
+                CurrentDistanceCm = FMath::Clamp(CurrentDistanceCm - Wheel * ZoomStepCm, ZoomMinCm, ZoomMaxCm);
+            }
+        }
+        ActiveOffset = Offset.GetSafeNormal() * CurrentDistanceCm;
+    }
+    const FVector Desired = TargetLocation + ActiveOffset;
     const FVector Next = FMath::VInterpTo(Owner->GetActorLocation(), Desired, DeltaTime, SmoothSpeed);
     Owner->SetActorLocation(Next);
     Owner->SetActorRotation(UKismetMathLibrary::FindLookAtRotation(Next, TargetLocation));
@@ -924,6 +952,9 @@ AActor* APluffGameMode::SpawnNode(const TSharedPtr<FJsonObject>& Node, AActor* P
         UPluffCameraFollowComponent* Follow = NewObject<UPluffCameraFollowComponent>(Actor, TEXT("PluffCameraFollow"));
         ReadVector(FollowSpec, TEXT("offset_cm"), Follow->Offset);
         Follow->SmoothSpeed = static_cast<float>(ReadNumber(FollowSpec, TEXT("smooth_speed"), 8.0));
+        Follow->ZoomMinCm = static_cast<float>(ReadNumber(FollowSpec, TEXT("zoom_min_cm"), 0.0));
+        Follow->ZoomMaxCm = static_cast<float>(ReadNumber(FollowSpec, TEXT("zoom_max_cm"), 0.0));
+        Follow->ZoomStepCm = static_cast<float>(ReadNumber(FollowSpec, TEXT("zoom_step_cm"), 0.0));
         Follow->RegisterComponent();
 
         FPluffPendingFollow Pending;
