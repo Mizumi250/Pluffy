@@ -112,6 +112,11 @@ class {$controllerName} extends Controller
 
     private static function generateMethod(string $name, string $modelName, array $endpoint, string $slugNs, bool $useResource, bool $usePolicy, array $module): string
     {
+        // `description` is optional in the api block (the Express and every other backend ignore a
+        // missing one). The CRUD generators below print it in the method docblock, so default it
+        // here instead of failing with "Undefined array key".
+        $endpoint['description'] ??= ucfirst($name) . ' ' . $modelName;
+
         // FIX: a custom @arkzen:endpoint:ts/php body always wins on the standard
         // CRUD names (index/show/store/update/destroy), same as every other backend.
         if (in_array($name, ['index', 'show', 'store', 'update', 'destroy'], true) && self::hasCustomBody($endpoint)) {

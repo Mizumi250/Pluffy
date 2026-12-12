@@ -1,6 +1,6 @@
 // Live backend check for the generated Flutter runtime. CI copies this into
 // the exported flutter-notes project (test/) and runs it with
-//   flutter test --dart-define=ARKZEN_LIVE=1 test/live_backend_test.dart
+//   flutter test --dart-define=ARKZEN_LIVE=true test/live_backend_test.dart
 // against a running backend that has the flutter-notes tatemono built.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,5 +43,5 @@ void main() {
 
     await auth.login(email, 'password123');
     expect(auth.isAuthenticated, true);
-  }, skip: _live ? false : 'pass --dart-define=ARKZEN_LIVE=1 and run a backend');
+  }, skip: _live ? false : 'pass --dart-define=ARKZEN_LIVE=true and run a backend');
 }

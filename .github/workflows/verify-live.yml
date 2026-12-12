@@ -48,7 +48,7 @@ jobs:
           PKG=$(grep '^name:' pubspec.yaml | awk '{print $2}')
           mkdir -p test
           sed "s/__PKG__/$PKG/" "$GITHUB_WORKSPACE/scripts/ci/live/flutter_live_test.dart" > test/live_backend_test.dart
-          flutter test --dart-define=ARKZEN_LIVE=1 test/live_backend_test.dart 2>&1 | tee -a "$GITHUB_WORKSPACE/logs/flutter-live.log"
+          flutter test --dart-define=ARKZEN_LIVE=true test/live_backend_test.dart 2>&1 | tee -a "$GITHUB_WORKSPACE/logs/flutter-live.log"
           test "${PIPESTATUS[0]}" -eq 0
       - name: Kotlin export
         id: kexport
