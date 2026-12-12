@@ -827,3 +827,37 @@ func testStorageDir(t *testing.T) string {
 	})
 	return storage
 }
+
+func TestCORSAllowsAnyOriginAndAnswersPreflight(t *testing.T) {
+	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: testStorageDir(t)})
+	if err != nil {
+		t.Fatalf("NewHandler() error = %v", err)
+	}
+
+	preflight := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodOptions, "/api/anything", nil)
+	request.Header.Set("Origin", "chrome-extension://abcdefghijklmnop")
+	request.Header.Set("Access-Control-Request-Method", "POST")
+	request.Header.Set("Access-Control-Request-Headers", "authorization, content-type")
+	handler.ServeHTTP(preflight, request)
+	if preflight.Code != http.StatusNoContent {
+		t.Fatalf("preflight status = %d, want %d", preflight.Code, http.StatusNoContent)
+	}
+	if got := preflight.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("preflight allow-origin = %q, want *", got)
+	}
+	if got := preflight.Header().Get("Access-Control-Allow-Headers"); got != "authorization, content-type" {
+		t.Fatalf("preflight allow-headers = %q, want the requested headers", got)
+	}
+
+	health := httptest.NewRecorder()
+	healthRequest := httptest.NewRequest(http.MethodGet, "/arkzen/health", nil)
+	healthRequest.Header.Set("Origin", "https://example.com")
+	handler.ServeHTTP(health, healthRequest)
+	if health.Code != http.StatusOK {
+		t.Fatalf("health status = %d, want %d", health.Code, http.StatusOK)
+	}
+	if got := health.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("health allow-origin = %q, want *", got)
+	}
+}

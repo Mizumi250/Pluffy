@@ -130,8 +130,28 @@ func (h *Handler) scheduleRestart() {
 	}()
 }
 
+// ServeHTTP applies the same CORS policy as the other Arkzen backends (any
+// origin, any method, any header, no cookies), then hands the request to the
+// router. Preflight requests are answered here and never reach a route.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	setCORSHeaders(w, r)
+	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	h.router.ServeHTTP(w, r)
+}
+
+func setCORSHeaders(w http.ResponseWriter, r *http.Request) {
+	header := w.Header()
+	header.Set("Access-Control-Allow-Origin", "*")
+	header.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+	// A literal "*" does not cover Authorization, so reflect what the browser asked for.
+	if requested := r.Header.Get("Access-Control-Request-Headers"); requested != "" {
+		header.Set("Access-Control-Allow-Headers", requested)
+	} else {
+		header.Set("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization, X-Requested-With, X-Arkzen-Secret")
+	}
 }
 
 func (h *Handler) serveStorage(w http.ResponseWriter, r *http.Request) {

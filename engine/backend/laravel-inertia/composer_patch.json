@@ -2,7 +2,7 @@
     "NOTE": "In engine/backend/laravel-inertia/composer.json, add inertiajs/inertia-laravel to require block",
 
     "require": {
-        "php": "^8.3",
+        "php": "^8.6",
         "laravel/framework": "^13.0",
         "laravel/reverb": "^1.10",
         "laravel/sanctum": "^4.0",

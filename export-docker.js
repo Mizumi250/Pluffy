@@ -282,7 +282,7 @@ COPY . .
 RUN npm run build
 
 ` : ''
-      return `${assets}FROM php:8.4-cli-bookworm
+      return `${assets}FROM php:8.6-cli-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends git unzip && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/mlocati/php-extension-installer:latest /usr/bin/install-php-extensions /usr/local/bin/
 RUN install-php-extensions pdo_pgsql pgsql pdo_sqlite pcntl bcmath zip intl gd exif opcache
@@ -703,10 +703,10 @@ export function writeDockerFiles(ctx) {
 const fence = (lang, lines) => '```' + lang + '\n' + [].concat(lines).join('\n') + '\n```'
 
 const MANUAL_BACKEND = {
-  'laravel': { need: ['PHP 8.3 or newer with these extensions: pdo_sqlite (or pdo_pgsql for PostgreSQL), mbstring, openssl, bcmath, zip, intl, gd', 'Composer 2'],
+  'laravel': { need: ['PHP 8.6 or newer with these extensions: pdo_sqlite (or pdo_pgsql for PostgreSQL), mbstring, openssl, bcmath, zip, intl, gd', 'Composer 2'],
     run: ['cd backend', 'composer install --no-dev --optimize-autoloader', 'cp .env.example .env   # skip if backend/.env already exists', 'php artisan key:generate --force', 'php artisan migrate --force', 'php artisan storage:link', 'php artisan serve --host=0.0.0.0 --port=8001'],
     queue: 'php artisan queue:work --queue=default,heavy --sleep=3 --tries=3', rt: 'php artisan reverb:start --host=0.0.0.0 --port=8081' },
-  'laravel-inertia': { need: ['PHP 8.3 or newer with these extensions: pdo_sqlite (or pdo_pgsql for PostgreSQL), mbstring, openssl, bcmath, zip, intl, gd', 'Composer 2', 'Node.js 22'],
+  'laravel-inertia': { need: ['PHP 8.6 or newer with these extensions: pdo_sqlite (or pdo_pgsql for PostgreSQL), mbstring, openssl, bcmath, zip, intl, gd', 'Composer 2', 'Node.js 22'],
     run: ['composer install --no-dev --optimize-autoloader', 'npm ci', 'npm run build', 'cp .env.example .env   # skip if .env already exists', 'php artisan key:generate --force', 'php artisan migrate --force', 'php artisan storage:link', 'php artisan serve --host=0.0.0.0 --port=8000'],
     queue: 'php artisan queue:work --queue=default,heavy --sleep=3 --tries=3', rt: 'php artisan reverb:start --host=0.0.0.0 --port=8081' },
   'express': { need: ['Node.js 22'], run: ['cd backend', 'npm ci', 'npm start'], queue: 'npm run queue', rt: null },
