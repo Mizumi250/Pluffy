@@ -21,7 +21,9 @@ permissions:
 
 jobs:
   package-tests:
-    runs-on: ubuntu-latest
+    # Pinned to 24.04: ubuntu-latest is now 26.04, which has no Python 3.13.3 build (setup-python only ships 26.04
+    # builds for newer releases). Move this to ubuntu-latest when the Python pin moves to a version that has one.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: engine/package
