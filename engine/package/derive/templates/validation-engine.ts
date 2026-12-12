@@ -50,6 +50,11 @@ const MSG: Record<string, string> = {
   url: 'The :attribute field must be a valid URL.',
   array: 'The :attribute field must be an array.',
   date: 'The :attribute field must be a valid date.',
+  date_format: 'The :attribute field must match the format :format.',
+  after: 'The :attribute field must be a date after :date.',
+  after_or_equal: 'The :attribute field must be a date after or equal to :date.',
+  before: 'The :attribute field must be a date before :date.',
+  before_or_equal: 'The :attribute field must be a date before or equal to :date.',
   json: 'The :attribute field must be a valid JSON string.',
   uuid: 'The :attribute field must be a valid UUID.',
   alpha: 'The :attribute field must only contain letters.',
@@ -67,6 +72,7 @@ const MSG: Record<string, string> = {
   declined: 'The :attribute field must be declined.',
   filled: 'The :attribute field must have a value.',
   digits: 'The :attribute field must be :digits digits.',
+  digits_between: 'The :attribute field must be between :min and :max digits.',
   ip: 'The :attribute field must be a valid IP address.',
   ipv4: 'The :attribute field must be a valid IPv4 address.',
   ipv6: 'The :attribute field must be a valid IPv6 address.',
@@ -103,6 +109,55 @@ function sizeMsg(rule: string, v: any, numeric: boolean, key: string, p: string[
   return ''
 }
 
+function dateFormatTimestamp(value: string, format: string): number | undefined {
+  const tokens: Record<string, [string, string]> = {
+    Y: ['\\d{4}', 'year'], y: ['\\d{2}', 'year2'],
+    m: ['\\d{2}', 'month'], n: ['[1-9]\\d?', 'month'],
+    d: ['\\d{2}', 'day'], j: ['[1-9]\\d?', 'day'],
+    H: ['\\d{2}', 'hour'], G: ['(?:[0-9]|1\\d|2[0-3])', 'hour'],
+    i: ['\\d{2}', 'minute'], s: ['\\d{2}', 'second'],
+  }
+  const escaped = (char: string) => char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const fields: string[] = []
+  let pattern = '^'
+  for (let index = 0; index < format.length; index++) {
+    const char = format[index]
+    if (char === '\\') {
+      if (++index >= format.length) return undefined
+      pattern += escaped(format[index])
+    } else if (tokens[char]) {
+      pattern += `(${tokens[char][0]})`
+      fields.push(tokens[char][1])
+    } else {
+      pattern += escaped(char)
+    }
+  }
+  const match = new RegExp(`${pattern}$`).exec(value)
+  if (!match) return undefined
+  const parts: Record<string, number> = { year: 2000, month: 1, day: 1, hour: 0, minute: 0, second: 0 }
+  fields.forEach((field, index) => {
+    const raw = Number(match[index + 1])
+    parts[field] = field === 'year2' ? (raw <= 69 ? 2000 + raw : 1900 + raw) : raw
+    if (field === 'year2') parts.year = parts[field]
+  })
+  if (!fields.includes('year') && !fields.includes('year2')) return undefined
+  const date = new Date(0)
+  date.setUTCFullYear(parts.year, parts.month - 1, parts.day)
+  date.setUTCHours(parts.hour, parts.minute, parts.second, 0)
+  if (date.getUTCFullYear() !== parts.year || date.getUTCMonth() !== parts.month - 1
+      || date.getUTCDate() !== parts.day || parts.hour > 23 || parts.minute > 59 || parts.second > 59)
+    return undefined
+  return date.getTime()
+}
+
+function comparisonTimestamp(value: any): number | undefined {
+  const text = String(value ?? '')
+  const datePart = /^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/.exec(text)
+  if (datePart && dateFormatTimestamp(datePart[1], 'Y-m-d') === undefined) return undefined
+  const timestamp = Date.parse(text)
+  return Number.isNaN(timestamp) ? undefined : timestamp
+}
+
 function check(rule: string, p: string[], v: any, key: string, ctx: Ctx, numeric: boolean): string | null {
   const fail = () => (MSG[rule] ?? `The :attribute field is invalid.`).replace(':attribute', attr(key))
   switch (rule) {
@@ -116,6 +171,10 @@ function check(rule: string, p: string[], v: any, key: string, ctx: Ctx, numeric
     case 'url':     try { new URL(String(v)); return null } catch { return fail() }
     case 'array':   return Array.isArray(v) || (!!v && typeof v === 'object' && !ArrayBuffer.isView(v)) ? null : fail()
     case 'date':    return !isNaN(Date.parse(String(v))) ? null : fail()
+    case 'date_format':
+      return p.length === 1 && dateFormatTimestamp(String(v), p[0]) !== undefined
+        ? null
+        : fail().replace(':format', p[0] ?? '')
     case 'json':    try { JSON.parse(String(v)); return null } catch { return fail() }
     case 'uuid':    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v)) ? null : fail()
     case 'alpha':   return /^[A-Za-z]+$/.test(String(v)) ? null : fail()
@@ -136,6 +195,13 @@ function check(rule: string, p: string[], v: any, key: string, ctx: Ctx, numeric
       return places >= Number(p[0] ?? 0) && (p[1] === undefined || places <= Number(p[1])) ? null : fail()
     }
     case 'digits':  return new RegExp(`^\\d{${p[0]}}$`).test(String(v)) ? null : fail().replace(':digits', p[0])
+    case 'digits_between': {
+      const [min, max] = p.map(Number)
+      const digits = String(v)
+      return p.length === 2 && /^\d+$/.test(digits) && digits.length >= min && digits.length <= max
+        ? null
+        : fail().replace(':min', p[0] ?? '').replace(':max', p[1] ?? '')
+    }
     case 'min':     return sizeOf(v, numeric) >= Number(p[0]) ? null : sizeMsg('min', v, numeric, key, p)
     case 'max':     return sizeOf(v, numeric) <= Number(p[0]) ? null : sizeMsg('max', v, numeric, key, p)
     case 'size':    return sizeOf(v, numeric) === Number(p[0]) ? null : sizeMsg('size', v, numeric, key, p)
@@ -144,6 +210,19 @@ function check(rule: string, p: string[], v: any, key: string, ctx: Ctx, numeric
       const other = isNaN(Number(p[0])) ? Number(getPath(ctx.data, p[0])) : Number(p[0]); const n = Number(v)
       const ok = rule === 'gt' ? n > other : rule === 'gte' ? n >= other : rule === 'lt' ? n < other : n <= other
       return ok ? null : `The ${attr(key)} field must be ${{ gt: 'greater than', gte: 'greater than or equal to', lt: 'less than', lte: 'less than or equal to' }[rule]} ${p[0]}.`
+    }
+    case 'after': case 'after_or_equal': case 'before': case 'before_or_equal': {
+      const current = comparisonTimestamp(v)
+      const parameter = p[0] ?? ''
+      const referenceValue = parameter ? getPath(ctx.data, parameter) : undefined
+      const reference = comparisonTimestamp(referenceValue === undefined ? parameter : referenceValue)
+      const ok = current !== undefined && reference !== undefined
+        && (rule === 'after' ? current > reference
+          : rule === 'after_or_equal' ? current >= reference
+            : rule === 'before' ? current < reference
+              : current <= reference)
+      const message = fail().replace(':date', parameter)
+      return ok ? null : message
     }
     case 'in':      return p.includes(String(v)) ? null : fail()
     case 'not_in':  return !p.includes(String(v)) ? null : fail()

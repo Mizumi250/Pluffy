@@ -1,6 +1,6 @@
 # Pluffy Browser Extension Plan (WXT)
 
-Status: plan only. Nothing in this document has been implemented. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy) and tested WXT, Next.js and Astro in a sandbox.
+Status: implemented for the core (updated 2026-12-12): the `ext` DSL, the `wxt` stack, Chrome and Firefox MV3 builds, the four example tatemonos, the runtime helpers and guideline Part J. Checked on 2026-12-12: `npm test` in `engine/frontend/wxt` (99 pass), all four examples build, load in Chromium, and `ext-side-journal` passes `check:backend` against Express. NOT implemented: OAuth in extensions, the `{extension}` file prefix, `isolate: iframe`, the notifications `browser` channel, jobs as alarms, Edge and Safari builds, `web:components` in extension surfaces, and a CORS allowlist for extension origins (Express allows all origins; Laravel UNVERIFIED). The text below is the original plan. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy) and tested WXT, Next.js and Astro in a sandbox.
 
 All DSL names, header keys and `ext.*` helper names below are PROPOSALS. Facts taken from the repo or from tests are marked "verified". Everything else is a design choice or an unverified assumption, and is listed in section 11.
 

@@ -180,7 +180,7 @@ test('validators: all shared conformance vectors pass against the installed pack
   try {
     assert.equal(r.report.verified, 'passed', JSON.stringify(r.report.steps, null, 1))
     const step = r.report.steps.find(s => s.name === 'conformance vectors (installed package)')
-    assert.equal(step.status, 'passed'); assert.equal(step.detail, '177 vectors')
+    assert.equal(step.status, 'passed'); assert.equal(step.detail, `${JSON.parse(fs.readFileSync(VECTORS_FILE, 'utf8')).length} vectors`)
     assert.equal(status(r.report, 'tests'), 'passed')
   } finally { done(r) }
 })
