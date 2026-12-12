@@ -566,7 +566,8 @@ export function buildNpmPackage({ tatemono, pkg, outDir, verify = true, log = ()
           if (!installed.ok) step(steps, 'test dependencies', 'failed', tail(installed.stderr || installed.stdout))
         }
         if (installed.ok) {
-          const r = run(process.execPath, [tsx, '--test', ...files], { cwd: staging })
+          // TAP on purpose: the failure summary below reads 'not ok' lines, and Node 26 switched its default piped reporter to spec.
+          const r = run(process.execPath, [tsx, '--test', '--test-reporter=tap', ...files], { cwd: staging })
           step(steps, 'tests', r.ok ? 'passed' : 'failed', r.ok ? `${files.length} test file(s)${wanted.length ? `, with ${wanted.join(', ')}` : ''}` : testFailures(r.stdout + r.stderr))
         }
         if (wanted.length) {
