@@ -201,6 +201,7 @@ export const INPUT_ACTION_FOR_SLOT = {
   backward: 'move_down', down: 'move_down',
   left: 'move_left', right: 'move_right',
   jump: 'jump',
+  run: 'run',
 }
 
 // Parses the shared `input: { actions: { <name>: { keys: [...] } } }` mapping that Unity and Unreal accept inside

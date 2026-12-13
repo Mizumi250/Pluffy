@@ -255,6 +255,9 @@ public:
     void ConfigureMovement(float SpeedCm, float JumpHeightCm, float GravityScaleValue, bool bInCameraRelative);
     void ConfigureKeys(const TArray<FKey>& Forward, const TArray<FKey>& Backward, const TArray<FKey>& Left, const TArray<FKey>& Right, const TArray<FKey>& Jump);
 
+    // Holding any run key multiplies the walk speed. A rate of 0 keeps the engine default for that phase.
+    void ConfigureRun(float Multiplier, const TArray<FKey>& Keys, float AccelerationCm, float DecelerationCm);
+
     // Movement is relative to this actor's yaw when camera-relative movement is on.
     TWeakObjectPtr<AActor> ViewReference;
 
@@ -265,6 +268,9 @@ private:
     TArray<FKey> LeftKeys;
     TArray<FKey> RightKeys;
     TArray<FKey> JumpKeys;
+    TArray<FKey> RunKeys;
+    float RunMultiplier = 0.0f;
+    float WalkSpeedCm = 0.0f;
     bool bCameraRelative = false;
 };
 `
@@ -336,6 +342,7 @@ void APluffCharacter::ConfigureMovement(float SpeedCm, float JumpHeightCm, float
 {
     UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
     MovementComponent->MaxWalkSpeed = SpeedCm;
+    WalkSpeedCm = SpeedCm;
     MovementComponent->GravityScale = GravityScaleValue;
 
     // v = sqrt(2 * g * h), with g = 980 cm/s^2 * gravity scale.
@@ -354,6 +361,22 @@ void APluffCharacter::ConfigureKeys(const TArray<FKey>& Forward, const TArray<FK
     JumpKeys = Jump;
 }
 
+void APluffCharacter::ConfigureRun(float Multiplier, const TArray<FKey>& Keys, float AccelerationCm, float DecelerationCm)
+{
+    RunMultiplier = Multiplier;
+    RunKeys = Keys;
+
+    UCharacterMovementComponent* MovementComponent = GetCharacterMovement();
+    if (AccelerationCm > 0.0f)
+    {
+        MovementComponent->MaxAcceleration = AccelerationCm;
+    }
+    if (DecelerationCm > 0.0f)
+    {
+        MovementComponent->BrakingDecelerationWalking = DecelerationCm;
+    }
+}
+
 void APluffCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -370,6 +393,11 @@ void APluffCharacter::Tick(float DeltaSeconds)
     if (AnyKeyDown(PlayerController, BackwardKeys)) { Forward -= 1.0f; }
     if (AnyKeyDown(PlayerController, RightKeys)) { Right += 1.0f; }
     if (AnyKeyDown(PlayerController, LeftKeys)) { Right -= 1.0f; }
+
+    if (RunMultiplier > 0.0f && RunKeys.Num() > 0)
+    {
+        GetCharacterMovement()->MaxWalkSpeed = WalkSpeedCm * (AnyKeyDown(PlayerController, RunKeys) ? RunMultiplier : 1.0f);
+    }
 
     if (AnyKeyJustPressed(PlayerController, JumpKeys))
     {
@@ -866,6 +894,11 @@ AActor* APluffGameMode::SpawnNode(const TSharedPtr<FJsonObject>& Node, AActor* P
                 ParseKeyList(ReadString(Keys, TEXT("left"), TEXT("A"))),
                 ParseKeyList(ReadString(Keys, TEXT("right"), TEXT("D"))),
                 ParseKeyList(ReadString(Keys, TEXT("jump"), TEXT("SpaceBar"))));
+            Pawn->ConfigureRun(
+                static_cast<float>(ReadNumber(CharacterSpec, TEXT("run_multiplier"), 0.0)),
+                ParseKeyList(ReadString(Keys, TEXT("run"), TEXT("LeftShift"))),
+                static_cast<float>(ReadNumber(CharacterSpec, TEXT("acceleration_cm"), 0.0)),
+                static_cast<float>(ReadNumber(CharacterSpec, TEXT("deceleration_cm"), 0.0)));
 
             UStaticMesh* VisualMesh = MeshForType(Type);
             if (VisualMesh)

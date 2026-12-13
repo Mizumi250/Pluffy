@@ -66,6 +66,7 @@ const NODE_KEYS = new Set([
 ])
 const COMPONENT_KEYS = new Set([
   'type', 'mass', 'use_gravity', 'speed', 'jump_height', 'gravity', 'camera_relative', 'keys',
+  'run_multiplier', 'acceleration', 'deceleration',
   'axis', 'target', 'offset', 'smooth_speed', 'zoom', 'orbit',
 ])
 // Unreal FKey names.
@@ -164,7 +165,7 @@ function validateNode(node, context, state, depth = 0, topLevel = true) {
       assert(typeof component.camera_relative === 'boolean', `${context}.character_controller.camera_relative must be true or false`)
       component.keys ??= {}
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.character_controller.keys must be a mapping`)
-      for (const action of Object.keys(component.keys)) assert(Object.hasOwn(DEFAULT_KEYS, action), `${context}.character_controller.keys has unsupported action "${action}"`)
+      for (const action of Object.keys(component.keys)) assert(Object.hasOwn(DEFAULT_KEYS, action) || action === 'run', `${context}.character_controller.keys has unsupported action "${action}"`)
       for (const action of Object.keys(DEFAULT_KEYS)) {
         const inputAction = INPUT_ACTION_FOR_SLOT[action]
         const fromInput = component.keys[action] === undefined ? state.input?.[inputAction] : undefined
@@ -172,6 +173,15 @@ function validateNode(node, context, state, depth = 0, topLevel = true) {
         const source = fromInput ? ` (from input action "${inputAction}")` : ''
         for (const key of keys) assert(KEY_NAMES.includes(key), `${context}.character_controller.keys.${action}${source} must be a letter A-Z or one of ${NAMED_KEYS.join(', ')}`)
         component.keys[action] = keys.join(',')
+      }
+      for (const field of ['run_multiplier', 'acceleration', 'deceleration']) {
+        if (component[field] !== undefined) component[field] = validateNumber(component[field], `${context}.character_controller.${field}`, undefined, field === 'run_multiplier' ? 1 : 0.001)
+      }
+      assert(component.keys.run === undefined || component.run_multiplier !== undefined, `${context}.character_controller.keys.run requires run_multiplier`)
+      if (component.run_multiplier !== undefined) {
+        const runKeys = normalizeKeyList('unreal', component.keys.run ?? state.input?.run ?? 'LeftShift', `${context}.character_controller.keys.run`, assert)
+        for (const key of runKeys) assert(KEY_NAMES.includes(key), `${context}.character_controller.keys.run must be a letter A-Z or one of ${NAMED_KEYS.join(', ')}`)
+        component.keys.run = runKeys.join(',')
       }
     } else if (component.type === 'rotate') {
       component.axis = validateVector(component.axis, `${context}.rotate.axis`, [0, 1, 0], false)
@@ -284,7 +294,7 @@ function convertComponent(component) {
   }
   if (component.type === 'character_controller') {
     const gravityScale = clean(Math.abs(component.gravity) / 9.81)
-    return {
+    const character = {
       type: 'character_controller',
       speed_cm: clean(component.speed * CM_PER_METER),
       jump_height_cm: clean(component.jump_height * CM_PER_METER),
@@ -292,6 +302,10 @@ function convertComponent(component) {
       camera_relative: component.camera_relative,
       keys: { ...component.keys },
     }
+    if (component.run_multiplier !== undefined) character.run_multiplier = component.run_multiplier
+    if (component.acceleration !== undefined) character.acceleration_cm = clean(component.acceleration * CM_PER_METER)
+    if (component.deceleration !== undefined) character.deceleration_cm = clean(component.deceleration * CM_PER_METER)
+    return character
   }
   if (component.type === 'rotate') {
     return { type: 'rotate', axis: toUnrealAxis(component.axis), degrees_per_second: component.speed }

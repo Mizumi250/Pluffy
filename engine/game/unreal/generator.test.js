@@ -461,3 +461,54 @@ test('rejects invalid Unreal project input actions', () => {
     assert.throws(() => generate(tempDir, 'in-bad', withInput('  actions:\n    jump:\n      keys: [F13]')), /actions\.jump\.keys has unsupported key "F13"/)
   })
 })
+
+test('an Unreal character can run and tune acceleration and braking', () => {
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter')
+      .replace('        camera_relative: true\n', '        camera_relative: true\n        run_multiplier: 1.8\n        acceleration: 25\n        deceleration: 35\n')
+    const { outputDir } = generate(tempDir, 'run-game', source)
+    const scene = readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json'))
+    const player = scene.nodes.find(node => node.name === 'Player').components.find(component => component.type === 'character_controller')
+    assert.equal(player.run_multiplier, 1.8)
+    assert.equal(player.acceleration_cm, 2500)
+    assert.equal(player.deceleration_cm, 3500)
+    assert.equal(player.keys.run, 'LeftShift')
+    const character = text(outputDir, 'Source', 'RunGame', 'PluffCharacter.cpp')
+    assert.match(character, /MaxWalkSpeed = WalkSpeedCm \* \(AnyKeyDown\(PlayerController, RunKeys\)/)
+    assert.match(character, /BrakingDecelerationWalking = DecelerationCm/)
+    assert.match(text(outputDir, 'Source', 'RunGame', 'PluffGameMode.cpp'), /acceleration_cm/)
+  })
+})
+
+test('the Unreal run key comes from keys.run, then the project run input action', () => {
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter')
+      .replace('        camera_relative: true\n', '        camera_relative: true\n        run_multiplier: 2\n')
+      .replace('height: 720', 'height: 720\ninput:\n  actions:\n    run:\n      keys: [R, SHIFT]')
+    const { outputDir } = generate(tempDir, 'run-input', source)
+    assert.match(JSON.stringify(readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json'))), /"run":"R,LeftShift"/)
+  })
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter')
+      .replace('        camera_relative: true\n', '        camera_relative: true\n        run_multiplier: 2\n')
+      .replace('          jump: SpaceBar\n', '          jump: SpaceBar\n          run: Q\n')
+    const { outputDir } = generate(tempDir, 'run-own', source)
+    assert.match(JSON.stringify(readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json'))), /"run":"Q"/)
+  })
+})
+
+test('an Unreal scene without run_multiplier produces no run settings', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generate(tempDir, 'no-run', readSource('unreal-scene-starter'))
+    assert.doesNotMatch(JSON.stringify(readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json'))), /run_multiplier|"run"|acceleration_cm|deceleration_cm/)
+  })
+})
+
+test('rejects invalid Unreal run settings', () => {
+  withTempDir(tempDir => {
+    const withField = line => readSource('unreal-scene-starter').replace('        camera_relative: true\n', `        camera_relative: true\n${line}`)
+    assert.throws(() => generate(tempDir, 'run-low', withField('        run_multiplier: 0.5\n')), /run_multiplier must be a number/)
+    assert.throws(() => generate(tempDir, 'accel-zero', withField('        acceleration: 0\n')), /acceleration must be a number/)
+    assert.throws(() => generate(tempDir, 'run-key-only', readSource('unreal-scene-starter').replace('          jump: SpaceBar\n', '          jump: SpaceBar\n          run: Q\n')), /keys\.run requires run_multiplier/)
+  })
+})

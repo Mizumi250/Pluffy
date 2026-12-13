@@ -476,3 +476,52 @@ test('a Unity controller without keys or project input keeps the WASD and Space 
     }
   })
 })
+
+test('a Unity character can run and ramp its speed with run_multiplier, acceleration and deceleration', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'run-game', source => source
+      .replace('        camera_relative: true\n', '        camera_relative: true\n        run_multiplier: 1.8\n        acceleration: 30\n        deceleration: 40\n'))
+    const sceneJson = fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+    assert.match(sceneJson, /"run_multiplier":\s*1\.8/)
+    assert.match(sceneJson, /"acceleration":\s*30/)
+    assert.match(sceneJson, /"deceleration":\s*40/)
+    assert.match(sceneJson, /"run":\s*"LeftShift"/)
+    const scripts = fs.readdirSync(path.join(outputDir, 'Assets', 'Scripts')).map(file => fs.readFileSync(path.join(outputDir, 'Assets', 'Scripts', file), 'utf8')).join('\n')
+    assert.match(scripts, /targetSpeed \*= runMultiplier/)
+    assert.match(scripts, /Vector3\.MoveTowards\(horizontalVelocity, desired/)
+    assert.match(scripts, /movement\.runKey = PluffKeys\.Parse\(data\.run\)/)
+  })
+})
+
+test('the Unity run key comes from keys.run, then the project run input action', () => {
+  withTempDir(tempDir => {
+    const fromInput = generateUnityStarter(tempDir, 'run-input', source => source
+      .replace('        camera_relative: true\n', '        camera_relative: true\n        run_multiplier: 2\n')
+      .replace('height: 720', 'height: 720\ninput:\n  actions:\n    run:\n      keys: [R, SHIFT]'))
+    assert.match(fs.readFileSync(path.join(fromInput, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8'), /"run":\s*"R,LeftShift"/)
+  })
+  withTempDir(tempDir => {
+    const own = generateUnityStarter(tempDir, 'run-own', source => source
+      .replace('        camera_relative: true\n', '        camera_relative: true\n        run_multiplier: 2\n')
+      .replace('          jump: Space\n', '          jump: Space\n          run: Q\n')
+      .replace('height: 720', 'height: 720\ninput:\n  actions:\n    run:\n      keys: [R]'))
+    assert.match(fs.readFileSync(path.join(own, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8'), /"run":\s*"Q"/)
+  })
+})
+
+test('a Unity scene without run_multiplier produces no run settings', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'no-run', source => source)
+    const sceneJson = fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+    assert.doesNotMatch(sceneJson, /run_multiplier|"run"|"acceleration"|"deceleration"/)
+  })
+})
+
+test('rejects invalid Unity run settings', () => {
+  withTempDir(tempDir => {
+    const withField = line => source => source.replace('        camera_relative: true\n', `        camera_relative: true\n${line}`)
+    assert.throws(() => generateUnityStarter(tempDir, 'run-low', withField('        run_multiplier: 0.5\n')), /run_multiplier must be a number/)
+    assert.throws(() => generateUnityStarter(tempDir, 'accel-zero', withField('        acceleration: 0\n')), /acceleration must be a number/)
+    assert.throws(() => generateUnityStarter(tempDir, 'run-key-only', source => source.replace('          jump: Space\n', '          jump: Space\n          run: Q\n')), /keys\.run requires run_multiplier/)
+  })
+})

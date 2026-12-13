@@ -128,7 +128,7 @@ function validateNode(node, context, assets, names, targets, depth = 0, input = 
       'type', 'size', 'center', 'radius', 'height', 'mass', 'use_gravity',
       'is_kinematic', 'speed', 'jump_height', 'gravity', 'keys', 'axis',
       'target', 'offset', 'smooth_speed', 'zoom', 'orbit', 'clip', 'volume', 'loop',
-      'play_on_awake', 'body_type', 'gravity_scale', 'jump_velocity', 'camera_relative',
+      'play_on_awake', 'body_type', 'gravity_scale', 'jump_velocity', 'camera_relative', 'run_multiplier', 'acceleration', 'deceleration',
     ])
     for (const key of Object.keys(component)) assert(componentKeys.has(key), `${context} component "${component.type}" has unsupported key "${key}"`)
     if (component.type === 'box_collider') {
@@ -156,6 +156,13 @@ function validateNode(node, context, assets, names, targets, depth = 0, input = 
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.character_controller.keys must be a mapping`)
       for (const action of ['forward', 'backward', 'left', 'right', 'jump']) {
         component[action] = resolveUnityKeys(component.keys[action], { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }[action], [...LETTER_KEYS, 'Space', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow', 'LeftShift', 'Return'], `${context}.character_controller.keys.${action}`, input, action)
+      }
+      for (const field of ['run_multiplier', 'acceleration', 'deceleration']) {
+        if (component[field] !== undefined) component[field] = validateNumber(component[field], `${context}.character_controller.${field}`, undefined, field === 'run_multiplier' ? 1 : 0.001)
+      }
+      assert(component.keys.run === undefined || component.run_multiplier !== undefined, `${context}.character_controller.keys.run requires run_multiplier`)
+      if (component.run_multiplier !== undefined) {
+        component.run = resolveUnityKeys(component.keys.run, 'LeftShift', [...LETTER_KEYS, 'Space', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow', 'LeftShift', 'Return'], `${context}.character_controller.keys.run`, input, 'run')
       }
     } else if (component.type === 'rotate') {
       component.axis = validateVector(component.axis, `${context}.rotate.axis`, [0, 1, 0], false)
@@ -409,11 +416,11 @@ using UnityEngine;
 {
     public string type, target, clip, body_type;
     public float[] size, center, axis, offset;
-    public float radius, height, mass, speed, jump_height, gravity, smooth_speed, volume, gravity_scale, jump_velocity;
+    public float radius, height, mass, speed, jump_height, gravity, smooth_speed, volume, gravity_scale, jump_velocity, run_multiplier, acceleration, deceleration;
     public PluffZoomData zoom;
     public PluffOrbitData orbit;
     public bool use_gravity, is_kinematic, loop, play_on_awake, camera_relative;
-    public string forward, backward, left, right, up, down, jump;
+    public string forward, backward, left, right, up, down, jump, run;
 }
 
 public sealed class PluffSceneBootstrap : MonoBehaviour
@@ -603,6 +610,10 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
                     movement.leftKey = PluffKeys.Parse(data.left);
                     movement.rightKey = PluffKeys.Parse(data.right);
                     movement.jumpKey = PluffKeys.Parse(data.jump);
+                    movement.runMultiplier = data.run_multiplier;
+                    movement.acceleration = data.acceleration;
+                    movement.deceleration = data.deceleration;
+                    if (data.run_multiplier > 0 && !string.IsNullOrEmpty(data.run)) movement.runKey = PluffKeys.Parse(data.run);
                     break;
                 }
                 case "rotate":
@@ -782,6 +793,9 @@ public sealed class PluffCharacterController : MonoBehaviour
     public float speed = 5, jumpHeight = 1.5f, gravity = -20;
     public bool cameraRelative;
     public KeyCode[] forwardKey = { KeyCode.W }, backwardKey = { KeyCode.S }, leftKey = { KeyCode.A }, rightKey = { KeyCode.D }, jumpKey = { KeyCode.Space };
+    public KeyCode[] runKey = new KeyCode[0];
+    public float runMultiplier, acceleration, deceleration;
+    Vector3 horizontalVelocity;
     float verticalSpeed;
     void Update()
     {
@@ -804,7 +818,12 @@ public sealed class PluffCharacterController : MonoBehaviour
             direction = right * direction.x + forward * direction.z;
         }
         direction = direction.normalized;
-        controller.Move((direction * speed + Vector3.up * verticalSpeed) * Time.deltaTime);
+        float targetSpeed = speed;
+        if (runMultiplier > 0 && runKey.Length > 0 && PluffKeys.Held(runKey)) targetSpeed *= runMultiplier;
+        Vector3 desired = direction * targetSpeed;
+        float rate = desired.sqrMagnitude > 0.0001f ? acceleration : deceleration;
+        horizontalVelocity = rate > 0 ? Vector3.MoveTowards(horizontalVelocity, desired, rate * Time.deltaTime) : desired;
+        controller.Move((horizontalVelocity + Vector3.up * verticalSpeed) * Time.deltaTime);
     }
 }
 
