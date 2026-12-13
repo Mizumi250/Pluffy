@@ -15,7 +15,10 @@ import {
   createAssert,
   createValidators,
   hashHex,
+  INPUT_ACTION_FOR_SLOT,
+  LETTER_KEYS,
   normalizeKeyList,
+  parseInputActions,
   readNamedYamlBlocks,
   readYamlBlock,
   stageAndReplace,
@@ -66,7 +69,8 @@ const COMPONENT_KEYS = new Set([
   'axis', 'target', 'offset', 'smooth_speed', 'zoom', 'orbit',
 ])
 // Unreal FKey names.
-const KEY_NAMES = ['W', 'A', 'S', 'D', 'SpaceBar', 'Up', 'Down', 'Left', 'Right', 'LeftShift', 'Enter']
+const NAMED_KEYS = ['SpaceBar', 'Up', 'Down', 'Left', 'Right', 'LeftShift', 'Enter']
+const KEY_NAMES = [...LETTER_KEYS, ...NAMED_KEYS]
 const DEFAULT_KEYS = { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'SpaceBar' }
 const EXPORT_TARGETS = {
   windows: { platform: 'Win64', script: 'package-windows.bat', engineHint: 'C:\\Program Files\\Epic Games\\UE_<version>' },
@@ -162,8 +166,11 @@ function validateNode(node, context, state, depth = 0, topLevel = true) {
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.character_controller.keys must be a mapping`)
       for (const action of Object.keys(component.keys)) assert(Object.hasOwn(DEFAULT_KEYS, action), `${context}.character_controller.keys has unsupported action "${action}"`)
       for (const action of Object.keys(DEFAULT_KEYS)) {
-        const keys = normalizeKeyList('unreal', component.keys[action] ?? DEFAULT_KEYS[action], `${context}.character_controller.keys.${action}`, assert)
-        for (const key of keys) assert(KEY_NAMES.includes(key), `${context}.character_controller.keys.${action} must be one of ${KEY_NAMES.join(', ')}`)
+        const inputAction = INPUT_ACTION_FOR_SLOT[action]
+        const fromInput = component.keys[action] === undefined ? state.input?.[inputAction] : undefined
+        const keys = normalizeKeyList('unreal', component.keys[action] ?? fromInput ?? DEFAULT_KEYS[action], `${context}.character_controller.keys.${action}`, assert)
+        const source = fromInput ? ` (from input action "${inputAction}")` : ''
+        for (const key of keys) assert(KEY_NAMES.includes(key), `${context}.character_controller.keys.${action}${source} must be a letter A-Z or one of ${NAMED_KEYS.join(', ')}`)
         component.keys[action] = keys.join(',')
       }
     } else if (component.type === 'rotate') {
@@ -216,7 +223,7 @@ export function parseUnrealTatemono(source, tatemonoPath) {
   assert(!RESERVED_MODULE_NAMES.has(moduleName), `Tatemono name "${meta.name}" would create an Unreal module called "${moduleName}", which clashes with an engine module; pick another name`)
 
   const project = readYamlBlock(source, 'unreal:project', { assert, required: true })
-  const projectKeys = new Set(['mode', 'unreal_version', 'name', 'main_scene', 'width', 'height', 'default_map'])
+  const projectKeys = new Set(['mode', 'unreal_version', 'name', 'main_scene', 'width', 'height', 'default_map', 'input'])
   for (const key of Object.keys(project)) assert(projectKeys.has(key), `@arkzen:unreal:project has unsupported key "${key}"`)
   assert(project.mode === undefined || project.mode === 'scene', '@arkzen:unreal:project mode must be "scene" (the only Unreal mode)')
   assert(typeof project.name === 'string' && project.name.trim(), '@arkzen:unreal:project name must be non-empty')
@@ -228,6 +235,8 @@ export function parseUnrealTatemono(source, tatemonoPath) {
   project.default_map ??= '/Engine/Maps/Entry'
   assert(typeof project.default_map === 'string' && /^\/(Game|Engine)\/[A-Za-z0-9_\-/]+(\.[A-Za-z0-9_-]+)?$/.test(project.default_map), '@arkzen:unreal:project default_map must be an Unreal asset path such as /Engine/Maps/Entry or /Game/Maps/Main')
 
+  const inputActions = parseInputActions('unreal', project.input, '@arkzen:unreal:project.input', assert, KEY_NAMES)
+
   const scenes = readNamedYamlBlocks(source, 'unreal:scene', { assert })
   assert(scenes.length > 0, 'At least one @arkzen:unreal:scene:<name> block is required')
   const sceneNames = new Set()
@@ -237,7 +246,7 @@ export function parseUnrealTatemono(source, tatemonoPath) {
     assert(!sceneNames.has(scene.name), `Duplicate Unreal scene "${scene.name}"`)
     sceneNames.add(scene.name)
     assert(Array.isArray(scene.nodes) && scene.nodes.length > 0, `Scene "${scene.name}" must declare nodes`)
-    const state = { names: new Set(), targets: [], cameras: [], hasCharacter: false }
+    const state = { names: new Set(), targets: [], cameras: [], hasCharacter: false, input: inputActions }
     for (const node of scene.nodes) validateNode(node, `scene ${scene.name} node`, state)
     assert(state.cameras.length > 0, `Scene "${scene.name}" needs a camera`)
     assert(state.cameras.filter(camera => camera.main).length === 1, `Scene "${scene.name}" must have exactly one camera with main: true`)

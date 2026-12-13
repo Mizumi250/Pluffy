@@ -193,6 +193,36 @@ export function normalizeKeyList(engine, value, label, assert) {
   return keys
 }
 
+export const LETTER_KEYS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
+
+// Which project-level input action feeds each controller key slot when a controller does not set its own keys.
+export const INPUT_ACTION_FOR_SLOT = {
+  forward: 'move_up', up: 'move_up',
+  backward: 'move_down', down: 'move_down',
+  left: 'move_left', right: 'move_right',
+  jump: 'jump',
+}
+
+// Parses the shared `input: { actions: { <name>: { keys: [...] } } }` mapping that Unity and Unreal accept inside
+// their project block. It has the same shape as the Godot `godot:input` block, so the same key lists work in all three.
+// Returns { actionName: [normalizedKeys] }.
+export function parseInputActions(engine, input, label, assert, allowedKeys) {
+  if (input === undefined) return {}
+  assert(input && typeof input === 'object' && !Array.isArray(input), `${label} must be a mapping`)
+  for (const key of Object.keys(input)) assert(key === 'actions', `${label} has unsupported key "${key}"`)
+  assert(input.actions && typeof input.actions === 'object' && !Array.isArray(input.actions), `${label}.actions must be a mapping`)
+  const result = {}
+  for (const [name, action] of Object.entries(input.actions)) {
+    assert(/^[a-z][a-z0-9_]*$/.test(name), `${label}.actions has invalid action name "${name}"`)
+    assert(action && typeof action === 'object' && !Array.isArray(action), `${label}.actions.${name} must be a mapping`)
+    for (const key of Object.keys(action)) assert(key === 'keys', `${label}.actions.${name} has unsupported key "${key}"`)
+    const keys = normalizeKeyList(engine, action.keys, `${label}.actions.${name}.keys`, assert)
+    for (const key of keys) assert(allowedKeys.includes(key), `${label}.actions.${name}.keys has unsupported key "${key}"`)
+    result[name] = keys
+  }
+  return result
+}
+
 export function hashHex(value, algorithm = 'md5') {
   return crypto.createHash(algorithm).update(value).digest('hex')
 }

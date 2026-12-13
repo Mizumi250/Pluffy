@@ -420,3 +420,59 @@ test('rejects invalid Unity key lists', () => {
     assert.throws(() => generateUnityStarter(tempDir, 'keys-bad', bind('[W, F13]')), /keys\.forward is not a supported Unity key/)
   })
 })
+
+const UNITY_KEYS_BLOCK = '        keys:\n          forward: W\n          backward: S\n          left: A\n          right: D\n          jump: Space\n'
+const INPUT_BLOCK = 'height: 720\ninput:\n  actions:\n    move_up:\n      keys: [I, UP]\n    move_down:\n      keys: [K]\n    jump:\n      keys: [SPACE, ENTER]\n    interact:\n      keys: [E]'
+
+test('Unity controllers take their default keys from the project input actions', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'shared-input', source => source.replace(UNITY_KEYS_BLOCK, '').replace('height: 720', INPUT_BLOCK))
+    const sceneJson = fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+    assert.match(sceneJson, /"forward":\s*"I,UpArrow"/)
+    assert.match(sceneJson, /"backward":\s*"K"/)
+    assert.match(sceneJson, /"jump":\s*"Space,Return"/)
+    assert.match(sceneJson, /"left":\s*"A"/)
+  })
+})
+
+test('a Unity controller keeps its own keys over the project input actions', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'own-keys', source => source
+      .replace('height: 720', INPUT_BLOCK)
+      .replace(UNITY_KEYS_BLOCK, '        keys:\n          forward: Down\n'))
+    const sceneJson = fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+    assert.match(sceneJson, /"forward":\s*"DownArrow"/)
+    assert.match(sceneJson, /"backward":\s*"K"/)
+  })
+})
+
+test('rejects invalid Unity project input actions', () => {
+  withTempDir(tempDir => {
+    const withInput = block => source => source.replace('height: 720', `height: 720\ninput:\n${block}`)
+    assert.throws(() => generateUnityStarter(tempDir, 'in-key', withInput('  bindings: {}')), /project\.input has unsupported key "bindings"/)
+    assert.throws(() => generateUnityStarter(tempDir, 'in-name', withInput('  actions:\n    MoveUp:\n      keys: [W]')), /invalid action name "MoveUp"/)
+    assert.throws(() => generateUnityStarter(tempDir, 'in-bad', withInput('  actions:\n    jump:\n      keys: [F13]')), /actions\.jump\.keys has unsupported key "F13"/)
+    assert.throws(() => generateUnityStarter(tempDir, 'in-extra', withInput('  actions:\n    jump:\n      keys: [W]\n      hold: true')), /actions\.jump has unsupported key "hold"/)
+  })
+})
+
+test('names the input action when its keys do not fit a Unity 2D controller', () => {
+  withTempDir(tempDir => {
+    const tatemonoDir = path.join(tempDir, 'unity-garden-topdown')
+    fs.mkdirSync(tatemonoDir, { recursive: true })
+    fs.cpSync(path.join(ROOT_DIR, 'tatemonos', 'unity-garden-topdown'), tatemonoDir, { recursive: true })
+    const tatemonoPath = path.join(tatemonoDir, 'core.tsx')
+    fs.writeFileSync(tatemonoPath, fs.readFileSync(tatemonoPath, 'utf8').replace('height: 720', 'height: 720\ninput:\n  actions:\n    move_up:\n      keys: [Space]'))
+    assert.throws(() => generateUnityProject({ tatemonoPath, outputDir: path.join(tempDir, 'out') }), /keys\.up \(from input action "move_up"\) is not a supported Unity key/)
+  })
+})
+
+test('a Unity controller without keys or project input keeps the WASD and Space defaults', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'default-keys', source => source.replace(UNITY_KEYS_BLOCK, ''))
+    const sceneJson = fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+    for (const [slot, key] of [['forward', 'W'], ['backward', 'S'], ['left', 'A'], ['right', 'D'], ['jump', 'Space']]) {
+      assert.match(sceneJson, new RegExp(`"${slot}":\\s*"${key}"`))
+    }
+  })
+})

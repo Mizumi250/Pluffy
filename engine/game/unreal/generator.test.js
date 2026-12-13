@@ -278,7 +278,7 @@ const invalidCases = [
   ['follow target missing', s => s.replace('target: Player', 'target: Nobody'), /missing camera-follow target "Nobody"/],
   ['camera_follow on a mesh', s => s.replace('type: rotate\n        axis: [0, 1, 0]\n        speed: 35', 'type: camera_follow\n        target: Player'), /camera_follow requires a camera object/],
   ['two player controllers', s => s.replace('  - name: Sun', '  - name: Player2\n    type: cylinder\n    components:\n      - type: character_controller\n  - name: Sun'), /can only have one character_controller/],
-  ['unsupported key name', s => s.replace('jump: SpaceBar', 'jump: F13'), /keys\.jump must be one of W, A, S, D, SpaceBar/],
+  ['unsupported key name', s => s.replace('jump: SpaceBar', 'jump: F13'), /keys\.jump must be a letter A-Z or one of SpaceBar/],
   ['unsupported key action', s => s.replace('jump: SpaceBar', 'jump: SpaceBar\n          crouch: S'), /keys has unsupported action "crouch"/],
   ['positive gravity', s => s.replace('speed: 5\n        jump_height', 'speed: 5\n        gravity: 9.8\n        jump_height'), /gravity must be a negative number/],
   ['rotate with character', s => s.replace('        camera_relative: true', '        camera_relative: true\n      - type: rotate'), /rotate cannot be combined with physics or character_controller/],
@@ -341,7 +341,7 @@ test('accepts engine-neutral key names and maps them to Unreal key names', () =>
 test('still rejects unknown Unreal key names', () => {
   withTempDir(tempDir => {
     const source = readSource('unreal-scene-starter').replace('jump: SpaceBar', 'jump: F13')
-    assert.throws(() => generate(tempDir, 'bad-key', source), /keys\.jump must be one of/)
+    assert.throws(() => generate(tempDir, 'bad-key', source), /keys\.jump must be a letter A-Z or one of/)
   })
 })
 
@@ -423,6 +423,41 @@ test('rejects invalid Unreal key lists', () => {
     assert.throws(() => generate(tempDir, 'keys-empty', bind('[]')), /keys\.forward must name one to four keys/)
     assert.throws(() => generate(tempDir, 'keys-many', bind('[W, A, S, D, Up]')), /keys\.forward must name one to four keys/)
     assert.throws(() => generate(tempDir, 'keys-dupe', bind('[W, W]')), /lists the same key more than once/)
-    assert.throws(() => generate(tempDir, 'keys-bad', bind('[W, F13]')), /keys\.forward must be one of/)
+    assert.throws(() => generate(tempDir, 'keys-bad', bind('[W, F13]')), /keys\.forward must be a letter A-Z or one of/)
+  })
+})
+
+const UNREAL_KEYS_BLOCK = '        keys:\n          forward: W\n          backward: S\n          left: A\n          right: D\n          jump: SpaceBar\n'
+const UNREAL_INPUT = 'height: 720\ninput:\n  actions:\n    move_up:\n      keys: [I, UP]\n    move_down:\n      keys: [K]\n    jump:\n      keys: [SPACE, ENTER]\n    interact:\n      keys: [E]'
+
+test('the Unreal character takes its default keys from the project input actions', () => {
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter')
+    assert.ok(source.includes(UNREAL_KEYS_BLOCK), 'the starter keys block changed; update this test')
+    const { outputDir } = generate(tempDir, 'shared-input', source.replace(UNREAL_KEYS_BLOCK, '').replace('height: 720', UNREAL_INPUT))
+    const scene = JSON.stringify(readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json')))
+    assert.match(scene, /"forward":"I,Up"/)
+    assert.match(scene, /"backward":"K"/)
+    assert.match(scene, /"jump":"SpaceBar,Enter"/)
+    assert.match(scene, /"left":"A"/)
+  })
+})
+
+test('an Unreal character keeps its own keys over the project input actions', () => {
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter')
+    const { outputDir } = generate(tempDir, 'own-keys', source.replace(UNREAL_KEYS_BLOCK, '        keys:\n          forward: Down\n').replace('height: 720', UNREAL_INPUT))
+    const scene = JSON.stringify(readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json')))
+    assert.match(scene, /"forward":"Down"/)
+    assert.match(scene, /"backward":"K"/)
+  })
+})
+
+test('rejects invalid Unreal project input actions', () => {
+  withTempDir(tempDir => {
+    const withInput = block => readSource('unreal-scene-starter').replace('height: 720', `height: 720\ninput:\n${block}`)
+    assert.throws(() => generate(tempDir, 'in-key', withInput('  bindings: {}')), /project\.input has unsupported key "bindings"/)
+    assert.throws(() => generate(tempDir, 'in-name', withInput('  actions:\n    MoveUp:\n      keys: [W]')), /invalid action name "MoveUp"/)
+    assert.throws(() => generate(tempDir, 'in-bad', withInput('  actions:\n    jump:\n      keys: [F13]')), /actions\.jump\.keys has unsupported key "F13"/)
   })
 })

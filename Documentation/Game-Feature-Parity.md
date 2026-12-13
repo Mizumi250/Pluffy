@@ -37,7 +37,7 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | Camera follow | ✅ plus zoom and orbit | ✅ offset, smoothing, ➕ wheel zoom, ➕ orbit | ✅ offset, smoothing, ➕ wheel zoom, ➕ orbit |
 | Rotate component | ➕ node-level `rotate` | ✅ | ✅ |
 | Audio playback | ➕ `audio` field on `AudioStreamPlayer`, `AudioStreamPlayer3D` | ✅ `audio_source` | ❌ |
-| Central input actions block | ✅ `godot:input` | ❌ keys live in each controller | ❌ keys live in each controller |
+| Central input actions | ✅ `godot:input` block | ➕ `input.actions` inside `unity:project` | ➕ `input.actions` inside `unreal:project` |
 | Neutral key names | n/a (own `godot:input` names) | ➕ | ➕ |
 | Several keys per action (`[W, Up]`) | ✅ `keys: [A, LEFT]` | ➕ | ➕ |
 | Imported assets (images, audio, models) | ✅ images, audio, fonts, models, videos, data | ✅ images/SVG, models, audio | ❌ no `assets` block |
@@ -81,7 +81,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 | B2b | Audio playback component | Unreal | open (needs the Unreal `assets` block, A7, first) |
 | B3 | Place imported models in a scene | Godot, Unreal | open |
 | B4a | Several keys per action | Unity, Unreal | ➕ done |
-| B4b | Shared `input.actions` mapping (inside `unity:project` and `unreal:project`, so no new block tags) | Unity, Unreal | open |
+| B4b | Shared `input.actions` mapping (inside `unity:project` and `unreal:project`, so no new block tags) | Unity, Unreal | ➕ done |
 | B4c | Run/sprint and acceleration/deceleration on the controller | Unity, Unreal | open |
 | B5 | Camera wheel zoom | Unity, Unreal | ➕ done |
 | B5b | Camera orbit (right-drag) | Unity, Unreal | ➕ done |
@@ -130,7 +130,9 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 - **B5b.** `camera_follow` takes an optional `orbit: { mouse_sensitivity, min_pitch, max_pitch }` in Unity and Unreal with the Godot defaults (0.0055, 0.4 and 1.45). Holding the right mouse button turns the camera around its target; pitch is in radians from straight up, like Godot. It works with or without `zoom`. Unity reads `Input.mousePosition` and Unreal reads `EKeys::MouseX`, `EKeys::MouseY` and `EKeys::RightMouseButton`, so the feel of the sensitivity may need tuning per engine.
 - **B2.** Godot has `AudioStreamPlayer` and `AudioStreamPlayer3D` nodes with an `audio: { clip, volume, loop, play_on_awake }` field, using the same field names as the Unity `audio_source` component. `clip` must be a name declared under `audio:` in `@arkzen:godot:assets`, which is checked at generation time. The generated `main.gd` loads the stream, applies volume and looping (Ogg, MP3 and 8 or 16 bit WAV) and sets `autoplay` before the node enters the tree. A tiny WAV is generated in the tests to exercise the asset copy.
 - **B4a.** A `keys` action can list up to four distinct keys (`forward: [W, Up]`) in Unity (3D, top-down and platformer controllers) and Unreal. The generator joins them into one comma-separated string, so a single key still produces exactly the same value as before. The Unity runtime gained a small `PluffKeys` helper (`Parse`, `Held`, `Pressed`) and Unreal's character keeps a `TArray<FKey>` per action with `AnyKeyDown`, `AnyKeyJustPressed` and `AnyKeyJustReleased` helpers.
-- **B4b is next:** a shared `input.actions` mapping, like Godot's `godot:input`, placed inside the existing project blocks because a new `unity:input` or `unreal:input` tag would also touch `scaffold.js`, the VS Code extension, `descriptions.json`, the DSL catalog and `mizumi check`.
+- **B4b.** `unity:project` and `unreal:project` accept `input: { actions: { <name>: { keys: [...] } } }`, the same shape as the Godot `godot:input` block. It lives in the project blocks because a new `unity:input` or `unreal:input` tag would also touch `scaffold.js`, the VS Code extension, `descriptions.json`, the DSL catalog and `mizumi check`. Controllers that set no `keys` of their own use the conventional actions `move_up`, `move_down`, `move_left`, `move_right` and `jump`; the controller's own `keys` win, and the old WASD and Space defaults remain the last fallback. Errors name the input action when its keys do not fit a controller (for example a 2D controller that cannot use `Space`). Other action names (`interact`, `run`) are validated but not used by any controller yet; they will be used when B4c and the NPC port land.
+- **Letters A-Z** are now accepted for every Unity and Unreal controller slot (previously only W, A, S, D), so a project input action such as `move_up: [I]` works. Unreal's key error now reads "must be a letter A-Z or one of SpaceBar, Up, ...".
+- **Bug caught by the new tests:** the Unity generator pre-filled each controller's `keys` with the WASD defaults, which would have hidden the project input actions; it now starts from an empty mapping and falls back to the same defaults.
 - **A5 and A6** were corrected: Godot already handled camera properties and mesh color and emission, so no code was needed.
 
 ## How to close a gap

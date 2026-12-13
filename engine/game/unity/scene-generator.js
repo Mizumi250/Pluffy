@@ -4,8 +4,10 @@ import {
   createAssert,
   createValidators,
   hashHex,
+  INPUT_ACTION_FOR_SLOT,
+  LETTER_KEYS,
   normalizeKeyList,
-  normalizeKeyName,
+  parseInputActions,
   readNamedYamlBlocks,
   readYamlBlock,
   resolveAssetFile,
@@ -59,13 +61,17 @@ function validateAssetName(value, assets, label, extensions) {
 }
 
 // Resolves one controller action to a comma-separated list of Unity KeyCode names ("W" or "W,UpArrow").
-function resolveUnityKeys(value, fallback, allowed, label) {
-  const keys = normalizeKeyList('unity', value ?? fallback, label, assert)
-  for (const key of keys) assert(allowed.includes(key), `${label} is not a supported Unity key`)
+// Order of precedence: the controller's own keys, then the project-level input action for that slot, then the default.
+function resolveUnityKeys(value, fallback, allowed, label, input = {}, slot = '') {
+  const action = INPUT_ACTION_FOR_SLOT[slot]
+  const fromInput = value === undefined && input[action] ? input[action] : undefined
+  const keys = normalizeKeyList('unity', value ?? fromInput ?? fallback, label, assert)
+  const source = fromInput ? ` (from input action "${action}")` : ''
+  for (const key of keys) assert(allowed.includes(key), `${label}${source} is not a supported Unity key`)
   return keys.join(',')
 }
 
-function validateNode(node, context, assets, names, targets, depth = 0) {
+function validateNode(node, context, assets, names, targets, depth = 0, input = {}) {
   assert(depth <= 32, `${context} exceeds the 32-level hierarchy limit`)
   assert(node && typeof node === 'object' && !Array.isArray(node), `${context} must be a mapping`)
   const allowed = [
@@ -146,10 +152,10 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
       component.gravity = validateNegativeNumber(component.gravity, `${context}.character_controller.gravity`, -20)
       component.camera_relative ??= false
       assert(typeof component.camera_relative === 'boolean', `${context}.character_controller.camera_relative must be true or false`)
-      component.keys ??= { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }
+      component.keys ??= {}
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.character_controller.keys must be a mapping`)
       for (const action of ['forward', 'backward', 'left', 'right', 'jump']) {
-        component[action] = resolveUnityKeys(component.keys[action], { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }[action], ['W', 'A', 'S', 'D', 'Space', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow', 'LeftShift', 'Return'], `${context}.character_controller.keys.${action}`)
+        component[action] = resolveUnityKeys(component.keys[action], { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }[action], [...LETTER_KEYS, 'Space', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow', 'LeftShift', 'Return'], `${context}.character_controller.keys.${action}`, input, action)
       }
     } else if (component.type === 'rotate') {
       component.axis = validateVector(component.axis, `${context}.rotate.axis`, [0, 1, 0], false)
@@ -200,18 +206,18 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
       component.gravity_scale = validateNumber(component.gravity_scale, `${context}.rigidbody_2d.gravity_scale`, 1)
     } else if (component.type === 'top_down_controller_2d') {
       component.speed = validateNumber(component.speed, `${context}.top_down_controller_2d.speed`, 5, 0.001)
-      component.keys ??= { up: 'W', down: 'S', left: 'A', right: 'D' }
+      component.keys ??= {}
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.top_down_controller_2d.keys must be a mapping`)
       for (const action of ['up', 'down', 'left', 'right']) {
-        component[action] = resolveUnityKeys(component.keys[action], { up: 'W', down: 'S', left: 'A', right: 'D' }[action], ['W', 'A', 'S', 'D', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow'], `${context}.top_down_controller_2d.keys.${action}`)
+        component[action] = resolveUnityKeys(component.keys[action], { up: 'W', down: 'S', left: 'A', right: 'D' }[action], [...LETTER_KEYS, 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow'], `${context}.top_down_controller_2d.keys.${action}`, input, action)
       }
     } else if (component.type === 'platform_controller_2d') {
       component.speed = validateNumber(component.speed, `${context}.platform_controller_2d.speed`, 5, 0.001)
       component.jump_velocity = validateNumber(component.jump_velocity, `${context}.platform_controller_2d.jump_velocity`, 8, 0.001)
-      component.keys ??= { left: 'A', right: 'D', jump: 'Space' }
+      component.keys ??= {}
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.platform_controller_2d.keys must be a mapping`)
       for (const action of ['left', 'right', 'jump']) {
-        component[action] = resolveUnityKeys(component.keys[action], { left: 'A', right: 'D', jump: 'Space' }[action], ['A', 'D', 'Space', 'UpArrow', 'LeftArrow', 'RightArrow', 'W'], `${context}.platform_controller_2d.keys.${action}`)
+        component[action] = resolveUnityKeys(component.keys[action], { left: 'A', right: 'D', jump: 'Space' }[action], [...LETTER_KEYS, 'Space', 'UpArrow', 'LeftArrow', 'RightArrow'], `${context}.platform_controller_2d.keys.${action}`, input, action)
       }
     }
   }
@@ -234,7 +240,7 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
   }
   node.children ??= []
   assert(Array.isArray(node.children), `${context}.children must be a list`)
-  for (const child of node.children) validateNode(child, `${context}.${child?.name ?? 'child'}`, assets, names, targets, depth + 1)
+  for (const child of node.children) validateNode(child, `${context}.${child?.name ?? 'child'}`, assets, names, targets, depth + 1, input)
 }
 
 function parseSceneTatemono(source, tatemonoPath) {
@@ -242,7 +248,7 @@ function parseSceneTatemono(source, tatemonoPath) {
   assert(meta.name === path.basename(path.dirname(tatemonoPath)), `@arkzen:meta name "${meta.name}" must match its Tatemono folder`)
   assert(/^[a-z0-9][a-z0-9-]*$/.test(meta.name), '@arkzen:meta name must use lowercase letters, digits, or hyphens')
   const project = yamlBlock(source, 'unity:project', true)
-  const projectKeys = new Set(['mode', 'unity_version', 'name', 'main_scene', 'width', 'height'])
+  const projectKeys = new Set(['mode', 'unity_version', 'name', 'main_scene', 'width', 'height', 'input'])
   for (const key of Object.keys(project)) assert(projectKeys.has(key), `@arkzen:unity:project has unsupported key "${key}"`)
   assert(project.mode === 'scene', 'General Unity scene projects must set mode: scene in @arkzen:unity:project')
   assert(typeof project.name === 'string' && project.name.trim(), '@arkzen:unity:project name must be non-empty')
@@ -250,6 +256,7 @@ function parseSceneTatemono(source, tatemonoPath) {
   project.width ??= 1280
   project.height ??= 720
   for (const key of ['width', 'height']) assert(Number.isInteger(project[key]) && project[key] > 0, `${key} must be a positive integer`)
+  const inputActions = parseInputActions('unity', project.input, '@arkzen:unity:project.input', assert, [...LETTER_KEYS, 'Space', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow', 'LeftShift', 'Return'])
   const safeMainScene = typeof project.main_scene === 'string' && /^Assets\/Scenes\/[a-zA-Z0-9_-]+\.unity$/.test(project.main_scene)
   assert(safeMainScene, 'main_scene must be a relative Assets/Scenes/*.unity path')
 
@@ -279,7 +286,7 @@ function parseSceneTatemono(source, tatemonoPath) {
     assert(Array.isArray(scene.nodes) && scene.nodes.length > 0, `Scene "${scene.name}" must declare nodes`)
     const names = new Set()
     const sceneTargets = []
-    for (const node of scene.nodes) validateNode(node, `scene ${scene.name} node`, assets, names, sceneTargets)
+    for (const node of scene.nodes) validateNode(node, `scene ${scene.name} node`, assets, names, sceneTargets, 0, inputActions)
     const cameras = []
     const collectCameras = nodes => {
       for (const node of nodes) {
