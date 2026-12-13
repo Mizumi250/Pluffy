@@ -1546,7 +1546,7 @@ Fields you leave out come from `meta:web`.
 - Native screens (`native:page:<name>`): Expo, React Native, Flutter, Android, Compose Desktop, iOS and macOS take `title`; `header: true` shows a top bar on Expo, React Native, Flutter, Android and iOS. Flutter uses the `mobile` values on every platform. The Flutter, Compose and SwiftUI bars have no back button.
 - Lynx (`native:page:lynx:<name>`): `header: true` draws a title bar in the page.
 - Terminal screens (`term:screen:<name>`) take `title` and `description` (a second line under the title). The screen's own YAML wins, and can also set `footer_hint`, which replaces the key hints.
-- Not applied: game scenes.
+- Game scenes (`godot|unity|unreal:scene:<name>`) take `title`, `description`, `thumbnail`, `loading_image` (a .png or .jpg under `assets/`) and `tags`. Export writes them to `arkzen_scenes.json` for your game code to read; nothing shows them on its own. Paths in the file: Godot `res://...`, Unity names for `Resources.Load` (`Assets/Resources/`), Unreal paths under `Content/` (in `Content/PluffScenes/`). Unity needs scene mode.
 
 Other targets take these fields inside their own blocks:
 

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { validateGameFreeFiles, writeGameFreeFiles } from '../free-files.js'
+import { writeSceneMeta } from '../common/scene-meta.js'
 
 const ENGINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const requireFromNext = createRequire(path.join(ENGINE_DIR, 'frontend', 'nextjs', 'package.json'))
@@ -2383,6 +2384,7 @@ export function generateGodotProject({ tatemonoPath, outputDir }) {
       : ''
     fs.writeFileSync(path.join(stagingDir, 'PLUFF_EXPORT.md'), `${exportGuide(model.exportConfig, model.project.name)}${missingList}`, 'utf8')
 
+    writeSceneMeta(source, tatemonoDir, stagingDir, 'godot')
     // @arkzen:file blocks go last so they can add to or replace anything generated above.
     const freeFiles = writeGameFreeFiles(source, stagingDir, 'Godot generator')
 

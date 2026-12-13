@@ -685,6 +685,7 @@ export function parsePageMeta(content: string): { pages: Record<string, ArkzenPa
     if (typeof data !== 'object' || Array.isArray(data)) throw new Error(`[Arkzen Parser] ${tag} must contain "key: value" lines`)
 
     const page: ArkzenPageMeta = { name }
+    const isScene = [...(targets.get(name) ?? [])].some(k => k === 'godot' || k === 'unity' || k === 'unreal')
     const read = (source: Record<string, unknown>, where: string) => {
       for (const [key, value] of Object.entries(source)) {
         if ((PAGE_META_TEXT as readonly string[]).includes(key)) {
@@ -696,6 +697,8 @@ export function parsePageMeta(content: string): { pages: Record<string, ArkzenPa
           }
         } else if (key === 'web' && !where) {
           continue
+        } else if (!where && isScene && (key === 'thumbnail' || key === 'loading_image' || key === 'tags')) {
+          continue // read by the game generators (engine/game/common/scene-meta.js)
         } else if (key === 'header' && !where) {
           page.header = value === true
         } else if ((key === 'mobile' || key === 'desktop') && !where) {
@@ -721,8 +724,6 @@ export function parsePageMeta(content: string): { pages: Record<string, ArkzenPa
         .filter(x => x.d <= 2)
         .sort((a, b) => a.d - b.d)[0]
       warnings.push(`${tag} has no matching page.${near ? ` Did you mean "${near.n}"?` : ''}`)
-    } else if (![...kinds].some(k => k === 'web' || k === 'native' || k === 'term' || k === 'ext')) {
-      warnings.push(`${tag}: page metadata is not applied to game scenes yet`)
     }
   }
   return { pages, warnings }

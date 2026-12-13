@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assertOutputIsSeparate, stageAndReplace } from '../common/index.js'
 import { validateGameFreeFiles, writeGameFreeFiles } from '../free-files.js'
+import { writeSceneMeta } from '../common/scene-meta.js'
 import { parseUnitySceneTatemono, writeUnitySceneProject } from './scene-generator.js'
 
 const VECTOR_GRAPHICS_VERSION = '2.0.0-preview.25'
@@ -616,6 +617,7 @@ export function generateUnityProject({ tatemonoPath, outputDir }) {
         scene: 'Assets/Scenes/Main.unity',
         copiedAssetCount: model.assets.size,
       })
+    writeSceneMeta(source, tatemonoDir, stagingDir, 'unity')
     // @arkzen:file blocks go last so they can add to or replace anything generated above.
     const freeFiles = writeGameFreeFiles(source, stagingDir, 'Unity generator')
     return { generated, freeFiles }

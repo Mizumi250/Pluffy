@@ -24,6 +24,7 @@ import {
   stageAndReplace,
 } from '../common/index.js'
 import { validateGameFreeFiles, writeGameFreeFiles } from '../free-files.js'
+import { writeSceneMeta } from '../common/scene-meta.js'
 import {
   buildCs,
   characterHeader,
@@ -554,6 +555,7 @@ export function generateUnrealProject({ tatemonoPath, outputDir }) {
   validateGameFreeFiles(source, 'Unreal generator')
   const { generated, freeFiles } = stageAndReplace(absoluteOutputPath, stagingDir => {
     const generated = writeUnrealProject(model, stagingDir)
+    writeSceneMeta(source, tatemonoDir, stagingDir, 'unreal')
     // @arkzen:file blocks go last so they can add to or replace anything generated above.
     const freeFiles = writeGameFreeFiles(source, stagingDir, 'Unreal generator')
     return { generated, freeFiles }
