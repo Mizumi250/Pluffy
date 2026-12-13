@@ -1544,7 +1544,18 @@ Fields you leave out come from `meta:web`.
 - A name with no matching page prints a warning while developing; `export` stops with an error.
 - Terminal screens (`term:screen`) and extension popup, side panel and pages take only `title`, and only when they set none themselves.
 - Native screens (`native:page:<name>`): Expo, React Native, Flutter, Android, Compose Desktop, iOS and macOS take `title`; `header: true` shows a top bar on Expo, React Native, Flutter, Android and iOS. Flutter uses the `mobile` values on every platform. The Flutter, Compose and SwiftUI bars have no back button.
-- Not applied: Lynx, game scenes, terminal commands, OS, packages and backends.
+- Lynx (`native:page:lynx:<name>`): `header: true` draws a title bar in the page.
+- Terminal screens (`term:screen:<name>`) take `title` and `description` (a second line under the title). The screen's own YAML wins, and can also set `footer_hint`, which replaces the key hints.
+- Not applied: game scenes.
+
+Other targets take these fields inside their own blocks:
+
+| Block | Fields | Where they show |
+|---|---|---|
+| `@arkzen:api` endpoint, `@arkzen:routes` route | `summary`, `description`, `tags`, `deprecated` (true or a reason) | OpenAPI export |
+| `@arkzen:term:command` | `description`, `aliases`, `examples`, `hidden`, `deprecated` | command help |
+| `@arkzen:os:userland` | `description` | the shell's `run` list |
+| `@arkzen:pkg:exports` | `docs: { "./subpath": { description, since, deprecated } }` | entry points in the generated npm README (not in your own README) |
 - Link previews: Next.js, TanStack Start, Astro, Nuxt and SvelteKit put the tags in the page they serve. React + Vite, Vue, Svelte, Angular and the Inertia stacks set them in the browser, so most social apps will not see them.
 
 ## SECTION 5C - @arkzen:meta:native

@@ -98,6 +98,7 @@ export function planShell(os, ctx) {
     arch: ctx.arch ?? 'x86_64',
     prompt: promptText, lineMax, history, lineEdit, builtins, has,
     keyboard: kbd ? { model: kbd.model } : null,
+    programDocs: (ctx.userland?.programs ?? []).map(x => ({ module: x.module, description: x.description })),
     vga: !!ctx.drivers?.vga, scheduler: !!ctx.scheduler?.enabled, interruptsOn,
     hz: ir.hz ?? 0, heap: !!ctx.memory?.heap,
   }
@@ -1112,14 +1113,10 @@ fn cmd_append(args: &[&str]) -> i32 {
     write_text("append", args, true)
 }
 `,
-  run: String.raw`
+  run: p => String.raw`
 fn cmd_run(args: &[&str]) -> i32 {
     if args.len() < 2 {
-        kprint!("programs:");
-        for name in crate::userland::programs() {
-            kprint!(" {}", name);
-        }
-        kprintln!();
+${programList(p.programDocs ?? [])}
         return 0;
     }
     match crate::userland::run(args[1]) {
@@ -1137,6 +1134,21 @@ fn cmd_run(args: &[&str]) -> i32 {
 }
 
 const rustString = s => JSON.stringify(s)
+
+// `run` alone lists the programs: one line each once any has a description.
+function programList(programs) {
+  if (!programs.some(x => x.description)) {
+    return `        kprint!("programs:");
+        for name in crate::userland::programs() {
+            kprint!(" {}", name);
+        }
+        kprintln!();`
+  }
+  // control characters are not valid in the list; JSON.stringify escapes only quotes and backslashes after this
+  const clean = s => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+  const lines = programs.map(x => `        kprintln!("  {}", ${rustString(clean(x.description ? `${x.module} - ${x.description}` : x.module))});`)
+  return ['        kprintln!("programs:");', ...lines].join('\n')
+}
 
 export function shellRs(p) {
   const generated = p.builtins.filter(b => !b.custom).map(b => b.name)

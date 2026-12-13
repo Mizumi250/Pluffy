@@ -285,7 +285,7 @@ export function App({ stores, themeOptions }: AppProps) {
     return <Text>{`Terminal too small: ${project.minSize.width}x${project.minSize.height} needed, this is ${W}x${H}. Enlarge it, or press ctrl+c to quit.`}</Text>
   }
 
-  const area = { x: 0, y: 0, width: W, height: Math.max(3, H - 2) }
+  const area = { x: 0, y: 0, width: W, height: Math.max(3, H - (screen.description ? 3 : 2)) }
   const rects = arrange(screen.layout, area, panes.length, screen.size, focus)
   const hint = (action: string, text: string) => { const k = keyFor(binds, action); return k ? `${k} ${text}` : null }
 
@@ -368,13 +368,14 @@ export function App({ stores, themeOptions }: AppProps) {
   else if (mode.kind === 'form') status = <Text {...ui.text('muted')} wrap="truncate">{fit('editing · tab next field · ctrl+s save · esc cancel', W)}</Text>
   else {
     const hints = [hint('new', 'new'), hint('edit', 'edit'), hint('delete', 'delete'), hint('search', 'search'), hint('sort', 'sort'), hint('help', 'help'), hint('quit', 'quit')].filter(Boolean)
-    status = <Text {...ui.text('muted')} wrap="truncate">{fit(hints.join('  '), W)}</Text>
+    status = <Text {...ui.text('muted')} wrap="truncate">{fit(screen.footerHint ?? hints.join('  '), W)}</Text>
   }
 
   return (
     <UiContext.Provider value={ui}>
       <Box flexDirection="column" width={W} height={H}>
         <Text {...ui.text('primary')} wrap="truncate">{fit(screens.length > 1 ? `${screen.title}  (${screenIndex + 1}/${screens.length})` : screen.title, W)}</Text>
+        {screen.description ? <Text {...ui.text('muted')} wrap="truncate">{fit(screen.description, W)}</Text> : null}
         {body}
         {status}
       </Box>

@@ -123,6 +123,7 @@ import * as path from 'path'
 import * as fs   from 'fs'
 import type { ParsedTatemono, ArkzenSection, ArkzenPage, ArkzenErrorHandler } from '../types'
 import { copyAssetsToLynx, cleanLynxAssets } from './assets'
+import { nativePageMeta, headLiteral } from './parser'
 
 // Lynx-specific shape of a named section: the parser tacks `name` onto every
 // ArkzenSection at runtime (extractAllNamedSections) even though the shared
@@ -1603,6 +1604,17 @@ function generatePageFile(
   // ─── Expected named export name ────────────────────────────────────────
   const expectedExportName = `${toPascalCase(tatName)}${toPascalCase(pageName)}`
 
+  // @arkzen:meta:page header: Lynx has no navigator, so the page draws its own top bar
+  const { title, header } = nativePageMeta(tatemono, pageName)
+  const exportLines = header
+    ? `export const ${expectedExportName} = (props: any) => (
+  <view style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
+    <text style={{ fontSize: '20px', fontWeight: 'bold', padding: '16px' }}>{${headLiteral(title)}}</text>
+    <view style={{ flex: 1 }}><${componentName} {...props} /></view>
+  </view>
+);`
+    : `export const ${expectedExportName} = ${componentName};`
+
   // ─── Assemble final content ─────────────────────────────────────────────
   const content = `// ARKZEN GENERATED — ${tatName}/${pageName} (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
@@ -1610,7 +1622,7 @@ function generatePageFile(
 ${animImport}${scriptImport}${styleImport}${compImports}${constantsImport}${hooksImport}${utilsImport}${typesImport}${namespaceImportLines ? namespaceImportLines + '\n' : ''}${namedImportLines.length > 0 ? namedImportLines.join('\n') + '\n' : ''}
 ${userCode}
 
-export const ${expectedExportName} = ${componentName};
+${exportLines}
 `
 
   writeIfChanged(outPath, content)

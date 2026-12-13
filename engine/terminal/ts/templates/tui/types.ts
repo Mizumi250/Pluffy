@@ -17,6 +17,8 @@ export interface PaneDef {
 export interface ScreenDef {
   name: string
   title: string
+  description?: string
+  footerHint?: string
   layout: Layout
   size: number[] | null
   panes: PaneDef[]

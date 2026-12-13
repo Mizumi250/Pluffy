@@ -72,7 +72,7 @@ export function planUserland(os, { interruptsEnabled }) {
     if (src[0] && !new RegExp(`\\bfn\\s+${entry}\\b`).test(src[0].raw)) errors.push(`the source rs:${module} must define fn ${entry}() -> i64 (os:userland:${u.name} entry).`)
     if (src[0] && !/#\s*\[\s*no_mangle\s*\]/.test(src[0].raw)) errors.push(`the source rs:${module} must mark ${entry} with #[no_mangle] and write it as pub extern "C" fn ${entry}() -> i64, so the generated start code can call it.`)
     if (src[0] && src[0].header.entry === true) errors.push(`source rs:${module} is a user program, so entry: true does not apply to it.`)
-    out.programs.push({ name: u.name, module, entry, source: src[0] ?? null, autostart: d.autostart === true, order: d.order ?? 0 })
+    out.programs.push({ name: u.name, module, entry, source: src[0] ?? null, autostart: d.autostart === true, order: d.order ?? 0, ...(d.description ? { description: String(d.description) } : {}) })
   }
   const names = new Set()
   for (const p of out.programs) { if (names.has(p.module)) errors.push(`two userland programs are named "${p.module}".`); names.add(p.module) }

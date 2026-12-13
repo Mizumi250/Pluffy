@@ -467,7 +467,11 @@ function tuiDefs(model) {
   const view = loop ? model.views.find(v => v.lang === 'ts' && v.kind === 'loop' && v.name === loop.name) : null
   const keymaps = model.keymaps.map(k => ({ scope: k.scope, actions: k.actions, vim: k.vim, help: k.help }))
   const datas = Object.fromEntries(model.data.map(d => [d.name, d]))
-  const screens = model.screens.map(s => ({ name: s.name, title: s.title, layout: s.layout, size: s.size, panes: s.panes }))
+  const screens = model.screens.map(s => ({
+    name: s.name, title: s.title, layout: s.layout, size: s.size, panes: s.panes,
+    ...(s.description ? { description: s.description } : {}),
+    ...(s.footerHint ? { footerHint: s.footerHint } : {}),
+  }))
   return [
     '// Generated from the terminal blocks of your tatemono.',
     "import type { DataDef } from '../data.js'",

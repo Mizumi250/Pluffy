@@ -64,6 +64,7 @@ class TuiApp(App[None]):
     ENABLE_COMMAND_PALETTE = False
     CSS = """
     #title { height: 1; }
+    #description { height: 1; }
     #main { height: 1fr; }
     #status { height: 1; }
     #overlay { width: 100%; height: 1fr; }
@@ -88,6 +89,7 @@ class TuiApp(App[None]):
 
     def compose(self) -> ComposeResult:
         yield Static("", id="title")
+        yield Static("", id="description")
         with Container(id="main"):
             for si, screen in enumerate(screens):
                 with Container(id=f"screen-{si}", classes="screen-box"):
@@ -423,7 +425,8 @@ class TuiApp(App[None]):
         if mode["kind"] == "form":
             return Text(fit("editing · tab next field · ctrl+s save · esc cancel", W), style=self.ui.text("muted"))
         hints = [f"{key_for(binds, a)} {t}" for a, t in (("new", "new"), ("edit", "edit"), ("delete", "delete"), ("search", "search"), ("sort", "sort"), ("help", "help"), ("quit", "quit")) if key_for(binds, a)]
-        return Text(fit("  ".join(hints), W), style=self.ui.text("muted"))
+        footer = screens[self.screen_index].get("footerHint")
+        return Text(fit(footer or "  ".join(hints), W), style=self.ui.text("muted"))
 
     def _help_text(self, W: int, room: int) -> Text:
         assert self.ui is not None
@@ -450,7 +453,9 @@ class TuiApp(App[None]):
         main = self.query_one("#main", Container)
         overlay = self.query_one("#overlay", Static)
         status = self.query_one("#status", Static)
+        description = self.query_one("#description", Static)
         if self._too_small():
+            description.display = False
             m = project["minSize"]
             title.display = main.display = status.display = False
             overlay.display = True
@@ -458,6 +463,9 @@ class TuiApp(App[None]):
             return
         screen = screens[self.screen_index]
         title.display = status.display = True
+        description.display = bool(screen.get("description"))
+        if screen.get("description"):
+            description.update(Text(fit(screen["description"], W), style=self.ui.text("muted")))
         title.update(Text(fit(f"{screen['title']}  ({self.screen_index + 1}/{len(screens)})" if len(screens) > 1 else screen["title"], W), style=self.ui.text("primary")))
         status.update(self._status_line(W))
         if self.mode["kind"] == "help":

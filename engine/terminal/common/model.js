@@ -176,6 +176,8 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
   const screens = term.screens.map(s => ({
     name: s.name,
     title: s.data.title ?? pascal(s.name),
+    ...(s.data.description ? { description: String(s.data.description) } : {}),
+    ...(s.data.footer_hint ? { footerHint: String(s.data.footer_hint) } : {}),
     layout: s.data.layout ?? 'rows',
     size: s.data.size ?? null,
     onStart: s.data.on_start ?? null,

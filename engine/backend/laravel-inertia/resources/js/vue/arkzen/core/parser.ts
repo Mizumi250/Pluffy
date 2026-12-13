@@ -2378,6 +2378,10 @@ function parseAllCustomRoutes(content: string): ArkzenCustomRoute[] {
         route:   String(r.route ?? '/'),
         handler,
       }
+      // Documentation-only keys, read by the OpenAPI export
+      for (const key of ['summary', 'description', 'tags', 'deprecated'] as const) {
+        if (r[key] !== undefined) Object.assign(entry, { [key]: r[key] })
+      }
       // Attach body if a @arkzen:handler:name block exists for this handler
       if (handlerBodies[handler]) {
         entry.body = handlerBodies[handler]
@@ -3890,8 +3894,11 @@ export function parseTatemono(filePath: string): ParsedTatemono {
   for (const warning of pageMetaWarnings) console.warn(`[Arkzen Parser] ⚠ ${warning}`)
   for (const screen of term?.screens ?? []) {
     const data = screen.data as Record<string, unknown> | null
-    const title = pageMeta[screen.name]?.title
-    if (data && typeof data === 'object' && title && !data.title) data.title = title
+    const { title, description } = pageMeta[screen.name] ?? {}
+    if (data && typeof data === 'object') {
+      if (title && !data.title) data.title = title
+      if (description && !data.description) data.description = description
+    }
   }
   for (const [name, block] of [['popup', ext?.popup], ['sidepanel', ext?.sidepanel], ...(ext?.pages ?? []).map(p => [p.name, p] as const)] as const) {
     const title = pageMeta[name as string]?.title

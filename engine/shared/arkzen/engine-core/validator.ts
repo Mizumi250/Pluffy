@@ -1951,7 +1951,7 @@ function validateTerm(parsed: ParsedTatemono, filePath: string): { errors: strin
   for (const sc of term.screens) {
     const label = `@arkzen:term:screen:${sc.name}`
     const data = mapOf(label, sc.data)
-    checkKeys(label, data, ['title', 'layout', 'size', 'panes', 'on_start', 'on_key'])
+    checkKeys(label, data, ['title', 'description', 'footer_hint', 'layout', 'size', 'panes', 'on_start', 'on_key'])
     checkText(`${label} title`, data.title)
     checkEnum(`${label} layout`, data.layout, TERM_LAYOUTS)
     for (const hook of ['on_start', 'on_key']) {
@@ -2942,7 +2942,7 @@ function validateOs(parsed: ParsedTatemono, filePath: string): { errors: string[
   for (const u of os.userland) {
     const label = `@arkzen:os:userland:${u.name}`
     const data = mapOf(label, u.data)
-    checkKeys(label, data, ['language', 'entry', 'args', 'autostart', 'order', 'libc', 'stack_size', 'heap_size'])
+    checkKeys(label, data, ['language', 'entry', 'description', 'args', 'autostart', 'order', 'libc', 'stack_size', 'heap_size'])
     if (!isText(data.language)) E(`${label} needs a language: (${OS_USER_LANGS.join(', ')})`)
     else checkEnum(`${label} language`, data.language, OS_USER_LANGS)
     checkText(`${label} entry`, data.entry)

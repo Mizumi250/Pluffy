@@ -249,6 +249,21 @@ function collectionSchema(ref, backend) {
   return { oneOf: [array, envelope], description: 'Shape varies slightly by backend.' }
 }
 
+// summary, description, tags and deprecated on one endpoint or route. A string `deprecated` is the reason.
+function operationDocs(entry, fallbackSummary, fallbackTag) {
+  const description = [
+    entry.summary ? entry.description : undefined,
+    typeof entry.deprecated === 'string' ? `Deprecated: ${entry.deprecated}` : undefined,
+  ].filter(Boolean).join('\n\n')
+  const tags = [entry.tags ?? []].flat().map(String).filter(Boolean)
+  return {
+    summary: String(entry.summary ?? entry.description ?? fallbackSummary),
+    ...(description ? { description } : {}),
+    tags: tags.length ? tags : [fallbackTag],
+    ...(entry.deprecated ? { deprecated: true } : {}),
+  }
+}
+
 function successStatus(method, endpointName, type) {
   if (type === 'job_dispatch' || type === 'event_fire') return '202'
   if (type === 'upload' || type === 'broadcast' || type === 'mail_send' || type === 'notification_trigger' || type === 'command_run') return '201'
@@ -358,8 +373,7 @@ export function buildOpenApiDoc(parsed, { backend = 'laravel', serverUrl = 'http
 
       const op = {
         operationId: opId(`${api.controller}_${name}`),
-        summary: ep.description ?? name,
-        tags: [api.model],
+        ...operationDocs(ep, name, api.model),
         ...(parameters.length ? { parameters } : {}),
         responses: { [status]: okResponse },
       }
@@ -389,8 +403,7 @@ export function buildOpenApiDoc(parsed, { backend = 'laravel', serverUrl = 'http
       const method = String(r.method ?? 'GET').toUpperCase()
       const op = {
         operationId: opId(`${block.controller}_${r.handler}`),
-        summary: r.handler,
-        tags: [block.controller],
+        ...operationDocs(r, r.handler, block.controller),
         ...(pathParams(r.route).length ? { parameters: pathParams(r.route) } : {}),
         responses: { 200: { description: 'Success (shape is defined by the handler body)', content: { 'application/json': { schema: {} } } } },
       }
