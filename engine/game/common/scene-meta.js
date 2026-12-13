@@ -1,9 +1,9 @@
 // ============================================================
 // PLUFF GAME SCENE METADATA v1.0
 //
-// @arkzen:meta:page:<scene> for Godot, Unity and Unreal:
+// @arkzen:meta:<engine>:scene:<name> for Godot, Unity and Unreal:
 //
-//   /* @arkzen:meta:page:main
+//   /* @arkzen:meta:godot:scene:main
 //   title: Main Menu
 //   description: Where the game starts
 //   thumbnail: assets/menu.png
@@ -37,9 +37,9 @@ export function readSceneMeta(source, engine) {
   const assert = createAssert(`${engine} scene metadata`)
   const scenes = [...source.matchAll(new RegExp(`^[ \\t]*\\/\\*[ \\t]*@arkzen:${engine}:scene:([a-z][a-z0-9_-]*)[ \\t]*$`, 'gm'))].map(m => m[1])
   const found = []
-  for (const [, name, body] of source.matchAll(/^[ \t]*\/\*[ \t]*@arkzen:meta:page:([A-Za-z0-9_-]+)[ \t]*\r?\n([\s\S]*?)\*\//gm)) {
+  for (const [, name, body] of source.matchAll(new RegExp(`^[ \\t]*\\/\\*[ \\t]*@arkzen:meta:${engine}:scene:([A-Za-z0-9_-]+)[ \\t]*\\r?\\n([\\s\\S]*?)\\*\\/`, 'gm'))) {
     if (!scenes.includes(name)) continue
-    const tag = `@arkzen:meta:page:${name}`
+    const tag = `@arkzen:meta:${engine}:scene:${name}`
     assert(!found.some(s => s.name === name), `Duplicate ${tag}`)
     let data
     try {
@@ -72,7 +72,7 @@ export function writeSceneMeta(source, tatemonoDir, stagingDir, engine) {
     for (const field of IMAGE_FIELDS) {
       const value = scene[field]
       if (value === undefined) continue
-      const label = `@arkzen:meta:page:${scene.name} ${field}`
+      const label = `@arkzen:meta:${engine}:scene:${scene.name} ${field}`
       assert(/^assets\/[^\\]+\.(png|jpe?g)$/i.test(value) && !value.split('/').includes('..'), `${label} must be a .png or .jpg under assets/`)
       const file = resolveAssetFile(assert, tatemonoDir, value, label, 'image')
       const relative = `arkzen_meta/${scene.name}/${field}${path.extname(value).toLowerCase()}`

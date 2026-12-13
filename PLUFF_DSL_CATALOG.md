@@ -12,7 +12,7 @@ generator.
 |---|---|
 | `@arkzen:meta` | Identifies the Tatemono and configures shared app settings such as its name and authentication. |
 | `@arkzen:meta:web` | Web title, branding, SEO/social metadata, favicon, and PWA settings. |
-| `@arkzen:meta:page:<name>` | Metadata for one web page, native screen, terminal screen, extension surface or game scene; `<name>` matches that block. See [Metadata by target](#metadata-by-target). |
+| `@arkzen:meta:web:page:<name>`, `@arkzen:meta:native:page:<name>`, `@arkzen:meta:term:screen:<name>`, `@arkzen:meta:ext:page:<name>`, `@arkzen:meta:godot:scene:<name>` (also `unity`, `unreal`) | Per-page metadata, one block per platform; `<name>` matches the page, screen or scene. See [Metadata by target](#metadata-by-target). |
 | `@arkzen:meta:native` | Shared native app labels and supported Expo app metadata. |
 | `@arkzen:web:config` | Web runtime configuration. |
 | `@arkzen:native:config` | Native theme, fonts, and other native configuration. |
@@ -21,17 +21,13 @@ generator.
 
 ## Metadata by target
 
-Fields for `@arkzen:meta:page:<name>`:
-
-| Target | Fields that apply |
+| Per-page block | Fields |
 |---|---|
-| Web pages (every web stack) | `title`, `description`, `image`, `favicon`, `canonical`, `robots`, `theme_color`, `og`, `twitter`, `web` overrides |
-| Expo, React Native, Flutter, Android, iOS | `title`, `header` (top bar, off unless `true`) |
-| Compose Desktop, macOS | `title` (window title) |
-| Lynx | `header` with `title` |
-| Terminal screens | `title`, `description` |
-| Browser extension popup, side panel and pages | `title` |
-| Godot, Unity (scene mode), Unreal scenes | `title`, `description`, `thumbnail`, `loading_image`, `tags` (exported to `arkzen_scenes.json`) |
+| `@arkzen:meta:web:page:<name>` | `title`, `description`, `image`, `favicon`, `canonical`, `robots`, `theme_color`, `og`, `twitter` |
+| `@arkzen:meta:native:page:<name>` | every web field, plus `header` (top bar, off unless `true`), `mobile`, `desktop` |
+| `@arkzen:meta:term:screen:<name>` | `title`, `description`, `footer_hint` |
+| `@arkzen:meta:ext:page:<name>` | `title` |
+| `@arkzen:meta:godot:scene:<name>`, `meta:unity:scene`, `meta:unreal:scene` | `title`, `description`, `thumbnail`, `loading_image`, `tags` (exported to `arkzen_scenes.json`) |
 
 Set inside other blocks:
 

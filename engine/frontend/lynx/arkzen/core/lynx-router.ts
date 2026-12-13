@@ -123,7 +123,7 @@ import * as path from 'path'
 import * as fs   from 'fs'
 import type { ParsedTatemono, ArkzenSection, ArkzenPage, ArkzenErrorHandler } from '../types'
 import { copyAssetsToLynx, cleanLynxAssets } from './assets'
-import { nativePageMeta, headLiteral } from './parser'
+import { nativePageMeta, headLiteral, screenDataSource } from './parser'
 
 // Lynx-specific shape of a named section: the parser tacks `name` onto every
 // ArkzenSection at runtime (extractAllNamedSections) even though the shared
@@ -1604,12 +1604,17 @@ function generatePageFile(
   // ─── Expected named export name ────────────────────────────────────────
   const expectedExportName = `${toPascalCase(tatName)}${toPascalCase(pageName)}`
 
-  // @arkzen:meta:page header: Lynx has no navigator, so the page draws its own top bar
-  const { title, header } = nativePageMeta(tatemono, pageName)
-  const exportLines = header
+  // @arkzen:meta:native:page header: Lynx has no navigator, so the page draws its own top bar.
+  // App.tsx already has the back button above it.
+  const screen = nativePageMeta(tatemono, pageName)
+  const barStyle = { display: 'flex', flexDirection: 'column', padding: '12px 16px', ...(screen.color ? { backgroundColor: screen.color } : {}) }
+  const tint = screen.color ? { color: screen.textColor } : {}
+  const barText = (text: string, style: object) => `\n      <text style={${headLiteral({ ...style, ...tint })}}>{${headLiteral(text)}}</text>`
+  const exportLines = screen.header
     ? `export const ${expectedExportName} = (props: any) => (
   <view style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
-    <text style={{ fontSize: '20px', fontWeight: 'bold', padding: '16px' }}>{${headLiteral(title)}}</text>
+    <view style={${headLiteral(barStyle)}}>${barText(screen.icon ? `${screen.icon} ${screen.title}` : screen.title!, { fontSize: '20px', fontWeight: 'bold' })}${screen.subtitle !== undefined ? barText(screen.subtitle, { fontSize: '13px', opacity: 0.75 }) : ''}
+    </view>
     <view style={{ flex: 1 }}><${componentName} {...props} /></view>
   </view>
 );`
@@ -1620,7 +1625,7 @@ function generatePageFile(
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
 // Generated: ${new Date().toISOString()}
 ${animImport}${scriptImport}${styleImport}${compImports}${constantsImport}${hooksImport}${utilsImport}${typesImport}${namespaceImportLines ? namespaceImportLines + '\n' : ''}${namedImportLines.length > 0 ? namedImportLines.join('\n') + '\n' : ''}
-${userCode}
+${screenDataSource(screen, userCode)}${userCode}
 
 ${exportLines}
 `

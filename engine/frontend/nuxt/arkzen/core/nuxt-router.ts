@@ -697,7 +697,7 @@ function swFor(tatemono: ParsedTatemono): { url: string; scope: string } | null 
   return { url: `/sw-${tatemono.meta.name}.js`, scope: `/${tatemono.meta.name}/` }
 }
 
-/** Full head for each page that has @arkzen:meta:page metadata, keyed by page name. */
+/** Full head for each page that has @arkzen:meta:web:page metadata, keyed by page name. */
 function pageHeads(tatemono: ParsedTatemono, pages: ArkzenFrameworkPage[]): Record<string, unknown> {
   const heads: Record<string, unknown> = {}
   for (const page of pages) {

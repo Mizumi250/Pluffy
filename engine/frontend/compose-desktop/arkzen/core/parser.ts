@@ -204,8 +204,11 @@ function extractSection(content: string, marker: string): string | null {
   const endMarker   = `/* @arkzen:${marker}:end */`
 
   let startIndex = content.indexOf(startMarker)
-  // "meta" must not match meta:web, meta:native or meta:page:<name> written above it
-  while (marker === 'meta' && startIndex !== -1 && content[startIndex + startMarker.length] === ':') {
+  // "meta" must not match meta:web, meta:native or their :page: blocks written above it
+  // and "meta:web" must not match meta:web:page:<name>
+  const isPageMeta = () => (marker === 'meta' && content[startIndex + startMarker.length] === ':')
+    || ((marker === 'meta:web' || marker === 'meta:native') && content.startsWith(':page:', startIndex + startMarker.length))
+  while (startIndex !== -1 && isPageMeta()) {
     startIndex = content.indexOf(startMarker, startIndex + 1)
   }
   if (startIndex === -1) return null
@@ -584,23 +587,39 @@ function parseMeta(content: string): ArkzenMeta {
 }
 
 // ─────────────────────────────────────────────
-// PAGE METADATA — @arkzen:meta:page:<name>
-// Per-page override of @arkzen:meta:web. <name> matches the page block name
-// (web:page:<name>, term:screen:<name>, ext:page:<name>, ext:popup, ext:sidepanel).
+// PAGE METADATA — one DSL per platform, mirroring @arkzen:meta:web / meta:native.
 //
-//   /* @arkzen:meta:page:settings
+//   @arkzen:meta:web:page:<name>       over @arkzen:meta:web
+//   @arkzen:meta:native:page:<name>    mobile and desktop screens, Lynx included
+//   @arkzen:meta:term:screen:<name>
+//   @arkzen:meta:ext:page:<name>       also popup and sidepanel
+//   @arkzen:meta:godot:scene:<name>    (also unity:scene, unreal:scene)
+//
+//   /* @arkzen:meta:web:page:settings
 //   title: Settings
 //   description: Manage your account
 //   image: /tatemonos/app/assets/images/settings.png   # og + twitter image
 //   canonical: https://example.com/settings
 //   robots: noindex
 //   theme_color: "#111111"
-//   web:                # optional: web-only overrides of the fields above
-//     og: { type: article }
 //   */
 //
-// A name with no matching page is a warning while developing (export.js makes it an error).
+// A name with no matching page on that platform is a warning while developing
+// (export.js makes it an error).
 // ─────────────────────────────────────────────
+
+export type ArkzenMetaTarget = 'web' | 'native' | 'term' | 'ext' | 'godot' | 'unity' | 'unreal'
+
+/** One native screen after the mobile: / desktop: overrides. */
+export interface ArkzenScreenMeta {
+  title?:     string
+  header:     boolean                        // draw a top bar
+  subtitle?:  string                         // description
+  icon?:      string                         // favicon, when it is an emoji
+  color?:     string                         // theme_color as #RRGGBB
+  textColor?: '#FFFFFF' | '#000000'          // readable on color
+  data:       Record<string, string>         // every field, for screen code
+}
 
 export interface ArkzenPageMeta {
   name:         string
@@ -611,12 +630,20 @@ export interface ArkzenPageMeta {
   canonical?:   string
   robots?:      string
   theme_color?: string
+  footer_hint?: string
   og?:          Record<string, string>
   twitter?:     Record<string, string>
-  header?:      boolean                                 // mobile: show a top bar with the title
-  mobile?:      { title?: string; header?: boolean }
-  desktop?:     { title?: string }
+  header?:      boolean
+  mobile?:      ArkzenPlatformMeta
+  desktop?:     ArkzenPlatformMeta
+  screens?:     { mobile: ArkzenScreenMeta; desktop: ArkzenScreenMeta }   // native only
 }
+
+export interface ArkzenPlatformMeta {
+  title?: string; description?: string; image?: string; theme_color?: string; header?: boolean
+}
+
+export type ArkzenPageMetaSet = Partial<Record<ArkzenMetaTarget, Record<string, ArkzenPageMeta>>>
 
 export interface ArkzenHeadTags {
   title?: string
@@ -624,11 +651,25 @@ export interface ArkzenHeadTags {
   link:   Array<Record<string, string>>
 }
 
-const PAGE_META_TEXT = ['title', 'description', 'image', 'favicon', 'canonical', 'robots', 'theme_color'] as const
+const PAGE_META_HEAD = ['title', 'description', 'image', 'favicon', 'canonical', 'robots', 'theme_color'] as const
 const PAGE_META_MAPS: Record<'og' | 'twitter', readonly string[]> = {
   og:      ['title', 'description', 'image', 'url', 'type'],
   twitter: ['card', 'title', 'description', 'image'],
 }
+const PLATFORM_FIELDS = ['title', 'description', 'image', 'theme_color', 'header'] as const
+
+// What each platform's DSL accepts. Native takes every web field, so both sides match.
+const PAGE_META_FIELDS: Record<ArkzenMetaTarget, readonly string[]> = {
+  web:    [...PAGE_META_HEAD, 'og', 'twitter'],
+  native: [...PAGE_META_HEAD, 'og', 'twitter', 'header', 'mobile', 'desktop'],
+  term:   ['title', 'description', 'footer_hint'],
+  ext:    ['title'],
+  godot:  ['title', 'description', 'thumbnail', 'loading_image', 'tags'],   // images and tags: scene-meta.js
+  unity:  ['title', 'description', 'thumbnail', 'loading_image', 'tags'],
+  unreal: ['title', 'description', 'thumbnail', 'loading_image', 'tags'],
+}
+
+const META_BLOCK = 'web:page|native:page|term:screen|ext:page|godot:scene|unity:scene|unreal:scene'
 
 // Every screen-like block a page name can point at. web = per-page metadata is applied there today.
 function findPageTargets(safe: string): Map<string, Set<string>> {
@@ -659,24 +700,68 @@ function editDistance(a: string, b: string): number {
   return row[b.length]
 }
 
-export function parsePageMeta(content: string): { pages: Record<string, ArkzenPageMeta>; warnings: string[] } {
-  const pages: Record<string, ArkzenPageMeta> = {}
+function nativeColor(value: string | undefined): string | undefined {
+  const hex = value?.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)?.[1]
+  if (!hex) return undefined
+  return `#${(hex.length === 3 ? [...hex].map(c => c + c).join('') : hex).toUpperCase()}`
+}
+
+function readableOn(color: string): '#FFFFFF' | '#000000' {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
+  return r * 299 + g * 587 + b * 114 > 150000 ? '#000000' : '#FFFFFF'
+}
+
+function resolveScreen(page: ArkzenPageMeta, platform: 'mobile' | 'desktop'): ArkzenScreenMeta {
+  const own = page[platform] ?? {}
+  const title = own.title ?? page.title
+  const subtitle = own.description ?? page.description
+  const color = nativeColor(own.theme_color ?? page.theme_color)
+  const header = title !== undefined && (own.header ?? page.header ?? false)
+
+  const data: Record<string, string> = {}
+  const put = (key: string, value: unknown) => { if (value !== undefined) data[key] = String(value) }
+  for (const key of PAGE_META_HEAD) put(key, page[key])
+  for (const key of PLATFORM_FIELDS) if (key !== 'header') put(key, own[key])
+  for (const map of ['og', 'twitter'] as const) {
+    for (const [k, v] of Object.entries(page[map] ?? {})) put(`${map}.${k}`, v)
+  }
+
+  // A favicon that is a path or URL has no native icon; it stays readable in data
+  const icon = page.favicon && page.favicon.length <= 8 && !/[./]/.test(page.favicon) ? page.favicon : undefined
+  return {
+    header,
+    data,
+    ...(title !== undefined ? { title } : {}),
+    ...(subtitle !== undefined ? { subtitle } : {}),
+    ...(icon !== undefined ? { icon } : {}),
+    ...(color ? { color, textColor: readableOn(color) } : {}),
+  }
+}
+
+export function parsePageMeta(content: string): { pages: ArkzenPageMetaSet; warnings: string[] } {
+  const pages: ArkzenPageMetaSet = {}
   const warnings: string[] = []
-  if (!content.includes('@arkzen:meta:page:')) return { pages, warnings }
+  if (!content.includes('@arkzen:meta:')) return { pages, warnings }
 
   // Same positions as content, with template literal text blanked, so demo code is ignored
   const safe = stripTemplateLiterals(content)
   const targets = findPageTargets(safe)
-  const opener = /\/\*[ \t]*@arkzen:meta:page:([A-Za-z0-9_-]+)/g
+
+  for (const old of safe.matchAll(/\/\*[ \t]*@arkzen:meta:page:([A-Za-z0-9_-]+)/g)) {
+    warnings.push(`@arkzen:meta:page:${old[1]} was split by platform and is ignored. Use @arkzen:meta:web:page:${old[1]}, meta:native:page, meta:term:screen, meta:ext:page or meta:<engine>:scene.`)
+  }
+
+  const opener = new RegExp(`\\/\\*[ \\t]*@arkzen:meta:(${META_BLOCK}):(?:(?:vue|svelte|angular|lynx|dart|kt|swift):)?([A-Za-z0-9_-]+)`, 'g')
 
   for (let m = opener.exec(safe); m; m = opener.exec(safe)) {
-    const name = m[1]
+    const [, block, name] = m
+    const target = block.split(':')[0] as ArkzenMetaTarget
     const bodyStart = m.index + m[0].length
     if (safe.startsWith(':end', bodyStart)) continue
-    const tag = `@arkzen:meta:page:${name}`
+    const tag = `@arkzen:meta:${block}:${name}`
     const end = findOpeningCommentEnd(safe, m.index, bodyStart)
     if (end === -1) throw new Error(`[Arkzen Parser] ${tag} is not closed with */`)
-    if (pages[name]) throw new Error(`[Arkzen Parser] Duplicate ${tag}`)
+    if (pages[target]?.[name]) throw new Error(`[Arkzen Parser] Duplicate ${tag}`)
 
     let data: unknown
     try { data = yaml.load(content.slice(bodyStart, end).trim() || '{}') }
@@ -685,59 +770,84 @@ export function parsePageMeta(content: string): { pages: Record<string, ArkzenPa
     if (typeof data !== 'object' || Array.isArray(data)) throw new Error(`[Arkzen Parser] ${tag} must contain "key: value" lines`)
 
     const page: ArkzenPageMeta = { name }
-    const isScene = [...(targets.get(name) ?? [])].some(k => k === 'godot' || k === 'unity' || k === 'unreal')
-    const read = (source: Record<string, unknown>, where: string) => {
-      for (const [key, value] of Object.entries(source)) {
-        if ((PAGE_META_TEXT as readonly string[]).includes(key)) {
-          if (value !== null && value !== undefined) (page as any)[key] = String(value)
-        } else if (key === 'og' || key === 'twitter') {
-          for (const [k, v] of Object.entries((value ?? {}) as Record<string, unknown>)) {
-            if (!PAGE_META_MAPS[key].includes(k)) warnings.push(`${tag}: unknown field "${where}${key}.${k}" is ignored`)
-            else if (v !== null && v !== undefined) (page[key] ??= {})[k] = String(v)
-          }
-        } else if (key === 'web' && !where) {
-          continue
-        } else if (!where && isScene && (key === 'thumbnail' || key === 'loading_image' || key === 'tags')) {
-          continue // read by the game generators (engine/game/common/scene-meta.js)
-        } else if (key === 'header' && !where) {
-          page.header = value === true
-        } else if ((key === 'mobile' || key === 'desktop') && !where) {
-          for (const [k, v] of Object.entries((value ?? {}) as Record<string, unknown>)) {
-            if (k === 'title' && v !== null && v !== undefined) (page[key] ??= {}).title = String(v)
-            else if (k === 'header' && key === 'mobile') (page.mobile ??= {}).header = v === true
-            else warnings.push(`${tag}: unknown field "${key}.${k}" is ignored`)
-          }
-        } else {
-          warnings.push(`${tag}: unknown field "${where}${key}" is ignored`)
+    const unknown = (field: string) => warnings.push(`${tag}: unknown field "${field}" is ignored`)
+    for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+      if (!PAGE_META_FIELDS[target].includes(key)) unknown(key)
+      else if (value === null || value === undefined) continue
+      else if (key === 'og' || key === 'twitter') {
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+          if (!PAGE_META_MAPS[key].includes(k)) unknown(`${key}.${k}`)
+          else if (v !== null && v !== undefined) (page[key] ??= {})[k] = String(v)
         }
+      } else if (key === 'header') {
+        page.header = value === true
+      } else if (key === 'mobile' || key === 'desktop') {
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+          if (!(PLATFORM_FIELDS as readonly string[]).includes(k)) unknown(`${key}.${k}`)
+          else if (v !== null && v !== undefined) Object.assign(page[key] ??= {}, { [k]: k === 'header' ? v === true : String(v) })
+        }
+      } else if (key !== 'thumbnail' && key !== 'loading_image' && key !== 'tags') {
+        Object.assign(page, { [key]: String(value) })
       }
     }
-    read(data as Record<string, unknown>, '')
-    const web = (data as Record<string, unknown>).web
-    if (web && typeof web === 'object') read(web as Record<string, unknown>, 'web.')
-    pages[name] = page
+    if (target === 'native') {
+      for (const color of [page.theme_color, page.mobile?.theme_color, page.desktop?.theme_color]) {
+        if (color !== undefined && !nativeColor(color)) warnings.push(`${tag}: theme_color "${color}" is not #RGB or #RRGGBB, so the top bar keeps its default colour`)
+      }
+      page.screens = { mobile: resolveScreen(page, 'mobile'), desktop: resolveScreen(page, 'desktop') }
+    }
+    ;(pages[target] ??= {})[name] = page
 
-    const kinds = targets.get(name)
-    if (!kinds) {
-      const near = [...targets.keys()]
-        .map(n => ({ n, d: editDistance(name, n) }))
+    if (!targets.get(name)?.has(target)) {
+      const near = [...targets.entries()]
+        .filter(([, kinds]) => kinds.has(target))
+        .map(([n]) => ({ n, d: editDistance(name, n) }))
         .filter(x => x.d <= 2)
         .sort((a, b) => a.d - b.d)[0]
-      warnings.push(`${tag} has no matching page.${near ? ` Did you mean "${near.n}"?` : ''}`)
+      warnings.push(`${tag} has no matching ${block}.${near ? ` Did you mean "${near.n}"?` : ''}`)
     }
   }
   return { pages, warnings }
 }
 
-export function getPageMeta(tatemono: unknown, pageName: string): ArkzenPageMeta | undefined {
-  return (tatemono as { pageMeta?: Record<string, ArkzenPageMeta> }).pageMeta?.[pageName]
+export function getPageMeta(tatemono: unknown, pageName: string, target: ArkzenMetaTarget = 'web'): ArkzenPageMeta | undefined {
+  return (tatemono as { pageMeta?: ArkzenPageMetaSet }).pageMeta?.[target]?.[pageName]
 }
 
-/** Screen title and top bar for one native page. The platform section wins over the shared field. */
-export function nativePageMeta(tatemono: unknown, pageName: string): { title?: string; header: boolean } {
-  const page = getPageMeta(tatemono, pageName)
-  const title = page?.mobile?.title ?? page?.title
-  return { title, header: title !== undefined && (page?.mobile?.header ?? page?.header ?? false) }
+/** What one native screen shows; all defaults when the page has no metadata. */
+export function nativePageMeta(tatemono: unknown, pageName: string, platform: 'mobile' | 'desktop' = 'mobile'): ArkzenScreenMeta {
+  return getPageMeta(tatemono, pageName, 'native')?.screens?.[platform] ?? { header: false, data: {} }
+}
+
+/**
+ * Source of the React Navigation / Expo Router options for one titled screen. custom = the header
+ * draws an icon or subtitle and needs react-native's View and Text as ArkzenView and ArkzenText.
+ */
+export function screenOptionsSource(screen: ArkzenScreenMeta): { code: string; custom: boolean } {
+  const { title = '', header, subtitle, icon, color, textColor } = screen
+  if (!header) return { code: headLiteral({ title }), custom: false }
+  const custom = icon !== undefined || subtitle !== undefined
+  const bar = {
+    title,
+    headerShown: true,
+    ...(color ? { headerStyle: { backgroundColor: color }, headerTintColor: textColor } : {}),
+  }
+  if (!custom) return { code: headLiteral(bar), custom }
+  const tint = color ? { color: textColor } : {}
+  const line = (text: string, style: object) => `<ArkzenText numberOfLines={1} style={${headLiteral({ ...style, ...tint })}}>{${headLiteral(text)}}</ArkzenText>`
+  const lines = [
+    line(icon ? `${icon} ${title}` : title, { fontSize: 17, fontWeight: '600' }),
+    ...(subtitle !== undefined ? [line(subtitle, { fontSize: 12, opacity: 0.75 })] : []),
+  ]
+  return {
+    code: `{ ...${headLiteral(bar)}, headerTitle: () => (<ArkzenView>${lines.join('')}</ArkzenView>) }`,
+    custom,
+  }
+}
+
+/** `arkzenPageMeta` for screen code that reads its page's fields. Empty when the code never mentions it. */
+export function screenDataSource(screen: ArkzenScreenMeta, code: string): string {
+  return /\barkzenPageMeta\b/.test(code) ? `const arkzenPageMeta: Record<string, string> = ${headLiteral(screen.data)}\n\n` : ''
 }
 
 /** The tatemono as one page sees it: webMeta with that page's metadata merged over it. */
@@ -808,7 +918,7 @@ export function headLiteral(value: unknown): string {
  * and returns a function that restores what was there. Safe when the next page mounts before
  * the previous one has left.
  */
-export const CLIENT_HEAD_HELPER = `// Page metadata (@arkzen:meta:page)
+export const CLIENT_HEAD_HELPER = `// Page metadata (@arkzen:meta:web:page)
 function arkzenApplyHead(head: { title?: string; meta: Array<Record<string, string>>; link: Array<Record<string, string>> }): () => void {
   if (typeof document === 'undefined') return () => {}
   const w = window as unknown as { __arkzenHead?: { stack: unknown[]; undo: Array<() => void> } }
@@ -3890,19 +4000,20 @@ export function parseTatemono(filePath: string): ParsedTatemono {
   validateTableNames(databases)
   validateNoDuplicateTables(databases)
   validateNoDuplicateControllers(apis)
-  // Per-page metadata. Screens without their own title take the one from meta:page.
+  // Per-page metadata. Screens without their own title take the one from the page metadata.
   const { pages: pageMeta, warnings: pageMetaWarnings } = parsePageMeta(content)
   for (const warning of pageMetaWarnings) console.warn(`[Arkzen Parser] ⚠ ${warning}`)
   for (const screen of term?.screens ?? []) {
     const data = screen.data as Record<string, unknown> | null
-    const { title, description } = pageMeta[screen.name] ?? {}
+    const { title, description, footer_hint } = pageMeta.term?.[screen.name] ?? {}
     if (data && typeof data === 'object') {
       if (title && !data.title) data.title = title
       if (description && !data.description) data.description = description
+      if (footer_hint && !data.footer_hint) data.footer_hint = footer_hint
     }
   }
   for (const [name, block] of [['popup', ext?.popup], ['sidepanel', ext?.sidepanel], ...(ext?.pages ?? []).map(p => [p.name, p] as const)] as const) {
-    const title = pageMeta[name as string]?.title
+    const title = pageMeta.ext?.[name as string]?.title
     const header = (block as { header?: Record<string, unknown> } | undefined)?.header
     if (header && title && !header.title) header.title = title
   }
@@ -4143,7 +4254,7 @@ export function hasSections(filePath: string) {
     api:                content.includes('/* @arkzen:api'),
     routes:             content.includes('/* @arkzen:routes'),
     // web
-    metaWeb:            content.includes('/* @arkzen:meta:web'),
+    metaWeb:            /\/\* @arkzen:meta:web(?!:page:)/.test(content),
     config:             content.includes('/* @arkzen:web:config'),
     components:         content.includes('/* @arkzen:web:components:'),
     page:               content.includes('/* @arkzen:web:page:'),
@@ -4151,7 +4262,7 @@ export function hasSections(filePath: string) {
     script:             content.includes('/* @arkzen:web:script'),
     errorHandler:       content.includes('/* @arkzen:web:error:'),
     // native — v10.0 / v10.4
-    metaNative:              content.includes('/* @arkzen:meta:native'),
+    metaNative:              /\/\* @arkzen:meta:native(?!:page:)/.test(content),
     nativeConfig:            content.includes('/* @arkzen:native:config'),
     nativeComponents:        content.includes('/* @arkzen:native:components:'),
     nativePage:              content.includes('/* @arkzen:native:page:') && !content.includes('/* @arkzen:native:page:lynx:'),

@@ -398,8 +398,19 @@ export function generateFlutterProject(opts: DartGenerateOptions): DartGenerateR
   out.text('test/arkzen_smoke_test.dart', render(readTemplate('project/smoke_test.dart.tpl'), { PKG: pkg }))
 
   // ── Runtime sources ───────────────────────────────────────────────────────
+  const pageMeta = wantsPageMeta(usable.map(u => u.tatemono))
   for (const name of ['api', 'auth', 'nav', 'hooks', 'components', 'platform', 'arkzen']) {
-    out.text(`lib/arkzen/${name}.dart`, readTemplate(`runtime/${name}.dart.tpl`))
+    const extra = name === 'arkzen' && pageMeta ? `export 'page_meta.dart';\n` : ''
+    out.text(`lib/arkzen/${name}.dart`, readTemplate(`runtime/${name}.dart.tpl`) + extra)
+  }
+  if (pageMeta) {
+    const map = (entries: string[]) => `{${entries.join(', ')}}`
+    const tatemonos = usable.map(u => `  ${dartString(u.tatemono.meta.name)}: ${map((u.tatemono.nativeToolkits?.dart?.pages ?? []).filter(p => !p.targets || p.targets.includes('flutter')).map(p =>
+      `${dartString(p.name)}: ${map(Object.entries(screenMeta(u.tatemono, p.name, 'mobile').data).map(([k, v]) => `${dartString(k)}: ${dartString(v)}`))}`))},\n`)
+    out.text('lib/arkzen/page_meta.dart', `/// Fields of @arkzen:meta:native:page blocks, by tatemono and page. Generated; do not edit.
+const Map<String, Map<String, Map<String, String>>> arkzenPageMeta = {
+${tatemonos.join('')}};
+`)
   }
   out.text('lib/arkzen/config.dart', `/// The backend address. Override at run time: flutter run --dart-define=ARKZEN_BACKEND_URL=http://192.168.1.10:8000
 /// (the Android emulator reaches the host machine at http://10.0.2.2:8000). Generated; do not edit.
@@ -657,11 +668,16 @@ function parsePageLayoutDecl(raw: string): { guard?: 'auth' | 'guest'; layout?: 
   return { layout: t || undefined }
 }
 
-/** @arkzen:meta:page title and top bar for one screen; the platform section wins. */
-function screenMeta(tatemono: ParsedTatemono, pageName: string, platform: 'mobile' | 'desktop'): { title?: string; header: boolean } {
-  const page = (tatemono as { pageMeta?: Record<string, { title?: string; header?: boolean; mobile?: { title?: string; header?: boolean }; desktop?: { title?: string } }> }).pageMeta?.[pageName]
-  const title = page?.[platform]?.title ?? page?.title
-  return { title, header: platform === 'mobile' && title !== undefined && (page?.mobile?.header ?? page?.header ?? false) }
+/** @arkzen:meta:native:page for one screen, already resolved by the parser. */
+interface ScreenMeta { title?: string; header: boolean; subtitle?: string; icon?: string; color?: string; textColor?: string; data: Record<string, string> }
+function screenMeta(tatemono: ParsedTatemono, pageName: string, platform: 'mobile' | 'desktop'): ScreenMeta {
+  const pages = (tatemono as { pageMeta?: { native?: Record<string, { screens?: Record<string, ScreenMeta> }> } }).pageMeta?.native
+  return pages?.[pageName]?.screens?.[platform] ?? { header: false, data: {} }
+}
+
+/** True when the app should carry `arkzenPageMeta`: a page has metadata, or screen code asks for it. */
+function wantsPageMeta(tatemonos: ParsedTatemono[]): boolean {
+  return tatemonos.some(t => (t as { pageMeta?: { native?: object } }).pageMeta?.native !== undefined || JSON.stringify(t).includes('arkzenPageMeta'))
 }
 
 function emitTatemono(out: Out, pkg: string, u: Routing, warnings: string[]): void {
@@ -774,10 +790,17 @@ function emitTatemono(out: Out, pkg: string, u: Routing, warnings: string[]): vo
       }
     }
     const screen = screenMeta(t, p.name, 'mobile')
-    if (screen.title !== undefined) {
-      inner = screen.header
-        ? `Scaffold(appBar: AppBar(title: const Text(${dartString(screen.title)})), body: ${inner})`
-        : `Title(title: ${dartString(screen.title)}, color: const Color(0xFF000000), child: ${inner})`
+    if (screen.header) {
+      const color = screen.color
+        ? `backgroundColor: const Color(0xFF${screen.color.slice(1)}), foregroundColor: const Color(0xFF${screen.textColor!.slice(1)}), `
+        : ''
+      const lines = [
+        `Text(${dartString(screen.icon ? `${screen.icon} ${screen.title}` : screen.title!)})`,
+        ...(screen.subtitle !== undefined ? [`Text(${dartString(screen.subtitle)}, style: TextStyle(fontSize: 12))`] : []),
+      ]
+      inner = `Scaffold(appBar: AppBar(automaticallyImplyLeading: false, leading: nav.canGoBack ? BackButton(onPressed: () => nav.back()) : null, ${color}title: const Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [${lines.join(', ')}])), body: ${inner})`
+    } else if (screen.title !== undefined) {
+      inner = `Title(title: ${dartString(screen.title)}, color: const Color(0xFF000000), child: ${inner})`
     }
     if (decl.guard === 'auth') inner = `ArkzenAuthGuard(auth: auth, nav: nav, loginPath: ${dartString(loginPath)}, child: ${inner})`
     if (decl.guard === 'guest') inner = `ArkzenGuestGuard(auth: auth, nav: nav, homePath: ${dartString(homePath)}, guestOnly: ${t.meta.auth ? 'true' : 'false'}, child: ${inner})`

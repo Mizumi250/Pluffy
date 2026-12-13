@@ -534,6 +534,50 @@ enum ArkzenConfig {
   emitTheme(out, usable, fonts.families, warnings)
 
   // ── One folder per tatemono ───────────────────────────────────────────────
+  const platform = isMac ? 'desktop' : 'mobile'
+  if (wantsPageMeta(usable.map(u => u.tatemono))) {
+    const dict = (entries: string[]) => entries.length ? `[${entries.join(', ')}]` : '[:]'
+    const tatemonos = usable.map(u => `    ${swiftString(u.tatemono.meta.name)}: ${dict((u.tatemono.nativeToolkits?.swift?.pages ?? []).filter(p => !p.targets || p.targets.includes(target)).map(p =>
+      `${swiftString(p.name)}: ${dict(Object.entries(screenMeta(u.tatemono, p.name, platform).data).map(([k, v]) => `${swiftString(k)}: ${swiftString(v)}`))}`))},\n`)
+    out.text('Sources/Arkzen/PageMeta.swift', `/// Fields of @arkzen:meta:native:page blocks, by tatemono and page. Generated; do not edit.
+let arkzenPageMeta: [String: [String: [String: String]]] = [
+${tatemonos.join('')}]
+`)
+  }
+  if (usable.some(u => (u.tatemono.nativeToolkits?.swift?.pages ?? []).some(p => screenMeta(u.tatemono, p.name, platform).header))) {
+    out.text('Sources/Arkzen/ScreenHeader.swift', `import SwiftUI
+
+/// Top bar for screens with a meta:native:page header.
+struct ArkzenScreenHeader<Content: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    var background: Color = .clear
+    var foreground: Color = .primary
+    var onBack: (() -> Void)? = nil
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                if let onBack {
+                    Button(action: onBack) { Text("‹ Back") }
+                }
+                VStack(alignment: .leading) {
+                    Text(title).font(.headline)
+                    if let subtitle { Text(subtitle).font(.caption) }
+                }
+                Spacer()
+            }
+            .foregroundColor(foreground)
+            .padding()
+            .background(background)
+            content().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+`)
+  }
+
   for (const u of usable) emitTatemono(out, u, target, warnings)
 
   // ── App, root view ────────────────────────────────────────────────────────
@@ -669,11 +713,16 @@ function parsePageLayoutDecl(raw: string): { guard?: 'auth' | 'guest'; layout?: 
   return { layout: t || undefined }
 }
 
-/** @arkzen:meta:page title and top bar for one screen; the platform section wins. */
-function screenMeta(tatemono: ParsedTatemono, pageName: string, platform: 'mobile' | 'desktop'): { title?: string; header: boolean } {
-  const page = (tatemono as { pageMeta?: Record<string, { title?: string; header?: boolean; mobile?: { title?: string; header?: boolean }; desktop?: { title?: string } }> }).pageMeta?.[pageName]
-  const title = page?.[platform]?.title ?? page?.title
-  return { title, header: platform === 'mobile' && title !== undefined && (page?.mobile?.header ?? page?.header ?? false) }
+/** @arkzen:meta:native:page for one screen, already resolved by the parser. */
+interface ScreenMeta { title?: string; header: boolean; subtitle?: string; icon?: string; color?: string; textColor?: string; data: Record<string, string> }
+function screenMeta(tatemono: ParsedTatemono, pageName: string, platform: 'mobile' | 'desktop'): ScreenMeta {
+  const pages = (tatemono as { pageMeta?: { native?: Record<string, { screens?: Record<string, ScreenMeta> }> } }).pageMeta?.native
+  return pages?.[pageName]?.screens?.[platform] ?? { header: false, data: {} }
+}
+
+/** True when the app should carry `arkzenPageMeta`: a page has metadata, or screen code asks for it. */
+function wantsPageMeta(tatemonos: ParsedTatemono[]): boolean {
+  return tatemonos.some(t => (t as { pageMeta?: { native?: object } }).pageMeta?.native !== undefined || JSON.stringify(t).includes('arkzenPageMeta'))
 }
 
 function emitTatemono(out: Out, u: Routing, target: SwiftTarget, warnings: string[]): void {
@@ -783,8 +832,20 @@ function emitTatemono(out: Out, u: Routing, target: SwiftTarget, warnings: strin
     }
     const screen = screenMeta(t, p.name, target === 'macos' ? 'desktop' : 'mobile')
     if (screen.title !== undefined) {
+      if (screen.header) {
+        const rgb = (hex: string) => {
+          const [r, g, b] = [1, 3, 5].map(i => `${parseInt(hex.slice(i, i + 2), 16)}.0 / 255`)
+          return `Color(red: ${r}, green: ${g}, blue: ${b})`
+        }
+        const args = [
+          `title: ${swiftString(screen.icon ? `${screen.icon} ${screen.title}` : screen.title)}`,
+          ...(screen.subtitle !== undefined ? [`subtitle: ${swiftString(screen.subtitle)}`] : []),
+          ...(screen.color ? [`background: ${rgb(screen.color)}`, `foreground: ${rgb(screen.textColor!)}`] : []),
+          'onBack: nav.canGoBack ? { _ = nav.back() } : nil',
+        ]
+        inner = `ArkzenScreenHeader(${args.join(', ')}) { ${inner} }`
+      }
       // navigationTitle names the macOS window, and shows inside a NavigationStack if the Frame has one
-      if (screen.header) inner = `VStack(spacing: 0) { Text(${swiftString(screen.title)}).font(.title2.bold()).padding(); ${inner}.frame(maxHeight: .infinity) }`
       inner = `${inner}.navigationTitle(${swiftString(screen.title)})`
     }
     if (decl.guard === 'auth') inner = `ArkzenAuthGuard(auth: auth, nav: nav, loginPath: ${swiftString(loginPath)}) { ${inner} }`

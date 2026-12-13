@@ -140,7 +140,7 @@
 import * as fs   from 'fs'
 import * as path from 'path'
 import type { ParsedTatemono, ArkzenPage, ArkzenLayout, ArkzenErrorHandler } from '../types'
-import { nativePageMeta, headLiteral } from './parser'
+import { nativePageMeta, screenOptionsSource, screenDataSource, type ArkzenScreenMeta } from './parser'
 import { emitNativeStyles }                    from './lib/dsl-native-style-emitter'
 import { copyAssetsToExpo, cleanExpoAssets }   from '../../../../shared/arkzen/native-core/assets'
 
@@ -1516,7 +1516,7 @@ const allSources = [
 ${canonicalBlock}
 
 // User screen (from @arkzen:native:page:${page.name})
-${componentDefinition}
+${screenDataSource(nativePageMeta(tatemono, page.name), page.raw)}${componentDefinition}
 
 // Engine wrapper
 export function ${wrapperName}() {
@@ -1587,11 +1587,11 @@ function generateExpoRouteFile(
   tatName: string,
   screenName: string,
   hasErrorBoundary = false,
-  screen: { title?: string; header: boolean } = { header: false },
+  screen: ArkzenScreenMeta = { header: false, data: {} },
 ): string {
-  // @arkzen:meta:page: the route file sets this screen's navigator options
+  // @arkzen:meta:native:page: the route file sets this screen's navigator options
   if (screen.title !== undefined) {
-    const options = { title: screen.title, ...(screen.header ? { headerShown: true } : {}) }
+    const options = screenOptionsSource(screen)
     const body = hasErrorBoundary ? '<ErrorBoundary><Screen /></ErrorBoundary>' : '<Screen />'
     return `// ============================================================
 // ARKZEN EXPO ROUTE — ${tatName}/${screenName}
@@ -1600,11 +1600,11 @@ function generateExpoRouteFile(
 
 import React from 'react'
 import { Stack } from 'expo-router'
-import Screen from '@/screens/${tatName}/${screenName}'
+${options.custom ? `import { View as ArkzenView, Text as ArkzenText } from 'react-native'\n` : ''}import Screen from '@/screens/${tatName}/${screenName}'
 ${hasErrorBoundary ? `import { ErrorBoundary } from '@/screens/${tatName}/error-boundary'\n` : ''}
 const RouteScreen = () => (
   <>
-    <Stack.Screen options={${headLiteral(options)}} />
+    <Stack.Screen options={${options.code}} />
     ${body}
   </>
 )

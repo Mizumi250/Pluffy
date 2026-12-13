@@ -34,7 +34,7 @@ import type {
   ArkzenLayout,
   ArkzenErrorHandler,
 } from '../types'
-import { nativePageMeta, headLiteral } from './parser'
+import { nativePageMeta, screenOptionsSource, screenDataSource } from './parser'
 import { emitNativeStyles } from './lib/dsl-native-style-emitter'
 
 const SRC_SCREENS_DIR  = path.resolve(process.cwd(), 'src', 'screens')
@@ -954,8 +954,9 @@ const allSources = [
     typesImportLine,
   ].filter(Boolean).join('\n')
 
-  // @arkzen:meta:page: title and header are set on the navigator this screen is in
+  // @arkzen:meta:native:page: title and header are set on the navigator this screen is in
   const screenMeta = nativePageMeta(tatemono, page.name)
+  const screenOptions = screenMeta.title !== undefined ? screenOptionsSource(screenMeta) : null
   const referencedHookCalls = findReferencedNames(pageStripped, REACT_HOOKS)
   if (screenMeta.title !== undefined && !referencedHookCalls.includes('useLayoutEffect')) {
     referencedHookCalls.push('useLayoutEffect')
@@ -1043,18 +1044,18 @@ const allSources = [
 // DO NOT EDIT — edit the tatemono file instead
 // ============================================================
 
-${canonicalBlock}
+${canonicalBlock}${screenOptions?.custom ? `\nimport { View as ArkzenView, Text as ArkzenText } from 'react-native'` : ''}
 
 // User screen (from @arkzen:native:page:${page.name})
-${componentDefinition}
+${screenDataSource(screenMeta, page.raw)}${componentDefinition}
 
 // Engine wrapper — injected by Arkzen
 export function ${wrapperName}({ navigation, route }: any) {
   // Set slug synchronously on every render so auth store always
   // has the correct tatemono slug before any child runs.
-  setActiveTatemono('${tatName}')${screenMeta.title !== undefined ? `
+  setActiveTatemono('${tatName}')${screenOptions ? `
   useLayoutEffect(() => {
-    navigation?.setOptions(${headLiteral({ title: screenMeta.title, ...(screenMeta.header ? { headerShown: true } : {}) })})
+    navigation?.setOptions(${screenOptions.code})
   }, [navigation])` : ''}
   return (
     <>

@@ -1518,7 +1518,7 @@ ${hasAnyMeta ? metadataCode + '\n' : ''}export default function ${toPascalCase(m
 }
 
 // ─────────────────────────────────────────────
-// PAGE METADATA (@arkzen:meta:page:<name>)
+// PAGE METADATA (@arkzen:meta:web:page:<name>)
 // Next.js only reads `metadata` from a server file and every page is a client
 // component, so a page with metadata becomes page-client.tsx plus a server
 // page.tsx. Next replaces openGraph and twitter whole (no deep merge), so the
@@ -1564,7 +1564,7 @@ function generatePageMetadataWrapper(tatemono: ParsedTatemono, pageName: string)
 
   return `// ============================================================
 // ARKZEN GENERATED PAGE — ${meta.name}/${pageName} [metadata]
-// Auto-generated from @arkzen:meta:page:${pageName} — do not edit directly.
+// Auto-generated from @arkzen:meta:web:page:${pageName} — do not edit directly.
 // ============================================================
 import type { Metadata${viewport ? ', Viewport' : ''} } from 'next'
 import PageClient from './page-client'

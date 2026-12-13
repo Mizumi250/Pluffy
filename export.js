@@ -208,20 +208,26 @@ if (!fs.existsSync(tatPath)) {
   process.exit(1)
 }
 
-// @arkzen:meta:page:<name> with no matching page is only a warning while developing; an export stops.
+// @arkzen:meta:<platform>:...:<name> with no matching block is only a warning while developing; an export stops.
 {
   const source = fs.readFileSync(tatPath, 'utf-8').replace(/`(?:\\[\s\S]|[^`\\])*`/g, '``')
-  const names = new Set()
-  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:(?:web:page|native:page|term:screen|ext:page|godot:scene|unity:scene|unreal:scene):(?:(?:vue|svelte|angular|lynx|dart|kt|swift):)?([A-Za-z0-9_-]+)/g)) {
-    if (m[1] !== 'layout') names.add(m[1])
+  const kinds = 'web:page|native:page|term:screen|ext:page|godot:scene|unity:scene|unreal:scene'
+  const token = '(?:(?:vue|svelte|angular|lynx|dart|kt|swift):)?'
+  const found = new Set()
+  for (const m of source.matchAll(new RegExp(`\\/\\*[ \\t]*@arkzen:(${kinds}):${token}([A-Za-z0-9_-]+)`, 'g'))) {
+    if (m[2] !== 'layout') found.add(`${m[1]}:${m[2]}`)
   }
-  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:ext:(popup|sidepanel)\b/g)) names.add(m[1])
-  const orphans = [...source.matchAll(/\/\*[ \t]*@arkzen:meta:page:([A-Za-z0-9_-]+)(?!:end)\b/g)]
-    .map(m => m[1])
-    .filter(name => !names.has(name))
-  if (orphans.length) {
-    for (const name of new Set(orphans)) console.log(`\n  ✗ @arkzen:meta:page:${name} has no matching page in tatemonos/${tatName}/core.tsx`)
-    console.log(`    Pages found: ${[...names].join(', ') || 'none'}\n`)
+  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:ext:(popup|sidepanel)\b/g)) found.add(`ext:page:${m[1]}`)
+  const problems = []
+  for (const m of source.matchAll(new RegExp(`\\/\\*[ \\t]*@arkzen:meta:(${kinds}):${token}([A-Za-z0-9_-]+)(?!:end)\\b`, 'g'))) {
+    if (!found.has(`${m[1]}:${m[2]}`)) problems.push(`@arkzen:meta:${m[1]}:${m[2]} has no matching @arkzen:${m[1]}:${m[2]}`)
+  }
+  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:meta:page:([A-Za-z0-9_-]+)/g)) {
+    problems.push(`@arkzen:meta:page:${m[1]} was split by platform: use @arkzen:meta:web:page:${m[1]}, meta:native:page, meta:term:screen, meta:ext:page or meta:<engine>:scene`)
+  }
+  if (problems.length) {
+    for (const problem of new Set(problems)) console.log(`\n  ✗ ${problem} (tatemonos/${tatName}/core.tsx)`)
+    console.log(`    Blocks found: ${[...found].join(', ') || 'none'}\n`)
     process.exit(1)
   }
 }

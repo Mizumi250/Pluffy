@@ -391,6 +391,19 @@ export function generateKotlinProject(opts: KtGenerateOptions): KtGenerateResult
     ? `package arkzen\n\nimport ${applicationId}.BuildConfig\n\nobject ArkzenConfig {\n    val BACKEND_URL: String = BuildConfig.ARKZEN_BACKEND_URL\n}\n`
     : `package arkzen\n\nobject ArkzenConfig {\n    val BACKEND_URL: String = ${kotlinString(backendUrl)}\n}\n`)
 
+  if (wantsPageMeta(usable.map(u => u.tatemono))) {
+    const platform = isAndroid ? 'mobile' : 'desktop'
+    const map = (entries: string[]) => entries.length ? `mapOf(${entries.join(', ')})` : 'emptyMap()'
+    const tatemonos = usable.map(u => `    ${kotlinString(u.tatemono.meta.name)} to ${map((u.tatemono.nativeToolkits?.kt?.pages ?? []).filter(p => !p.targets || p.targets.includes(target)).map(p =>
+      `${kotlinString(p.name)} to ${map(Object.entries(screenMeta(u.tatemono, p.name, platform).data).map(([k, v]) => `${kotlinString(k)} to ${kotlinString(v)}`))}`))},\n`)
+    out.text(`${kotlinRoot}/arkzen/PageMeta.kt`, `package arkzen
+
+/** Fields of @arkzen:meta:native:page blocks, by tatemono and page. Generated; do not edit. */
+val arkzenPageMeta: Map<String, Map<String, Map<String, String>>> = mapOf(
+${tatemonos.join('')})
+`)
+  }
+
   // ── One package per tatemono ──────────────────────────────────────────────
   for (const u of usable) emitTatemono(out, kotlinRoot, u, target, warnings)
 
@@ -566,11 +579,16 @@ function parsePageLayoutDecl(raw: string): { guard?: 'auth' | 'guest'; layout?: 
   return { layout: t || undefined }
 }
 
-/** @arkzen:meta:page title and top bar for one screen; the platform section wins. */
-function screenMeta(tatemono: ParsedTatemono, pageName: string, platform: 'mobile' | 'desktop'): { title?: string; header: boolean } {
-  const page = (tatemono as { pageMeta?: Record<string, { title?: string; header?: boolean; mobile?: { title?: string; header?: boolean }; desktop?: { title?: string } }> }).pageMeta?.[pageName]
-  const title = page?.[platform]?.title ?? page?.title
-  return { title, header: platform === 'mobile' && title !== undefined && (page?.mobile?.header ?? page?.header ?? false) }
+/** @arkzen:meta:native:page for one screen, already resolved by the parser. */
+interface ScreenMeta { title?: string; header: boolean; subtitle?: string; icon?: string; color?: string; textColor?: string; data: Record<string, string> }
+function screenMeta(tatemono: ParsedTatemono, pageName: string, platform: 'mobile' | 'desktop'): ScreenMeta {
+  const pages = (tatemono as { pageMeta?: { native?: Record<string, { screens?: Record<string, ScreenMeta> }> } }).pageMeta?.native
+  return pages?.[pageName]?.screens?.[platform] ?? { header: false, data: {} }
+}
+
+/** True when the app should carry `arkzenPageMeta`: a page has metadata, or screen code asks for it. */
+function wantsPageMeta(tatemonos: ParsedTatemono[]): boolean {
+  return tatemonos.some(t => (t as { pageMeta?: { native?: object } }).pageMeta?.native !== undefined || JSON.stringify(t).includes('arkzenPageMeta'))
 }
 
 function emitTatemono(out: Out, kotlinRoot: string, u: Routing, target: KtTarget, warnings: string[]): void {
@@ -681,8 +699,18 @@ function emitTatemono(out: Out, kotlinRoot: string, u: Routing, target: KtTarget
       }
     }
     const screen = screenMeta(t, p.name, target === 'android' ? 'mobile' : 'desktop')
-    if (screen.header) inner = `ArkzenScreenHeader(${kotlinString(screen.title!)}) { ${inner} }`
-    else if (screen.title !== undefined) inner = `ArkzenScreenTitle(${kotlinString(screen.title)}) { ${inner} }`
+    if (screen.header) {
+      const args = [
+        kotlinString(screen.icon ? `${screen.icon} ${screen.title}` : screen.title!),
+        ...(screen.subtitle !== undefined ? [`subtitle = ${kotlinString(screen.subtitle)}`] : []),
+        ...(screen.color ? [`background = androidx.compose.ui.graphics.Color(0xFF${screen.color.slice(1)})`, `foreground = androidx.compose.ui.graphics.Color(0xFF${screen.textColor!.slice(1)})`] : []),
+        'canGoBack = nav.canGoBack',
+        'onBack = { nav.back() }',
+      ]
+      inner = `ArkzenScreenHeader(${args.join(', ')}) { ${inner} }`
+    } else if (screen.title !== undefined) {
+      inner = `ArkzenScreenTitle(${kotlinString(screen.title)}) { ${inner} }`
+    }
     if (decl.guard === 'auth') inner = `ArkzenAuthGuard(auth, nav, ${kotlinString(loginPath)}) { ${inner} }`
     if (decl.guard === 'guest') inner = `ArkzenGuestGuard(auth, nav, ${kotlinString(homePath)}, guestOnly = ${t.meta.auth ? 'true' : 'false'}) { ${inner} }`
 
@@ -711,20 +739,40 @@ function emitTatemono(out: Out, kotlinRoot: string, u: Routing, target: KtTarget
 
   const metas = pages.map(p => screenMeta(t, p.name, target === 'android' ? 'mobile' : 'desktop'))
   if (metas.some(m => m.header)) {
-    put('ScreenHeader.kt', fileHeader(pkg, `import androidx.compose.foundation.layout.Box
+    put('ScreenHeader.kt', fileHeader(pkg, `import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/** Top bar for pages with a meta:page header. */
+/** Top bar for pages with a meta:native:page header. */
 @Composable
-fun ArkzenScreenHeader(title: String, content: @Composable () -> Unit) {
+fun ArkzenScreenHeader(
+    title: String,
+    subtitle: String? = null,
+    background: Color = Color.Transparent,
+    foreground: Color = Color.Unspecified,
+    canGoBack: Boolean = false,
+    onBack: () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
     Column {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
+        Row(Modifier.fillMaxWidth().background(background).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (canGoBack) TextButton(onClick = onBack) { Text("‹ Back", color = foreground) }
+            Column(Modifier.padding(horizontal = 8.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, color = foreground)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = foreground)
+            }
+        }
         Box(Modifier.weight(1f)) { content() }
     }
 }
