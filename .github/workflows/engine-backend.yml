@@ -1,0 +1,251 @@
+name: Engine - backend
+
+# engine/backend: express, fastapi, go, rust, aspnet, spring-boot, laravel, laravel-inertia
+#   tests       each backend's own test suite on its pinned toolchain
+#   tatemonos   every tatemono that applies to the backend, checked with the engine's validator
+#   freshness   are the direct dependencies and core framework versions on the latest stable release?
+#
+# Pinned toolchains: Node 26.15, Python 3.13.3, Go 1.27.5, Rust 1.100.1, .NET 11 (C# 15), Java 27, Maven 3.10.3, PHP 8.6.
+# Also runs every Monday, because new releases do not come with a commit.
+
+on:
+  push:
+    paths:
+      - 'engine/backend/**'
+      - 'engine/shared/**'
+      - 'tatemonos/**'
+      - '.github/scripts/**'
+      - '.github/freshness-ignore.json'
+      - '.github/workflows/engine-backend.yml'
+  pull_request:
+    paths:
+      - 'engine/backend/**'
+      - 'engine/shared/**'
+      - 'tatemonos/**'
+      - '.github/scripts/**'
+      - '.github/freshness-ignore.json'
+      - '.github/workflows/engine-backend.yml'
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (${{ matrix.backend }})
+    # 24.04 on purpose: ubuntu-latest is 26.04, which has no Python 3.13.3 build for setup-python.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [express, fastapi, go, rust, aspnet, spring-boot, laravel, laravel-inertia]
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+
+      # ---------- express ----------
+      - name: Setup Node.js 26.15
+        if: matrix.backend == 'express'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+      - name: Install dependencies (express)
+        if: matrix.backend == 'express'
+        working-directory: engine/backend/express
+        run: npm install --no-audit --no-fund --legacy-peer-deps || npm install --force --no-audit --no-fund --legacy-peer-deps
+      - name: Typecheck (express)
+        if: matrix.backend == 'express'
+        working-directory: engine/backend/express
+        run: npm run typecheck
+      - name: Unit tests (express)
+        if: matrix.backend == 'express'
+        working-directory: engine/backend/express
+        run: node --import tsx --test tests/ssePoll.unit.test.ts tests/factoryGeneration.test.ts src/runtime/*.test.ts
+      - name: End-to-end poll test (express)
+        if: matrix.backend == 'express'
+        working-directory: engine/backend/express
+        run: npx tsx tests/ssePoll.test.ts
+
+      # ---------- fastapi ----------
+      - name: Setup Python 3.13.3
+        if: matrix.backend == 'fastapi'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.3'
+      - name: Install dependencies (fastapi)
+        if: matrix.backend == 'fastapi'
+        working-directory: engine/backend/fastapi
+        run: python -m pip install -r requirements.txt pytest httpx
+      - name: Tests (fastapi)
+        if: matrix.backend == 'fastapi'
+        working-directory: engine/backend/fastapi
+        run: python -m pytest tests -q
+
+      # ---------- go ----------
+      - name: Setup Go 1.27.5
+        if: matrix.backend == 'go'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build and test (go)
+        if: matrix.backend == 'go'
+        working-directory: engine/backend/go
+        run: |
+          go version
+          go build ./...
+          go test ./...
+
+      # ---------- rust ----------
+      - name: Setup Rust 1.100.1
+        if: matrix.backend == 'rust'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - name: Test (rust)
+        if: matrix.backend == 'rust'
+        working-directory: engine/backend/rust
+        run: |
+          rustc --version
+          cargo test
+
+      # ---------- aspnet ----------
+      - name: Setup .NET 11 (C# 15)
+        if: matrix.backend == 'aspnet'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Contract tests (aspnet)
+        if: matrix.backend == 'aspnet'
+        working-directory: engine/backend/aspnet
+        run: |
+          dotnet --version
+          dotnet test contract-tests/Pluff.AspNet.ContractTests.csproj
+      - name: Validation conformance (aspnet)
+        if: matrix.backend == 'aspnet'
+        working-directory: engine/backend/conformance/aspnet-runner
+        run: dotnet run -- ../validation-vectors.json
+
+      # ---------- spring-boot ----------
+      - name: Setup Java 27
+        if: matrix.backend == 'spring-boot'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 27
+      - name: Setup Maven 3.10.3
+        if: matrix.backend == 'spring-boot'
+        run: |
+          set -euo pipefail
+          V=3.10.3
+          F="apache-maven-$V-bin.tar.gz"
+          curl -fsSL "https://dlcdn.apache.org/maven/maven-3/$V/binaries/$F" -o "$RUNNER_TEMP/$F" \
+            || curl -fsSL "https://archive.apache.org/dist/maven/maven-3/$V/binaries/$F" -o "$RUNNER_TEMP/$F"
+          tar -xzf "$RUNNER_TEMP/$F" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apache-maven-$V/bin" >> "$GITHUB_PATH"
+      - name: Compile and run the contract tests (spring-boot)
+        if: matrix.backend == 'spring-boot'
+        working-directory: engine/backend/spring-boot
+        run: |
+          set -euo pipefail
+          mvn -v
+          mvn -B -q compile
+          mvn -B -q dependency:build-classpath -Dmdep.outputFile="$RUNNER_TEMP/cp.txt"
+          CP="target/classes:$(cat "$RUNNER_TEMP/cp.txt")"
+          OUT="$RUNNER_TEMP/spring-tests"
+          mkdir -p "$OUT"
+          javac -cp "$CP" -d "$OUT" $(find src/test/java -name '*.java')
+          java -cp "$OUT:$CP" dev.pluff.runtime.ValidationConformance src/test/resources/validation-vectors.json
+          java -cp "$OUT:$CP" dev.pluff.runtime.BroadcastPollContract
+          java -cp "$OUT:$CP" dev.pluff.runtime.ResourceProjectionTest
+          java -cp "$OUT:$CP" dev.pluff.engine.FactoryGenerationTest
+
+      # ---------- laravel and laravel-inertia ----------
+      - name: Setup PHP 8.6
+        if: matrix.backend == 'laravel' || matrix.backend == 'laravel-inertia'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.6'
+          extensions: mbstring, intl, pdo_sqlite, sqlite3, bcmath, zip, pcntl
+          tools: composer
+      - name: Install dependencies (${{ matrix.backend }})
+        if: matrix.backend == 'laravel' || matrix.backend == 'laravel-inertia'
+        working-directory: engine/backend/${{ matrix.backend }}
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          cp .env.example .env
+          php artisan key:generate
+      - name: Tests (${{ matrix.backend }})
+        if: matrix.backend == 'laravel' || matrix.backend == 'laravel-inertia'
+        working-directory: engine/backend/${{ matrix.backend }}
+        run: |
+          php tests/oauth_logic_test.php
+          php artisan test
+
+  tatemonos:
+    name: tatemonos (${{ matrix.backend }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [express, fastapi, go, rust, aspnet, spring-boot, laravel, laravel-inertia]
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+      # Any web stack's validator carries the backend rules; react-vite has the lightest dependencies.
+      - name: Install the validator (react-vite)
+        working-directory: engine/frontend/react-vite
+        run: npm install --no-audit --no-fund --legacy-peer-deps || npm install --force --no-audit --no-fund --legacy-peer-deps
+      - name: Validate the tatemonos that apply to ${{ matrix.backend }}
+        run: node .github/scripts/validate-tatemonos.mjs backend ${{ matrix.backend }}
+
+  freshness:
+    name: latest dependencies (${{ matrix.backend }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: express
+            dirs: --dir engine/backend/express
+            core: express,tsx,knex,better-sqlite3,@types/node
+          - backend: fastapi
+            dirs: --dir engine/backend/fastapi
+            core: fastapi,uvicorn,sqlalchemy
+          - backend: go
+            dirs: --dir engine/backend/go
+            core: github.com/go-chi/chi/v5,modernc.org/sqlite,golang.org/x/crypto
+          - backend: rust
+            dirs: --dir engine/backend/rust
+            core: axum,tokio,rusqlite
+          - backend: aspnet
+            dirs: --dir engine/backend/aspnet --dir engine/backend/aspnet/contract-tests
+            core: Microsoft.Data.Sqlite,Npgsql,Microsoft.CodeAnalysis.CSharp.Scripting
+          - backend: spring-boot
+            dirs: --dir engine/backend/spring-boot
+            core: org.springframework.boot:spring-boot-starter-parent
+          - backend: laravel
+            dirs: --dir engine/backend/laravel
+            core: laravel/framework,laravel/sanctum,laravel/reverb,vite,laravel-vite-plugin
+          - backend: laravel-inertia
+            dirs: --dir engine/backend/laravel-inertia
+            core: laravel/framework,laravel/sanctum,laravel/reverb,inertiajs/inertia-laravel,@inertiajs/react,@inertiajs/vue3,react,vue,vite
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+      - name: Check dependency freshness
+        run: node .github/scripts/freshness.mjs ${{ matrix.dirs }} --core ${{ matrix.core }} --strict

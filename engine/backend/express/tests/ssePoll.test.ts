@@ -68,6 +68,8 @@ try {
   const bobPriv = (await call('GET', `${poll}/private`, undefined, bob)).json
   assert.deepEqual(bobPriv.messages.map((m: any) => m.data.content), ['bob-private'])
 
+  // Presence is leased: a member shows up only after polling it, so Bob joins before Alice takes her snapshot.
+  assert.equal((await call('GET', `${poll}/presence?presence_id=bob-device`, undefined, bob)).status, 200)
   const alicePresence = (await call('GET', `${poll}/presence?presence_id=alice-device`, undefined, alice)).json
   assert.deepEqual(Object.values(alicePresence.presence.hash).map((member: any) => member.name).sort(), ['Alice', 'Bob'])
   const bobPresence = (await call('GET', `${poll}/presence?presence_id=bob-device`, undefined, bob)).json

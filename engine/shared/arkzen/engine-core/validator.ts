@@ -148,7 +148,7 @@ function validateFrameworkBlocks(parsed: ParsedTatemono): { errors: string[]; wa
   reserved('Native layout',   [...((parsed as any).nativeLayouts ?? []), ...((parsed as any).nativeLynxLayouts ?? [])].map((l: any) => l.name ?? ''))
   reserved('Native style',    [...((parsed as any).nativeStyles ?? []), ...((parsed as any).nativeLynxStyles ?? [])].map((s: any) => s.name ?? ''))
 
-  const families: Array<['web' | 'native', string, NonNullable<ParsedTatemono['webFrameworks']>[keyof NonNullable<ParsedTatemono['webFrameworks']>]]> = []
+  const families: Array<['web' | 'native', string, NonNullable<NonNullable<ParsedTatemono['webFrameworks']>[keyof NonNullable<ParsedTatemono['webFrameworks']>]>]> = []
   for (const [tk, set] of Object.entries(parsed.webFrameworks ?? {}))  if (set) families.push(['web', tk, set])
   for (const [tk, set] of Object.entries(parsed.nativeToolkits ?? {})) if (set) families.push(['native', tk, set])
 

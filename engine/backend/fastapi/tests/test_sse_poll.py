@@ -85,6 +85,8 @@ def test_poll_contract(client):
     bob_messages = client.get(f"{POLL}/private", headers=bob_auth).json()
     assert [m["data"]["content"] for m in bob_messages["messages"]] == ["bob-private"]
 
+    # Presence is leased: a member shows up only after polling it, so Bob joins before Alice takes her snapshot.
+    assert client.get(f"{POLL}/presence?presence_id=bob-device", headers=bob_auth).status_code == 200
     alice_presence = client.get(f"{POLL}/presence?presence_id=alice-device", headers=alice_auth).json()
     assert sorted(member["name"] for member in alice_presence["presence"]["hash"].values()) == ["Alice", "Bob"]
     bob_presence = client.get(f"{POLL}/presence?presence_id=bob-device", headers=bob_auth).json()

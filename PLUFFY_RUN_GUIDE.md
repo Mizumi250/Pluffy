@@ -407,12 +407,12 @@ Each backend copies its `.env.example` to `.env` on first start if no `.env` exi
 
 | Backend | Install first | Install packages | Runs as |
 |---|---|---|---|
-| laravel | PHP 8.4.1+ (the Symfony 8 packages in `composer.lock` need it; `composer.json` still says ^8.3), Composer | `node mizumi.js deps install laravel` | `php artisan serve --port=8000`, plus queue worker and Reverb |
+| laravel | PHP 8.6+ (`composer.json` and `composer.lock` both say ^8.6), Composer | `node mizumi.js deps install laravel` | `php artisan serve --port=8000`, plus queue worker and Reverb |
 | express | Node.js | `node mizumi.js deps install express` | `npx tsx src/server.ts` |
 | fastapi | Python 3 | `node mizumi.js deps install fastapi` (creates `.venv`) | `python -m uvicorn pluff.server:app --port 8000` |
 | spring-boot | JDK 27+, Maven 3.10.3+ | `node mizumi.js deps install spring-boot` | `mvn compile`, then `java -cp ... dev.pluff.Server` |
 | aspnet | .NET SDK (project targets net11.0) | `node mizumi.js deps install aspnet` | `dotnet run --project Pluff.AspNet.csproj` |
-| go | Go (go.mod says 1.27) | `node mizumi.js deps install go` | Go server built from `engine/backend/go` |
+| go | Go 1.27.5+ (go.mod says 1.27.5) | `node mizumi.js deps install go` | Go server built from `engine/backend/go` |
 | rust | Rust and Cargo | `node mizumi.js deps install rust` | Cargo build and run from `engine/backend/rust` |
 
 Notes from the code:

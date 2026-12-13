@@ -1,0 +1,43 @@
+name: Engine - shared
+
+# engine/shared (the engine core every stack copies from) and engine/custom.
+# The core is exercised end to end by the frontend and backend workflows (validators, builds, tatemonos), and the
+# native toolkit pins in versions.ts are freshness-checked by the frontend workflow (flutter, android, compose-desktop).
+# This one runs the shared code's own tests.
+
+on:
+  push:
+    paths:
+      - 'engine/shared/**'
+      - 'engine/custom/**'
+      - '.github/scripts/**'
+      - '.github/workflows/engine-shared.yml'
+  pull_request:
+    paths:
+      - 'engine/shared/**'
+      - 'engine/custom/**'
+      - '.github/scripts/**'
+      - '.github/workflows/engine-shared.yml'
+  schedule:
+    - cron: '30 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+      - name: Shared tests
+        run: node --test --test-reporter=spec engine/shared/arkzen/hub/filters.test.js

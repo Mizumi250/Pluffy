@@ -1,0 +1,70 @@
+name: Engine - game
+
+# engine/game: godot, unity, unreal
+#   tests       the generator tests, plus the shared game helpers
+#   tatemonos   every godot / unity / unreal tatemono is generated into a temporary folder; the generator is the
+#               validator, so any invalid block fails here
+#
+# The game folders have no package manifest, so there is no dependency freshness to check. The generators need
+# js-yaml, which they resolve through engine/frontend/nextjs, so it is provided on NODE_PATH instead of installing
+# the whole Next.js stack.
+
+on:
+  push:
+    paths:
+      - 'engine/game/**'
+      - 'engine/shared/**'
+      - 'tatemonos/**'
+      - '.github/scripts/**'
+      - '.github/workflows/engine-game.yml'
+  pull_request:
+    paths:
+      - 'engine/game/**'
+      - 'engine/shared/**'
+      - 'tatemonos/**'
+      - '.github/scripts/**'
+      - '.github/workflows/engine-game.yml'
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  game:
+    name: ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { engine: godot,  tests: 'engine/game/godot/generator.test.js engine/game/common/common.test.js engine/game/free-files.test.js' }
+          - { engine: unity,  tests: 'engine/game/unity/generator.test.js engine/game/common/common.test.js engine/game/free-files.test.js' }
+          - { engine: unreal, tests: 'engine/game/unreal/generator.test.js engine/game/unreal/transform.test.js engine/game/common/common.test.js engine/game/free-files.test.js' }
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+
+      - name: Provide js-yaml for the generators
+        run: |
+          mkdir -p "$RUNNER_TEMP/yaml"
+          cd "$RUNNER_TEMP/yaml"
+          npm init -y > /dev/null
+          npm install js-yaml --no-audit --no-fund
+          echo "NODE_PATH=$RUNNER_TEMP/yaml/node_modules" >> "$GITHUB_ENV"
+
+      - name: Generator tests (${{ matrix.engine }})
+        run: node --test --test-reporter=spec ${{ matrix.tests }}
+
+      - name: Validate the ${{ matrix.engine }} tatemonos
+        run: node .github/scripts/validate-tatemonos.mjs game ${{ matrix.engine }}

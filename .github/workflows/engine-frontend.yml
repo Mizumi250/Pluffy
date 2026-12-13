@@ -1,0 +1,143 @@
+name: Engine - frontend
+
+# engine/frontend: 22 stacks.
+#   tests       install the stack the way setup.js does, build or test it where it has a script, and check the
+#               tatemonos that apply to it with the stack's own validator
+#   freshness   are the direct dependencies and core framework versions on the latest stable release?
+#
+# Dependencies are installed with `npm install --legacy-peer-deps`, exactly like setup.js, because the lockfiles
+# are not authoritative (npm ci rejects several of them as out of sync with package.json).
+# Native stacks (flutter, android, ios, macos, compose-desktop) are checked on the Node side only: install,
+# validate tatemonos, dependency freshness. Compiling the generated Flutter / Gradle / Xcode projects needs their SDKs.
+# tauri and electron have no validator or fast build, so they only run the freshness check.
+
+on:
+  push:
+    paths:
+      - 'engine/frontend/**'
+      - 'engine/shared/**'
+      - 'tatemonos/**'
+      - '.github/scripts/**'
+      - '.github/freshness-ignore.json'
+      - '.github/workflows/engine-frontend.yml'
+  pull_request:
+    paths:
+      - 'engine/frontend/**'
+      - 'engine/shared/**'
+      - 'tatemonos/**'
+      - '.github/scripts/**'
+      - '.github/freshness-ignore.json'
+      - '.github/workflows/engine-frontend.yml'
+  schedule:
+    - cron: '30 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (${{ matrix.stack }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # web
+          - { stack: nextjs,         build: 'npm run build' }
+          - { stack: react-vite,     build: 'npm run build' }
+          - { stack: vue,            build: 'npm run build' }
+          - { stack: svelte,         build: 'npm run build' }
+          - { stack: angular,        build: 'npm run build' }
+          - { stack: astro,          build: 'npm run build' }
+          - { stack: nuxt,           build: 'npm run build' }
+          - { stack: sveltekit,      build: 'npm run build' }
+          - { stack: tanstack-start, build: 'npm run build' }
+          - { stack: react-inertia,  build: '' }
+          - { stack: vue-inertia,    build: 'npm run typecheck' }
+          # mobile
+          - { stack: expo,           build: '' }
+          - { stack: react-native,   build: 'npx jest --passWithNoTests' }
+          - { stack: lynx,           build: 'npm run build' }
+          # native toolkits (Node side only)
+          - { stack: flutter,        build: '' }
+          - { stack: android,        build: '' }
+          - { stack: ios,            build: '' }
+          - { stack: macos,          build: '' }
+          - { stack: compose-desktop, build: '' }
+          # browser extension
+          - { stack: wxt,            build: 'npm test && npm run typecheck && npm run build' }
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+
+      - name: Install dependencies (${{ matrix.stack }})
+        working-directory: engine/frontend/${{ matrix.stack }}
+        run: npm install --no-audit --no-fund --legacy-peer-deps || npm install --force --no-audit --no-fund --legacy-peer-deps
+
+      # The Inertia stacks keep their pages in engine/backend/laravel-inertia, which holds the Vite and type packages.
+      - name: Install the Laravel Inertia app dependencies
+        if: matrix.stack == 'react-inertia' || matrix.stack == 'vue-inertia'
+        working-directory: engine/backend/laravel-inertia
+        run: npm install --no-audit --no-fund --legacy-peer-deps || npm install --force --no-audit --no-fund --legacy-peer-deps
+
+      - name: Sync the shared engine core (${{ matrix.stack }})
+        working-directory: engine/frontend/${{ matrix.stack }}
+        run: npm run sync:shared --if-present
+
+      - name: Build / test (${{ matrix.stack }})
+        if: matrix.build != ''
+        working-directory: engine/frontend/${{ matrix.stack }}
+        run: ${{ matrix.build }}
+
+      - name: Validate the tatemonos that apply to ${{ matrix.stack }}
+        if: matrix.stack != 'wxt'
+        run: node .github/scripts/validate-tatemonos.mjs frontend ${{ matrix.stack }}
+
+  freshness:
+    name: latest dependencies (${{ matrix.stack }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { stack: nextjs,          args: '--dir engine/frontend/nextjs',          core: 'next,react,react-dom,tailwindcss' }
+          - { stack: react-vite,      args: '--dir engine/frontend/react-vite',      core: 'react,react-dom,vite,@vitejs/plugin-react,tailwindcss' }
+          - { stack: vue,             args: '--dir engine/frontend/vue',             core: 'vue,vite,@vitejs/plugin-vue,vue-tsc,tailwindcss' }
+          - { stack: svelte,          args: '--dir engine/frontend/svelte',          core: 'svelte,vite,@sveltejs/vite-plugin-svelte,svelte-check,tailwindcss' }
+          - { stack: angular,         args: '--dir engine/frontend/angular',         core: '@angular/core,@angular/cli,@angular/build,rxjs,tailwindcss' }
+          - { stack: astro,           args: '--dir engine/frontend/astro',           core: 'astro,@astrojs/react,react,react-dom,tailwindcss' }
+          - { stack: nuxt,            args: '--dir engine/frontend/nuxt',            core: 'nuxt,vue,vue-tsc,tailwindcss' }
+          - { stack: sveltekit,       args: '--dir engine/frontend/sveltekit',       core: '@sveltejs/kit,svelte,vite,@sveltejs/vite-plugin-svelte,tailwindcss' }
+          - { stack: tanstack-start,  args: '--dir engine/frontend/tanstack-start',  core: '@tanstack/react-start,@tanstack/react-router,react,react-dom,vite,tailwindcss' }
+          - { stack: react-inertia,   args: '--dir engine/frontend/react-inertia --dir engine/backend/laravel-inertia', core: '@inertiajs/react,react,react-dom,vite' }
+          - { stack: vue-inertia,     args: '--dir engine/frontend/vue-inertia --dir engine/backend/laravel-inertia',   core: '@inertiajs/vue3,vue,vue-tsc,vite' }
+          - { stack: expo,            args: '--dir engine/frontend/expo',            core: 'expo' }
+          - { stack: react-native,    args: '--dir engine/frontend/react-native',    core: 'react-native,jest' }
+          - { stack: lynx,            args: '--dir engine/frontend/lynx',            core: '@lynx-js/react,@lynx-js/rspeedy,@lynx-js/react-rsbuild-plugin,tailwindcss' }
+          - { stack: flutter,         args: '--dir engine/frontend/flutter --native-versions dart', core: 'none' }
+          - { stack: android,         args: '--dir engine/frontend/android --native-versions kt',   core: 'none' }
+          - { stack: compose-desktop, args: '--dir engine/frontend/compose-desktop --native-versions kt', core: 'none' }
+          - { stack: ios,             args: '--dir engine/frontend/ios',             core: 'none' }
+          - { stack: macos,           args: '--dir engine/frontend/macos',           core: 'none' }
+          - { stack: tauri,           args: '--dir engine/frontend/tauri',           core: '@tauri-apps/cli,tauri,tauri-build' }
+          - { stack: electron,        args: '--dir engine/frontend/electron',        core: 'electron,electron-builder' }
+          - { stack: wxt,             args: '--dir engine/frontend/wxt',             core: 'wxt,react,react-dom,vite,tailwindcss' }
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+      - name: Check dependency freshness
+        run: node .github/scripts/freshness.mjs ${{ matrix.args }} --core ${{ matrix.core }} --strict
