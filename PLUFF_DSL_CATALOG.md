@@ -12,12 +12,36 @@ generator.
 |---|---|
 | `@arkzen:meta` | Identifies the Tatemono and configures shared app settings such as its name and authentication. |
 | `@arkzen:meta:web` | Web title, branding, SEO/social metadata, favicon, and PWA settings. |
-| `@arkzen:meta:page:<name>` | Per-page title, description, preview image, canonical, robots and theme color for one web page; `<name>` matches the page block. |
+| `@arkzen:meta:page:<name>` | Metadata for one web page, native screen, terminal screen, extension surface or game scene; `<name>` matches that block. See [Metadata by target](#metadata-by-target). |
 | `@arkzen:meta:native` | Shared native app labels and supported Expo app metadata. |
 | `@arkzen:web:config` | Web runtime configuration. |
 | `@arkzen:native:config` | Native theme, fonts, and other native configuration. |
 | `@arkzen:desktop:config` | Shared desktop window settings used by Electron and Tauri shells. The shells wrap the active web stack: any web stack in dev, and for a Tauri build `react-vite`, `vue`, `svelte`, `angular`, `nuxt` (`generate`) or `sveltekit` (`build:static`). Stacks with no static output (`nextjs`, `tanstack-start`, `astro`, `react-inertia`, `vue-inertia`) are refused for a Tauri build. Pick the wrapped stack with `node mizumi.js export <name> tauri --web=<stack>`. |
 | `@arkzen:oauth` | Optional social sign-in (Google, GitHub, X, Apple, Microsoft, Facebook, Instagram, Discord). Requires `auth: true` in `@arkzen:meta`, is written once, and keeps provider secrets in the backend `.env`. |
+
+## Metadata by target
+
+Fields for `@arkzen:meta:page:<name>`:
+
+| Target | Fields that apply |
+|---|---|
+| Web pages (every web stack) | `title`, `description`, `image`, `favicon`, `canonical`, `robots`, `theme_color`, `og`, `twitter`, `web` overrides |
+| Expo, React Native, Flutter, Android, iOS | `title`, `header` (top bar, off unless `true`) |
+| Compose Desktop, macOS | `title` (window title) |
+| Lynx | `header` with `title` |
+| Terminal screens | `title`, `description` |
+| Browser extension popup, side panel and pages | `title` |
+| Godot, Unity (scene mode), Unreal scenes | `title`, `description`, `thumbnail`, `loading_image`, `tags` (exported to `arkzen_scenes.json`) |
+
+Set inside other blocks:
+
+| Block | Fields |
+|---|---|
+| `@arkzen:api` endpoint, `@arkzen:routes` route | `summary`, `description`, `tags`, `deprecated` (OpenAPI export) |
+| `@arkzen:term:screen` | `description`, `footer_hint` |
+| `@arkzen:term:command` | `description`, `aliases`, `examples`, `hidden`, `deprecated` |
+| `@arkzen:os:userland` | `description` (shell `run` list) |
+| `@arkzen:pkg:exports` | `docs` per entry: `description`, `since`, `deprecated` (generated npm README) |
 
 ## Data, APIs, and backend behavior
 
