@@ -394,3 +394,29 @@ test('rejects invalid camera_follow orbit settings in Unity', () => {
     assert.throws(() => generateUnityStarter(tempDir, 'orbit-key', withOrbit('          speed: 3')), /orbit has unsupported key "speed"/)
   })
 })
+
+test('a Unity controller action can be bound to several keys', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'multi-keys', source => source.replace('forward: W', 'forward: [W, Up]').replace('jump: Space', 'jump: [Space, Enter]'))
+    const sceneJson = fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+    assert.match(sceneJson, /"forward":\s*"W,UpArrow"/)
+    assert.match(sceneJson, /"jump":\s*"Space,Return"/)
+    assert.match(sceneJson, /"left":\s*"A"/)
+    const scripts = fs.readdirSync(path.join(outputDir, 'Assets', 'Scripts')).map(file => fs.readFileSync(path.join(outputDir, 'Assets', 'Scripts', file), 'utf8')).join('\n')
+    assert.match(scripts, /public static class PluffKeys/)
+    assert.match(scripts, /PluffKeys\.Parse\(data\.forward\)/)
+    assert.match(scripts, /PluffKeys\.Held\(forwardKey\)/)
+    assert.match(scripts, /PluffKeys\.Pressed\(jumpKey\)/)
+    assert.doesNotMatch(scripts, /Input\.GetKey\(forwardKey\)/)
+  })
+})
+
+test('rejects invalid Unity key lists', () => {
+  withTempDir(tempDir => {
+    const bind = value => source => source.replace('forward: W', `forward: ${value}`)
+    assert.throws(() => generateUnityStarter(tempDir, 'keys-empty', bind('[]')), /keys\.forward must name one to four keys/)
+    assert.throws(() => generateUnityStarter(tempDir, 'keys-many', bind('[W, A, S, D, Space]')), /keys\.forward must name one to four keys/)
+    assert.throws(() => generateUnityStarter(tempDir, 'keys-dupe', bind('[W, Up, up]')), /lists the same key more than once/)
+    assert.throws(() => generateUnityStarter(tempDir, 'keys-bad', bind('[W, F13]')), /keys\.forward is not a supported Unity key/)
+  })
+})

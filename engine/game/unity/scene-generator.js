@@ -4,6 +4,7 @@ import {
   createAssert,
   createValidators,
   hashHex,
+  normalizeKeyList,
   normalizeKeyName,
   readNamedYamlBlocks,
   readYamlBlock,
@@ -55,6 +56,13 @@ function validateAssetName(value, assets, label, extensions) {
   if (value === undefined) return
   assert(typeof value === 'string' && assets.has(value), `${label} must reference a declared Unity asset`)
   assert(extensions.has(path.extname(assets.get(value)).toLowerCase()), `${label} references an unsupported asset type`)
+}
+
+// Resolves one controller action to a comma-separated list of Unity KeyCode names ("W" or "W,UpArrow").
+function resolveUnityKeys(value, fallback, allowed, label) {
+  const keys = normalizeKeyList('unity', value ?? fallback, label, assert)
+  for (const key of keys) assert(allowed.includes(key), `${label} is not a supported Unity key`)
+  return keys.join(',')
 }
 
 function validateNode(node, context, assets, names, targets, depth = 0) {
@@ -141,8 +149,7 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
       component.keys ??= { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.character_controller.keys must be a mapping`)
       for (const action of ['forward', 'backward', 'left', 'right', 'jump']) {
-        component[action] = normalizeKeyName('unity', component.keys[action] ?? { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }[action])
-        assert(['W', 'A', 'S', 'D', 'Space', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow', 'LeftShift', 'Return'].includes(component[action]), `${context}.character_controller.keys.${action} is not a supported Unity key`)
+        component[action] = resolveUnityKeys(component.keys[action], { forward: 'W', backward: 'S', left: 'A', right: 'D', jump: 'Space' }[action], ['W', 'A', 'S', 'D', 'Space', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow', 'LeftShift', 'Return'], `${context}.character_controller.keys.${action}`)
       }
     } else if (component.type === 'rotate') {
       component.axis = validateVector(component.axis, `${context}.rotate.axis`, [0, 1, 0], false)
@@ -196,8 +203,7 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
       component.keys ??= { up: 'W', down: 'S', left: 'A', right: 'D' }
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.top_down_controller_2d.keys must be a mapping`)
       for (const action of ['up', 'down', 'left', 'right']) {
-        component[action] = normalizeKeyName('unity', component.keys[action] ?? { up: 'W', down: 'S', left: 'A', right: 'D' }[action])
-        assert(['W', 'A', 'S', 'D', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow'].includes(component[action]), `${context}.top_down_controller_2d.keys.${action} is not a supported Unity key`)
+        component[action] = resolveUnityKeys(component.keys[action], { up: 'W', down: 'S', left: 'A', right: 'D' }[action], ['W', 'A', 'S', 'D', 'UpArrow', 'DownArrow', 'LeftArrow', 'RightArrow'], `${context}.top_down_controller_2d.keys.${action}`)
       }
     } else if (component.type === 'platform_controller_2d') {
       component.speed = validateNumber(component.speed, `${context}.platform_controller_2d.speed`, 5, 0.001)
@@ -205,8 +211,7 @@ function validateNode(node, context, assets, names, targets, depth = 0) {
       component.keys ??= { left: 'A', right: 'D', jump: 'Space' }
       assert(component.keys && typeof component.keys === 'object' && !Array.isArray(component.keys), `${context}.platform_controller_2d.keys must be a mapping`)
       for (const action of ['left', 'right', 'jump']) {
-        component[action] = normalizeKeyName('unity', component.keys[action] ?? { left: 'A', right: 'D', jump: 'Space' }[action])
-        assert(['A', 'D', 'Space', 'UpArrow', 'LeftArrow', 'RightArrow', 'W'].includes(component[action]), `${context}.platform_controller_2d.keys.${action} is not a supported Unity key`)
+        component[action] = resolveUnityKeys(component.keys[action], { left: 'A', right: 'D', jump: 'Space' }[action], ['A', 'D', 'Space', 'UpArrow', 'LeftArrow', 'RightArrow', 'W'], `${context}.platform_controller_2d.keys.${action}`)
       }
     }
   }
@@ -586,11 +591,11 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
                     movement.jumpHeight = data.jump_height;
                     movement.gravity = data.gravity;
                     movement.cameraRelative = data.camera_relative;
-                    movement.forwardKey = Enum.Parse<KeyCode>(data.forward);
-                    movement.backwardKey = Enum.Parse<KeyCode>(data.backward);
-                    movement.leftKey = Enum.Parse<KeyCode>(data.left);
-                    movement.rightKey = Enum.Parse<KeyCode>(data.right);
-                    movement.jumpKey = Enum.Parse<KeyCode>(data.jump);
+                    movement.forwardKey = PluffKeys.Parse(data.forward);
+                    movement.backwardKey = PluffKeys.Parse(data.backward);
+                    movement.leftKey = PluffKeys.Parse(data.left);
+                    movement.rightKey = PluffKeys.Parse(data.right);
+                    movement.jumpKey = PluffKeys.Parse(data.jump);
                     break;
                 }
                 case "rotate":
@@ -657,10 +662,10 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
                     PluffTopDownController2D movement = gameObject.AddComponent<PluffTopDownController2D>();
                     movement.body = gameObject.GetComponent<Rigidbody2D>();
                     movement.speed = data.speed;
-                    movement.upKey = Enum.Parse<KeyCode>(data.up);
-                    movement.downKey = Enum.Parse<KeyCode>(data.down);
-                    movement.leftKey = Enum.Parse<KeyCode>(data.left);
-                    movement.rightKey = Enum.Parse<KeyCode>(data.right);
+                    movement.upKey = PluffKeys.Parse(data.up);
+                    movement.downKey = PluffKeys.Parse(data.down);
+                    movement.leftKey = PluffKeys.Parse(data.left);
+                    movement.rightKey = PluffKeys.Parse(data.right);
                     break;
                 }
                 case "platform_controller_2d":
@@ -669,9 +674,9 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
                     movement.body = gameObject.GetComponent<Rigidbody2D>();
                     movement.speed = data.speed;
                     movement.jumpVelocity = data.jump_velocity;
-                    movement.leftKey = Enum.Parse<KeyCode>(data.left);
-                    movement.rightKey = Enum.Parse<KeyCode>(data.right);
-                    movement.jumpKey = Enum.Parse<KeyCode>(data.jump);
+                    movement.leftKey = PluffKeys.Parse(data.left);
+                    movement.rightKey = PluffKeys.Parse(data.right);
+                    movement.jumpKey = PluffKeys.Parse(data.jump);
                     break;
                 }
             }
@@ -694,6 +699,27 @@ public sealed class PluffRotate : MonoBehaviour
     public Vector3 axis = Vector3.up;
     public float speed = 45;
     void Update() { transform.Rotate(axis, speed * Time.deltaTime, Space.Self); }
+}
+
+public static class PluffKeys
+{
+    public static KeyCode[] Parse(string list)
+    {
+        string[] parts = list.Split(',');
+        KeyCode[] keys = new KeyCode[parts.Length];
+        for (int i = 0; i < parts.Length; i++) keys[i] = Enum.Parse<KeyCode>(parts[i].Trim());
+        return keys;
+    }
+    public static bool Held(KeyCode[] keys)
+    {
+        foreach (KeyCode key in keys) if (Input.GetKey(key)) return true;
+        return false;
+    }
+    public static bool Pressed(KeyCode[] keys)
+    {
+        foreach (KeyCode key in keys) if (Input.GetKeyDown(key)) return true;
+        return false;
+    }
 }
 
 public sealed class PluffCameraFollow : MonoBehaviour
@@ -748,18 +774,18 @@ public sealed class PluffCharacterController : MonoBehaviour
     public CharacterController controller;
     public float speed = 5, jumpHeight = 1.5f, gravity = -20;
     public bool cameraRelative;
-    public KeyCode forwardKey = KeyCode.W, backwardKey = KeyCode.S, leftKey = KeyCode.A, rightKey = KeyCode.D, jumpKey = KeyCode.Space;
+    public KeyCode[] forwardKey = { KeyCode.W }, backwardKey = { KeyCode.S }, leftKey = { KeyCode.A }, rightKey = { KeyCode.D }, jumpKey = { KeyCode.Space };
     float verticalSpeed;
     void Update()
     {
         if (controller.isGrounded)
         {
             verticalSpeed = -1;
-            if (Input.GetKeyDown(jumpKey)) verticalSpeed = Mathf.Sqrt(jumpHeight * -2 * gravity);
+            if (PluffKeys.Pressed(jumpKey)) verticalSpeed = Mathf.Sqrt(jumpHeight * -2 * gravity);
         }
         verticalSpeed += gravity * Time.deltaTime;
-        Vector3 direction = new Vector3((Input.GetKey(rightKey) ? 1 : 0) - (Input.GetKey(leftKey) ? 1 : 0), 0,
-            (Input.GetKey(forwardKey) ? 1 : 0) - (Input.GetKey(backwardKey) ? 1 : 0));
+        Vector3 direction = new Vector3((PluffKeys.Held(rightKey) ? 1 : 0) - (PluffKeys.Held(leftKey) ? 1 : 0), 0,
+            (PluffKeys.Held(forwardKey) ? 1 : 0) - (PluffKeys.Held(backwardKey) ? 1 : 0));
         if (cameraRelative && Camera.main != null)
         {
             Vector3 forward = Camera.main.transform.forward;
@@ -779,11 +805,11 @@ public sealed class PluffTopDownController2D : MonoBehaviour
 {
     public Rigidbody2D body;
     public float speed = 5;
-    public KeyCode upKey = KeyCode.W, downKey = KeyCode.S, leftKey = KeyCode.A, rightKey = KeyCode.D;
+    public KeyCode[] upKey = { KeyCode.W }, downKey = { KeyCode.S }, leftKey = { KeyCode.A }, rightKey = { KeyCode.D };
     void FixedUpdate()
     {
-        Vector2 direction = new Vector2((Input.GetKey(rightKey) ? 1 : 0) - (Input.GetKey(leftKey) ? 1 : 0),
-            (Input.GetKey(upKey) ? 1 : 0) - (Input.GetKey(downKey) ? 1 : 0)).normalized;
+        Vector2 direction = new Vector2((PluffKeys.Held(rightKey) ? 1 : 0) - (PluffKeys.Held(leftKey) ? 1 : 0),
+            (PluffKeys.Held(upKey) ? 1 : 0) - (PluffKeys.Held(downKey) ? 1 : 0)).normalized;
         body.linearVelocity = direction * speed;
     }
 }
@@ -792,13 +818,13 @@ public sealed class PluffPlatformController2D : MonoBehaviour
 {
     public Rigidbody2D body;
     public float speed = 5, jumpVelocity = 8;
-    public KeyCode leftKey = KeyCode.A, rightKey = KeyCode.D, jumpKey = KeyCode.Space;
+    public KeyCode[] leftKey = { KeyCode.A }, rightKey = { KeyCode.D }, jumpKey = { KeyCode.Space };
     bool jumpRequested;
-    void Update() { if (Input.GetKeyDown(jumpKey)) jumpRequested = true; }
+    void Update() { if (PluffKeys.Pressed(jumpKey)) jumpRequested = true; }
     void FixedUpdate()
     {
         Vector2 velocity = body.linearVelocity;
-        velocity.x = ((Input.GetKey(rightKey) ? 1 : 0) - (Input.GetKey(leftKey) ? 1 : 0)) * speed;
+        velocity.x = ((PluffKeys.Held(rightKey) ? 1 : 0) - (PluffKeys.Held(leftKey) ? 1 : 0)) * speed;
         if (jumpRequested && body.IsTouchingLayers()) velocity.y = jumpVelocity;
         jumpRequested = false;
         body.linearVelocity = velocity;

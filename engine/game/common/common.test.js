@@ -131,3 +131,12 @@ test('normalizeKeyName maps neutral key names to each engine spelling', async ()
   assert.equal(normalizeKeyName('unity', 'F13'), 'F13')
   assert.equal(normalizeKeyName('unity', 42), 42)
 })
+
+test('normalizeKeyList accepts one key or up to four distinct keys', async () => {
+  const { normalizeKeyList } = await import('./index.js')
+  const fail = message => { throw new Error(message) }
+  assert.deepEqual(normalizeKeyList('unity', 'space', 'label', (ok, m) => ok || fail(m)), ['Space'])
+  assert.deepEqual(normalizeKeyList('unreal', ['w', 'UpArrow'], 'label', (ok, m) => ok || fail(m)), ['W', 'Up'])
+  assert.throws(() => normalizeKeyList('unity', [], 'label', (ok, m) => ok || fail(m)), /label must name one to four keys/)
+  assert.throws(() => normalizeKeyList('unity', ['W', 'w'], 'label', (ok, m) => ok || fail(m)), /same key more than once/)
+})

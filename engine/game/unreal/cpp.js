@@ -253,17 +253,18 @@ public:
 
     void ConfigureShape(float Radius, float HalfHeight);
     void ConfigureMovement(float SpeedCm, float JumpHeightCm, float GravityScaleValue, bool bInCameraRelative);
-    void ConfigureKeys(const FKey& Forward, const FKey& Backward, const FKey& Left, const FKey& Right, const FKey& Jump);
+    void ConfigureKeys(const TArray<FKey>& Forward, const TArray<FKey>& Backward, const TArray<FKey>& Left, const TArray<FKey>& Right, const TArray<FKey>& Jump);
 
     // Movement is relative to this actor's yaw when camera-relative movement is on.
     TWeakObjectPtr<AActor> ViewReference;
 
 private:
-    FKey ForwardKey;
-    FKey BackwardKey;
-    FKey LeftKey;
-    FKey RightKey;
-    FKey JumpKey;
+    // Each action can be bound to several keys; any one of them triggers it.
+    TArray<FKey> ForwardKeys;
+    TArray<FKey> BackwardKeys;
+    TArray<FKey> LeftKeys;
+    TArray<FKey> RightKeys;
+    TArray<FKey> JumpKeys;
     bool bCameraRelative = false;
 };
 `
@@ -277,6 +278,36 @@ export function characterSource(moduleName) {
 #include "GameFramework/PlayerController.h"
 #include "Math/RotationMatrix.h"
 
+namespace
+{
+    bool AnyKeyDown(const APlayerController* Controller, const TArray<FKey>& Keys)
+    {
+        for (const FKey& Key : Keys)
+        {
+            if (Controller->IsInputKeyDown(Key)) { return true; }
+        }
+        return false;
+    }
+
+    bool AnyKeyJustPressed(const APlayerController* Controller, const TArray<FKey>& Keys)
+    {
+        for (const FKey& Key : Keys)
+        {
+            if (Controller->WasInputKeyJustPressed(Key)) { return true; }
+        }
+        return false;
+    }
+
+    bool AnyKeyJustReleased(const APlayerController* Controller, const TArray<FKey>& Keys)
+    {
+        for (const FKey& Key : Keys)
+        {
+            if (Controller->WasInputKeyJustReleased(Key)) { return true; }
+        }
+        return false;
+    }
+}
+
 APluffCharacter::APluffCharacter()
 {
     PrimaryActorTick.bCanEverTick = true;
@@ -289,11 +320,11 @@ APluffCharacter::APluffCharacter()
     MovementComponent->bOrientRotationToMovement = true;
     MovementComponent->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
 
-    ForwardKey = EKeys::W;
-    BackwardKey = EKeys::S;
-    LeftKey = EKeys::A;
-    RightKey = EKeys::D;
-    JumpKey = EKeys::SpaceBar;
+    ForwardKeys = { EKeys::W };
+    BackwardKeys = { EKeys::S };
+    LeftKeys = { EKeys::A };
+    RightKeys = { EKeys::D };
+    JumpKeys = { EKeys::SpaceBar };
 }
 
 void APluffCharacter::ConfigureShape(float Radius, float HalfHeight)
@@ -314,13 +345,13 @@ void APluffCharacter::ConfigureMovement(float SpeedCm, float JumpHeightCm, float
     bCameraRelative = bInCameraRelative;
 }
 
-void APluffCharacter::ConfigureKeys(const FKey& Forward, const FKey& Backward, const FKey& Left, const FKey& Right, const FKey& Jump)
+void APluffCharacter::ConfigureKeys(const TArray<FKey>& Forward, const TArray<FKey>& Backward, const TArray<FKey>& Left, const TArray<FKey>& Right, const TArray<FKey>& Jump)
 {
-    ForwardKey = Forward;
-    BackwardKey = Backward;
-    LeftKey = Left;
-    RightKey = Right;
-    JumpKey = Jump;
+    ForwardKeys = Forward;
+    BackwardKeys = Backward;
+    LeftKeys = Left;
+    RightKeys = Right;
+    JumpKeys = Jump;
 }
 
 void APluffCharacter::Tick(float DeltaSeconds)
@@ -335,16 +366,16 @@ void APluffCharacter::Tick(float DeltaSeconds)
 
     float Forward = 0.0f;
     float Right = 0.0f;
-    if (PlayerController->IsInputKeyDown(ForwardKey)) { Forward += 1.0f; }
-    if (PlayerController->IsInputKeyDown(BackwardKey)) { Forward -= 1.0f; }
-    if (PlayerController->IsInputKeyDown(RightKey)) { Right += 1.0f; }
-    if (PlayerController->IsInputKeyDown(LeftKey)) { Right -= 1.0f; }
+    if (AnyKeyDown(PlayerController, ForwardKeys)) { Forward += 1.0f; }
+    if (AnyKeyDown(PlayerController, BackwardKeys)) { Forward -= 1.0f; }
+    if (AnyKeyDown(PlayerController, RightKeys)) { Right += 1.0f; }
+    if (AnyKeyDown(PlayerController, LeftKeys)) { Right -= 1.0f; }
 
-    if (PlayerController->WasInputKeyJustPressed(JumpKey))
+    if (AnyKeyJustPressed(PlayerController, JumpKeys))
     {
         Jump();
     }
-    if (PlayerController->WasInputKeyJustReleased(JumpKey))
+    if (AnyKeyJustReleased(PlayerController, JumpKeys))
     {
         StopJumping();
     }
@@ -489,6 +520,23 @@ namespace
             return Value;
         }
         return Default;
+    }
+
+    // Turns "W,Up" into the key list the character checks; a single key is a list of one.
+    TArray<FKey> ParseKeyList(const FString& List)
+    {
+        TArray<FString> Parts;
+        List.ParseIntoArray(Parts, TEXT(","), true);
+        TArray<FKey> Keys;
+        for (FString& Part : Parts)
+        {
+            Part.TrimStartAndEndInline();
+            if (!Part.IsEmpty())
+            {
+                Keys.Add(FKey(FName(*Part)));
+            }
+        }
+        return Keys;
     }
 
     FString ReadString(const TSharedPtr<FJsonObject>& Object, const TCHAR* Field, const FString& Default)
@@ -813,11 +861,11 @@ AActor* APluffGameMode::SpawnNode(const TSharedPtr<FJsonObject>& Node, AActor* P
 
             const TSharedPtr<FJsonObject> Keys = ReadObject(CharacterSpec, TEXT("keys"));
             Pawn->ConfigureKeys(
-                FKey(FName(*ReadString(Keys, TEXT("forward"), TEXT("W")))),
-                FKey(FName(*ReadString(Keys, TEXT("backward"), TEXT("S")))),
-                FKey(FName(*ReadString(Keys, TEXT("left"), TEXT("A")))),
-                FKey(FName(*ReadString(Keys, TEXT("right"), TEXT("D")))),
-                FKey(FName(*ReadString(Keys, TEXT("jump"), TEXT("SpaceBar")))));
+                ParseKeyList(ReadString(Keys, TEXT("forward"), TEXT("W"))),
+                ParseKeyList(ReadString(Keys, TEXT("backward"), TEXT("S"))),
+                ParseKeyList(ReadString(Keys, TEXT("left"), TEXT("A"))),
+                ParseKeyList(ReadString(Keys, TEXT("right"), TEXT("D"))),
+                ParseKeyList(ReadString(Keys, TEXT("jump"), TEXT("SpaceBar"))));
 
             UStaticMesh* VisualMesh = MeshForType(Type);
             if (VisualMesh)

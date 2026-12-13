@@ -399,3 +399,30 @@ test('rejects invalid camera_follow orbit settings in Unreal', () => {
     assert.throws(() => generate(tempDir, 'orbit-sens', withOrbit('          mouse_sensitivity: 0')), /mouse_sensitivity must be a number/)
   })
 })
+
+test('an Unreal character action can be bound to several keys', () => {
+  withTempDir(tempDir => {
+    const source = readSource('unreal-scene-starter')
+      .replace('forward: W', 'forward: [W, Up]')
+      .replace('jump: SpaceBar', 'jump: [Space, Enter]')
+    const { outputDir } = generate(tempDir, 'multi-keys', source)
+    const scene = JSON.stringify(readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json')))
+    assert.match(scene, /"forward":"W,Up"/)
+    assert.match(scene, /"jump":"SpaceBar,Enter"/)
+    assert.match(scene, /"left":"A"/)
+    const character = text(outputDir, 'Source', 'MultiKeys', 'PluffCharacter.cpp')
+    assert.match(character, /AnyKeyDown\(PlayerController, ForwardKeys\)/)
+    assert.match(character, /AnyKeyJustPressed\(PlayerController, JumpKeys\)/)
+    assert.match(text(outputDir, 'Source', 'MultiKeys', 'PluffGameMode.cpp'), /TArray<FKey> ParseKeyList/)
+  })
+})
+
+test('rejects invalid Unreal key lists', () => {
+  withTempDir(tempDir => {
+    const bind = value => readSource('unreal-scene-starter').replace('forward: W', `forward: ${value}`)
+    assert.throws(() => generate(tempDir, 'keys-empty', bind('[]')), /keys\.forward must name one to four keys/)
+    assert.throws(() => generate(tempDir, 'keys-many', bind('[W, A, S, D, Up]')), /keys\.forward must name one to four keys/)
+    assert.throws(() => generate(tempDir, 'keys-dupe', bind('[W, W]')), /lists the same key more than once/)
+    assert.throws(() => generate(tempDir, 'keys-bad', bind('[W, F13]')), /keys\.forward must be one of/)
+  })
+})

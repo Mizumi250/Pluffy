@@ -183,6 +183,16 @@ export function normalizeKeyName(engine, value) {
   return alias?.[engine] ?? value
 }
 
+// A controller action may be bound to one key ("W") or to up to four keys (["W", "Up"]), like the Godot
+// `keys: [A, LEFT]` lists. Returns the normalized list; callers check each entry against their key set.
+export function normalizeKeyList(engine, value, label, assert) {
+  const list = Array.isArray(value) ? value : [value]
+  assert(list.length >= 1 && list.length <= 4, `${label} must name one to four keys`)
+  const keys = list.map(entry => normalizeKeyName(engine, entry))
+  assert(new Set(keys).size === keys.length, `${label} lists the same key more than once`)
+  return keys
+}
+
 export function hashHex(value, algorithm = 'md5') {
   return crypto.createHash(algorithm).update(value).digest('hex')
 }

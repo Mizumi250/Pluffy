@@ -39,6 +39,7 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | Audio playback | ➕ `audio` field on `AudioStreamPlayer`, `AudioStreamPlayer3D` | ✅ `audio_source` | ❌ |
 | Central input actions block | ✅ `godot:input` | ❌ keys live in each controller | ❌ keys live in each controller |
 | Neutral key names | n/a (own `godot:input` names) | ➕ | ➕ |
+| Several keys per action (`[W, Up]`) | ✅ `keys: [A, LEFT]` | ➕ | ➕ |
 | Imported assets (images, audio, models) | ✅ images, audio, fonts, models, videos, data | ✅ images/SVG, models, audio | ❌ no `assets` block |
 | Procedural world (grid, props, seed) | ✅ | ❌ | ❌ |
 | NPCs, dialogue, minimap, interact prompt | ✅ | ❌ | ❌ |
@@ -79,7 +80,9 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 | B2 | Audio playback node | Godot | ➕ done |
 | B2b | Audio playback component | Unreal | open (needs the Unreal `assets` block, A7, first) |
 | B3 | Place imported models in a scene | Godot, Unreal | open |
-| B4 | Central input actions block, with run/sprint and accel/decel | Unity, Unreal | open |
+| B4a | Several keys per action | Unity, Unreal | ➕ done |
+| B4b | Shared `input.actions` mapping (inside `unity:project` and `unreal:project`, so no new block tags) | Unity, Unreal | open |
+| B4c | Run/sprint and acceleration/deceleration on the controller | Unity, Unreal | open |
 | B5 | Camera wheel zoom | Unity, Unreal | ➕ done |
 | B5b | Camera orbit (right-drag) | Unity, Unreal | ➕ done |
 | B6 | Sprite support | Unreal | open |
@@ -126,6 +129,8 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 - **B5.** `camera_follow` takes an optional `zoom: { min_distance, max_distance, step }` in Unity and Unreal, in meters with defaults 2, 16 and 1. The mouse wheel moves the camera along its offset direction between the limits, like the Godot camera zoom. Unity reads `Input.mouseScrollDelta`; Unreal converts to centimeters and reads `EKeys::MouseWheelAxis`. Scenes without `zoom` generate exactly what they did before.
 - **B5b.** `camera_follow` takes an optional `orbit: { mouse_sensitivity, min_pitch, max_pitch }` in Unity and Unreal with the Godot defaults (0.0055, 0.4 and 1.45). Holding the right mouse button turns the camera around its target; pitch is in radians from straight up, like Godot. It works with or without `zoom`. Unity reads `Input.mousePosition` and Unreal reads `EKeys::MouseX`, `EKeys::MouseY` and `EKeys::RightMouseButton`, so the feel of the sensitivity may need tuning per engine.
 - **B2.** Godot has `AudioStreamPlayer` and `AudioStreamPlayer3D` nodes with an `audio: { clip, volume, loop, play_on_awake }` field, using the same field names as the Unity `audio_source` component. `clip` must be a name declared under `audio:` in `@arkzen:godot:assets`, which is checked at generation time. The generated `main.gd` loads the stream, applies volume and looping (Ogg, MP3 and 8 or 16 bit WAV) and sets `autoplay` before the node enters the tree. A tiny WAV is generated in the tests to exercise the asset copy.
+- **B4a.** A `keys` action can list up to four distinct keys (`forward: [W, Up]`) in Unity (3D, top-down and platformer controllers) and Unreal. The generator joins them into one comma-separated string, so a single key still produces exactly the same value as before. The Unity runtime gained a small `PluffKeys` helper (`Parse`, `Held`, `Pressed`) and Unreal's character keeps a `TArray<FKey>` per action with `AnyKeyDown`, `AnyKeyJustPressed` and `AnyKeyJustReleased` helpers.
+- **B4b is next:** a shared `input.actions` mapping, like Godot's `godot:input`, placed inside the existing project blocks because a new `unity:input` or `unreal:input` tag would also touch `scaffold.js`, the VS Code extension, `descriptions.json`, the DSL catalog and `mizumi check`.
 - **A5 and A6** were corrected: Godot already handled camera properties and mesh color and emission, so no code was needed.
 
 ## How to close a gap
