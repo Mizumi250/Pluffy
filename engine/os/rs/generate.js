@@ -35,7 +35,7 @@ const KERNEL_PARTS = ['kernel', 'lib', 'driver', 'boot']
 
 // ---- planning: decide what will be built and refuse what cannot be honored ----
 export function planRustKernel({ os, meta, project, arch, assetsDir }) {
-  if (BARE_ARCHES.includes(arch)) return planBare({ os, meta, project, arch })
+  if (BARE_ARCHES.includes(arch)) return planBare({ os, meta, project, arch, assetsDir })
   const errors = [], notes = []
   const E = m => errors.push(m)
   const N = m => notes.push(m)
@@ -262,7 +262,7 @@ function buildScript(plan, formats) {
 }
 
 export function generateRustKernel({ os, meta, project, arch, outDir, year = new Date().getFullYear(), plan: given, assetsDir }) {
-  if (BARE_ARCHES.includes(arch)) return generateBare({ os, meta, project, arch, outDir, year, plan: given })
+  if (BARE_ARCHES.includes(arch)) return generateBare({ os, meta, project, arch, outDir, year, plan: given, assetsDir })
   const planned = given ? { errors: [], notes: [], plan: given } : planRustKernel({ os, meta, project, arch, assetsDir })
   if (planned.errors.length) return { ok: false, errors: planned.errors, notes: planned.notes, files: [], plan: planned.plan }
   const { plan } = planned

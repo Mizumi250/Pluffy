@@ -15,6 +15,8 @@ import { PANIC_RS, BUILD_RS, fill } from './templates.js'
 import { injectCrateRoot, tomlString, cargoToml, toolchainToml, configRs } from './shared.js'
 import { planBareMemory, planBareInterrupts, systemFiles } from './bare-system.js'
 import { planScheduler, schedulerFile } from './scheduler.js'
+import { planFilesystem, fsRs } from './fs.js'
+import { planShell, shellRs } from './shell.js'
 
 const RESERVED_CRATES = ['test', 'core', 'std', 'alloc', 'proc_macro', 'self', 'super', 'crate']
 const GENERATED_MODULES = ['boot', 'serial', 'platform', 'panic_handler', 'config']
@@ -1020,7 +1022,7 @@ export const BARE = {
 export const BARE_ARCHES = Object.keys(BARE)
 
 // ---- planning: decide what will be built and refuse what cannot be honored ----
-export function planBare({ os, meta, project, arch }) {
+export function planBare({ os, meta, project, arch, assetsDir }) {
   const errors = [], notes = []
   const E = m => errors.push(m)
   const N = m => notes.push(m)
@@ -1062,9 +1064,9 @@ export function planBare({ os, meta, project, arch }) {
   notes.push(...scheduler.notes)
   if (os.syscalls?.length) later('os:syscall')
   if (os.userland?.length) later('os:userland')
-  if (os.fs) later('os:fs')
-  if (os.shell) later('os:shell')
-  if (os.assets) later('os:assets')
+  const fsPlan = planFilesystem(os, { assetsDir, heap: !!memoryPlan.heap })
+  errors.push(...fsPlan.errors)
+  notes.push(...fsPlan.notes)
 
   const serials = os.drivers.filter(d => d.data?.class === 'serial')
   const serial = serials.find(d => d.name === 'serial') ?? serials[0]
@@ -1090,7 +1092,7 @@ export function planBare({ os, meta, project, arch }) {
   if (entry && !/\bfn\s+kernel_main\b/.test(entry.raw)) E(`the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
   if (RESERVED_CRATES.includes(p.name)) E(`the project name "${p.name}" is reserved by Rust or Cargo. Choose another.`)
 
-  const generated = [...GENERATED_MODULES, ...(memoryPlan.enabled ? ['memory'] : []), ...(memoryPlan.heap ? ['heap'] : []), ...(interrupts.enabled ? ['interrupts'] : []), ...(interrupts.hz ? ['time'] : []), ...(scheduler.enabled ? ['scheduler'] : []), 'dtb']
+  const generated = [...GENERATED_MODULES, ...(memoryPlan.enabled ? ['memory'] : []), ...(memoryPlan.heap ? ['heap'] : []), ...(interrupts.enabled ? ['interrupts'] : []), ...(interrupts.hz ? ['time'] : []), ...(scheduler.enabled ? ['scheduler'] : []), ...(fsPlan.enabled ? ['fs'] : []), ...(os.shell ? ['shell'] : []), 'dtb']
   const needsDtb = memoryPlan.enabled || (arch === 'riscv64' && !!interrupts.hz)
   if (needsDtb === false) generated.splice(generated.indexOf('dtb'), 1)
   const modules = []
@@ -1108,6 +1110,10 @@ export function planBare({ os, meta, project, arch }) {
     modules.push({ mod, rel, source: s })
   }
 
+  const shell = planShell(os, { arch, drivers: {}, interrupts, scheduler, memory: memoryPlan, fs: fsPlan, userland: { enabled: false }, entry, modules })
+  errors.push(...shell.errors)
+  notes.push(...shell.notes)
+
   const hasPanicHandler = rsKernel.some(s => /#\s*\[\s*panic_handler\s*\]/.test(s.raw))
   if (Array.isArray(memory.regions) && memory.regions.length > 1) N('os:memory regions: only the code region sets the load address. The others are listed in linker.ld for reference.')
   const features = Array.isArray(config.features) ? config.features : []
@@ -1121,7 +1127,7 @@ export function planBare({ os, meta, project, arch }) {
     license: p.license, author: p.author, arch, triple, spec,
     firmware, loader, direct: true, grub: false,
     loadAddress, loadSource, stackSize,
-    interrupts, memoryPlan, needsDtb, scheduler: { ...scheduler, tickFromTimer: scheduler.enabled && scheduler.hasTimer }, ramSize: os.run?.data?.ram !== undefined ? osNumber(os.run.data.ram) : 128n * MIB, drivers: {}, shell: { enabled: false }, userland: { enabled: false }, fs: { enabled: false },
+    interrupts, memoryPlan, needsDtb, scheduler: { ...scheduler, tickFromTimer: scheduler.enabled && scheduler.hasTimer }, ramSize: os.run?.data?.ram !== undefined ? osNumber(os.run.data.ram) : 128n * MIB, drivers: {}, shell, userland: { enabled: false }, fs: fsPlan,
     serialBase, serialDriver: serial?.name ?? 'default',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
     panicMode: config.panic ?? 'halt', hasPanicHandler,
@@ -1213,6 +1219,7 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
   const notes = [...planned.notes]
   const files = new Map()
   const put = (rel, text, exec = false) => files.set(rel, { text: String(text).replace(/\r\n?/g, '\n'), exec })
+  const putBinary = (rel, data) => files.set(rel, { text: data, exec: false, binary: true })
 
   const base = `${plan.name}-${plan.arch}`
   const imageFormats = plan.formats.length ? plan.formats : ['elf']
@@ -1236,6 +1243,7 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
   const failing = (call, label) => `    if let Err(message) = ${call} {\n        kprintln!("${label}: {}", message);\n        crate::platform::halt()\n    }\n`
   const init = (mem.enabled ? failing('crate::memory::init()', 'memory') : '')
     + (mem.heap ? failing('crate::heap::init()', 'heap') : '')
+    + (plan.fs.enabled ? failing('crate::fs::init()', 'fs') : '')
     + (ir.enabled ? '    crate::interrupts::init();\n' : '')
     + (ir.hz ? '    crate::time::init();\n' : '')
     + (plan.scheduler.enabled ? '    crate::scheduler::init();\n' : '')
@@ -1256,6 +1264,11 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
 
   for (const [rel, text] of systemFiles(plan)) put(rel, text)
   if (plan.scheduler.enabled) put('src/scheduler.rs', schedulerFile(plan.scheduler, spec.schedulerParts))
+  if (plan.fs.enabled) {
+    put('src/fs.rs', fsRs(plan.fs))
+    putBinary('initrd.tar', plan.fs.tar)
+  }
+  if (plan.shell.enabled) put('src/shell.rs', shellRs(plan.shell))
   const mods = [{ name: 'serial', macroUse: true }, { name: 'platform' }, { name: 'boot' }]
   if (os.config) mods.push({ name: 'config' })
   if (plan.needsDtb) mods.push({ name: 'dtb' })
@@ -1264,6 +1277,8 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
   if (ir.enabled) mods.push({ name: 'interrupts' })
   if (ir.hz) mods.push({ name: 'time' })
   if (plan.scheduler.enabled) mods.push({ name: 'scheduler' })
+  if (plan.fs.enabled) mods.push({ name: 'fs' })
+  if (plan.shell.enabled) mods.push({ name: 'shell' })
   if (!plan.hasPanicHandler) mods.push({ name: 'panic_handler' })
   for (const m of plan.modules) { mods.push({ name: m.mod }); put(m.rel, m.source.raw + '\n') }
   put('src/main.rs', injectCrateRoot(plan.entry.raw, { mods, attrs: ['no_std', 'no_main'], externCrates: mem.heap ? ['alloc'] : [] }) + '\n')

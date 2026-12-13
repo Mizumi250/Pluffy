@@ -11,7 +11,7 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 2. `engine/os/common/` and the Rust `x86_64` bare kernel: boot, serial driver, image, headless QEMU boot test | done |
 | 3. Memory, interrupts, core drivers | done: interrupts, timer, memory, keyboard, VGA text console |
 | 4. Scheduler, syscalls, userland, filesystem, shell | implemented: scheduler, syscalls, ring 3 userland with an ELF loader, filesystem and kernel shell |
-| 5. `aarch64` and `riscv64` | parts 1 to 3 done: bare kernels with boot, serial, panic handler, memory (frames and a heap), interrupts (GICv2 or PLIC), a timer, device interrupts and the scheduler, on the QEMU virt machine. Syscalls, userland, filesystem and shell are x86_64 only so far |
+| 5. `aarch64` and `riscv64` | parts 1 to 4 done: bare kernels with boot, serial, panic handler, memory (frames and a heap), interrupts (GICv2 or PLIC), a timer, device interrupts, the scheduler, the filesystem and the shell, on the QEMU virt machine. Syscalls and userland are x86_64 only so far (they need a user mode and page tables) |
 | 6 to 10. Bootloader kinds, firmware, distro, host drivers, tooling | not started |
 
 ## What builds today
@@ -54,9 +54,13 @@ An irq handler is `module::function`, called as `fn()` with the line enabled, th
 
 `os:scheduler` generates `scheduler.rs` with the same API and options as x86_64 (`spawn`, `yield_now`, `exit`, `sleep_ticks`, `current_id`, `task_count`, `switches`; `policy: round_robin` or `cooperative`, `preemptive`, `tick_hz`, `max_tasks`, `stack_size`, `idle_task`). Only the context switch differs: aarch64 saves `x19` to `x30`, riscv64 saves `ra` and `s0` to `s11`, and a new task starts with interrupts on. A preemptive scheduler needs a timer, and the timer interrupt calls `scheduler::tick()` after the interrupt is over (on aarch64 the GIC interrupt is ended before any handler runs, so a task switch inside it never holds the controller).
 
+`os:fs` and `os:assets` generate `fs.rs` and `initrd.tar` exactly as on x86_64 (ramfs, tarfs, the mount table, descriptors; nothing in the filesystem code depends on the processor). `fs::init()` runs at boot after the heap and fills the ram mounts from the archive. A ramfs needs `os:memory heap`; a tarfs does not.
+
+`os:shell` generates `shell.rs` as on x86_64, with the same line editor, history, quoting and builtins (`help echo clear halt shutdown history uptime mem pwd cd ls cat mkdir rm touch write append`, plus your own `shell_<name>`; `run` needs userland, so it is refused). There is no keyboard driver on these machines, so the shell reads the serial port: type into the terminal `run.sh` is connected to (arrow keys, Home, End and Delete arrive as escape sequences and work). `clear` sends the ANSI clear sequence. `shutdown` powers the machine off. While the shell waits for a key it yields (with a scheduler) and sleeps the processor until the next interrupt (with a timer), through `wfi`. Start it with `shell::run()`, or run a line with `shell::exec("echo hi")`.
+
 Tests use `exit: poweroff` (the boot test passes when QEMU exits with status 0 and every expected line appeared) or `exit: serial`. `exit: isa-debug-exit` is x86 only and is refused for these architectures.
 
-Declared but not generated for these architectures yet, each refused with its own message: `kind: os`, paging and guard pages, `os:syscall`, `os:userland`, `os:fs`, `os:assets`, `os:shell`, drivers other than the serial port, and UEFI.
+Declared but not generated for these architectures yet, each refused with its own message: `kind: os`, paging and guard pages, `os:syscall`, `os:userland`, drivers other than the serial port, and UEFI.
 
 On top of that, these blocks generate real code. The test suite includes boot coverage when the required Rust, QEMU and shell tools are installed:
 

@@ -1268,3 +1268,65 @@ pub extern "C" fn kernel_main() -> ! {
     }
   })
 }
+
+// ── Step 5, part 4: the filesystem and the shell on aarch64 and riscv64 ──────────────────
+
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`os-${arch}-shell: quoting, directories, ramfs and tarfs files, memory, time and a command of your own`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const p = only(await exportOs(fixture(`os-${arch}-shell`), opts(arch + 'shell')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+    const rs = fs.readFileSync(path.join(p.dir, 'src', 'shell.rs'), 'utf-8')
+    assert.ok(!/pluffy|arkzen|mizumi/i.test(rs), 'the exported project stays free of Pluffy')
+    assert.ok(fs.existsSync(path.join(p.dir, 'initrd.tar')))
+  })
+
+  // The shell reads the serial port: this types into the terminal the way a person would, with escape
+  // sequences for the arrow keys, and ends with the shutdown command.
+  test(`${arch}: typing in the terminal works (line editing, history, Ctrl-C, Ctrl-U, files, shutdown)`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const src = fs.readFileSync(path.join(fixture(`os-${arch}-shell`), 'core.tsx'), 'utf-8')
+      .replace('    exit_qemu(QemuExit::Success);\n    halt()\n}', '    shell::run()\n}')
+      .replace(/\/\* @arkzen:os:test:shell[\s\S]*$/, '/* @arkzen:os:test:shell\nkind: boot\ntimeout: 60\nexpect: ["^shell fixture ready$"]\nexit: serial\n*/\n')
+    assert.ok(src.includes('shell::run()'))
+    const w = writeTatemono(src)
+    fs.cpSync(path.join(fixture(`os-${arch}-shell`), 'assets'), path.join(w.dir, 'assets'), { recursive: true })
+    const p = only(await exportOs(w.dir, opts(arch + 'shellrx', { test: false })))
+    assert.equal(p.status, 'BUILT', JSON.stringify(p.errors))
+    const child = spawn('sh', [path.join(p.dir, 'run.sh')], { stdio: ['pipe', 'pipe', 'pipe'] })
+    let output = ''
+    child.stdout.on('data', d => { output += d.toString('latin1') })
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+    const waitFor = async (re: RegExp, ms = 60000) => {
+      const end = Date.now() + ms
+      while (Date.now() < end) { if (re.test(output)) return; await sleep(100) }
+      throw new Error(`never saw ${re}; output ended with ${JSON.stringify(output.slice(-300))}`)
+    }
+    const exited = new Promise<number | null>(r => child.on('exit', code => r(code)))
+    try {
+      await waitFor(/\[nosuch\] -> 127\n[\s\S]*> $/)
+      child.stdin.write('echo serial-one\r')
+      await waitFor(/^serial-one$/m)
+      child.stdin.write('echo serial-two\r\n')               // CR LF is one Enter
+      await waitFor(/^serial-two$/m)
+      child.stdin.write('echo ac\x1b[Db\r')                  // Left, then b: echo abc
+      await waitFor(/^abc$/m)
+      child.stdin.write('\x1b[A\x7f\r')                      // Up recalls it, Backspace edits: echo ab
+      await waitFor(/^ab$/m)
+      child.stdin.write('echo dropped\x03echo cleared\x15echo kept\r')
+      await waitFor(/^kept$/m)
+      child.stdin.write('cat /etc/motd\r')
+      await waitFor(/^welcome to the ram disk$/m)
+      child.stdin.write('mkdir /tmp\rwrite /tmp/typed.txt typed over the uart\rcat /tmp/typed.txt\r')
+      await waitFor(/^typed over the uart$/m)
+      child.stdin.write('history\r')
+      await waitFor(/^ {2}1 {2}echo serial-one$/m)
+      child.stdin.write('shutdown\r')
+      const code = await Promise.race([exited, sleep(20000).then(() => 'timeout' as const)])
+      assert.equal(code, 0, 'the machine powered off')
+      assert.ok(!/^dropped$/m.test(output) && !/^cleared$/m.test(output), 'cancelled and cleared lines never run')
+      assert.match(output, /^ {2}2 {2}echo serial-two$/m)
+      assert.match(output, /^ {2}3 {2}echo abc$/m)
+    } finally {
+      child.kill('SIGKILL')
+    }
+  })
+}

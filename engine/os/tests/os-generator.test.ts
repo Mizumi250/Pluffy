@@ -1502,8 +1502,8 @@ for (const arch of ['aarch64', 'riscv64']) {
     const guard = parseOs(bare(arch).replace('physical: bitmap\n', 'physical: bitmap\nguard_pages: true\n'))
     assert.ok(planRustKernel({ os: guard.os, meta: guard.meta, project: guard.os.projects[0], arch }).errors.some((e: string) => e.includes('os:memory guard_pages is not generated')))
     const blocks: [string, string][] = [
-      ['os:shell', '/* @arkzen:os:shell\nprompt: "> "\n*/\n'],
-      ['os:fs', '/* @arkzen:os:fs\ntype: tarfs\nroot: rootfs\n*/\n'],
+      ['os:syscall', '/* @arkzen:os:syscall:write\nnumber: 1\nargs:\n  - name: fd\n    type: u64\nreturns: i64\nhandler: handlers::on_uart\n*/\n'],
+      ['os:userland', '/* @arkzen:os:userland:hello\nlanguage: rs\nentry: main\nlibc: none\n*/\n'],
       ['os:driver:keyboard', '/* @arkzen:os:driver:keyboard\nclass: keyboard\nbus: platform\nmodel: polling\nexposes: keyboard\n*/\n'],
     ]
     for (const [name, block] of blocks) {
@@ -1760,4 +1760,82 @@ test('x86_64: the scheduler template with the x86 pieces filled in is what it wa
   assert.match(rs, /\.global switch_context\nswitch_context:\n\s+push rbp/)
   assert.match(rs, /asm!\("sti", "hlt", "cli"/)
   assert.match(rs, /words\.add\(6\)\.write\(task_trampoline as usize\)/)
+})
+
+// ── Step 5, part 4: the filesystem and the shell ─────────
+const FS_RAM = '/* @arkzen:os:fs\ntype: ramfs\nroot: rootfs\n*/\n'
+const FS_TAR = '/* @arkzen:os:fs\ntype: tarfs\nroot: rootfs\n*/\n'
+const bareAssets = (arch: string, extra: string, files: Record<string, string> = { 'rootfs/etc/motd': 'hello\n' }, memory?: string) => {
+  const { src } = sysKernel(arch, memory, '', extra)
+  const parsed = parseOs(src)
+  const dir = path.join(path.dirname(parsed.file), 'assets')
+  for (const [rel, data] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), data) }
+  const args = { os: parsed.os, meta: parsed.meta, project: parsed.os.projects[0], arch, assetsDir: dir }
+  return { plan: () => planRustKernel(args), gen: () => generateRustKernel({ ...args, year: 2026 }) }
+}
+
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`${arch}: a filesystem generates fs.rs and the archive, started after the heap`, () => {
+    const g = bareAssets(arch, FS_RAM).gen()
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    assert.ok(g.files.includes('src/fs.rs') && g.files.includes('initrd.tar'))
+    assert.match(text(g, 'src/main.rs'), /mod heap;[\s\S]*mod fs;/)
+    const boot = text(g, 'src/boot.rs')
+    assert.ok(boot.indexOf('crate::heap::init()') < boot.indexOf('crate::fs::init()') && boot.indexOf('crate::fs::init()') < boot.indexOf('crate::kernel_main()'))
+    assert.match(boot, /kprintln!\("fs: \{\}", message\);/)
+    assert.match(text(g, 'src/fs.rs'), /include_bytes!\("\.\.\/initrd\.tar"\)/)
+    assert.ok(!/asm!|0x3F8|multiboot/i.test(text(g, 'src/fs.rs')), 'the filesystem code has no processor in it')
+    const tar = (g.contents as Map<string, any>).get('initrd.tar')
+    assert.ok(tar.binary && Buffer.isBuffer(tar.text) && tar.text.length % 512 === 0)
+  })
+
+  test(`${arch}: a filesystem needs what it uses and refuses what it cannot do`, () => {
+    const noHeap = bareAssets(arch, FS_RAM, undefined, 'physical: bitmap\n').plan()
+    assert.ok(noHeap.errors.some((e: string) => /heap/.test(e)), JSON.stringify(noHeap.errors))
+    const tarOnly = bareAssets(arch, FS_TAR, undefined, 'physical: bitmap\n').plan()
+    assert.deepEqual(tarOnly.errors, [])
+    const clash = bareAssets(arch, FS_TAR + sourceBlock('rs', 'fs', 'part: lib\n', 'pub fn x() {}'), undefined, 'physical: bitmap\n').plan()
+    assert.ok(clash.errors.some((e: string) => e.includes('the module "fs"')))
+  })
+
+  test(`${arch}: the shell is generated with this processor's wait and no keyboard`, () => {
+    const withTimer = bareAssets(arch, FS_RAM + '/* @arkzen:os:shell\nhistory: true\nline_edit: true\nbuiltins: [help, echo, history, uptime, mem, pwd, cd, ls, cat, write, shutdown]\n*/\n').gen()
+    assert.equal(withTimer.ok, true, JSON.stringify(withTimer.errors))
+    const rs = text(withTimer, 'src/shell.rs')
+    const wait = rs.match(/fn wait\(\) \{\n([\s\S]*?)\n\}\n/)![1]
+    assert.match(wait, arch === 'aarch64' ? /"msr daifclr, #2", "wfi"/ : /"csrsi sstatus, 2", "wfi"/)
+    assert.ok(!/"sti"|"hlt"/.test(rs), 'nothing from x86')
+    assert.ok(!/pub fn on_key|crate::keyboard|crate::vga/.test(rs))
+    assert.match(rs, /crate::serial::try_read_byte\(\)/)
+    assert.match(rs, /crate::time::millis\(\)/)
+    assert.match(rs, /ticks at 250 Hz/)
+    assert.match(rs, /crate::platform::exit_qemu\(crate::platform::QemuExit::Success\)/)
+    assert.ok(!/crate::vga::clear/.test(rs))
+    assert.match(withTimer.notes.join('\n'), /no keyboard driver is declared, so the shell reads the serial port only/)
+    assert.match(text(withTimer, 'src/main.rs'), /mod fs;\nmod shell;/)
+    const sched = bareAssets(arch, FS_TAR + SCHED_PRE + '/* @arkzen:os:shell\nbuiltins: [help, echo]\n*/\n', undefined, 'physical: bitmap\n').gen()
+    assert.equal(sched.ok, true, JSON.stringify(sched.errors))
+    const w = text(sched, 'src/shell.rs').match(/fn wait\(\) \{\n([\s\S]*?)\n\}\n/)![1]
+    assert.ok(w.indexOf('yield_now') < w.indexOf('wfi'), 'a yield, then sleep until the next interrupt')
+  })
+
+  test(`${arch}: shell builtins need what they use, here as on x86_64`, () => {
+    const cases: [string, string][] = [['builtins: [ls]\n', 'needs an os:fs block'], ['builtins: [mkdir]\n', 'needs an os:fs ramfs mount'], ['builtins: [history]\n', 'needs history: true'], ['builtins: [run]\n', 'needs os:userland programs'], ['builtins: [nothing]\n', 'is not a built-in command']]
+    for (const [body, needle] of cases) {
+      const p = bareAssets(arch, `/* @arkzen:os:shell\n${body}*/\n`).plan()
+      assert.ok(p.errors.some((e: string) => e.includes(needle)), `${needle}: ${JSON.stringify(p.errors)}`)
+    }
+    const clash = bareAssets(arch, '/* @arkzen:os:shell\nbuiltins: [help]\n*/\n' + sourceBlock('rs', 'shell', 'part: lib\n', 'pub fn x() {}')).plan()
+    assert.ok(clash.errors.some((e: string) => e.includes('the module "shell"')))
+    const uptime = bareAssets(arch, '/* @arkzen:os:shell\nbuiltins: [uptime]\n*/\n').plan()
+    assert.deepEqual(uptime.errors, [], 'the timer of the default test kernel is enough')
+    const custom = bareAssets(arch, '/* @arkzen:os:shell\nbuiltins: [help, mine]\n*/\n' + sourceBlock('rs', 'mine', 'part: kernel\n', 'pub fn shell_mine(_args: &[&str]) -> i32 { 0 }')).gen()
+    assert.equal(custom.ok, true, JSON.stringify(custom.errors))
+    assert.match(text(custom, 'src/shell.rs'), /"mine" => crate::mine::shell_mine\(args\),/)
+  })
+}
+
+test('x86_64: the shell wait is still sti and hlt', () => {
+  const rs = text(generate(shellKernel('', { interrupts: IRQ })), 'src/shell.rs')
+  assert.match(rs, /"sti", "hlt"/)
 })

@@ -95,6 +95,7 @@ export function planShell(os, ctx) {
 
   return {
     enabled: errors.length === 0, errors, notes,
+    arch: ctx.arch ?? 'x86_64',
     prompt: promptText, lineMax, history, lineEdit, builtins, has,
     keyboard: kbd ? { model: kbd.model } : null,
     vga: !!ctx.drivers?.vga, scheduler: !!ctx.scheduler?.enabled, interruptsOn,
@@ -684,10 +685,17 @@ pub fn on_key(event: &crate::keyboard::KeyEvent) {
 // Waiting for input. yield_now() masks interrupts for all but a couple of instructions, so a loop of nothing
 // but yields would never let the keyboard interrupt in: after a yield the shell halts until the next
 // interrupt (with a timer), or spins with interrupts on for a moment (without one).
+// Unmask interrupts and sleep the processor until one arrives (the unmask and the sleep must not be separated).
+const HALT_UNTIL_INTERRUPT = {
+  x86_64: '"sti", "hlt"',
+  aarch64: '"msr daifclr, #2", "wfi"',
+  riscv64: '"csrsi sstatus, 2", "wfi"',
+}
+
 const waitBody = p => {
   let body = ''
   if (p.scheduler) body += '    crate::scheduler::yield_now();\n'
-  if (p.interruptsOn && p.hz) body += '    unsafe { core::arch::asm!("sti", "hlt", options(nomem, nostack)) }\n'
+  if (p.interruptsOn && p.hz) body += `    unsafe { core::arch::asm!(${HALT_UNTIL_INTERRUPT[p.arch] ?? HALT_UNTIL_INTERRUPT.x86_64}, options(nomem, nostack)) }\n`
   else if (p.interruptsOn) body += '    for _ in 0..2000 {\n        core::hint::spin_loop();\n    }\n'
   else body += '    core::hint::spin_loop();\n'
   return body

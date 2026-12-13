@@ -2,7 +2,7 @@
 // ARKZEN GENERATED NATIVE CONSTANTS — kakitori [Expo]
 // Source: @arkzen:native:components (kakitori)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T17:46:15.903Z
+// Generated: 2026-12-13T06:05:20.056Z
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'

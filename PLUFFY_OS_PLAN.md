@@ -1008,7 +1008,33 @@ Limits:
 - One core. No priorities, no blocking primitives beyond `sleep_ticks`.
 - The floating point registers are not saved (the targets are soft float and the generated code uses none).
 
-Next: step 5 part 4. Syscalls and userland need a user mode and memory protection (no page tables yet on these architectures), so the filesystem and the shell come first, then page tables, then syscalls and userland.
+Next: step 5 part 4 (below).
+
+### Step 5, part 4 (done): the filesystem and the shell on aarch64 and riscv64
+
+Built on GitHub `d8702053a` with parts 2 and 3 merged.
+
+What exists (changes in `bare.js`, `shell.js` and `generate.js`; no new generator file):
+- **`os:fs` and `os:assets`**: `fs.js` is used as it is. Nothing in it depends on the processor (it only calls `platform::without_interrupts`, which both architectures have). `fs.rs` and `initrd.tar` are written, `fs::init()` runs at boot after the heap, `fs` is a reserved module name when generated. `generate.js` now passes `assetsDir` to the bare planner.
+- **`os:shell`**: `shell.js` is used as it is, plus the one processor dependent piece: waiting for input. `waitBody` takes the processor: `sti; hlt` on x86_64, `msr daifclr, #2; wfi` on aarch64, `csrsi sstatus, 2; wfi` on riscv64. These machines have no keyboard driver, so the shell reads the serial port (the UART polling and the escape sequence decoder were already there).
+- Fixtures `os-aarch64-shell` and `os-riscv64-shell` (the 36 direct checks of `os-shell`, a ramfs with a read only tarfs mount, a custom command).
+
+Verified by booting, on both:
+- The 36 direct `shell::exec` checks: quoting, errors, `cd` with `..` and relative paths, every filesystem error message, `cat` of two files, `write`, `append`, `touch`, `rm`, a read only mount, `mem` (frames and heap), `uptime` (ticks at 100 Hz), `clear`, command not found (127).
+- **Typing in the terminal** (QEMU's standard input into the UART): `echo`, CR LF as one Enter, Left as an escape sequence, Up and Backspace to edit a recalled line, Ctrl-C and Ctrl-U in one line (neither of the cancelled texts runs), `cat` of a file from the archive, `mkdir` plus `write` plus `cat` of a new file, `history`, and `shutdown` (QEMU exits with status 0).
+- x86_64 is unchanged: the x86 shell boot tests (keyboard and serial) pass, and a unit test pins its wait to `sti` and `hlt`.
+- 8 new unit tests (files, boot order, refusals, the processor specific wait with and without a scheduler, no keyboard, custom builtins).
+
+Findings from running it:
+- The first boot printed `ls` of `/` with only the read only mount: the ram mounts are filled by `fs::init()`, which the bare boot did not call yet.
+- Once again my expectation was wrong, not the code: `clear` writes its escape sequence on the same line as the next print, so an anchored `^[clear] -> 0` never matched.
+
+Limits:
+- The line editor, history and quoting are the x86_64 ones (a line is at most `79 - prompt` characters, no pipes, no redirection).
+- No keyboard input on these machines except the serial port.
+- `run` (user programs) stays refused: syscalls and userland need a user mode and page tables, which are next.
+
+Next: step 5 part 5 (page tables for aarch64 and riscv64: the MMU on, kernel and RAM mapped, guard pages), which syscalls and userland build on.
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.
