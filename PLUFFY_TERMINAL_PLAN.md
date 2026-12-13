@@ -856,3 +856,22 @@ Decisions and findings:
 Verified here (Linux, Python 3.12, Textual 8.2.8, Click 8.5.1): the three fixtures pass every check the verifier makes (including entering and leaving the alternate screen, the cursor coming back, "terminal too small" below `min_size`, and the no-terminal printout). 12 new end-to-end tests drive real sessions in a pseudo-terminal (a typed new record saved to disk, validation errors, editing in place, delete with confirm and cancel, search, help, NO_COLOR, the hybrid program) and passed five runs in a row; the 6 new generator tests, the 127 registration, 249 unit and the earlier Python end-to-end suites (8 CLI, 11 prompts, data and scaffolder) pass, and a TypeScript TUI fixture still builds. The screens were also rendered through a terminal emulator and checked by eye.
 
 Not done for py: games (`term:loop`, `term:view`), release files (`export` builds and verifies py but writes none), mouse input, Windows. Not started: `rs`, `go`, `java`, `cs`, `php`.
+
+### Step 5 (completed for py): release files and games
+
+The `py` runtime now matches the `ts` runtime feature for feature, except `sqlite` (also missing from ts), mouse input and Windows testing.
+
+Release files: `py/export.js` (with `verifyExportsPy`). `export` takes `--format=source,archive,pip`. `archive` is `<binary>-<version>-py.tar.gz`: `bin/<binary>` (a launcher that needs only `python3` 3.10+ on the PATH, `PYTHON` picks another, it refuses an older one with a message), `lib/` with the program and the exact production packages the program was built and checked with (taken from the build environment, installed with `pip --no-deps --target`, launcher scripts and caches removed), the man page and completions. A `.zip` with a `.cmd` launcher is added when a `windows-*` platform is listed. `pip` is a wheel and an sdist built with `python -m build`. `source` leaves out `.venv`, `release`, `build`, caches. The release folder logic (marker, checksums, atomic swap, refusing to overwrite a stray folder) is the ts exporter's, now shared. `cli.js export` runs every runtime the tatemono lists, each into its own `release/` folder.
+
+Games: `py/templates/tui/frame.py`, `rng.py`, `game_core.py`, `game.py`, plus `views/<name>.py` written from the `term:view:py` block. A game is `init(api)`, `update(state, input, dt, api)` and `draw(state, frame)` like the ts one; styles are dicts. `api.api` is the api itself, so ts code that calls `init({ ..., api })` ports as `init(api)`. Fixture: `term-py-snake`, with its own pytest rules in a `term:test:py` block.
+
+Findings:
+- The seeded generator is a bit-exact port of mulberry32. Checked against JavaScript for seeds 42, 0, 4294967295 and 123456789, and the TypeScript and Python snake games print byte-identical first pictures for seed 42.
+- The wheel repeats byte for byte, but Python's tar writer puts the build time into the sdist. The export repacks the same files with the shared tar writer, so the sdist repeats too (with and without SOURCE_DATE_EPOCH).
+- The archive check runs the full TUI verifier against the extracted archive with only the system Python, which proves Textual and the program work from the archive's own `lib/`.
+- A Textual app must not call its theme `self.theme` (it is a Textual attribute).
+- A game has no `term:data`, so `data.py` is written for every terminal UI.
+
+Verified here (Linux, Python 3.12): 127 registration, 252 unit, py end-to-end 8 (cli), 11 (prompts, data, scaffolder), 12 (UI), 8 (export), 11 (games), plus the ts export suite (20) after the shared-code change, and one tatemono listing both `ts` and `py` built and exported in a single command. Not verified: Windows, zsh, fish and PowerShell completions, a real terminal emulator.
+
+Left for py: `sqlite` storage (also missing for ts), mouse input, custom screens and widgets. Not started: `rs`, `go`, `java`, `cs`, `php`.

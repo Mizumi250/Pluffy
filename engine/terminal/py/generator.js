@@ -56,7 +56,7 @@ export function packageNameFor(model) {
   return name
 }
 
-function distributionName(model, runtime) {
+export function distributionName(model, runtime) {
   const raw = runtime.packageName ?? model.project.name
   return String(raw).toLowerCase().replace(/[^a-z0-9._]+/g, '-').replace(/^[-._]+|[-._]+$/g, '') || model.project.binary
 }
@@ -102,9 +102,15 @@ export function checkSupportedPy(model) {
   const runtime = model.runtimes.py
   if (hasTui(model)) {
     checkTui(model, errors, warnings)
-    if (model.loops.length) errors.push('games (term:loop) are not generated for py yet. Screens are.')
-  }
-  if (model.views.some(v => v.lang === 'py') && !model.loops.length) errors.push('term:view blocks are for games, which are not generated for py yet.')
+    const loop = model.loops[0]
+    if (loop) {
+      const view = model.views.find(v => v.lang === 'py' && v.kind === 'loop' && v.name === loop.name)
+      if (!view) errors.push(`loop "${loop.name}" needs a @arkzen:term:view:py:${loop.name} block with kind: loop.`)
+      else for (const fn of ['init', 'update', 'draw']) {
+        if (!new RegExp(`^def\\s+${fn}\\s*\\(`, 'm').test(view.raw)) errors.push(`@arkzen:term:view:py:${loop.name} must define ${fn}(): "def ${fn}(...):".`)
+      }
+    }
+  } else if (model.views.some(v => v.lang === 'py')) errors.push('term:view blocks are for games, which need mode: tui.')
   const generated = (hasCommands(model) ? model.commands : []).filter(c => isGenerated(model, c))
   if (generated.length > 1) errors.push(`commands ${generated.map(c => `"${c.name}"`).join(' and ')} would both write the same templates. Give all but one of them a handler.`)
   for (const c of hasCommands(model) ? model.commands : []) {
@@ -496,8 +502,10 @@ function extrasModule(model) {
   ].join('\n')
 }
 
-function tuiDefs(model) {
+function tuiDefs(model, viewModules) {
   const p = model.project
+  const loop = model.loops[0] ?? null
+  const view = loop ? model.views.find(v => v.lang === 'py' && v.kind === 'loop' && v.name === loop.name) : null
   const project = { binary: p.binary, name: p.name, version: p.version, altScreen: p.altScreen, minSize: p.minSize, color: p.color, unicode: p.unicode, title: p.title ?? null }
   const keymaps = model.keymaps.map(k => ({ scope: k.scope, actions: k.actions, vim: k.vim, help: k.help }))
   const datas = Object.fromEntries(model.data.map(d => [d.name, d]))
@@ -508,6 +516,7 @@ function tuiDefs(model) {
     '',
     'from typing import Any',
     '',
+    ...(view ? [`from ..views import ${viewModules.get(view.name)} as game_module`] : []),
     ...(model.theme ? [] : ['from .theme import EMPTY_THEME', '']),
     `project: dict[str, Any] = ${lit(project)}`,
     '',
@@ -518,6 +527,10 @@ function tuiDefs(model) {
     `datas: dict[str, dict[str, Any]] = ${lit(datas)}`,
     '',
     `screens: list[dict[str, Any]] = ${lit(screens)}`,
+    '',
+    `loop: dict[str, Any] | None = ${loop ? lit(loop) : 'None'}`,
+    '',
+    `game: Any = ${view ? 'game_module' : 'None'}`,
     '',
   ].join('\n')
 }
@@ -647,8 +660,12 @@ export function generatePy(rawModel, outDir) {
   if (hasTui(model)) {
     const tui = path.join(TEMPLATES, 'tui')
     write(outDir, `${src}/tui/__init__.py`, '', files)
-    for (const f of ['keys', 'theme', 'panes', 'app', 'run']) write(outDir, `${src}/tui/${f}.py`, fs.readFileSync(path.join(tui, `${f}.py`), 'utf8'), files)
-    write(outDir, `${src}/tui/defs.py`, tuiDefs(model), files)
+    const loopViews = model.views.filter(v => v.lang === 'py' && v.kind === 'loop')
+    const viewModules = moduleNames(loopViews.map(v => v.name))
+    for (const f of ['keys', 'theme', 'panes', 'app', 'run', 'frame', 'rng', 'game_core', 'game']) write(outDir, `${src}/tui/${f}.py`, fs.readFileSync(path.join(tui, `${f}.py`), 'utf8'), files)
+    write(outDir, `${src}/tui/defs.py`, tuiDefs(model, viewModules), files)
+    write(outDir, `${src}/views/__init__.py`, '', files)
+    for (const v of loopViews) write(outDir, `${src}/views/${viewModules.get(v.name)}.py`, v.raw + '\n', files)
   }
   for (const shell of completionShells(model)) write(outDir, `completions/${model.project.binary}.${COMPLETION_EXTENSION[shell]}`, completionScript(model, shell), files)
   if (hasCompletionCommand(model)) {
@@ -656,7 +673,7 @@ export function generatePy(rawModel, outDir) {
     write(outDir, `${src}/completions.py`, `# Generated: the shell completion scripts, printed by the completion command.\nCOMPLETIONS = ${lit(scripts)}\n`, files)
   }
   if (model.export?.manPage && model.commands.length) write(outDir, `man/${model.project.binary}.1`, buildManPage(model), files)
-  if (model.data.length) write(outDir, `${src}/data.py`, fs.readFileSync(path.join(TEMPLATES, 'data.py'), 'utf8'), files)
+  if (model.data.length || hasTui(model)) write(outDir, `${src}/data.py`, fs.readFileSync(path.join(TEMPLATES, 'data.py'), 'utf8'), files)
   if (model.config && model.commands.length) write(outDir, `${src}/config.py`, configModule(model), files)
   if (usesExtras(model)) write(outDir, `${src}/extras.py`, extrasModule(model), files)
   if (usesPrompts(model)) {

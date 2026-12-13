@@ -541,7 +541,7 @@ The export is written to `projects/terminal/my-tool/ts/`. Run the generated prog
 node mizumi.js start --only=terminal
 ```
 
-The terminal engine has its own dependencies in `engine/terminal/`. The TypeScript runtime is fully supported. The Python runtime (`runtimes: [py]`) builds command-line programs and Textual terminal UIs (no games yet); other declared runtimes may be scaffolded but are not yet generated.
+The terminal engine has its own dependencies in `engine/terminal/`. The TypeScript runtime is fully supported. The Python runtime (`runtimes: [py]`) builds command-line programs, Textual terminal UIs and games; other declared runtimes may be scaffolded but are not yet generated.
 
 **Python command-line programs.** List `py` in `term:project` `runtimes`, add a `@arkzen:term:runtime:py` block if you want to set `min_version` or dependencies, and write each command's handler as `@arkzen:term:handler:py:<command>` containing `def handler(ctx):`. The handler gets the same context as the TypeScript runtime, with snake_case names: `ctx.args.numbers`, `ctx.flags.dry_run`, `ctx.out.line(...)`, `ctx.err.line(...)`, `ctx.stdin.read()`, and `ctx.exit(code)`. Returning a number sets the exit code. Handlers and scripts can import each other with relative imports (`from ..scripts.text import shout`).
 
@@ -556,7 +556,14 @@ node engine/terminal/cli.js build term-py-features    # venv + pip install + che
 node engine/terminal/cli.js verify term-py-features   # run the checks again on what was built
 ```
 
-The program is generated with Click into `projects/terminal/<name>/py/`; run it with `.venv/bin/<binary>` or `.venv/bin/python -m <package>` (Windows: `.venv\\Scripts\\<binary>.exe` or `.venv\\Scripts\\python.exe -m <package>`). The build runs the same checks as the TypeScript runtime (help, version, every command and example, a non-interactive run, completions), then `pytest`. Python release files (archive, source, pip package) are not supported yet; `node engine/terminal/cli.js export <name>` currently exports TypeScript only.
+The program is generated with Click into `projects/terminal/<name>/py/`; run it with `.venv/bin/<binary>` or `.venv/bin/python -m <package>` (Windows: `.venv\\Scripts\\<binary>.exe` or `.venv\\Scripts\\python.exe -m <package>`). The build runs the same checks as the TypeScript runtime (help, version, every command and example, a non-interactive run, completions), then `pytest`. **Python games.** A `mode: tui` program with a `term:loop` and a `@arkzen:term:view:py:<name>` block (`kind: loop`) is a game. The view defines `init(api)`, `update(state, input, dt, api)` and `draw(state, frame)`, like the TypeScript view: `api` has `width`, `height`, `random()`, `quit(code)`, `save(value)`, `load()` and `ticks`; `input` has `keys`, `actions`, `has(action)` and `pressed(key)`; `frame` has `put`, `text`, `center`, `fill`, `box`, `clear` and `at`, with styles written as dicts (`{"color": "success", "bold": True}`). `update` returns the next state, or nothing when it changed the state in place. The random numbers are the same as the TypeScript runtime's for the same seed, so one game written in both languages plays the same. With no terminal the first picture is printed.
+
+**Python release files.** `node engine/terminal/cli.js export <name> --format=source,archive,pip` (or `node mizumi.js export <name> terminal`) writes `projects/terminal/<name>/py/release/` with:
+- `<binary>-<version>-py.tar.gz`: a ready-to-run archive. Extract it and run `bin/<binary>`; it needs only Python 3.10+ on the PATH, because it carries the exact packages the program was built and checked with (a `.zip` with a `.cmd` launcher is added when a `windows-*` platform is listed). Set `PYTHON` to use another interpreter.
+- `<binary>-<version>-source.tar.gz`: the sources, without the virtual environment or anything built.
+- `pip`: a wheel and a source distribution, ready for `pip install` or PyPI.
+- `SHA256SUMS`: the checksum of each file.
+The files repeat byte for byte. The export installs the wheel into a fresh environment and runs the archive with only the system Python, which needs the package index and a Python with the `venv` module; where they are missing those steps are reported as unverified. `single_binary` is skipped for Python, and the man page and completions are inside the archive but not the wheel.
 
 ---
 
@@ -569,7 +576,7 @@ node mizumi.js export <name> <stack> --backend=<name>  # pick the backend
 node mizumi.js export <name> <stack> --backend=none    # frontend only
 node mizumi.js export <name> <stack> --docker          # add Dockerfile and compose (web stacks only)
 node mizumi.js export <name> extension                 # browser extension, see Section 6B
-node mizumi.js export <name> terminal                  # standalone TypeScript CLI/TUI
+node mizumi.js export <name> terminal                  # build, check and release the CLI/TUI/game in every language it lists (ts, py)
 node mizumi.js export <name> flutter --api-url=<url>   # generated Flutter / android / compose-desktop / ios / macos project, frontend only (--api-url is baked in)
 node mizumi.js publish                                 # choose an individual export folder to push to GitHub
 node mizumi.js publish <path>                          # push projects/<path>, including nested package outputs

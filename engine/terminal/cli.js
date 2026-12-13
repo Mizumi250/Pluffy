@@ -18,6 +18,7 @@ import { generatePy, verifyContextPy } from './py/generator.js'
 import { installAndBuildPy, testPy } from './py/build.js'
 import { checkPyImports } from './py/checks.js'
 import { EXPORT_FORMATS, exportTs, verifyExports } from './ts/export.js'
+import { EXPORT_FORMATS_PY, exportPy, verifyExportsPy } from './py/export.js'
 
 const GENERATORS = {
   ts: {
@@ -155,18 +156,37 @@ async function cmdBuild(target, flags, { verifyOnly = false } = {}) {
   if (failed) process.exitCode = 1
 }
 
+// What each runtime can release. The formats are the ones that runtime can make; any other is skipped with a warning.
+const EXPORTERS = {
+  ts: { formats: EXPORT_FORMATS, export: exportTs, verify: verifyExports },
+  py: { formats: EXPORT_FORMATS_PY, export: exportPy, verify: verifyExportsPy },
+}
+
 async function cmdExport(target, flags) {
   const t = await load(target)
   if (!t) return
   const { model } = t
   const formats = flags.format ? String(flags.format).split(',') : (model.export?.formats.length ? model.export.formats : ['archive'])
-  const unknown = formats.filter(f => ![...EXPORT_FORMATS, 'single_binary', 'pip', 'cargo_install', 'go_install'].includes(f))
+  const unknown = formats.filter(f => ![...EXPORT_FORMATS, ...EXPORT_FORMATS_PY, 'single_binary', 'cargo_install', 'go_install'].includes(f))
   if (unknown.length) { console.log(paint(31, `✗ unknown format: ${unknown.join(', ')}`)); process.exitCode = 1; return }
+  const langs = (flags.lang ? [String(flags.lang)] : model.project.runtimes).filter(l => model.project.runtimes.includes(l))
   console.log(`Exporting ${paint(1, model.project.binary)} ${model.project.version}: ${formats.join(', ')}`)
-  for (const lang of model.project.runtimes.filter(l => l !== 'ts')) console.log(`  ${paint(33, '~')} ${lang}: ${GENERATORS[lang] ? 'builds and verifies, but release files are not made for it yet' : `no generator for ${lang} yet`} ${paint(33, '(UNVERIFIED)')}`)
-  if (!model.project.runtimes.includes('ts')) { console.log(paint(31, '✗ only the ts runtime can be exported')); process.exitCode = 1; return }
-  const outDir = outDirFor(target, 'ts', flags)
-  const gen = GENERATORS.ts
+  const exportable = langs.filter(l => EXPORTERS[l])
+  for (const lang of langs.filter(l => !EXPORTERS[l])) console.log(`  ${paint(33, '~')} ${lang}: no generator for ${lang} yet ${paint(33, '(UNVERIFIED)')}`)
+  if (!exportable.length) { console.log(paint(31, `✗ none of the runtimes (${langs.join(', ')}) can be exported yet. Export supports: ${Object.keys(EXPORTERS).join(', ')}`)); process.exitCode = 1; return }
+  for (const lang of exportable) {
+    if (!await exportOne(model, target, lang, formats, flags, exportable.length > 1)) return
+  }
+}
+
+async function exportOne(model, target, lang, formats, flags, several) {
+  const exporter = EXPORTERS[lang]
+  const gen = GENERATORS[lang]
+  const outDir = outDirFor(target, lang, flags)
+  const mine = formats.filter(f => exporter.formats.includes(f))
+  if (several) console.log(`\n  ${paint(1, lang)}`)
+  for (const skipped of formats.filter(f => !exporter.formats.includes(f))) console.log(`  ${paint(33, '!')} ${skipped} is not a ${lang} format, so it was skipped for ${lang}.`)
+  if (!mine.length) { console.log(`  ${paint(33, '~')} nothing to make for ${lang}`); return true }
 
   if (!flags['no-build']) {
     let generated
@@ -174,29 +194,30 @@ async function cmdExport(target, flags) {
       if (!(e instanceof GenerateError)) throw e
       console.log(paint(31, '✗ cannot generate:')); for (const line of e.message.split('\n')) console.log(`    ${line}`)
       process.exitCode = 1
-      return
+      return false
     }
     for (const w of generated.warnings) console.log(`  ${paint(33, '!')} ${w}`)
     const built = await gen.build(outDir, { install: !flags['no-install'] })
     printSteps(built, '  ')
-    if (built.some(s => s.status !== 'PASS')) { process.exitCode = 1; return }
-  } else if (!fs.existsSync(path.join(outDir, 'dist'))) {
-    console.log(paint(31, `✗ nothing built at ${path.relative(ROOT_DIR, outDir)}. Run build first, or leave out --no-build.`)); process.exitCode = 1; return
+    if (built.some(s => s.status !== 'PASS')) { process.exitCode = 1; return false }
+  } else if (!gen.isBuilt(outDir)) {
+    console.log(paint(31, `✗ nothing built at ${path.relative(ROOT_DIR, outDir)}. Run build first, or leave out --no-build.`)); process.exitCode = 1; return false
   }
 
   let result
-  try { result = await exportTs(model, outDir, { formats, outDir: flags.release ? path.resolve(flags.release) : undefined }) } catch (e) {
-    console.log(paint(31, `✗ ${e instanceof Error ? e.message : e}`)); process.exitCode = 1; return
+  try { result = await exporter.export(model, outDir, { formats: mine, outDir: flags.release ? path.resolve(String(flags.release), ...(several ? [lang] : [])) : undefined }) } catch (e) {
+    console.log(paint(31, `✗ ${e instanceof Error ? e.message : e}`)); process.exitCode = 1; return false
   }
   for (const w of result.warnings) console.log(`  ${paint(33, '!')} ${w}`)
   console.log(`  ${paint(32, '✓')} wrote ${result.artifacts.length} file(s) to ${path.relative(ROOT_DIR, result.outDir)}`)
   for (const a of result.artifacts) console.log(`      ${a.name}  ${(a.bytes / 1024).toFixed(0)} KB  ${a.sha256.slice(0, 12)}`)
-  if (flags['no-verify']) return
-  const steps = await verifyExports(model, result, { projectDir: outDir })
+  if (flags['no-verify']) return true
+  const steps = await exporter.verify(model, result, { projectDir: outDir })
   printSteps(steps, '  ')
   const counts = steps.reduce((acc, s) => ({ ...acc, [s.status]: (acc[s.status] ?? 0) + 1 }), {})
   console.log(`  ${counts.FAIL ? paint(31, 'FAILED') : paint(32, 'OK')}  ${counts.PASS ?? 0} passed, ${counts.FAIL ?? 0} failed, ${counts.UNVERIFIED ?? 0} unverified`)
-  if (counts.FAIL) process.exitCode = 1
+  if (counts.FAIL) { process.exitCode = 1; return false }
+  return true
 }
 
 async function cmdDeps() {
@@ -217,7 +238,7 @@ const HELP = `Pluffy terminal engine
   --out=<dir>         write somewhere else (default: projects/terminal/<tatemono>/<lang>)
   --no-install        reuse node_modules (ts) or .venv (py) in the output folder
   --no-verify         build only
-  --format=a,b        export: which release files (default: the formats in term:export, else archive)
+  --format=a,b        export: which release files (ts: source, archive, npm_bin. py: source, archive, pip). Default: the formats in term:export, else archive
   --release=<dir>     export: where the release files go (default: <output>/release)
   --no-build          export: use what build already made
 `

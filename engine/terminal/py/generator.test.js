@@ -301,7 +301,6 @@ test('what a py terminal UI cannot do yet is refused with the reason', async () 
   const TUI = META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: tui\nruntimes: [py]\n*/\n'
   const SCREEN = '/* @arkzen:term:screen:main\npanes:\n  - widget: list\n    data: items\n*/\n'
   const cases = [
-    ['a game', TUI + DATA + '/* @arkzen:term:loop:game\ntick_rate: 10\n*/\n/* @arkzen:term:view:py:game\nkind: loop\n*/\ndef init(s):\n    return {}\n/* @arkzen:term:view:py:game:end */\n', /games \(term:loop\) are not generated for py yet/],
     ['screens with no data', TUI + SCREEN, /screens read term:data/],
     ['a widget that is not generated', TUI + DATA + '/* @arkzen:term:screen:main\npanes:\n  - widget: tabs\n    data: items\n*/\n', /tabs widget, which is not generated yet/],
   ]
@@ -309,4 +308,39 @@ test('what a py terminal UI cannot do yet is refused with the reason', async () 
     const { errors } = checkSupportedPy(await modelFromSource(source))
     assert.ok(errors.some(e => expected.test(e)), `${label}: ${errors.join(' | ')}`)
   }
+})
+
+test('the snake game gets its view module, the game files and a loop in the definitions', async () => {
+  const out = dir()
+  const result = generatePy(await modelOf('term-py-snake'), out)
+  for (const f of ['src/pysnake/tui/frame.py', 'src/pysnake/tui/rng.py', 'src/pysnake/tui/game_core.py', 'src/pysnake/tui/game.py', 'src/pysnake/views/snake.py', 'src/pysnake/views/__init__.py', 'src/pysnake/data.py', 'tests/test_rules.py']) {
+    assert.ok(result.files.includes(f), `missing ${f}`)
+  }
+  const defs = fs.readFileSync(path.join(out, 'src/pysnake/tui/defs.py'), 'utf8')
+  assert.match(defs, /^from \.\.views import snake as game_module$/m)
+  assert.match(defs, /^game: Any = game_module$/m)
+  assert.match(defs, /"tickRate": 12/)
+  assert.match(defs, /"fixedTimestep": True/)
+  assert.match(defs, /"saveFile": "best\.json"/)
+  assert.match(fs.readFileSync(path.join(out, 'src/pysnake/views/snake.py'), 'utf8'), /^def update\(state, input, dt, api\):$/m)
+  assert.deepEqual(checkPyImports(out, { packageName: result.package, declared: result.declared }), [])
+  for (const f of result.files) assert.doesNotMatch(fs.readFileSync(path.join(out, f), 'utf8'), /arkzen|pluffy/i, f)
+})
+
+test('a program without a game defines no loop, so the definitions say None', async () => {
+  const out = dir()
+  generatePy(await modelOf('term-py-notes'), out)
+  const defs = fs.readFileSync(path.join(out, 'src/pynotes/tui/defs.py'), 'utf8')
+  assert.match(defs, /^loop: dict\[str, Any\] \| None = None$/m)
+  assert.match(defs, /^game: Any = None$/m)
+})
+
+test('a game must define init, update and draw, and needs a view for its loop', async () => {
+  const LOOP = '/* @arkzen:term:loop:g\ntick_rate: 10\n*/\n'
+  const TUI = META + '/* @arkzen:term:project\nname: t\nbinary: t\nmode: tui\nruntimes: [py]\n*/\n'
+  const view = body => `/* @arkzen:term:view:py:g\nkind: loop\n*/\n${body}\n/* @arkzen:term:view:py:g:end */\n`
+  const missing = checkSupportedPy(await modelFromSource(TUI + LOOP + view('def init(api):\n    return {}\n'))).errors
+  assert.ok(missing.some(e => /must define update\(\)/.test(e)) && missing.some(e => /must define draw\(\)/.test(e)), missing.join(' | '))
+  const complete = checkSupportedPy(await modelFromSource(TUI + LOOP + view('def init(api):\n    return {}\ndef update(s, i, dt, api):\n    return s\ndef draw(s, f):\n    pass')))
+  assert.deepEqual(complete.errors, [])
 })

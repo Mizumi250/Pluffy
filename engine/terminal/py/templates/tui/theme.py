@@ -78,3 +78,23 @@ def border_kind(theme: dict[str, Any], unicode: str) -> str:
     if unicode == "ascii" or theme["border"] == "ascii":
         return "ascii"
     return {"rounded": "round", "single": "solid", "double": "double"}.get(theme["border"], "round")
+
+
+def cell_style(theme: dict[str, Any], style: dict[str, Any] | None, options: ThemeOptions) -> Style:
+    """The Rich style of one game cell. The color is a theme role, a palette name, an ANSI name or a hex value."""
+    if not style:
+        return Style()
+    base = Style()
+    color = None
+    if style.get("color") is not None:
+        if style["color"] in ROLES:
+            base = resolve_role(theme, style["color"], options)
+        else:
+            color = resolve_color(theme, style["color"], options)
+    return Style(
+        color=color if color is not None else (base.color.name if base.color is not None else None),
+        bold=style["bold"] if "bold" in style else base.bold,
+        dim=style["dim"] if "dim" in style else base.dim,
+        underline=style["underline"] if "underline" in style else base.underline,
+        reverse=style["inverse"] if "inverse" in style else base.reverse,
+    )

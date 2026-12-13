@@ -11,15 +11,15 @@ import { run, runNpm } from '../common/run.js'
 
 export const EXPORT_FORMATS = ['source', 'archive', 'npm_bin']
 
-const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
-const tail = text => text.trim().split('\n').slice(-12).join('\n')
-const epoch = env => new Date((/^\d+$/.test(env.SOURCE_DATE_EPOCH ?? '') ? Number(env.SOURCE_DATE_EPOCH) : 0) * 1000)
+export const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+export const tail = text => text.trim().split('\n').slice(-12).join('\n')
+export const epoch = env => new Date((/^\d+$/.test(env.SOURCE_DATE_EPOCH ?? '') ? Number(env.SOURCE_DATE_EPOCH) : 0) * 1000)
 
 /**
  * The time to put in a zip. Zip cannot hold a date before 1980 and stores local time, so the date is built from the
  * UTC fields of the wanted time, which gives the same bytes in every timezone.
  */
-function zipDate(env) {
+export function zipDate(env) {
   const d = epoch(env)
   const at = d.getUTCFullYear() < 1980 ? new Date(Date.UTC(1980, 0, 1)) : d
   return new Date(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate(), at.getUTCHours(), at.getUTCMinutes(), at.getUTCSeconds() - (at.getUTCSeconds() % 2))
@@ -40,16 +40,16 @@ export function listTree(root, skip = () => false) {
   return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
-async function makeTar(file, cwd, paths, env) {
+export async function makeTar(file, cwd, paths, env) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   await create({ file, cwd, gzip: { level: 9 }, portable: true, mtime: epoch(env) }, paths)
 }
 
-function stageName(model) {
+export function stageName(model) {
   return `${model.project.binary}-${model.project.version}`
 }
 
-const RELEASE_MARKER = '.pluffy-terminal-release.json'
+export const RELEASE_MARKER = '.pluffy-terminal-release.json'
 
 function isWithin(root, candidate) {
   const rel = path.relative(root, candidate)
@@ -68,7 +68,7 @@ function canonicalPath(target) {
   return path.resolve(fs.realpathSync(current), ...suffix)
 }
 
-function releaseLocation(projectDir, outDir) {
+export function releaseLocation(projectDir, outDir) {
   const project = fs.realpathSync(projectDir)
   const requested = path.resolve(outDir)
   let requestedStat
@@ -153,7 +153,7 @@ function removeReleaseDirectory(directory, names) {
   fs.rmdirSync(directory)
 }
 
-function installRelease(stage, destination, identity) {
+export function installRelease(stage, destination, identity) {
   const previous = oldReleaseFiles(destination, identity)
   let backup = null
   if (previous !== null) {
@@ -327,7 +327,7 @@ export async function exportTs(model, projectDir, { formats, outDir = path.join(
 
 // ── checking the release files ───────────────────────────
 
-async function extractTo(file) {
+export async function extractTo(file) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-term-check-'))
   await extract({ file, cwd: dir })
   return dir
