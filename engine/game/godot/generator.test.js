@@ -417,3 +417,60 @@ test('supports RigidBody3D physics bodies with a collision shape and mesh', () =
     assert.match(mainScript, /type\\+":\\+"RigidBody3D/)
   })
 })
+
+function tinyWav() {
+  const samples = Buffer.alloc(800)
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0); header.writeUInt32LE(36 + samples.length, 4); header.write('WAVE', 8)
+  header.write('fmt ', 12); header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22)
+  header.writeUInt32LE(8000, 24); header.writeUInt32LE(16000, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34)
+  header.write('data', 36); header.writeUInt32LE(samples.length, 40)
+  return Buffer.concat([header, samples])
+}
+
+function generateWithAudio(tempDir, name, audioNodes, { declareAudio = true } = {}) {
+  const fixtureDir = path.join(tempDir, name)
+  fs.mkdirSync(fixtureDir)
+  copyTatemonoAssets(path.join(fixtureDir, 'assets'))
+  fs.mkdirSync(path.join(fixtureDir, 'assets', 'audio'), { recursive: true })
+  fs.writeFileSync(path.join(fixtureDir, 'assets', 'audio', 'beep.wav'), tinyWav())
+  let source = fs.readFileSync(TATEMONO_PATH, 'utf8')
+    .replace('name: godot-game', `name: ${name}`)
+    .replace('  - name: Sun\n    type: DirectionalLight3D', `${audioNodes}\n  - name: Sun\n    type: DirectionalLight3D`)
+  if (declareAudio) source = source.replace('*/\n/* @arkzen:godot:assets:end */', 'audio:\n  beep:\n    source: assets/audio/beep.wav\n*/\n/* @arkzen:godot:assets:end */')
+  const tatemonoPath = path.join(fixtureDir, 'core.tsx')
+  fs.writeFileSync(tatemonoPath, source)
+  const outputDir = path.join(tempDir, 'output')
+  generateGodotProject({ tatemonoPath, outputDir })
+  return outputDir
+}
+
+function findFile(dir, fileName) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) { const found = findFile(full, fileName); if (found) return found }
+    else if (entry.name === fileName) return full
+  }
+  return null
+}
+
+const BEEP_NODE = '  - name: Beeper\n    type: AudioStreamPlayer3D\n    audio:\n      clip: beep\n      volume: 0.5\n      loop: true'
+
+test('plays a declared audio clip from an AudioStreamPlayer3D node', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateWithAudio(tempDir, 'audio-game', BEEP_NODE)
+    const mainScript = fs.readFileSync(path.join(outputDir, 'scripts', 'main.gd'), 'utf8')
+    assert.match(mainScript, /func _apply_audio\(node: Node, config: Dictionary\) -> void:\n\tif config\.is_empty\(\):/)
+    assert.match(mainScript, /_apply_audio\(node, config\.get\("audio", \{\}\)\)/)
+    assert.match(mainScript, /clip\\+":\\+"beep/)
+    assert.ok(findFile(outputDir, 'beep.wav'), 'the declared audio file should be copied into the project')
+  })
+})
+
+test('rejects invalid audio settings in Godot', () => {
+  withTempDir(tempDir => assert.throws(() => generateWithAudio(tempDir, 'audio-type', '  - name: Beeper\n    type: Node3D\n    audio:\n      clip: beep'), /audio is only supported on AudioStreamPlayer/))
+  withTempDir(tempDir => assert.throws(() => generateWithAudio(tempDir, 'audio-key', '  - name: Beeper\n    type: AudioStreamPlayer\n    audio:\n      clip: beep\n      pitch: 2'), /audio has unsupported key "pitch"/))
+  withTempDir(tempDir => assert.throws(() => generateWithAudio(tempDir, 'audio-volume', '  - name: Beeper\n    type: AudioStreamPlayer\n    audio:\n      clip: beep\n      volume: 3'), /audio\.volume must be a number from 0 to 1/))
+  withTempDir(tempDir => assert.throws(() => generateWithAudio(tempDir, 'audio-undeclared', BEEP_NODE, { declareAudio: false }), /Scene audio clip "beep" must be declared under the audio assets/))
+  withTempDir(tempDir => assert.throws(() => generateWithAudio(tempDir, 'audio-texture', '  - name: Beeper\n    type: AudioStreamPlayer\n    audio:\n      clip: ground'), /Scene audio clip "ground" must be declared under the audio assets/))
+})

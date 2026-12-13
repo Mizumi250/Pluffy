@@ -36,7 +36,7 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | Character controller | ✅ run, jump, accel/decel, camera-relative | ✅ speed, jump, gravity, keys | ✅ same as Unity |
 | Camera follow | ✅ plus zoom and orbit | ✅ offset, smoothing, ➕ wheel zoom, ➕ orbit | ✅ offset, smoothing, ➕ wheel zoom, ➕ orbit |
 | Rotate component | ➕ node-level `rotate` | ✅ | ✅ |
-| Audio playback | ❌ audio files are copied, no player node | ✅ `audio_source` | ❌ |
+| Audio playback | ➕ `audio` field on `AudioStreamPlayer`, `AudioStreamPlayer3D` | ✅ `audio_source` | ❌ |
 | Central input actions block | ✅ `godot:input` | ❌ keys live in each controller | ❌ keys live in each controller |
 | Neutral key names | n/a (own `godot:input` names) | ➕ | ➕ |
 | Imported assets (images, audio, models) | ✅ images, audio, fonts, models, videos, data | ✅ images/SVG, models, audio | ❌ no `assets` block |
@@ -76,7 +76,8 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 | ID | Gap | Engine | Status |
 |---|---|---|---|
 | B1 | Dynamic physics bodies (`RigidBody3D`) | Godot | ➕ done |
-| B2 | Audio playback node | Godot, Unreal | open |
+| B2 | Audio playback node | Godot | ➕ done |
+| B2b | Audio playback component | Unreal | open (needs the Unreal `assets` block, A7, first) |
 | B3 | Place imported models in a scene | Godot, Unreal | open |
 | B4 | Central input actions block, with run/sprint and accel/decel | Unity, Unreal | open |
 | B5 | Camera wheel zoom | Unity, Unreal | ➕ done |
@@ -124,6 +125,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 - **B1.** `RigidBody3D` is an accepted Godot node type, with `mass`, `gravity_scale` and other Godot properties passed through `properties`.
 - **B5.** `camera_follow` takes an optional `zoom: { min_distance, max_distance, step }` in Unity and Unreal, in meters with defaults 2, 16 and 1. The mouse wheel moves the camera along its offset direction between the limits, like the Godot camera zoom. Unity reads `Input.mouseScrollDelta`; Unreal converts to centimeters and reads `EKeys::MouseWheelAxis`. Scenes without `zoom` generate exactly what they did before.
 - **B5b.** `camera_follow` takes an optional `orbit: { mouse_sensitivity, min_pitch, max_pitch }` in Unity and Unreal with the Godot defaults (0.0055, 0.4 and 1.45). Holding the right mouse button turns the camera around its target; pitch is in radians from straight up, like Godot. It works with or without `zoom`. Unity reads `Input.mousePosition` and Unreal reads `EKeys::MouseX`, `EKeys::MouseY` and `EKeys::RightMouseButton`, so the feel of the sensitivity may need tuning per engine.
+- **B2.** Godot has `AudioStreamPlayer` and `AudioStreamPlayer3D` nodes with an `audio: { clip, volume, loop, play_on_awake }` field, using the same field names as the Unity `audio_source` component. `clip` must be a name declared under `audio:` in `@arkzen:godot:assets`, which is checked at generation time. The generated `main.gd` loads the stream, applies volume and looping (Ogg, MP3 and 8 or 16 bit WAV) and sets `autoplay` before the node enters the tree. A tiny WAV is generated in the tests to exercise the asset copy.
 - **A5 and A6** were corrected: Godot already handled camera properties and mesh color and emission, so no code was needed.
 
 ## How to close a gap

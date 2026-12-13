@@ -11,8 +11,10 @@ const { load: parseYaml } = requireFromNext('js-yaml')
 const NODE_TYPES = new Set([
   'Node', 'Node2D', 'Node3D', 'WorldEnvironment', 'DirectionalLight3D', 'OmniLight3D', 'SpotLight3D',
   'MeshInstance3D', 'StaticBody3D', 'RigidBody3D', 'CharacterBody3D', 'CollisionShape3D',
-  'Camera3D', 'Sprite3D', 'AnimatedSprite3D',
+  'Camera3D', 'Sprite3D', 'AnimatedSprite3D', 'AudioStreamPlayer', 'AudioStreamPlayer3D',
 ])
+// Node types that can carry an `audio: { clip, volume, loop, play_on_awake }` field (the Unity audio_source fields).
+const AUDIO_NODE_TYPES = new Set(['AudioStreamPlayer', 'AudioStreamPlayer3D'])
 // Node types that can carry a `rotate: { axis, speed }` field (Unity and Unreal call this the rotate component).
 const ROTATABLE_NODE_TYPES = new Set([
   'Node3D', 'MeshInstance3D', 'StaticBody3D', 'DirectionalLight3D', 'OmniLight3D', 'SpotLight3D', 'Sprite3D', 'AnimatedSprite3D',
@@ -269,6 +271,7 @@ function parseTatemono(source, tatemonoPath) {
     walkNodeConfigs(scene, node => {
       if (node.texture) assert(assets.has(node.texture), `Scene references undeclared texture asset "${node.texture}"`)
       if (node.material?.albedo) assert(assets.has(node.material.albedo), `Scene references undeclared albedo asset "${node.material.albedo}"`)
+      if (node.audio?.clip) assert(assets.get(node.audio.clip)?.kind === 'audio', `Scene audio clip "${node.audio.clip}" must be declared under the audio assets`)
     })
   }
 
@@ -302,6 +305,15 @@ function validateNodeConfig(config, context) {
   assert(NODE_TYPES.has(config.type), `${context} uses unsupported node type "${config.type}"`)
   assert(!config.mesh || MESH_TYPES.has(config.mesh.type), `${context} uses unsupported mesh type "${config.mesh?.type}"`)
   assert(!config.shape || SHAPE_TYPES.has(config.shape.type), `${context} uses unsupported collision shape "${config.shape?.type}"`)
+  if (config.audio !== undefined) {
+    assert(AUDIO_NODE_TYPES.has(config.type), `${context} audio is only supported on AudioStreamPlayer and AudioStreamPlayer3D nodes`)
+    assert(config.audio && typeof config.audio === 'object' && !Array.isArray(config.audio), `${context} audio must be a mapping`)
+    for (const key of Object.keys(config.audio)) assert(['clip', 'volume', 'loop', 'play_on_awake'].includes(key), `${context} audio has unsupported key "${key}"`)
+    assert(typeof config.audio.clip === 'string' && config.audio.clip.length > 0, `${context} audio.clip must name a declared audio asset`)
+    assert(config.audio.volume === undefined || (Number.isFinite(config.audio.volume) && config.audio.volume >= 0 && config.audio.volume <= 1), `${context} audio.volume must be a number from 0 to 1`)
+    assert(config.audio.loop === undefined || typeof config.audio.loop === 'boolean', `${context} audio.loop must be true or false`)
+    assert(config.audio.play_on_awake === undefined || typeof config.audio.play_on_awake === 'boolean', `${context} audio.play_on_awake must be true or false`)
+  }
   if (config.rotate !== undefined) {
     assert(ROTATABLE_NODE_TYPES.has(config.type), `${context} rotate is not supported on ${config.type} nodes`)
     assert(config.rotate && typeof config.rotate === 'object' && !Array.isArray(config.rotate), `${context} rotate must be a mapping`)
@@ -1428,6 +1440,7 @@ func _spawn_node(config: Dictionary, parent: Node) -> Node:
 \t\t_apply_world_environment(node)
 \t\t_apply_sprite(node, config)
 \t\t_register_rotator(node, config.get("rotate", {}))
+\t\t_apply_audio(node, config.get("audio", {}))
 \tvar behaviors: Dictionary = JSON.parse_string(BEHAVIORS_JSON)
 \tif behaviors.has(str(config.get("name", ""))):
 \t\tnode.set_script(load(str(behaviors[str(config.get("name", ""))])))
@@ -1454,6 +1467,38 @@ func _apply_properties(node: Node, properties: Dictionary) -> void:
 \t\t\tnode.set(str(key), value)
 \t\telse:
 \t\t\tpush_warning("Ignoring unsupported property '%s' on %s" % [key, node.get_class()])
+
+func _apply_audio(node: Node, config: Dictionary) -> void:
+\tif config.is_empty():
+\t\treturn
+\tvar assets: Dictionary = JSON.parse_string(ASSETS_JSON)
+\tvar clip_name := str(config.get("clip", ""))
+\tvar clip_path := str(assets.get(clip_name, ""))
+\tvar stream: AudioStream = null
+\tif not clip_path.is_empty() and ResourceLoader.exists(clip_path):
+\t\tstream = load(clip_path) as AudioStream
+\tif stream == null:
+\t\tpush_error("Unable to load audio clip '%s': %s" % [clip_name, clip_path])
+\t\treturn
+\tif bool(config.get("loop", false)):
+\t\tif stream is AudioStreamOggVorbis:
+\t\t\t(stream as AudioStreamOggVorbis).loop = true
+\t\telif stream is AudioStreamMP3:
+\t\t\t(stream as AudioStreamMP3).loop = true
+\t\telif stream is AudioStreamWAV:
+\t\t\tvar wav := stream as AudioStreamWAV
+\t\t\tif wav.format == AudioStreamWAV.FORMAT_8_BITS or wav.format == AudioStreamWAV.FORMAT_16_BITS:
+\t\t\t\tvar bytes_per_frame: int = (2 if wav.stereo else 1) * (1 if wav.format == AudioStreamWAV.FORMAT_8_BITS else 2)
+\t\t\t\twav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+\t\t\t\twav.loop_begin = 0
+\t\t\t\twav.loop_end = int(wav.data.size() / bytes_per_frame)
+\t\t\telse:
+\t\t\t\tpush_warning("Looping is not supported for this WAV format in clip '%s'; it will play once." % clip_name)
+\t\telse:
+\t\t\tpush_warning("Looping is not supported for audio clip '%s'; it will play once." % clip_name)
+\tnode.set("stream", stream)
+\tnode.set("volume_db", linear_to_db(clampf(float(config.get("volume", 1.0)), 0.0001, 1.0)))
+\tnode.set("autoplay", bool(config.get("play_on_awake", true)))
 
 func _register_rotator(node: Node, config: Dictionary) -> void:
 \tif config.is_empty() or not node is Node3D:

@@ -4006,7 +4006,7 @@ Fields you leave out come from `meta:web`.
 
   ### Scene declarations
 
-  Supported root and child node types include `Node`, `Node2D`, `Node3D`, `WorldEnvironment`, `DirectionalLight3D`, `OmniLight3D` (point light), `SpotLight3D`, `MeshInstance3D`, `StaticBody3D`, `RigidBody3D`, `CharacterBody3D`, `CollisionShape3D`, `Camera3D`, `Sprite3D`, and `AnimatedSprite3D`.
+  Supported root and child node types include `Node`, `Node2D`, `Node3D`, `WorldEnvironment`, `DirectionalLight3D`, `OmniLight3D` (point light), `SpotLight3D`, `MeshInstance3D`, `StaticBody3D`, `RigidBody3D`, `CharacterBody3D`, `CollisionShape3D`, `Camera3D`, `Sprite3D`, `AnimatedSprite3D`, `AudioStreamPlayer`, and `AudioStreamPlayer3D`.
 
   Supported mesh and shape types are limited to `PlaneMesh`, `BoxMesh`, `CapsuleMesh`, `SphereMesh`, `CylinderMesh`, `BoxShape3D`, `CapsuleShape3D`, and `SphereShape3D`.
 
@@ -4025,6 +4025,20 @@ Fields you leave out come from `meta:web`.
   ```
 
   `rotate` is rejected on `CharacterBody3D`, `RigidBody3D`, cameras, `WorldEnvironment`, `Node` and `Node2D`.
+
+  `AudioStreamPlayer` (non-spatial) and `AudioStreamPlayer3D` (positional) nodes can take a node-level `audio` field that plays a declared audio asset, with the same fields as the Unity `audio_source` component:
+
+  ```yaml
+  - name: Ambience
+    type: AudioStreamPlayer3D
+    audio:
+      clip: wind_loop     # required, a name declared under `audio:` in @arkzen:godot:assets
+      volume: 0.8         # 0 to 1, default 1
+      loop: true          # default false
+      play_on_awake: true # default true
+  ```
+
+  Declare the file in the assets block (`audio:` group, `name:` then `source: assets/audio/<file>`). `clip` must name an audio asset, not a texture. `loop` is supported for Ogg Vorbis, MP3 and 8 or 16 bit WAV files; other formats play once with a warning. Spatial settings such as `max_distance` or `unit_size` can go under `properties`.
 
   ```tsx
   /* @arkzen:godot:scene:player
