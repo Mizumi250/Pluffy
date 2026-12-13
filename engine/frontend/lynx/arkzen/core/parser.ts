@@ -613,6 +613,9 @@ export interface ArkzenPageMeta {
   theme_color?: string
   og?:          Record<string, string>
   twitter?:     Record<string, string>
+  header?:      boolean                                 // mobile: show a top bar with the title
+  mobile?:      { title?: string; header?: boolean }
+  desktop?:     { title?: string }
 }
 
 export interface ArkzenHeadTags {
@@ -693,8 +696,14 @@ export function parsePageMeta(content: string): { pages: Record<string, ArkzenPa
           }
         } else if (key === 'web' && !where) {
           continue
-        } else if (key === 'mobile' || key === 'desktop') {
-          warnings.push(`${tag}: "${key}:" settings are not applied yet`)
+        } else if (key === 'header' && !where) {
+          page.header = value === true
+        } else if ((key === 'mobile' || key === 'desktop') && !where) {
+          for (const [k, v] of Object.entries((value ?? {}) as Record<string, unknown>)) {
+            if (k === 'title' && v !== null && v !== undefined) (page[key] ??= {}).title = String(v)
+            else if (k === 'header' && key === 'mobile') (page.mobile ??= {}).header = v === true
+            else warnings.push(`${tag}: unknown field "${key}.${k}" is ignored`)
+          }
         } else {
           warnings.push(`${tag}: unknown field "${where}${key}" is ignored`)
         }
@@ -712,8 +721,8 @@ export function parsePageMeta(content: string): { pages: Record<string, ArkzenPa
         .filter(x => x.d <= 2)
         .sort((a, b) => a.d - b.d)[0]
       warnings.push(`${tag} has no matching page.${near ? ` Did you mean "${near.n}"?` : ''}`)
-    } else if (![...kinds].some(k => k === 'web' || k === 'term' || k === 'ext')) {
-      warnings.push(`${tag}: page metadata is not applied to native screens or game scenes yet`)
+    } else if (![...kinds].some(k => k === 'web' || k === 'native' || k === 'term' || k === 'ext')) {
+      warnings.push(`${tag}: page metadata is not applied to game scenes yet`)
     }
   }
   return { pages, warnings }
@@ -721,6 +730,13 @@ export function parsePageMeta(content: string): { pages: Record<string, ArkzenPa
 
 export function getPageMeta(tatemono: unknown, pageName: string): ArkzenPageMeta | undefined {
   return (tatemono as { pageMeta?: Record<string, ArkzenPageMeta> }).pageMeta?.[pageName]
+}
+
+/** Screen title and top bar for one native page. The platform section wins over the shared field. */
+export function nativePageMeta(tatemono: unknown, pageName: string): { title?: string; header: boolean } {
+  const page = getPageMeta(tatemono, pageName)
+  const title = page?.mobile?.title ?? page?.title
+  return { title, header: title !== undefined && (page?.mobile?.header ?? page?.header ?? false) }
 }
 
 /** The tatemono as one page sees it: webMeta with that page's metadata merged over it. */

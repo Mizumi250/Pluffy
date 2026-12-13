@@ -140,6 +140,7 @@
 import * as fs   from 'fs'
 import * as path from 'path'
 import type { ParsedTatemono, ArkzenPage, ArkzenLayout, ArkzenErrorHandler } from '../types'
+import { nativePageMeta, headLiteral } from './parser'
 import { emitNativeStyles }                    from './lib/dsl-native-style-emitter'
 import { copyAssetsToExpo, cleanExpoAssets }   from '../../../../shared/arkzen/native-core/assets'
 
@@ -1294,7 +1295,10 @@ function generateScreenFile(tatemono: ParsedTatemono, page: ArkzenPage): string 
   // Without a frame all of this stays exactly as before.
   const frameOwned     = Boolean(tatemono.frames?.expo)
   const statusBarLine  = frameOwned ? '' : '<ArkzenStatusBar style="dark" />'
-  const safeAreaProps  = frameOwned ? " edges={['left', 'right']}" : ''
+  // A native header already covers the top inset
+  const safeAreaProps  = frameOwned
+    ? " edges={['left', 'right']}"
+    : nativePageMeta(tatemono, page.name).header ? " edges={['left', 'right', 'bottom']}" : ''
   const { imports: nativeLayoutImports, openTags: layoutOpen, closeTags: layoutClose } = buildNativeLayoutJSX(page, tatemono)
   const layoutImport = nativeLayoutImports.join('\n')
 
@@ -1579,7 +1583,36 @@ export default function ArkzenRootRedirect() {
 
 // ─── Expo Router route file ────────────────────────────────────────────────────
 
-function generateExpoRouteFile(tatName: string, screenName: string, hasErrorBoundary = false): string {
+function generateExpoRouteFile(
+  tatName: string,
+  screenName: string,
+  hasErrorBoundary = false,
+  screen: { title?: string; header: boolean } = { header: false },
+): string {
+  // @arkzen:meta:page: the route file sets this screen's navigator options
+  if (screen.title !== undefined) {
+    const options = { title: screen.title, ...(screen.header ? { headerShown: true } : {}) }
+    const body = hasErrorBoundary ? '<ErrorBoundary><Screen /></ErrorBoundary>' : '<Screen />'
+    return `// ============================================================
+// ARKZEN EXPO ROUTE — ${tatName}/${screenName}
+// DO NOT EDIT — managed by Arkzen engine
+// ============================================================
+
+import React from 'react'
+import { Stack } from 'expo-router'
+import Screen from '@/screens/${tatName}/${screenName}'
+${hasErrorBoundary ? `import { ErrorBoundary } from '@/screens/${tatName}/error-boundary'\n` : ''}
+const RouteScreen = () => (
+  <>
+    <Stack.Screen options={${headLiteral(options)}} />
+    ${body}
+  </>
+)
+
+export default RouteScreen
+`
+  }
+
   if (hasErrorBoundary) {
     return `// ============================================================
 // ARKZEN EXPO ROUTE — ${tatName}/${screenName}
@@ -2022,7 +2055,7 @@ export function registerExpoScreens(tatemono: ParsedTatemono): void {
     const layout     = page.layout ?? 'default'
 
     writeIfChanged(path.join(screenDir, `${screenName}.tsx`), generateScreenFile(tatemono, page))
-    writeIfChanged(path.join(appDir,    `${screenName}.tsx`), generateExpoRouteFile(tatName, screenName, (tatemono.nativeErrorHandlers ?? []).some(h => h.type === '500')))
+    writeIfChanged(path.join(appDir,    `${screenName}.tsx`), generateExpoRouteFile(tatName, screenName, (tatemono.nativeErrorHandlers ?? []).some(h => h.type === '500'), nativePageMeta(tatemono, screenName)))
 
     newRoutes.push({ tatName, screenName, routePath, layout, auth: tatemono.meta.auth && layout === 'auth' })
     console.log(`[Arkzen Expo Router] ✓ ${routePath} [${layout}]`)

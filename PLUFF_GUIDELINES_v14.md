@@ -1536,12 +1536,15 @@ web:
 | `canonical`, `robots`, `theme_color` | Canonical link, search rules, browser bar color |
 | `og`, `twitter` | Same keys as `meta:web` |
 | `web` | Web-only overrides of any field above |
+| `header` | Mobile only: `true` shows a top bar with the title (default off). Also `mobile.header` |
+| `mobile`, `desktop` | `title` overrides for that platform |
 
 Fields you leave out come from `meta:web`.
 
 - A name with no matching page prints a warning while developing; `export` stops with an error.
 - Terminal screens (`term:screen`) and extension popup, side panel and pages take only `title`, and only when they set none themselves.
-- Not applied yet: native screens (mobile and desktop toolkits), game scenes, terminal commands, OS, packages and backends. `mobile:` and `desktop:` keys warn.
+- Native screens (`native:page:<name>`): Expo, React Native, Flutter, Android, Compose Desktop, iOS and macOS take `title`; `header: true` shows a top bar on Expo, React Native, Flutter, Android and iOS. Flutter uses the `mobile` values on every platform. The Flutter, Compose and SwiftUI bars have no back button.
+- Not applied: Lynx, game scenes, terminal commands, OS, packages and backends.
 - Link previews: Next.js, TanStack Start, Astro, Nuxt and SvelteKit put the tags in the page they serve. React + Vite, Vue, Svelte, Angular and the Inertia stacks set them in the browser, so most social apps will not see them.
 
 ## SECTION 5C - @arkzen:meta:native

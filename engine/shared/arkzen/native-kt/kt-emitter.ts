@@ -566,6 +566,13 @@ function parsePageLayoutDecl(raw: string): { guard?: 'auth' | 'guest'; layout?: 
   return { layout: t || undefined }
 }
 
+/** @arkzen:meta:page title and top bar for one screen; the platform section wins. */
+function screenMeta(tatemono: ParsedTatemono, pageName: string, platform: 'mobile' | 'desktop'): { title?: string; header: boolean } {
+  const page = (tatemono as { pageMeta?: Record<string, { title?: string; header?: boolean; mobile?: { title?: string; header?: boolean }; desktop?: { title?: string } }> }).pageMeta?.[pageName]
+  const title = page?.[platform]?.title ?? page?.title
+  return { title, header: platform === 'mobile' && title !== undefined && (page?.mobile?.header ?? page?.header ?? false) }
+}
+
 function emitTatemono(out: Out, kotlinRoot: string, u: Routing, target: KtTarget, warnings: string[]): void {
   const t = u.tatemono
   const slug = t.meta.name
@@ -673,6 +680,9 @@ function emitTatemono(out: Out, kotlinRoot: string, u: Routing, target: KtTarget
         }
       }
     }
+    const screen = screenMeta(t, p.name, target === 'android' ? 'mobile' : 'desktop')
+    if (screen.header) inner = `ArkzenScreenHeader(${kotlinString(screen.title!)}) { ${inner} }`
+    else if (screen.title !== undefined) inner = `ArkzenScreenTitle(${kotlinString(screen.title)}) { ${inner} }`
     if (decl.guard === 'auth') inner = `ArkzenAuthGuard(auth, nav, ${kotlinString(loginPath)}) { ${inner} }`
     if (decl.guard === 'guest') inner = `ArkzenGuestGuard(auth, nav, ${kotlinString(homePath)}, guestOnly = ${t.meta.auth ? 'true' : 'false'}) { ${inner} }`
 
@@ -698,6 +708,57 @@ function emitTatemono(out: Out, kotlinRoot: string, u: Routing, target: KtTarget
   const er = errorSig
     ? `{ nav, reset ->\n            val api = Arkzen.api(slug)\n            val auth = Arkzen.auth(slug)\n            ErrorScreen(${injectArgs(`[${slug}] ErrorScreen`, errorSig, { reset: true }).join(', ')})\n        }`
     : 'null'
+
+  const metas = pages.map(p => screenMeta(t, p.name, target === 'android' ? 'mobile' : 'desktop'))
+  if (metas.some(m => m.header)) {
+    put('ScreenHeader.kt', fileHeader(pkg, `import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+/** Top bar for pages with a meta:page header. */
+@Composable
+fun ArkzenScreenHeader(title: String, content: @Composable () -> Unit) {
+    Column {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+`))
+  }
+  if (metas.some(m => m.title !== undefined && !m.header)) {
+    // Android shows the activity title in the app switcher; desktop sets the window title
+    put('ScreenTitle.kt', fileHeader(pkg, target === 'android'
+      ? `import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
+
+@Composable
+fun ArkzenScreenTitle(title: String, content: @Composable () -> Unit) {
+    val activity = LocalContext.current as? android.app.Activity
+    SideEffect { activity?.title = title }
+    content()
+}
+`
+      : `import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+
+@Composable
+fun ArkzenScreenTitle(title: String, content: @Composable () -> Unit) {
+    DisposableEffect(title) {
+        val window = java.awt.Window.getWindows().filterIsInstance<java.awt.Frame>().firstOrNull { it.isShowing }
+        val before = window?.title
+        window?.title = title
+        onDispose { if (before != null) window?.title = before }
+    }
+    content()
+}
+`))
+  }
 
   put('Routes.kt', `package ${pkg}
 

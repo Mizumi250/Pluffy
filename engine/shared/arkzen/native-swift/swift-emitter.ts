@@ -669,6 +669,13 @@ function parsePageLayoutDecl(raw: string): { guard?: 'auth' | 'guest'; layout?: 
   return { layout: t || undefined }
 }
 
+/** @arkzen:meta:page title and top bar for one screen; the platform section wins. */
+function screenMeta(tatemono: ParsedTatemono, pageName: string, platform: 'mobile' | 'desktop'): { title?: string; header: boolean } {
+  const page = (tatemono as { pageMeta?: Record<string, { title?: string; header?: boolean; mobile?: { title?: string; header?: boolean }; desktop?: { title?: string } }> }).pageMeta?.[pageName]
+  const title = page?.[platform]?.title ?? page?.title
+  return { title, header: platform === 'mobile' && title !== undefined && (page?.mobile?.header ?? page?.header ?? false) }
+}
+
 function emitTatemono(out: Out, u: Routing, target: SwiftTarget, warnings: string[]): void {
   const t = u.tatemono
   const slug = t.meta.name
@@ -773,6 +780,12 @@ function emitTatemono(out: Out, u: Routing, target: SwiftTarget, warnings: strin
           inner = buildCall(`[${slug}] ${L}Layout`, `${L}Layout`, layoutSigs.get(name) ?? [], { content: inner })
         }
       }
+    }
+    const screen = screenMeta(t, p.name, target === 'macos' ? 'desktop' : 'mobile')
+    if (screen.title !== undefined) {
+      // navigationTitle names the macOS window, and shows inside a NavigationStack if the Frame has one
+      if (screen.header) inner = `VStack(spacing: 0) { Text(${swiftString(screen.title)}).font(.title2.bold()).padding(); ${inner}.frame(maxHeight: .infinity) }`
+      inner = `${inner}.navigationTitle(${swiftString(screen.title)})`
     }
     if (decl.guard === 'auth') inner = `ArkzenAuthGuard(auth: auth, nav: nav, loginPath: ${swiftString(loginPath)}) { ${inner} }`
     if (decl.guard === 'guest') inner = `ArkzenGuestGuard(auth: auth, nav: nav, homePath: ${swiftString(homePath)}, guestOnly: ${t.meta.auth ? 'true' : 'false'}) { ${inner} }`

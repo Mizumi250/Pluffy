@@ -657,6 +657,13 @@ function parsePageLayoutDecl(raw: string): { guard?: 'auth' | 'guest'; layout?: 
   return { layout: t || undefined }
 }
 
+/** @arkzen:meta:page title and top bar for one screen; the platform section wins. */
+function screenMeta(tatemono: ParsedTatemono, pageName: string, platform: 'mobile' | 'desktop'): { title?: string; header: boolean } {
+  const page = (tatemono as { pageMeta?: Record<string, { title?: string; header?: boolean; mobile?: { title?: string; header?: boolean }; desktop?: { title?: string } }> }).pageMeta?.[pageName]
+  const title = page?.[platform]?.title ?? page?.title
+  return { title, header: platform === 'mobile' && title !== undefined && (page?.mobile?.header ?? page?.header ?? false) }
+}
+
 function emitTatemono(out: Out, pkg: string, u: Routing, warnings: string[]): void {
   const t = u.tatemono
   const slug = t.meta.name
@@ -765,6 +772,12 @@ function emitTatemono(out: Out, pkg: string, u: Routing, warnings: string[]): vo
           inner = `${L}Layout(${largs.join(', ')})`
         }
       }
+    }
+    const screen = screenMeta(t, p.name, 'mobile')
+    if (screen.title !== undefined) {
+      inner = screen.header
+        ? `Scaffold(appBar: AppBar(title: const Text(${dartString(screen.title)})), body: ${inner})`
+        : `Title(title: ${dartString(screen.title)}, color: const Color(0xFF000000), child: ${inner})`
     }
     if (decl.guard === 'auth') inner = `ArkzenAuthGuard(auth: auth, nav: nav, loginPath: ${dartString(loginPath)}, child: ${inner})`
     if (decl.guard === 'guest') inner = `ArkzenGuestGuard(auth: auth, nav: nav, homePath: ${dartString(homePath)}, guestOnly: ${t.meta.auth ? 'true' : 'false'}, child: ${inner})`
