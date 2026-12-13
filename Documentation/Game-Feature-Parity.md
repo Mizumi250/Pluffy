@@ -94,7 +94,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 | ID | Gap | Engine | Status |
 |---|---|---|---|
 | C1 | Procedural world, props and seed | Unity, Unreal | open |
-| C2 | NPCs, dialogue, minimap and interact prompt | Unity, Unreal | open |
+| C2 | NPCs, dialogue, minimap and interact prompt, fully customizable | all three | open design in [`Game-NPC-Parity-Design.md`](./Game-NPC-Parity-Design.md); ➕ shared schema done (`common/game-schema.js`), engine runtimes next |
 | C3 | Sky, volumetric fog and post-processing | Unity, Unreal | open |
 | C4 | Sprite sheet animation | Unity, Unreal | open |
 
