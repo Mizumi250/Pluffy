@@ -1,12 +1,10 @@
 // ARKZEN GENERATED — body-mail-notification/register (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:39.687Z
+// Generated: 2026-12-13T18:58:54.646Z
 import { ErrorBox } from './components/ErrorBox'
 import { Field } from './components/Field'
 import { PrimaryBtn } from './components/PrimaryBtn'
 import { useAuthStore } from '../../../arkzen/core/stores/authStore'
-
-/* @arkzen:native:page:layout:guest */
 
 import { useState } from '@lynx-js/react'
 

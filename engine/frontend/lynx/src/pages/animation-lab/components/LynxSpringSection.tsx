@@ -2,42 +2,43 @@
 // ARKZEN GENERATED LYNX COMPONENT — LynxSpringSection
 // Source: @arkzen:native:components:lynx:* (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:39.099Z
+// Generated: 2026-12-13T18:58:54.488Z
 // ============================================================
 
-import { type ReactNode, useEffect, useRef, useState } from '@lynx-js/react'
-import { animate, useMotionValueRef } from '@lynx-js/motion'
+import { runOnMainThread, type ReactNode, useEffect, useMainThreadRef, useState } from '@lynx-js/react'
+import { animate } from '@lynx-js/motion'
+import { type MainThread } from '@lynx-js/types'
 import { LynxDemoCard } from './LynxDemoCard'
 import { LynxSectionHeader } from './LynxSectionHeader'
 
-// ─── SPRING SECTION ──────────────────────────────────────────────────────────
+// ─── SPRING SECTION (main-thread motion) ─────────────────────────────────────
 
 export const LynxSpringSection = () => {
   const [big, setBig] = useState(false)
-  const ballRef = useRef()
+  const ballRef = useMainThreadRef<MainThread.Element>(null)
 
   const toggleSpring = () => {
-    if (big) {
-      animate(ballRef.current, { width: 48, height: 48 }, { duration: 500, easing: 'spring', damping: 15, stiffness: 200 })
-      setBig(false)
-    } else {
-      animate(ballRef.current, { width: 96, height: 96 }, { duration: 500, easing: 'spring', damping: 10, stiffness: 150 })
-      setBig(true)
-    }
+    const next = !big
+    setBig(next)
+    runOnMainThread((grow: boolean) => {
+      'main thread'
+      if (!ballRef.current) return
+      animate(ballRef.current, { scale: grow ? 2 : 1 }, { type: 'spring', stiffness: grow ? 150 : 200, damping: grow ? 10 : 15 })
+    })(next)
   }
 
   return (
     <>
       <LynxSectionHeader icon="⌇" title="Spring" subtitle="Spring physics" color="#3b82f6" />
       <LynxDemoCard title="Spring" desc="Tap to bounce" full>
-        <button onPress={toggleSpring}>
-          <div ref={ballRef} className="rounded-full bg-blue-500 flex items-center justify-center text-white font-bold text-xs w-12 h-12">
-            {big ? '⌇' : ''}
-          </div>
-        </button>
+        <view bindtap={toggleSpring} style={{ height: 100, alignItems: 'center', justifyContent: 'center' }}>
+          <view main-thread:ref={ballRef} className="rounded-full bg-blue-500 items-center justify-center w-12 h-12">
+            <text className="text-white font-bold text-xs">{big ? '⌇' : ''}</text>
+          </view>
+        </view>
       </LynxDemoCard>
     </>
   )
 }
 
-// ─── EASING SECTION ──────────────────────────────────────────────────────────
+// ─── EASING SECTION (main-thread motion) ─────────────────────────────────────

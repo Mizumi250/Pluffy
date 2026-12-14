@@ -1,27 +1,17 @@
 // ARKZEN GENERATED — broadcast-test/dashboard (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:39.847Z
+// Generated: 2026-12-13T18:58:54.701Z
 import { ChannelCard } from './components/ChannelCard'
-import { BACKEND_URL, POLL_INTERVAL_MS } from './components/constants'
+import { BACKEND_URL } from './components/constants'
 import type { LynxMessage, WsStatus } from './components/types'
 import { useCallback, useEffect, useRef, useState } from '@lynx-js/react'
 import { arkzenFetch, useAuthStore } from '../../../arkzen/core/stores/authStore'
 
-// v2: Reverb/WebSocket replaced with polling via arkzenFetch.
-// Lynx's `new WebSocket(...)` throws "TypeError: not a function" —
-// @lynx-js/websocket's WebSocketImpl isn't functional in this
-// runtime. Streaming fetch()/EventSource support is also
-// unconfirmed in Lynx's main-thread, so this polls a plain JSON
-// endpoint (/api/broadcast-test/sse-poll/{channelType}) using the
-// same request/response arkzenFetch already proven to work
-// elsewhere on this page (login, send).
-//
-// Known gap: the live "who's online" presence roster relied on
-// real Pusher presence-channel semantics (member_added/removed)
-// with no equivalent when polling a messages table. The presence
-// message stream itself still works; the member list does not,
-// and is intentionally left empty here rather than faked.
+declare const TextCodecHelper: { decode(value: Uint8Array): string }
+
+// Lynx fetch streaming is experimental, so presence leases still use polling.
 type ChannelType = 'public' | 'private' | 'presence'
+const POLL_FALLBACK_INTERVAL_MS = 1500
 
 const DashboardScreen = () => {
   const { user, logout } = useAuthStore()
@@ -40,7 +30,9 @@ const DashboardScreen = () => {
   const [presenceCount, setPresenceCount] = useState(0)
 
   const pollTimerRef = useRef<any>(null)
+  const streamAbortersRef = useRef<AbortController[]>([])
   const cursorRef     = useRef<{ public: number; private: number; presence: number }>({ public: 0, private: 0, presence: 0 })
+  const presenceIdRef = useRef(`lynx-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   const mountedRef    = useRef(true)
 
   const addMsg = (setter: any, msg: LynxMessage) =>
@@ -71,14 +63,32 @@ const DashboardScreen = () => {
   const pollChannel = useCallback(async (channelType: ChannelType, setStatus: (s: WsStatus) => void) => {
     try {
       const after = cursorRef.current[channelType]
-      const res   = await arkzenFetch(`${BACKEND_URL}/api/broadcast-test/sse-poll/${channelType}?after_id=${after}`)
+      const presenceQuery = channelType === 'presence'
+        ? `&presence_id=${encodeURIComponent(presenceIdRef.current)}`
+        : ''
+      const res = await arkzenFetch(`${BACKEND_URL}/api/broadcast-test/sse-poll/${channelType}?after_id=${after}${presenceQuery}`)
+      if (!mountedRef.current) return
       if (!res.ok) { setStatus('error'); return }
 
-      const body = await res.json() as { messages: { event: string | null; data: any }[]; last_id: number }
-      cursorRef.current[channelType] = body.last_id
-
+      const body = await res.json() as {
+        messages: { event: string | null; data: any }[]
+        last_id: number
+        presence?: { ids: string[]; hash: Record<string, { name?: string }> }
+      }
+      if (!mountedRef.current) return
+      const previousCursor = cursorRef.current[channelType]
       for (const item of body.messages) {
-        applyIncoming(channelType, item.event, item.data)
+        const id = Number(item.data?.id)
+        if (!Number.isFinite(id) || id > previousCursor) {
+          applyIncoming(channelType, item.event, item.data)
+        }
+      }
+      cursorRef.current[channelType] = Math.max(previousCursor, body.last_id)
+      if (channelType === 'presence' && body.presence) {
+        setMembers(body.presence.ids.map(id => ({
+          id: Number(id),
+          name: body.presence?.hash[id]?.name ?? 'Unknown',
+        })))
       }
       setStatus('connected')
     } catch (e) {
@@ -87,32 +97,123 @@ const DashboardScreen = () => {
     }
   }, [applyIncoming])
 
-  const pollAll = useCallback(async () => {
+  const pollPresence = useCallback(async () => {
     if (!mountedRef.current) return
-    await Promise.all([
-      pollChannel('public',   setPublicStatus),
-      pollChannel('private',  setPrivateStatus),
-      pollChannel('presence', setPresenceStatus),
-    ])
-  }, [pollChannel])
+    try {
+      const presenceQuery = `&presence_id=${encodeURIComponent(presenceIdRef.current)}`
+      const res = await arkzenFetch(`${BACKEND_URL}/api/broadcast-test/sse-poll/presence?after_id=0${presenceQuery}`)
+      if (!mountedRef.current) return
+      if (!res.ok) { setPresenceStatus('error'); return }
+      const body = await res.json() as {
+        presence?: { ids: string[]; hash: Record<string, { name?: string }> }
+      }
+      if (!mountedRef.current) return
+      if (body.presence) {
+        setMembers(body.presence.ids.map(id => ({
+          id: Number(id),
+          name: body.presence?.hash[id]?.name ?? 'Unknown',
+        })))
+      }
+      setPresenceStatus('connected')
+    } catch (e) {
+      console.error(e)
+      setPresenceStatus('error')
+    }
+  }, [])
 
-  const startPolling = useCallback(() => {
+  const streamChannel = useCallback(async (channelType: ChannelType, setStatus: (s: WsStatus) => void) => {
+    while (mountedRef.current) {
+      let controller: AbortController | undefined
+      try {
+        controller = new AbortController()
+        streamAbortersRef.current.push(controller)
+        setStatus('connecting')
+        const after = cursorRef.current[channelType]
+        const res = await arkzenFetch(
+          `${BACKEND_URL}/api/broadcast-test/sse/${channelType}?after_id=${after}`,
+          {
+            headers: {
+              Accept: 'text/event-stream',
+              'Last-Event-ID': String(after),
+            },
+            signal: controller.signal,
+            lynxExtension: { enableFetchAPIStandardStreaming: true },
+          } as RequestInit & { lynxExtension: { enableFetchAPIStandardStreaming: boolean } },
+        )
+        if (!res.ok) throw new Error(`SSE request failed (${res.status})`)
+        const reader = res.body?.getReader()
+        if (!reader) throw new Error('This Lynx runtime does not expose a streaming response body.')
+
+        setStatus('connected')
+        let buffered = ''
+        while (mountedRef.current) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buffered += TextCodecHelper.decode(value)
+          let boundary = buffered.match(/\r?\n\r?\n/)
+          while (boundary && boundary.index !== undefined) {
+            const frame = buffered.slice(0, boundary.index)
+            buffered = buffered.slice(boundary.index + boundary[0].length)
+            let id: number | null = null
+            const dataLines: string[] = []
+            for (const line of frame.split(/\r?\n/)) {
+              if (line.startsWith('id:')) id = Number(line.slice(3).trim())
+              else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart())
+            }
+            if (dataLines.length) {
+              const payload = JSON.parse(dataLines.join('\n')) as { event: string | null; data: LynxMessage }
+              if (id !== null && Number.isFinite(id)) {
+                cursorRef.current[channelType] = Math.max(cursorRef.current[channelType], id)
+              }
+              applyIncoming(channelType, payload.event, payload.data)
+            }
+            boundary = buffered.match(/\r?\n\r?\n/)
+          }
+        }
+      } catch (e) {
+        if (mountedRef.current) {
+          console.error(e)
+          setStatus('error')
+          controller?.abort()
+          while (mountedRef.current) {
+            await pollChannel(channelType, setStatus)
+            await new Promise(resolve => setTimeout(resolve, POLL_FALLBACK_INTERVAL_MS))
+          }
+          return
+        }
+      } finally {
+        if (controller) {
+          streamAbortersRef.current = streamAbortersRef.current.filter(item => item !== controller)
+        }
+      }
+      if (mountedRef.current) await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+  }, [applyIncoming, pollChannel])
+
+  const startStreaming = useCallback(() => {
     setPublicStatus('connecting'); setPrivateStatus('connecting'); setPresenceStatus('connecting')
-    pollAll()
-    pollTimerRef.current = setInterval(pollAll, POLL_INTERVAL_MS)
-  }, [pollAll])
+    void streamChannel('public', setPublicStatus)
+    void streamChannel('private', setPrivateStatus)
+    void streamChannel('presence', setPresenceStatus)
+    void pollPresence()
+    pollTimerRef.current = setInterval(pollPresence, 10_000)
+  }, [pollPresence, streamChannel])
 
   useEffect(() => {
     mountedRef.current = true
-    if (user?.id) startPolling()
+    if (user?.id) startStreaming()
     return () => {
       mountedRef.current = false
       if (pollTimerRef.current) clearInterval(pollTimerRef.current)
+      for (const controller of streamAbortersRef.current) controller.abort()
+      streamAbortersRef.current = []
     }
-  }, [user?.id])
+  }, [user?.id, startStreaming])
 
   const handleLogout = async () => {
+    mountedRef.current = false
     if (pollTimerRef.current) clearInterval(pollTimerRef.current)
+    for (const controller of streamAbortersRef.current) controller.abort()
     await logout()
   }
 
@@ -150,7 +251,7 @@ const DashboardScreen = () => {
 
         <ChannelCard
           title="Presence channel" badge="presence" badgeColor="bg-green-500"
-          description="presence-broadcast-test-presence · Auth required (no live roster on Lynx)."
+          description="presence-broadcast-test-presence · Auth + roster refreshed every 10 seconds."
           status={presenceStatus} count={presenceCount} msgs={presenceMsgs} onSend={sendPresence}
           footer={
             <view className="flex-row flex-wrap items-center gap-1.5">
@@ -171,7 +272,7 @@ const DashboardScreen = () => {
         <view className="bg-neutral-100 rounded-2xl px-4 py-3 mt-2">
           <text className="text-xs text-neutral-500 font-semibold mb-1.5">How each type works</text>
           <text className="text-xs text-neutral-500 leading-5">
-            {'Public — open, no auth.\nPrivate — scoped to your user ID via Bearer token.\nPresence — same as private; live member roster not available over the Lynx polling bridge.'}
+            {'Messages — SSE streaming with polling fallback.\nPublic — open, no auth.\nPrivate — scoped to your user ID via Bearer token.\nPresence — authenticated; roster heartbeat refreshes every 10 seconds.'}
           </text>
         </view>
 

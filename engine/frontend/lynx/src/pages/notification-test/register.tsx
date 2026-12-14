@@ -1,9 +1,7 @@
 // ARKZEN GENERATED — notification-test/register (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.615Z
+// Generated: 2026-12-13T18:58:56.103Z
 import { useAuthStore } from '../../../arkzen/core/stores/authStore'
-
-/* @arkzen:native:page:layout:guest */
 
 import { useState } from '@lynx-js/react'
 

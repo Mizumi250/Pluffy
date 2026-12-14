@@ -1,6 +1,6 @@
 // ARKZEN GENERATED — events-test/index (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:40.452Z
+// Generated: 2026-12-13T18:58:55.101Z
 import { apiFetch, eventColor, statusStyle } from './components/utils'
 import type { EventLogEntry } from './components/types'
 import { useCallback, useEffect, useRef, useState } from '@lynx-js/react'
@@ -91,7 +91,7 @@ const IndexScreen = () => {
           <text className="text-base font-semibold text-neutral-900">Events Test</text>
         </view>
         <text className="text-xs text-neutral-500 mt-0.5">
-          Each event fires its listeners as queued jobs.
+          Each event fire runs its declared listeners; execution may be queued or synchronous, depending on the backend.
         </text>
       </view>
 
@@ -191,7 +191,7 @@ const IndexScreen = () => {
         {/* Footer info */}
         <view className="bg-neutral-100 rounded-2xl px-4 py-3">
           <text className="text-xs text-neutral-500 font-mono leading-5">
-            {`endpoint: /api/events-test\nqueue: php artisan queue:work`}
+            {`endpoint: /api/events-test\nlistener execution: backend-dependent`}
           </text>
         </view>
 

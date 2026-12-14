@@ -1,12 +1,10 @@
 // ARKZEN GENERATED — upload-test/dashboard (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T07:33:16.899Z
+// Generated: 2026-12-13T18:58:56.735Z
 import { BACKEND_URL } from './components/constants'
 import { formatSize, getMimeIcon } from './components/utils'
 import { arkzenFetch } from '../../../arkzen/core/stores/authStore'
 import { openURL, pickFiles } from '../../../arkzen/core/native-bridge'
-
-/* @arkzen:native:page:layout:guest */
 
 import { useState, useCallback, useEffect } from '@lynx-js/react'
 

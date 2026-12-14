@@ -2,22 +2,23 @@
 // ARKZEN GENERATED LYNX COMPONENT — LynxPlayReset
 // Source: @arkzen:native:components:lynx:* (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:39.082Z
+// Generated: 2026-12-13T18:58:54.485Z
 // ============================================================
 
-import { type ReactNode, useEffect, useRef, useState } from '@lynx-js/react'
-import { animate, useMotionValueRef } from '@lynx-js/motion'
+import { runOnMainThread, type ReactNode, useEffect, useMainThreadRef, useState } from '@lynx-js/react'
+import { animate } from '@lynx-js/motion'
+import { type MainThread } from '@lynx-js/types'
 
 // ─── PLAY/RESET BUTTONS ───────────────────────────────────────────────────────
 export const LynxPlayReset = ({ onPlay, onReset }: { onPlay: () => void; onReset: () => void }) => (
-  <div className="flex flex-row gap-2 items-center justify-center mt-2">
-    <button className="flex flex-row items-center gap-1 px-4 py-2 rounded-lg bg-indigo-500 text-white font-bold text-xs" onPress={onPlay}>
-      <span>▶</span> Play
-    </button>
-    <button className="flex flex-row items-center gap-1 px-3 py-2 rounded-lg bg-white/10 border border-white/10 text-white/60 text-xs" onPress={onReset}>
-      <span>↺</span> Reset
-    </button>
-  </div>
+  <view className="flex-row gap-2 items-center justify-center mt-2">
+    <view className="px-4 py-2 rounded-lg bg-indigo-500" bindtap={onPlay}>
+      <text className="text-white font-bold text-xs">▶ Play</text>
+    </view>
+    <view className="px-3 py-2 rounded-lg bg-white/10 border border-white/10" bindtap={onReset}>
+      <text className="text-white/60 text-xs">↺ Reset</text>
+    </view>
+  </view>
 )
 
-// ─── ENTRANCE SECTION ────────────────────────────────────────────────────────
+// ─── ENTRANCE SECTION (main-thread motion) ───────────────────────────────────

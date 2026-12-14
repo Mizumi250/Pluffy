@@ -2,11 +2,12 @@
 // ARKZEN GENERATED LYNX SHARED CONSTANTS — animation-lab
 // Source: @arkzen:native:components:lynx:* (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:39.073Z
+// Generated: 2026-12-13T18:58:54.483Z
 // ============================================================
 
-import { type ReactNode, useEffect, useRef, useState } from '@lynx-js/react'
-import { animate, useMotionValueRef } from '@lynx-js/motion'
+import { runOnMainThread, type ReactNode, useEffect, useMainThreadRef, useState } from '@lynx-js/react'
+import { animate } from '@lynx-js/motion'
+import { type MainThread } from '@lynx-js/types'
 
 // ─── NAV SECTIONS ─────────────────────────────────────────────────────────────
 export const LYNX_NAV_SECTIONS = [

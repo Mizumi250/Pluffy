@@ -1,12 +1,10 @@
 // ARKZEN GENERATED — roles-test/dashboard (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.907Z
+// Generated: 2026-12-13T18:58:56.336Z
 import { GhostBtn } from './components/GhostBtn'
 import { PrimaryBtn } from './components/PrimaryBtn'
 import { RoleBadge } from './components/RoleBadge'
 import { arkzenFetch, useAuthStore } from '../../../arkzen/core/stores/authStore'
-
-/* @arkzen:native:page:layout:auth */
 
 import { useState, useEffect } from '@lynx-js/react'
 

@@ -1,10 +1,8 @@
 // ARKZEN GENERATED — portfolio-test/index (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.740Z
+// Generated: 2026-12-13T18:58:56.273Z
 import { CATEGORIES, PROJECTS, SKILLS } from './components/constants'
 import { openURL } from '../../../arkzen/core/native-bridge'
-
-/* @arkzen:native:page:layout:guest */
 
 import { useState } from '@lynx-js/react'
 

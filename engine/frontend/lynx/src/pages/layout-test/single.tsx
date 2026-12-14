@@ -1,9 +1,7 @@
 // ARKZEN GENERATED — layout-test/single (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.220Z
+// Generated: 2026-12-13T18:58:55.988Z
 import { NativeLayerBadge } from './components/NativeLayerBadge'
-
-/* @arkzen:native:page:layout:app-shell */
 
 const SingleLynxPage = () => (
   <scroll-view className="flex-1 p-4 gap-y-3">

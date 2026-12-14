@@ -1,14 +1,12 @@
 // ARKZEN GENERATED — middleware-test/index (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.420Z
+// Generated: 2026-12-13T18:58:56.043Z
 import { GhostBtn } from './components/GhostBtn'
 import { PrimaryBtn } from './components/PrimaryBtn'
 import { ResultBox } from './components/ResultBox'
 import { apiFetch } from './components/utils'
 import type { PingLog, Result } from './components/types'
 import { useEffect, useState } from '@lynx-js/react'
-
-/* @arkzen:native:page:layout:default */
 
 const IndexScreen = () => {
   const [logs,    setLogs]    = useState<PingLog[]>([])
@@ -41,12 +39,18 @@ const IndexScreen = () => {
         body: JSON.stringify({ message: message.trim() || 'Test ping', headers_ok: withCorrectHeader }),
       })
       const d = await res.json()
-      if (res.ok) {
+      if (withCorrectHeader && res.ok) {
         setResult({ status: 'pass', text: '✓ Request passed — Content-Type was application/json' })
         setMessage('')
         setTimeout(loadLogs, 300)
       } else if (res.status === 415) {
-        setResult({ status: 'blocked', text: `✗ Blocked by requireJson — ${d.message}` })
+        if (withCorrectHeader) {
+          setResult({ status: 'fail', text: `✗ Middleware rejected a valid JSON request — ${d.message}` })
+        } else {
+          setResult({ status: 'pass', text: `✓ Middleware correctly blocked the request without a JSON header — ${d.message}` })
+        }
+      } else if (res.ok) {
+        setResult({ status: 'fail', text: '✗ Middleware accepted a request without the JSON header' })
       } else {
         setResult({ status: 'fail', text: d.message ?? '✗ Request failed' })
       }

@@ -1,14 +1,12 @@
 // ARKZEN GENERATED — mail-test/login (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.289Z
+// Generated: 2026-12-13T18:58:56.020Z
 import { ErrorBox } from './components/ErrorBox'
 import { Field } from './components/Field'
 import { PrimaryBtn } from './components/PrimaryBtn'
 import { useState } from '@lynx-js/react'
 import { useAuthStore } from '../../../arkzen/core/stores/authStore'
 import { Icon } from '../../../arkzen/core/components/Icon'
-
-/* @arkzen:native:page:layout:guest */
 
 const LoginScreen = () => {
   const { login, isLoading } = useAuthStore()

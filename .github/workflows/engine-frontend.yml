@@ -10,6 +10,7 @@ name: Engine - frontend
 # Native stacks (flutter, android, ios, macos, compose-desktop) are checked on the Node side only: install,
 # validate tatemonos, dependency freshness. Compiling the generated Flutter / Gradle / Xcode projects needs their SDKs.
 # tauri and electron have no validator or fast build, so they only run the freshness check.
+# wxt runs its tests and typecheck only: its build needs entrypoints from a generated extension.
 
 on:
   push:
@@ -70,7 +71,8 @@ jobs:
           - { stack: macos,          build: '' }
           - { stack: compose-desktop, build: '' }
           # browser extension
-          - { stack: wxt,            build: 'npm test && npm run typecheck && npm run build' }
+          # no build: wxt needs entrypoints, which only exist once an extension tatemono has been generated
+          - { stack: wxt,            build: 'npm test && npm run typecheck' }
     steps:
       - name: Checkout Pluffy
         uses: actions/checkout@v4
@@ -89,6 +91,21 @@ jobs:
         if: matrix.stack == 'react-inertia' || matrix.stack == 'vue-inertia'
         working-directory: engine/backend/laravel-inertia
         run: npm install --no-audit --no-fund --legacy-peer-deps || npm install --force --no-audit --no-fund --legacy-peer-deps
+
+      # The engine removes the generated routes of a tatemono when it is deleted. Committed routes that outlive their
+      # tatemono (certflow, church-community) point at pages that no longer exist and break the build.
+      - name: Remove generated routes of tatemonos that no longer exist
+        if: matrix.stack == 'tanstack-start'
+        working-directory: engine/frontend/tanstack-start
+        run: |
+          for dir in src/routes/*/; do
+            slug=$(basename "$dir")
+            [ "$slug" = "api" ] && continue
+            if [ ! -d "../../../tatemonos/$slug" ]; then
+              echo "removing stale generated routes: $dir"
+              rm -rf "$dir"
+            fi
+          done
 
       - name: Sync the shared engine core (${{ matrix.stack }})
         working-directory: engine/frontend/${{ matrix.stack }}

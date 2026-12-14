@@ -1,12 +1,10 @@
 // ARKZEN GENERATED — roles-test/login (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.900Z
+// Generated: 2026-12-13T18:58:56.334Z
 import { ErrorBox } from './components/ErrorBox'
 import { Field } from './components/Field'
 import { PrimaryBtn } from './components/PrimaryBtn'
 import { useAuthStore } from '../../../arkzen/core/stores/authStore'
-
-/* @arkzen:native:page:layout:guest */
 
 import { useState } from '@lynx-js/react'
 

@@ -14,6 +14,8 @@ One workflow per engine folder. Each push or pull request that touches the folde
 
 ## What each check means
 
+- **Registry limits**: lookups are retried with backoff on rate limits (HTTP 429) and server errors. A lookup that still
+  fails is reported as "unchecked" and never fails the job.
 - **tests**: the folder's own test suite on the pinned toolchains (Node 26.15, Python 3.13.3, Go 1.27.5, Rust 1.100.1,
   .NET 11, Java 27, Maven 3.10.3, PHP 8.6). JS stacks are installed with `npm install --legacy-peer-deps`, like `setup.js`,
   because several lockfiles are not in sync with their `package.json` and `npm ci` rejects them.
@@ -34,6 +36,10 @@ Add it to `.github/freshness-ignore.json` with the reason. It is then shown as `
 { "three": "waiting for react-three-fiber to support 0.187" }
 ```
 
+A key can also be scoped to one stack, `"where::package"`, where `where` is part of the manifest path. For example
+`"lynx::tailwindcss"` holds Tailwind only in the Lynx stack, because Lynx's Tailwind preset still needs Tailwind 3.
+Native toolkit pins are held by their label (`kt:kotlin`, `dart:windowManager`).
+
 ## Running the checks locally
 
 ```
@@ -46,3 +52,11 @@ node .github/scripts/freshness.mjs --dir engine/frontend/flutter --native-versio
 
 The core package list for each stack lives in the workflow's `core:` field. TypeScript is not core on purpose: each
 framework limits which TypeScript it supports, so it is only reported.
+
+## Known behaviour
+
+- `tanstack-start`: generated routes whose tatemono no longer exists are removed before the build, as the engine does when
+  you run it. You can delete the committed leftovers (`src/routes/certflow`, `src/routes/church-community`) with `git rm`.
+- `wxt`: tests and typecheck only. `wxt build` needs entrypoints, which exist only after an extension tatemono is generated.
+- `expo`: package versions follow the Expo SDK's own list (`bundledNativeModules.json` in the `expo` package), so React
+  Native stays on the version the SDK pins, even when a newer one exists.

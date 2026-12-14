@@ -2,11 +2,12 @@
 // ARKZEN GENERATED LYNX COMPONENT — LynxPressSection
 // Source: @arkzen:native:components:lynx:* (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:39.093Z
+// Generated: 2026-12-13T18:58:54.487Z
 // ============================================================
 
-import { type ReactNode, useEffect, useRef, useState } from '@lynx-js/react'
-import { animate, useMotionValueRef } from '@lynx-js/motion'
+import { runOnMainThread, type ReactNode, useEffect, useMainThreadRef, useState } from '@lynx-js/react'
+import { animate } from '@lynx-js/motion'
+import { type MainThread } from '@lynx-js/types'
 import { LynxDemoCard } from './LynxDemoCard'
 import { LynxSectionHeader } from './LynxSectionHeader'
 
@@ -14,26 +15,26 @@ import { LynxSectionHeader } from './LynxSectionHeader'
 
 export const LynxPressSection = () => {
   const [pressed, setPressed] = useState(false)
-  const [scale, setScale] = useState(1)
 
   const handlePress = () => {
     setPressed(true)
-    animate(null, { scale: 1.2 }, { duration: 150, easing: 'spring', onComplete: () => {
-      animate(null, { scale: 1 }, { duration: 150, easing: 'spring' })
-      setPressed(false)
-    } })
+    setTimeout(() => setPressed(false), 150)
   }
 
   return (
     <>
       <LynxSectionHeader icon="⊙" title="Press Feedback" subtitle="Spring on tap" color="#ec4899" />
-      <LynxDemoCard title="Press Me" desc="Spring scale on press" full>
-        <button onPress={handlePress} className="w-24 h-24 rounded-2xl flex items-center justify-center bg-pink-500">
-          <span className="text-3xl">👆</span>
-        </button>
+      <LynxDemoCard title="Press Me" desc="Scale on press" full>
+        <view
+          bindtap={handlePress}
+          className="w-24 h-24 rounded-2xl items-center justify-center bg-pink-500"
+          style={{ transform: pressed ? 'scale(1.2)' : 'scale(1)', transition: 'transform 150ms ease-out' }}
+        >
+          <text className="text-3xl">👆</text>
+        </view>
       </LynxDemoCard>
     </>
   )
 }
 
-// ─── LOOP SECTION ─────────────────────────────────────────────────────────────
+// ─── LOOP SECTION (main-thread motion) ───────────────────────────────────────

@@ -14,7 +14,8 @@
  *   --core a,b,c   names that count as core frameworks. With --strict, a core dependency that is behind
  *                  fails the run (exit 1). Every other dependency that is behind is only listed.
  *   --strict       turn core findings into a failing exit code.
- *   --ignore-file  JSON { "package": "reason" } of deliberate holds (default .github/freshness-ignore.json).
+ *   --ignore-file  JSON of deliberate holds (default .github/freshness-ignore.json): { "package": "reason" }, or
+ *                  { "where::package": "reason" } to hold it only where the manifest path contains "where".
  *
  * Registry lookups that fail (network, rate limit) are reported as "unchecked" and never fail the run.
  * Manifests understood: package.json, requirements.txt, Cargo.toml, go.mod, pom.xml, *.csproj, composer.json.
@@ -117,15 +118,17 @@ function satisfiesPy(spec, version) {
 const FIXTURE = process.env.FRESHNESS_FIXTURE ? JSON.parse(fs.readFileSync(process.env.FRESHNESS_FIXTURE, 'utf8')) : null
 const cache = new Map()
 async function getJson(url, text = false) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const delays = [2000, 5000, 12000]
+  for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(url, { headers: { 'user-agent': 'pluffy-ci-freshness (github.com/Mizumi250/Pluffy)', accept: text ? '*/*' : 'application/json' }, signal: AbortSignal.timeout(20000) })
       if (res.status === 404) return null
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { retry: res.status === 429 || res.status >= 500 })
       return text ? await res.text() : await res.json()
     } catch (e) {
-      if (attempt === 1) throw e
-      await new Promise(r => setTimeout(r, 1500))
+      const retryable = e.retry !== false   // network errors, timeouts, 429 and 5xx are retried; other HTTP errors are not
+      if (!retryable || attempt >= delays.length) throw e
+      await new Promise(r => setTimeout(r, delays[attempt]))
     }
   }
 }
@@ -303,6 +306,15 @@ function status(row, newest) {
 }
 
 const ignore = fs.existsSync(opts.ignoreFile) ? JSON.parse(readText(opts.ignoreFile)) : {}
+
+/** An ignore key is "package" (everywhere) or "where::package" (only when the manifest path contains "where"). */
+function heldReason(row, label) {
+  for (const [key, reason] of Object.entries(ignore)) {
+    const [where, pkg] = key.includes('::') ? key.split('::') : [null, key]
+    if ((pkg === row.name || pkg === label) && (!where || String(row.source).includes(where))) return reason
+  }
+  return null
+}
 const rows = []
 for (const dir of opts.dirs) {
   if (!fs.existsSync(dir)) { console.error(`directory not found: ${dir}`); process.exit(2) }
@@ -329,7 +341,8 @@ async function worker() {
     else {
       let state = status(row, newest)
       let note = ''
-      if (state === 'behind' && (ignore[row.name] || ignore[label])) { state = 'held'; note = ignore[row.name] || ignore[label] }
+      const hold = heldReason(row, label)
+      if (state === 'behind' && hold) { state = 'held'; note = hold }
       results.push({ ...row, label, core, state, newest, note })
     }
   }

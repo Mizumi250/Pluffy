@@ -1,6 +1,6 @@
 // ARKZEN GENERATED — job-test/dashboard (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.056Z
+// Generated: 2026-12-13T18:58:55.530Z
 import { BACKEND_URL } from './components/constants'
 import { dotBg, statusBg, statusText } from './components/utils'
 import type { JobResult } from './components/types'
@@ -64,7 +64,7 @@ const DashboardScreen = () => {
           <text className="text-lg font-bold text-neutral-900">Job Test</text>
         </view>
         <text className="text-xs text-neutral-500 font-mono mt-0.5">
-          php artisan queue:work
+          Queue processing requires the selected backend's worker.
         </text>
       </view>
 

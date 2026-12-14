@@ -1,14 +1,12 @@
 // ARKZEN GENERATED — mail-test/dashboard (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.296Z
+// Generated: 2026-12-13T18:58:56.024Z
 import { Field } from './components/Field'
 import { BACKEND_URL } from './components/constants'
 import type { MailLog, MailType } from './components/types'
 import { useEffect, useState } from '@lynx-js/react'
 import { arkzenFetch, useAuthStore } from '../../../arkzen/core/stores/authStore'
 import { Icon } from '../../../arkzen/core/components/Icon'
-
-/* @arkzen:native:page:layout:auth */
 
 const DashboardScreen = () => {
   const { user, logout } = useAuthStore()

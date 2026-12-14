@@ -1,9 +1,7 @@
 // ARKZEN GENERATED — layout-test/native-deep (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.224Z
+// Generated: 2026-12-13T18:58:55.989Z
 import { NativeLayerBadge } from './components/NativeLayerBadge'
-
-/* @arkzen:native:page:layout:card-modal */
 
 const NativeDeepLynxPage = () => (
   <view className="p-4" style={{ gap: 12 }}>

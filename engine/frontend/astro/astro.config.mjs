@@ -9,7 +9,6 @@ import react             from '@astrojs/react'
 import node              from '@astrojs/node'
 import tailwindcss       from '@tailwindcss/vite'
 import wasm              from 'vite-plugin-wasm'
-import topLevelAwait     from 'vite-plugin-top-level-await'
 
 export default defineConfig({
   integrations: [
@@ -29,8 +28,7 @@ export default defineConfig({
   vite: {
     plugins: [
       tailwindcss(),   // Tailwind v4 — replaces postcss/autoprefixer
-      wasm(),
-      topLevelAwait(),
+      wasm(),   // top-level await needs no plugin: Vite's default target supports it, and vite-plugin-top-level-await (SWC) crashes on Vite 8's Rolldown output
     ],
     server: {
       proxy: {

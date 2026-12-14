@@ -2,59 +2,61 @@
 // ARKZEN GENERATED LYNX COMPONENT — LynxTimelineSection
 // Source: @arkzen:native:components:lynx:* (animation-lab)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:39.087Z
+// Generated: 2026-12-13T18:58:54.486Z
 // ============================================================
 
-import { type ReactNode, useEffect, useRef, useState } from '@lynx-js/react'
-import { animate, useMotionValueRef } from '@lynx-js/motion'
+import { runOnMainThread, type ReactNode, useEffect, useMainThreadRef, useState } from '@lynx-js/react'
+import { animate } from '@lynx-js/motion'
+import { type MainThread } from '@lynx-js/types'
 import { LynxDemoCard } from './LynxDemoCard'
 import { LynxSectionHeader } from './LynxSectionHeader'
 
-// ─── TIMELINE SECTION ─────────────────────────────────────────────────────────
+// ─── TIMELINE SECTION (state-driven CSS transitions) ─────────────────────────
 
 export const LynxTimelineSection = () => {
   const [step, setStep] = useState(0)
-  const dotRefs = useRef([])
+  const [running, setRunning] = useState(false)
 
-  const runTimeline = () => {
-    setStep(0)
-    // Reset all dots
-    dotRefs.current.forEach((ref, i) => {
-      animate(ref, { scale: 0, opacity: 0 }, { duration: 0, instant: true })
-    })
-    // Animate sequentially
-    dotRefs.current.forEach((ref, i) => {
-      animate(ref, { scale: 1, opacity: 1 }, { duration: 300, delay: i * 200, easing: 'spring' })
-    })
-    // Update step after all done
-    setTimeout(() => setStep(5), dotRefs.current.length * 200 + 200)
-  }
+  useEffect(() => {
+    if (!running) return
+    if (step >= 5) { setRunning(false); return }
+    const t = setTimeout(() => setStep(s => s + 1), 200)
+    return () => clearTimeout(t)
+  }, [running, step])
+
+  const play = () => { setStep(0); setRunning(true) }
+  const reset = () => { setRunning(false); setStep(0) }
 
   return (
     <>
       <LynxSectionHeader icon="⏱" title="Timeline Sequence" subtitle="Sequential animation with delay" color="#a78bfa" />
       <LynxDemoCard title="Chained Timeline" desc="Sequential steps" full>
-        <div className="flex flex-row gap-2 mb-3">
+        <view className="flex-row gap-2 mb-3">
           {[0, 1, 2, 3, 4].map(i => (
-            <div key={i}
-                 ref={el => dotRefs.current[i] = el}
-                 className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold bg-purple-500 text-white scale-0 opacity-0`}
-                 style={{ transform: 'scale(0)', opacity: 0 }}>
-              {i + 1}
-            </div>
+            <view
+              key={i}
+              className="w-6 h-6 rounded-full items-center justify-center bg-purple-500"
+              style={{
+                opacity: step > i ? 1 : 0,
+                transform: step > i ? 'scale(1)' : 'scale(0)',
+                transition: 'opacity 300ms ease-out, transform 300ms ease-out',
+              }}
+            >
+              <text className="text-xs font-bold text-white">{i + 1}</text>
+            </view>
           ))}
-        </div>
-        <div className="flex flex-row gap-2">
-          <button className="px-4 py-2 rounded-lg bg-purple-500 text-white text-xs font-bold" onPress={runTimeline}>
-            Play Timeline
-          </button>
-          <button className="px-3 py-2 rounded-lg bg-white/10 text-white/60 text-xs" onPress={() => { setStep(0); dotRefs.current.forEach(ref => animate(ref, { scale: 0, opacity: 0 }, { duration: 0, instant: true })) }}>
-            Reset
-          </button>
-        </div>
+        </view>
+        <view className="flex-row gap-2">
+          <view className="px-4 py-2 rounded-lg bg-purple-500" bindtap={play}>
+            <text className="text-white text-xs font-bold">Play Timeline</text>
+          </view>
+          <view className="px-3 py-2 rounded-lg bg-white/10" bindtap={reset}>
+            <text className="text-white/60 text-xs">Reset</text>
+          </view>
+        </view>
       </LynxDemoCard>
     </>
   )
 }
 
-// ─── STAGGER SECTION ──────────────────────────────────────────────────────────
+// ─── STAGGER SECTION (state-driven CSS transitions) ──────────────────────────

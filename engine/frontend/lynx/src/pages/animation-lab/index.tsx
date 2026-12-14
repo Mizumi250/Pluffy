@@ -1,6 +1,6 @@
 // ARKZEN GENERATED — animation-lab/index (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:39.122Z
+// Generated: 2026-12-13T18:58:54.496Z
 import { LynxEasingSection } from './components/LynxEasingSection'
 import { LynxEntranceSection } from './components/LynxEntranceSection'
 import { LynxLoopSection } from './components/LynxLoopSection'
@@ -11,7 +11,7 @@ import { LynxTimelineSection } from './components/LynxTimelineSection'
 import { LynxTransformsSection } from './components/LynxTransformsSection'
 import { LYNX_NAV_SECTIONS } from './components/constants'
 
-import React, { useState } from '@lynx-js/react'
+import { useState } from '@lynx-js/react'
 
 const IndexLynxPage = () => {
   const [activeSection, setActiveSection] = useState('entrance')
@@ -31,35 +31,34 @@ const IndexLynxPage = () => {
   }
 
   return (
-    <div className="flex-1 min-h-screen bg-neutral-900 text-white">
-      <div className="border-b border-white/10 px-5 py-4">
-        <div className="text-lg font-bold text-purple-400">🎬 Animation Lab</div>
-        <div className="text-xs text-white/35">Lynx · @lynx-js/motion</div>
-      </div>
+    <view className="flex-1 bg-neutral-900" style={{ height: '100%' }}>
+      <view className="border-b border-white/10 px-5 py-4">
+        <text className="text-lg font-bold text-purple-400">🎬 Animation Lab</text>
+        <text className="text-xs text-white/35">Lynx · @lynx-js/motion</text>
+      </view>
 
-      <div className="flex flex-row overflow-x-auto border-b border-white/10 px-3 py-2 gap-1">
-        {LYNX_NAV_SECTIONS.map(({ id, label, icon, color }) => {
-          const active = activeSection === id
-          return (
-            <button
-              key={id}
-              className={`flex flex-row items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold ${
-                active ? 'bg-neutral-800 text-white' : 'bg-white/10 text-white/60'
-              }`}
-              onPress={() => setActiveSection(id)}
-            >
-              <span>{icon}</span>
-              {label}
-            </button>
-          )
-        })}
-      </div>
+      <scroll-view scroll-orientation="horizontal" show-scrollbar={false} className="border-b border-white/10" style={{ height: 56 }}>
+        <view className="flex-row px-3 py-2 gap-1">
+          {LYNX_NAV_SECTIONS.map(({ id, label, icon }) => {
+            const active = activeSection === id
+            return (
+              <view
+                key={id}
+                className={`flex-row items-center gap-1.5 px-3 py-2 rounded-xl ${active ? 'bg-neutral-800' : 'bg-white/10'}`}
+                bindtap={() => setActiveSection(id)}
+              >
+                <text className={`text-xs font-semibold ${active ? 'text-white' : 'text-white/60'}`}>{icon} {label}</text>
+              </view>
+            )
+          })}
+        </view>
+      </scroll-view>
 
-      <div className="flex-1 overflow-y-auto">
+      <scroll-view scroll-orientation="vertical" className="flex-1">
         {renderSection()}
-        <div className="h-8" />
-      </div>
-    </div>
+        <view className="h-8" />
+      </scroll-view>
+    </view>
   )
 }
 

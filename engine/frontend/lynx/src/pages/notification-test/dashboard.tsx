@@ -1,11 +1,9 @@
 // ARKZEN GENERATED — notification-test/dashboard (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.618Z
+// Generated: 2026-12-13T18:58:56.103Z
 import { channelDesc, channelEmoji, channelLabel } from './components/utils'
 import type { WsStatus } from './components/types'
 import { arkzenFetch, useAuthStore } from '../../../arkzen/core/stores/authStore'
-
-/* @arkzen:native:page:layout:auth */
 
 import { useState, useEffect } from '@lynx-js/react'
 
@@ -202,8 +200,7 @@ const DashboardLynxPage = () => {
         {wsStatus === 'error' && (
           <view className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
             <text className="text-sm text-amber-800">
-              <text className="font-bold">WebSocket not connected.</text> Make sure Laravel Reverb is running:{' '}
-              <text className="bg-amber-100 px-1 rounded" style={{ fontFamily: 'monospace' }}>php artisan reverb:start</text>
+              <text className="font-bold">WebSocket not connected.</text> Make sure the selected backend's realtime service is running.
             </text>
           </view>
         )}
@@ -215,7 +212,7 @@ const DashboardLynxPage = () => {
             <text className="font-bold">mail</text> — sent to {user?.email} (check Mailtrap){'\n'}
             <text className="font-bold">broadcast (private)</text> — fires on private-notification-test.userId — only you receive it{'\n'}
             <text className="font-bold">broadcast (public)</text> — fires on notification-test.notifications — anyone subscribed receives it{'\n'}
-            Run <text style={{ fontFamily: 'monospace' }}>php artisan reverb:start</text> for broadcast + <text style={{ fontFamily: 'monospace' }}>php artisan queue:work</text> for mail.
+            Broadcasts require the backend's realtime service; queued mail requires its queue worker.
           </text>
         </view>
       </view>

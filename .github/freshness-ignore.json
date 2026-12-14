@@ -1,1 +1,10 @@
-{}
+{
+  "lynx::tailwindcss": "@lynx-js/tailwind-preset (latest 0.6.0) only supports Tailwind 3. Move to Tailwind 4 when the preset does.",
+  "react-native::jest": "@react-native/jest-preset (even 0.89.0) is built on Jest 29, so Jest 30 would break the React Native test setup.",
+  "kt:kotlin": "Kotlin, Compose Multiplatform, the Android Gradle plugin, Gradle and kotlinx-serialization have to move together and be verified with a real Gradle build (android, compose-desktop). Not verified yet.",
+  "kt:compose": "See kt:kotlin: bump the whole Kotlin / Compose / AGP / Gradle set together after a Gradle build.",
+  "kt:agp": "See kt:kotlin: bump the whole Kotlin / Compose / AGP / Gradle set together after a Gradle build.",
+  "kt:gradle": "See kt:kotlin: bump the whole Kotlin / Compose / AGP / Gradle set together after a Gradle build.",
+  "kt:serialization": "See kt:kotlin: bump the whole Kotlin / Compose / AGP / Gradle set together after a Gradle build.",
+  "dart:windowManager": "window_manager 0.5 to 0.7 may change the desktop window API the generated Flutter app uses. Bump after a Flutter desktop build."
+}

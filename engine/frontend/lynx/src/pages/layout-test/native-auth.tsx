@@ -1,9 +1,7 @@
 // ARKZEN GENERATED — layout-test/native-auth (Lynx page)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-10-14T08:58:41.226Z
+// Generated: 2026-12-13T18:58:55.989Z
 import { NativeLayerBadge } from './components/NativeLayerBadge'
-
-/* @arkzen:native:page:layout:+auth */
 
 const NativeAuthLynxPage = () => (
   <scroll-view className="flex-1 p-5 gap-y-3">
