@@ -2,7 +2,7 @@
 
 The engine does not decide what a game is. A fighting system, an inventory, a quest log or a Genshin-style character kit is **logic the Tatemono writes**. The built-in components (rotate, camera follow, the NPC and UI defaults) are conveniences that must never lock anything. This document is the mechanism that makes that true: **custom components**.
 
-Status: the shared schema (`engine/game/common/component-schema.js`) is done and **Unity and Unreal now support it end to end** (declaration block, scene use, runtime, tests). Godot is next (see "Plan").
+Status: the shared schema (`engine/game/common/component-schema.js`) is done and **all three engines now support it end to end** (declaration block, scene use, runtime, tests).
 
 ## 1. What blocks a Tatemono today
 
@@ -66,7 +66,7 @@ Each engine attaches the script its own way, and the script receives a small con
 | Script language | C# | C++ | GDScript |
 | Attached as | a `MonoBehaviour` added to the object | a `UActorComponent` added to the actor | a child `Node` named after the component, with the script set on it |
 | Setup call | `PluffConfigure(PluffConfig config)` (from `IPluffComponent`) | `PluffConfigure(const FPluffConfig& Config)` (from a generated `UPluffComponent` base class) | `pluff_configure(config: Dictionary)` |
-| Reading values | `config.GetNumber("max")`, `GetInt`, `GetBool`, `GetString`, `GetColor`, `GetVector2`, `GetVector3`, `GetList`, `GetNode("target")`, `GetNodes`, `GetAsset<T>("weapon")`, `GetAssets<T>`, `GetRaw("extra")` for `any` fields, `Has`, `Keys` | the same `Get*` names on `FPluffConfig` (`GetRaw` returns a `TSharedPtr<FJsonValue>`) | plain dictionary access, nodes and assets resolved to paths or nodes (planned) |
+| Reading values | `config.GetNumber("max")`, `GetInt`, `GetBool`, `GetString`, `GetColor`, `GetVector2`, `GetVector3`, `GetList`, `GetNode("target")`, `GetNodes`, `GetAsset<T>("weapon")`, `GetAssets<T>`, `GetRaw("extra")` for `any` fields, `Has`, `Keys` | the same `Get*` names on `FPluffConfig` (`GetRaw` returns a `TSharedPtr<FJsonValue>`) | a plain `Dictionary` passed to `pluff_configure`; `node` fields arrive as nodes and `asset` fields as loaded resources |
 
 A fighting system then looks like this, all written by the Tatemono: a `health` component, an `attack` component, and a few lines of game code. The engine only gives it the object, the values and the event hooks (below).
 
@@ -85,7 +85,7 @@ These are separate steps that build on this one.
 1. **Done:** the shared schema and tests.
 2. **Unity (done):** `@arkzen:unity:component:<name>` blocks are read and checked, declared component types are allowed in scenes and checked against their declaration once all object names in the scene are known, the script must be written by an `@arkzen:file` block under `Assets/`, and the generated loader (`IPluffComponent`, `PluffConfig`, a small `PluffJson` reader, `AttachCustom`) adds the class and calls `PluffConfigure` after the whole scene is built. Asset references work for images, audio and models, because those are the kinds Unity assets can have.
 3. **Unreal (done):** `@arkzen:unreal:component:<name>` blocks, deferred checking, and the generated `UPluffComponent` base class and `FPluffConfig`. The loader finds the class with `LoadClass` at `/Script/<Module>.<Class>`, creates it, calls `PluffConfigure` before registering it, and adds it to the actor after the whole scene is built. `{module}` works in the declaration's `script` path and in `@arkzen:file` paths, so Tatemonos do not have to compute the module name. `asset` fields are rejected for now because Unreal has no assets block (backlog item A7), and the class name is the UObject name without its `U` prefix.
-4. **Godot:** the same, with a child node and `pluff_configure`.
+4. **Godot (done):** `@arkzen:godot:component:<name>` blocks, deferred checking after the assets are known, and a generated runtime in both the scene script and the player script. A component is a child node created from the script's own base type; once the scene is built Godot calls `pluff_configure(values)` with node and asset fields already resolved. `class` is rejected because the script file is attached directly. `asset` fields work (images, audio, fonts and models). In the player scene only top-level uses are built, so nested uses are rejected instead of being ignored.
 5. Docs, example Tatemonos (a small fighting system in each engine) and parity table updates after each step.
 
 ## 7. Risks

@@ -4085,6 +4085,20 @@ These take the fields inside their own blocks:
 
   Declare the file in the assets block (`audio:` group, `name:` then `source: assets/audio/<file>`). `clip` must name an audio asset, not a texture. `loop` is supported for Ogg Vorbis, MP3 and 8 or 16 bit WAV files; other formats play once with a warning. Spatial settings such as `max_distance` or `unit_size` can go under `properties`.
 
+  **Custom components** let a Tatemono add its own GDScript logic. Declare one with `@arkzen:godot:component:<name>` (closing with `/* @arkzen:godot:component:<name>:end */`) and ship its script with an `@arkzen:file` block:
+
+  ```yaml
+  script: scripts/health.gd         # required, a project path ending in .gd, must be written by an @arkzen:file block
+  fields:
+    max:    { type: number, default: 100, min: 1 }
+    team:   { type: enum, values: [player, enemy], default: enemy }
+    target: { type: node }          # a node in the same scene
+    sound:  { type: asset, kind: audio }
+    extra:  { type: any }           # any plain value, passed through untouched
+  ```
+
+  Field types are the same as in Unity and Unreal (`number`, `integer`, `boolean`, `string`, `color`, `vector2`, `vector3`, `enum`, `list`, `node`, `asset`, `any`). `asset` fields can use the kinds `image`, `audio`, `font` and `model`, matching the `textures`, `audio`, `fonts` and `models` asset groups. Godot attaches the script file directly, so `class` is not allowed. Use the component inside a `components` list by its name, for example `- type: health` with `max: 40`; every value is checked against the declaration and a component can appear once per parent. It becomes a child node named after the component, created from the script's own base type (so the script may `extends Node`, `Node3D` and so on). Once the whole scene is built, Godot calls `pluff_configure(config: Dictionary)` on it; `node` fields arrive as the actual nodes (found by name from the scene root), `asset` fields as loaded resources, and `any` fields as plain dictionaries and arrays. `_ready` runs before the values arrive, so read them in `pluff_configure`. In the player scene custom components must be listed directly in the scene's `components`; nested uses are rejected.
+
   ```tsx
   /* @arkzen:godot:scene:player
   path: res://scenes/player.tscn

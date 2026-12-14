@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { validateGameFreeFiles, writeGameFreeFiles } from '../free-files.js'
+import { parseComponentDeclaration, parseComponentUse } from '../common/component-schema.js'
+import { planGameFreeFiles, validateGameFreeFiles, writeGameFreeFiles } from '../free-files.js'
 import { writeSceneMeta } from '../common/scene-meta.js'
 
 const ENGINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -30,6 +31,8 @@ const ASSET_CATEGORY_BY_EXTENSION = new Map([
   ...['.mp4', '.webm', '.mov'].map(ext => [ext, 'videos']),
   ...['.json', '.xml', '.yaml', '.yml', '.toml', '.csv'].map(ext => [ext, 'data']),
 ])
+// Godot asset groups mapped to the kind names custom component fields use.
+const ASSET_KIND_FOR_GROUP = { textures: 'image', audio: 'audio', fonts: 'font', models: 'model' }
 const ASSET_CATEGORIES = new Set(['images', 'audio', 'fonts', 'models', 'videos', 'data'])
 const EXPORT_PLATFORMS = {
   windows: { name: 'Windows Desktop', extension: '.exe' },
@@ -99,6 +102,18 @@ function parseTatemono(source, tatemonoPath) {
     }
   }
 
+  const custom = new Map()
+  const providedFiles = planGameFreeFiles(source).plan.map(file => file.rel)
+  for (const [marker, body] of blocks) {
+    if (!marker.startsWith('godot:component:')) continue
+    const name = marker.slice('godot:component:'.length)
+    assert(body && typeof body === 'object' && body.class === undefined, `@arkzen:${marker} cannot set class, because Godot attaches the script file directly`)
+    const declaration = parseComponentDeclaration(name, body, `@arkzen:${marker}`, assert, { scriptExtensions: ['.gd'] })
+    assert(isResPath(`res://${declaration.script}`, '.gd'), `@arkzen:${marker} script must be a safe project path ending in .gd`)
+    assert(providedFiles.includes(declaration.script), `@arkzen:${marker} script "${declaration.script}" must be provided with an @arkzen:file block`)
+    custom.set(name, declaration)
+  }
+
   const sceneBlocks = []
   for (const [marker, values] of repeated) {
     if (marker.startsWith('godot:scene:')) sceneBlocks.push(...values)
@@ -109,9 +124,9 @@ function parseTatemono(source, tatemonoPath) {
     assert(isResPath(scene.path, '.tscn'), 'Every Godot scene needs a safe res:// .tscn path')
     assert(scene.root && typeof scene.root === 'object' && NODE_TYPES.has(scene.root.type), `Scene "${scene.path}" has an unsupported root node type`)
     assert(!scenes.has(scene.path), `Duplicate Godot scene path "${scene.path}"`)
-    validateNodeConfig(scene.root, `scene ${scene.path} root`)
-    for (const node of scene.nodes ?? []) validateNodeConfig(node, `scene ${scene.path}`)
-    for (const component of scene.components ?? []) validateNodeConfig(component, `scene ${scene.path}`)
+    validateNodeConfig(scene.root, `scene ${scene.path} root`, custom, false)
+    for (const node of scene.nodes ?? []) validateNodeConfig(node, `scene ${scene.path}`, custom, false)
+    for (const component of scene.components ?? []) validateNodeConfig(component, `scene ${scene.path}`, custom, true)
     scenes.set(scene.path, scene)
   }
   assert(scenes.has(project.main_scene), `main_scene "${project.main_scene}" has no matching scene block`)
@@ -176,6 +191,9 @@ function parseTatemono(source, tatemonoPath) {
   }
 
   const assets = parseAssets(blocks.get('godot:assets') ?? {})
+  for (const scene of scenes.values()) {
+    resolveCustomComponents(scene, custom, assets, scene.path === behaviors.get('player').scene)
+  }
   const world = blocks.get('godot:world') ?? {}
   if (Object.keys(world).length > 0) {
     for (const key of ['tile_size', 'grid_width', 'grid_depth', 'block_height', 'world_margin']) {
@@ -297,13 +315,15 @@ function isResPath(value, extension) {
     && !value.includes('\\')
 }
 
-function validateNodeConfig(config, context) {
+function validateNodeConfig(config, context, custom = new Map(), allowCustom = false) {
   assert(config && typeof config === 'object' && !Array.isArray(config), `${context} node must be a mapping`)
+  // A component the Tatemono declared itself. It is checked after the assets are known.
+  if (allowCustom && custom.has(config.type)) return
   if (config.instance) {
     assert(isResPath(config.instance, '.tscn'), `${context} instance must be a safe res:// .tscn path`)
     return
   }
-  assert(NODE_TYPES.has(config.type), `${context} uses unsupported node type "${config.type}"`)
+  assert(NODE_TYPES.has(config.type), `${context} uses unsupported node type "${config.type}"${config.type === undefined ? '' : custom.has(config.type) ? '; components you declare can only be used inside a components list' : '; declare your own component with @arkzen:godot:component:<name> and use it inside a components list'}`)
   assert(!config.mesh || MESH_TYPES.has(config.mesh.type), `${context} uses unsupported mesh type "${config.mesh?.type}"`)
   assert(!config.shape || SHAPE_TYPES.has(config.shape.type), `${context} uses unsupported collision shape "${config.shape?.type}"`)
   if (config.audio !== undefined) {
@@ -339,15 +359,60 @@ function validateNodeConfig(config, context) {
   }
   if (config.children) {
     assert(Array.isArray(config.children), `${context} children must be a list`)
-    for (const child of config.children) validateNodeConfig(child, context)
+    for (const child of config.children) validateNodeConfig(child, context, custom, false)
   }
   if (config.nodes) {
     assert(Array.isArray(config.nodes), `${context} nodes must be a list`)
-    for (const child of config.nodes) validateNodeConfig(child, context)
+    for (const child of config.nodes) validateNodeConfig(child, context, custom, false)
   }
   if (config.components) {
     assert(Array.isArray(config.components), `${context} components must be a list`)
-    for (const child of config.components) validateNodeConfig(child, context)
+    for (const child of config.components) validateNodeConfig(child, context, custom, true)
+  }
+}
+
+// Replaces each use of a declared component with a spawnable entry holding its checked values. Runs once the
+// assets are known. In the player scene only the top level `components` list is built, so nested uses are refused.
+function resolveCustomComponents(scene, custom, assets, isPlayerScene) {
+  if (custom.size === 0) return
+  const nodeNames = new Set()
+  walkNodeConfigs(scene, config => { if (typeof config.name === 'string') nodeNames.add(config.name) })
+  const context = { nodeNames, assets: new Map([...assets].map(([name, item]) => [name, ASSET_KIND_FOR_GROUP[item.kind]])) }
+  const label = `scene ${scene.path}`
+
+  const rewriteList = (list, owner) => {
+    const seen = new Set()
+    list.forEach((child, index) => {
+      if (!custom.has(child?.type)) return
+      assert(!seen.has(child.type), `${owner} declares component "${child.type}" more than once`)
+      seen.add(child.type)
+      const declaration = custom.get(child.type)
+      const { values } = parseComponentUse(child, declaration, `${owner} component "${child.type}"`, assert, context)
+      const resolve = {}
+      for (const [field, spec] of Object.entries(declaration.fields)) {
+        if (spec.type === 'node') resolve[field] = 'node'
+        else if (spec.type === 'asset') resolve[field] = 'asset'
+        else if (spec.type === 'list' && spec.of.type === 'node') resolve[field] = 'nodes'
+        else if (spec.type === 'list' && spec.of.type === 'asset') resolve[field] = 'assets'
+      }
+      list[index] = { name: declaration.name, pluff_component: { script: `res://${declaration.script}`, values, resolve } }
+    })
+  }
+  const visit = (config, depth) => {
+    for (const field of ['children', 'nodes', 'components']) {
+      if (!Array.isArray(config[field])) continue
+      if (field === 'components') {
+        assert(!isPlayerScene || depth === 0 || !config[field].some(child => custom.has(child?.type)), `${label} lists a custom component below the top level of the player scene; put it directly in the scene's components list`)
+        rewriteList(config[field], label)
+      }
+      for (const child of config[field]) if (!child.pluff_component) visit(child, depth + 1)
+    }
+  }
+  visit(scene.root, 0)
+  for (const node of scene.nodes ?? []) visit(node, 1)
+  if (Array.isArray(scene.components)) {
+    rewriteList(scene.components, label)
+    for (const component of scene.components) if (!component.pluff_component) visit(component, 1)
   }
 }
 
@@ -741,6 +806,7 @@ func _ready() -> void:
 \tvar nodes: Array = JSON.parse_string(NODES_JSON)
 \tfor node_config in nodes:
 \t\t_spawn_node(node_config, self)
+\t_configure_components()
 ${multiplayer ? `\t_create_multiplayer_ui()
 \tPluffMultiplayer.configure_scene(self)
 ` : ''}
@@ -1421,6 +1487,8 @@ func _create_world_character(sprite: AnimatedSprite3D, texture_path: String) -> 
 \tsprite.play("idle_down")
 
 func _spawn_node(config: Dictionary, parent: Node) -> Node:
+\tif config.has("pluff_component"):
+\t\treturn _spawn_component(config, parent)
 \tvar node: Node
 \tif config.has("instance"):
 \t\tvar packed := load(str(config.instance)) as PackedScene
@@ -1450,6 +1518,67 @@ func _spawn_node(config: Dictionary, parent: Node) -> Node:
 \t\tfor child_config in config.get(field, []):
 \t\t\t_spawn_node(child_config, node)
 \treturn node
+
+var _pending_components: Array = []
+
+# Creates a Tatemono's own component: a child node running the script it declared.
+func _spawn_component(config: Dictionary, parent: Node) -> Node:
+\tvar component: Dictionary = config.get("pluff_component", {})
+\tvar component_name := str(config.get("name", "component"))
+\tvar script_path := str(component.get("script", ""))
+\tvar script: Script = null
+\tif ResourceLoader.exists(script_path):
+\t\tscript = load(script_path) as Script
+\tif script == null:
+\t\tpush_error("Unable to load the script of component '%s': %s" % [component_name, script_path])
+\t\treturn null
+\tvar node := ClassDB.instantiate(script.get_instance_base_type()) as Node
+\tif node == null:
+\t\tpush_error("The script of component '%s' must extend a Node type" % component_name)
+\t\treturn null
+\tnode.name = component_name
+\tnode.set_script(script)
+\tparent.add_child(node)
+\t_pending_components.append({"node": node, "component": component})
+\treturn node
+
+# Runs once the whole scene is built, so node references already exist. Calls pluff_configure(values) on each component.
+func _configure_components() -> void:
+\tvar assets: Dictionary = JSON.parse_string(ASSETS_JSON)
+\tfor entry in _pending_components:
+\t\tvar node := entry["node"] as Node
+\t\tif not is_instance_valid(node) or not node.has_method("pluff_configure"):
+\t\t\tcontinue
+\t\tvar component: Dictionary = entry["component"]
+\t\tvar values: Dictionary = (component.get("values", {}) as Dictionary).duplicate(true)
+\t\tvar resolve: Dictionary = component.get("resolve", {})
+\t\tfor field in resolve:
+\t\t\tif not values.has(field):
+\t\t\t\tcontinue
+\t\t\tmatch str(resolve[field]):
+\t\t\t\t"node":
+\t\t\t\t\tvalues[field] = find_child(str(values[field]), true, false)
+\t\t\t\t"nodes":
+\t\t\t\t\tvar found: Array = []
+\t\t\t\t\tfor item in values[field]:
+\t\t\t\t\t\tfound.append(find_child(str(item), true, false))
+\t\t\t\t\tvalues[field] = found
+\t\t\t\t"asset":
+\t\t\t\t\tvalues[field] = _load_component_asset(assets, str(values[field]))
+\t\t\t\t"assets":
+\t\t\t\t\tvar loaded: Array = []
+\t\t\t\t\tfor item in values[field]:
+\t\t\t\t\t\tloaded.append(_load_component_asset(assets, str(item)))
+\t\t\t\t\tvalues[field] = loaded
+\t\tnode.call("pluff_configure", values)
+\t_pending_components.clear()
+
+func _load_component_asset(assets: Dictionary, asset_name: String) -> Resource:
+\tvar asset_path := str(assets.get(asset_name, ""))
+\tif asset_path.is_empty() or not ResourceLoader.exists(asset_path):
+\t\tpush_error("Unable to load component asset '%s': %s" % [asset_name, asset_path])
+\t\treturn null
+\treturn load(asset_path)
 
 func _apply_properties(node: Node, properties: Dictionary) -> void:
 \tfor key in properties:
@@ -1749,6 +1878,7 @@ var _facing := "down"
 func _ready() -> void:
 \tfor config in JSON.parse_string(COMPONENTS_JSON):
 \t\t_create_component(config, self)
+\t_configure_components()
 \t_sprite = get_node_or_null("Sprite")
 \t_create_ground_shadow()
 
@@ -1922,6 +2052,8 @@ func _camera_relative_direction(input: Vector2) -> Vector3:
 \treturn direction
 
 func _create_component(config: Dictionary, parent: Node) -> Node:
+\tif config.has("pluff_component"):
+\t\treturn _spawn_component(config, parent)
 \tvar component := ClassDB.instantiate(str(config.get("type", ""))) as Node
 \tif component == null:
 \t\tpush_error("Unable to create player component: " + str(config.get("type")))
@@ -1951,6 +2083,67 @@ func _create_component(config: Dictionary, parent: Node) -> Node:
 \tfor child in config.get("children", []):
 \t\t_create_component(child, component)
 \treturn component
+
+var _pending_components: Array = []
+
+# Creates a Tatemono's own component: a child node running the script it declared.
+func _spawn_component(config: Dictionary, parent: Node) -> Node:
+\tvar component: Dictionary = config.get("pluff_component", {})
+\tvar component_name := str(config.get("name", "component"))
+\tvar script_path := str(component.get("script", ""))
+\tvar script: Script = null
+\tif ResourceLoader.exists(script_path):
+\t\tscript = load(script_path) as Script
+\tif script == null:
+\t\tpush_error("Unable to load the script of component '%s': %s" % [component_name, script_path])
+\t\treturn null
+\tvar node := ClassDB.instantiate(script.get_instance_base_type()) as Node
+\tif node == null:
+\t\tpush_error("The script of component '%s' must extend a Node type" % component_name)
+\t\treturn null
+\tnode.name = component_name
+\tnode.set_script(script)
+\tparent.add_child(node)
+\t_pending_components.append({"node": node, "component": component})
+\treturn node
+
+# Runs once the whole scene is built, so node references already exist. Calls pluff_configure(values) on each component.
+func _configure_components() -> void:
+\tvar assets: Dictionary = JSON.parse_string(ASSETS_JSON)
+\tfor entry in _pending_components:
+\t\tvar node := entry["node"] as Node
+\t\tif not is_instance_valid(node) or not node.has_method("pluff_configure"):
+\t\t\tcontinue
+\t\tvar component: Dictionary = entry["component"]
+\t\tvar values: Dictionary = (component.get("values", {}) as Dictionary).duplicate(true)
+\t\tvar resolve: Dictionary = component.get("resolve", {})
+\t\tfor field in resolve:
+\t\t\tif not values.has(field):
+\t\t\t\tcontinue
+\t\t\tmatch str(resolve[field]):
+\t\t\t\t"node":
+\t\t\t\t\tvalues[field] = find_child(str(values[field]), true, false)
+\t\t\t\t"nodes":
+\t\t\t\t\tvar found: Array = []
+\t\t\t\t\tfor item in values[field]:
+\t\t\t\t\t\tfound.append(find_child(str(item), true, false))
+\t\t\t\t\tvalues[field] = found
+\t\t\t\t"asset":
+\t\t\t\t\tvalues[field] = _load_component_asset(assets, str(values[field]))
+\t\t\t\t"assets":
+\t\t\t\t\tvar loaded: Array = []
+\t\t\t\t\tfor item in values[field]:
+\t\t\t\t\t\tloaded.append(_load_component_asset(assets, str(item)))
+\t\t\t\t\tvalues[field] = loaded
+\t\tnode.call("pluff_configure", values)
+\t_pending_components.clear()
+
+func _load_component_asset(assets: Dictionary, asset_name: String) -> Resource:
+\tvar asset_path := str(assets.get(asset_name, ""))
+\tif asset_path.is_empty() or not ResourceLoader.exists(asset_path):
+\t\tpush_error("Unable to load component asset '%s': %s" % [asset_name, asset_path])
+\t\treturn null
+\treturn load(asset_path)
 
 func _setup_mesh_component(component: MeshInstance3D, config: Dictionary) -> void:
 \tvar mesh_config: Dictionary = config.get("mesh", {})

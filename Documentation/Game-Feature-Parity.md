@@ -49,7 +49,7 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | UI | 🟡 only generated dialogue and multiplayer panels | ❌ | ❌ |
 | Multiplayer | ✅ ENet host/join | ❌ deferred | ❌ |
 | Free files (`@arkzen:file`) | ✅ | ✅ | ✅ |
-| Tatemono-declared components with typed fields | ❌ only fixed `player` and `camera` behaviors | ➕ `unity:component:<name>` | ➕ `unreal:component:<name>` (no `asset` fields until A7) |
+| Tatemono-declared components with typed fields | ➕ `godot:component:<name>` | ➕ `unity:component:<name>` | ➕ `unreal:component:<name>` (no `asset` fields until A7) |
 | Export targets | windows, linux, macos, web | windows, linux, macos, webgl | windows, linux, macos (development/shipping) |
 | CI workflow | ❌ | ✅ GameCI | ❌ |
 | Special modes | none | `dino_runner` template | none |
@@ -103,7 +103,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 
 | ID | Gap | Engine | Status |
 |---|---|---|---|
-| D0 | Open components (`component:<name>`): the Tatemono declares and attaches its own logic | all three | design in [`Game-Open-Components-Design.md`](./Game-Open-Components-Design.md); ➕ shared schema done (`common/component-schema.js`), ➕ Unity and Unreal done, Godot next |
+| D0 | Open components (`component:<name>`): the Tatemono declares and attaches its own logic | all three | design in [`Game-Open-Components-Design.md`](./Game-Open-Components-Design.md); ➕ shared schema done (`common/component-schema.js`), ➕ done in all three engines |
 | D1 | UI layer (canvases, HUD, menus) | all three | open |
 | D2 | Multiplayer | Unity, Unreal | open |
 | D3 | 2D gameplay parity | Godot, Unreal | open |

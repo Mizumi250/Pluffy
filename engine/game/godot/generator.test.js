@@ -474,3 +474,157 @@ test('rejects invalid audio settings in Godot', () => {
   withTempDir(tempDir => assert.throws(() => generateWithAudio(tempDir, 'audio-undeclared', BEEP_NODE, { declareAudio: false }), /Scene audio clip "beep" must be declared under the audio assets/))
   withTempDir(tempDir => assert.throws(() => generateWithAudio(tempDir, 'audio-texture', '  - name: Beeper\n    type: AudioStreamPlayer\n    audio:\n      clip: ground'), /Scene audio clip "ground" must be declared under the audio assets/))
 })
+
+// ---- custom components ----
+const GODOT_HEALTH = `/* @arkzen:godot:component:health
+script: scripts/health.gd
+description: Hit points and a team.
+fields:
+  max: { type: number, default: 100, min: 1 }
+  team: { type: enum, values: [player, enemy], default: enemy }
+  target: { type: node }
+  hit_sound: { type: asset, kind: audio }
+  icon: { type: asset, kind: image }
+  extra: { type: any }
+*/
+/* @arkzen:godot:component:health:end */
+
+/* @arkzen:file:health
+path: scripts/health.gd
+*/
+extends Node
+
+func pluff_configure(config: Dictionary) -> void:
+\tprint(config.get("max", 0))
+/* @arkzen:file:health:end */
+`
+
+function generateGodotCustom(tempDir, name, { declaration = GODOT_HEALTH, use = '      - type: health\n        max: 40\n        team: player\n        target: Sun\n        hit_sound: beep\n        icon: ground\n        extra:\n          skills: [slash, dash]\n', playerUse = '', withAudio = true } = {}) {
+  const fixtureDir = path.join(tempDir, name)
+  fs.mkdirSync(fixtureDir)
+  copyTatemonoAssets(path.join(fixtureDir, 'assets'))
+  fs.mkdirSync(path.join(fixtureDir, 'assets', 'audio'), { recursive: true })
+  fs.writeFileSync(path.join(fixtureDir, 'assets', 'audio', 'beep.wav'), tinyWav())
+  let source = fs.readFileSync(TATEMONO_PATH, 'utf8')
+    .replace('name: godot-game', `name: ${name}`)
+    .replace('  - name: Sun\n    type: DirectionalLight3D', `  - name: Sun\n    type: DirectionalLight3D\n    components:\n${use}`)
+  if (withAudio) source = source.replace('*/\n/* @arkzen:godot:assets:end */', 'audio:\n  beep:\n    source: assets/audio/beep.wav\n*/\n/* @arkzen:godot:assets:end */')
+  if (playerUse) source = source.replace('components:\n  - type: CollisionShape3D\n    name: PlayerCollision', `components:\n${playerUse}  - type: CollisionShape3D\n    name: PlayerCollision`)
+  source = `${declaration}\n${source}`
+  const tatemonoPath = path.join(fixtureDir, 'core.tsx')
+  fs.writeFileSync(tatemonoPath, source)
+  const outputDir = path.join(tempDir, 'output')
+  generateGodotProject({ tatemonoPath, outputDir })
+  return outputDir
+}
+
+const readGodotMain = outputDir => fs.readFileSync(path.join(outputDir, 'scripts', 'main.gd'), 'utf8')
+
+test('a declared custom component is spawned as a child node running the Tatemono script in Godot', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateGodotCustom(tempDir, 'custom-game')
+    const main = readGodotMain(outputDir)
+    assert.match(main, /pluff_component\\+":\{\\+"script\\+":\\+"res:\/\/scripts\/health\.gd/)
+    assert.match(main, /max\\+":40/)
+    assert.match(main, /team\\+":\\+"player/)
+    assert.match(main, /extra\\+":\{\\+"skills\\+":\[\\+"slash\\+",\\+"dash/)
+    assert.match(main, /target\\+":\\+"node/)
+    assert.match(main, /hit_sound\\+":\\+"asset/)
+    assert.ok(fs.existsSync(path.join(outputDir, 'scripts', 'health.gd')), 'the Tatemono script is written by the @arkzen:file block')
+  })
+})
+
+test('the Godot runtime creates custom components, resolves references and calls pluff_configure', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateGodotCustom(tempDir, 'custom-runtime')
+    const main = readGodotMain(outputDir)
+    assert.match(main, /func _spawn_component\(config: Dictionary, parent: Node\) -> Node:\n\tvar component: Dictionary/)
+    assert.match(main, /ClassDB\.instantiate\(script\.get_instance_base_type\(\)\) as Node/)
+    assert.match(main, /node\.set_script\(script\)/)
+    assert.match(main, /func _configure_components\(\) -> void:/)
+    assert.match(main, /node\.call\("pluff_configure", values\)/)
+    assert.match(main, /find_child\(str\(values\[field\]\), true, false\)/)
+    assert.match(main, /_spawn_node\(node_config, self\)\n\t_configure_components\(\)/)
+    assert.match(main, /func _spawn_node\(config: Dictionary, parent: Node\) -> Node:\n\tif config\.has\("pluff_component"\):\n\t\treturn _spawn_component\(config, parent\)/)
+  })
+})
+
+test('custom component defaults are filled in for Godot', () => {
+  withTempDir(tempDir => {
+    const main = readGodotMain(generateGodotCustom(tempDir, 'custom-defaults', { use: '      - type: health\n' }))
+    assert.match(main, /max\\+":100/)
+    assert.match(main, /team\\+":\\+"enemy/)
+  })
+})
+
+test('the Godot player scene can hold custom components at the top level', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateGodotCustom(tempDir, 'custom-player', { use: '      - type: health\n', playerUse: '  - type: health\n    max: 150\n' })
+    const player = fs.readFileSync(path.join(outputDir, 'scripts', 'player.gd'), 'utf8')
+    assert.match(player, /max\\+":150/)
+    assert.match(player, /func _create_component\(config: Dictionary, parent: Node\) -> Node:\n\tif config\.has\("pluff_component"\):/)
+    assert.match(player, /_create_component\(config, self\)\n\t_configure_components\(\)/)
+  })
+})
+
+test('rejects invalid custom component uses in Godot', () => {
+  const use = lines => ({ use: `      - type: health\n${lines}` })
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'c-range', use('        max: 0\n')), /component "health"\.max must be at least 1/))
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'c-key', use('        mana: 5\n')), /has unsupported key "mana"; health declares max, team, target, hit_sound, icon, extra/))
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'c-enum', use('        team: neutral\n')), /team must be one of player, enemy/))
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'c-node', use('        target: Dragon\n')), /target must name an object in the same scene/))
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'c-kind', use('        hit_sound: ground\n')), /hit_sound must name a declared audio asset/))
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'c-image', use('        icon: beep\n')), /icon must name a declared image asset/))
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'c-missing', use('        hit_sound: nope\n')), /hit_sound must name a declared asset/))
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'c-twice', { use: '      - type: health\n      - type: health\n' }), /declares component "health" more than once/))
+})
+
+test('declared components only go inside components lists, and undeclared ones point to the block', () => {
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'c-undeclared', { use: '      - type: mana\n' }), /unsupported node type "mana"; declare your own component with @arkzen:godot:component:<name>/))
+  withTempDir(tempDir => {
+    const fixtureDir = path.join(tempDir, 'c-children')
+    fs.mkdirSync(fixtureDir)
+    copyTatemonoAssets(path.join(fixtureDir, 'assets'))
+    fs.mkdirSync(path.join(fixtureDir, 'assets', 'audio'), { recursive: true })
+    fs.writeFileSync(path.join(fixtureDir, 'assets', 'audio', 'beep.wav'), tinyWav())
+    const source = `${GODOT_HEALTH}\n${fs.readFileSync(TATEMONO_PATH, 'utf8')}`
+      .replace('name: godot-game', 'name: c-children')
+      .replace('  - name: Sun\n    type: DirectionalLight3D', '  - name: Sun\n    type: DirectionalLight3D\n    children:\n      - type: health')
+    fs.writeFileSync(path.join(fixtureDir, 'core.tsx'), source)
+    assert.throws(() => generateGodotProject({ tatemonoPath: path.join(fixtureDir, 'core.tsx'), outputDir: path.join(tempDir, 'output') }), /components you declare can only be used inside a components list/)
+  })
+})
+
+test('rejects custom components nested below the top level of the Godot player scene', () => {
+  withTempDir(tempDir => {
+    const fixtureDir = path.join(tempDir, 'c-nested')
+    fs.mkdirSync(fixtureDir)
+    copyTatemonoAssets(path.join(fixtureDir, 'assets'))
+    fs.mkdirSync(path.join(fixtureDir, 'assets', 'audio'), { recursive: true })
+    fs.writeFileSync(path.join(fixtureDir, 'assets', 'audio', 'beep.wav'), tinyWav())
+    const source = `${GODOT_HEALTH}\n${fs.readFileSync(TATEMONO_PATH, 'utf8')}`
+      .replace('name: godot-game', 'name: c-nested')
+      .replace('  - type: AnimatedSprite3D\n    name: Sprite\n', '  - type: AnimatedSprite3D\n    name: Sprite\n    components:\n      - type: health\n')
+    fs.writeFileSync(path.join(fixtureDir, 'core.tsx'), source)
+    assert.throws(() => generateGodotProject({ tatemonoPath: path.join(fixtureDir, 'core.tsx'), outputDir: path.join(tempDir, 'output') }), /below the top level of the player scene/)
+  })
+})
+
+test('rejects invalid custom component declarations in Godot', () => {
+  const declared = body => `/* @arkzen:godot:component:health\n${body}\n*/\n/* @arkzen:godot:component:health:end */\n`
+  const file = path => `/* @arkzen:file:health\npath: ${path}\n*/\nextends Node\n/* @arkzen:file:health:end */\n`
+  const attempt = (name, declaration, pattern) => withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, name, { declaration, use: '      - type: health\n' }), pattern))
+  attempt('d-nofile', declared('script: scripts/health.gd'), /script "scripts\/health\.gd" must be provided with an @arkzen:file block/)
+  attempt('d-ext', declared('script: scripts/health.cs') + file('scripts/health.cs'), /script must end with \.gd/)
+  attempt('d-unsafe', declared('script: ../health.gd') + file('scripts/health.gd'), /script must be a safe relative path/)
+  attempt('d-class', declared('script: scripts/health.gd\nclass: Health') + file('scripts/health.gd'), /cannot set class, because Godot attaches the script file directly/)
+  attempt('d-field', declared('script: scripts/health.gd\nfields:\n  max: { type: float }') + file('scripts/health.gd'), /fields\.max\.type must be one of/)
+})
+
+test('a Godot scene without custom components has no component data', () => {
+  withTempDir(tempDir => {
+    const outputDir = path.join(tempDir, 'output')
+    generateGodotProject({ tatemonoPath: TATEMONO_PATH, outputDir })
+    assert.doesNotMatch(readGodotMain(outputDir), /pluff_component\\+"/)
+  })
+})
