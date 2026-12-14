@@ -618,6 +618,19 @@ test('ext is imported automatically into every surface that uses it, and only th
   assert.doesNotMatch(fileOf(none, 'entrypoints/popup/Popup.tsx')!.content!, /arkzen\/runtime/)
 })
 
+test('a module path with ext in it, such as @ext/name, does not stop the automatic import', () => {
+  const body = (more: string) => `import { a } from '@ext/helpers'\n${more}`
+  const use = `export default function P() { ext.messages.send(a); return <main/> }`
+  const e = emit(META + PROJECT() +
+    `/* @arkzen:ext:popup */\n${body(use)}\n/* @arkzen:ext:popup:end */\n` +
+    BACKGROUND(body(`ext.messages.on('x', () => a)`)) +
+    CONTENT('plain', 'matches: ["<all_urls>"]\nmode: script', body(`ext.messages.send(a)`)) +
+    `/* @arkzen:ext:script:helpers */\nexport const a = 'x'\n/* @arkzen:ext:script:helpers:end */\n`)
+  for (const f of ['entrypoints/popup/Popup.tsx', 'entrypoints/background.ts', 'entrypoints/plain.content/index.ts']) {
+    assert.match(fileOf(e, f)!.content!, /import \{ ext \} from '@\/arkzen\/runtime\/ext'/, f)
+  }
+})
+
 test('ext.json carries the api base', () => {
   const e = emit(META + PROJECT('api:\n  base_url: https://api.example.com\n') + POPUP)
   assert.equal(JSON.parse(fileOf(e, 'arkzen/generated/ext.json')!.content!).apiBase, 'https://api.example.com')

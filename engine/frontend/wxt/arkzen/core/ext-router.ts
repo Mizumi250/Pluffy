@@ -155,6 +155,11 @@ function extModule(code: string): ExtModule {
   return used.some(n => n === 'alarms' || n === 'omnibox') ? 'ext-plus' : 'ext-lite'
 }
 
+/** True when an import brings in something called `ext`. The module path does not count: '@ext/core' imports no `ext`. */
+function importsExt(imports: string[]): boolean {
+  return imports.some(i => /\bext\b/.test(i.replace(/(['"])[^'"]*\1/g, '')))
+}
+
 function extImport(code: string): string {
   return `import { ext } from '@/arkzen/runtime/${extModule(code)}'`
 }
@@ -162,7 +167,7 @@ function extImport(code: string): string {
 /** `ext` works without an import. Adds it when the code uses it and does not import its own `ext`. */
 function withExtImport(code: string): string {
   if (!usesExt(code)) return code
-  if (hoistImports(code).imports.some(i => /\bext\b/.test(i))) return code
+  if (importsExt(hoistImports(code).imports)) return code
   return `${extImport(code)}\n${code}`
 }
 
@@ -281,7 +286,7 @@ function backgroundTs(body: string, type: string, gen: BackgroundGen = { names: 
   // imports one. The generated helpers always come from the light module. `ext` comes from there too when the code
   // only handles commands and menus, so a plain background does not carry React and the auth store.
   const names = [...gen.names]
-  const wantsExt = !imports.some(i => /\bext\b/.test(i)) && usesExt(rest)
+  const wantsExt = !importsExt(imports) && usesExt(rest)
   const tier     = wantsExt ? extModule(rest) : null
   if (tier === 'ext-lite') names.unshift('ext')
 
@@ -340,7 +345,7 @@ function contentFiles(slug: string, block: ArkzenExtNamedCodeBlock, styles: Map<
   if (h.mode === 'script') {
     const { imports, rest } = hoistImports(block.raw)
     if (/^export\s/m.test(rest)) throw new ExtEmitError(`${label} cannot use \`export\`. In mode: script the body runs inside main(ctx), where \`ctx\` is the content script context.`)
-    const extLine = usesExt(rest) && !imports.some(i => /\bext\b/.test(i)) ? [extImport(rest)] : []
+    const extLine = usesExt(rest) && !importsExt(imports) ? [extImport(rest)] : []
     return [{
       path: `${dir}/index.ts`,
       content: [
