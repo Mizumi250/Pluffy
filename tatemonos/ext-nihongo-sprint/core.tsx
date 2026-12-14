@@ -1,16 +1,19 @@
 /* @arkzen:meta
 name: ext-nihongo-sprint
-version: 2.0.0
+version: 3.0.0
 description: Japanese from zero toward JLPT N1, built into your browsing
 auth: false
 */
 
 /* @arkzen:ext:project
 name: Nihongo Sprint
-description: Study Japanese before locked sites open, with words that sneak into every page
+description: Every website stays locked until you study Japanese. Zero to N1 in one year.
 targets: [chrome]
 minimum_chrome_version: "116"
-permissions: [storage, unlimitedStorage, downloads, notifications, tts]
+permissions: [storage, unlimitedStorage, downloads]
+web_accessible_resources:
+  - resources: [gate.html]
+    matches: ["http://*/*", "https://*/*"]
 icons:
   16: assets/icon-16.png
   32: assets/icon-32.png
@@ -399,203 +402,124 @@ export const PARTS: Record<string, string> = {
 /* @arkzen:ext:script:deck:end */
 
 /* @arkzen:ext:script:core */
-// State, spaced repetition, points, pause, lock, debt, mission and test rules.
+// The whole course runs from here: what is asked next, when websites open, points, debt and tests.
+// Nothing is configurable. Every number is in RULES.
 import { browser } from 'wxt/browser'
 import type { Deck, Item } from '@ext/deck'
+import { SENTENCES, VERBS, VERB_FORMS, PARTICLES } from '@ext/sentences'
+
+export const MIN = 60_000
+export const DAY = 86_400_000
+export const RULES = {
+  toll: 10, window: 15,              // correct answers that open the web, and for how many minutes
+  tollDone: 5, windowDone: 30,       // the same once the day's quota is met
+  bank: 60,                          // most minutes that can be saved up
+  quotaMin: 150, quotaMax: 400,      // correct answers a day
+  immersion: 20,                     // minutes of Japanese only, once a day
+  lookup: 30, translate: 5, peek: 1, // what help costs, in points
+  yearDays: 365,
+}
 
 export interface Card { iv: number; due: number; ease: number; reps: number; lapses: number }
-export interface Day {
-  correct: number; wrong: number; fresh: number; seconds: number; bonus?: boolean
-  goal?: number; listen?: number; grammar?: number; reading?: number; mission?: boolean
-}
-export interface Settings {
-  goal: number; newPerDay: number; lockOn: boolean; sites: string[]; offSites: string[]
-  swapOn: boolean; swapMax: number; ramp: 'auto' | 'words' | 'phrases' | 'sentences' | 'paragraphs'
-  furigana: boolean; tapLookup: boolean; autoTranslate: boolean
-  quizEvery: number; romaji: 'auto' | 'on' | 'off'; immersionMin: number; immersionAt: string; autoBackup: boolean
-  debtOn: boolean; delayHours: number; theme: 'dark' | 'light' | 'system'; voice: string; rate: number; geminiKey: string
-}
+export interface Day { correct: number; wrong: number; seconds: number; fresh: number; listen?: number; grammar?: number; reading?: number; bonus?: boolean; goal?: number }
 export interface Question {
-  id: string; label: string; prompt: string; hint: string; options: string[]; answer: string; typed: boolean; speak: string; listen?: boolean
+  id: string; label: string; prompt: string; answer: string; options: string[]; typed: boolean; speak: string
+  listen?: boolean; seconds: number; context?: string; tiles?: string[]
 }
-export interface Mistake { q: Question; given: string; n: number; right: number; at: number }
-export interface Test { at: number; kind: 'weekly' | 'monthly' | 'quick'; level: number; score: number; total: number; parts: string }
-export interface Pending { key: keyof Settings; value: unknown; at: number }
+export interface Task { q: Question; isNew: boolean; part?: string; passage?: { id: string; at: number } }
+export interface Test { at: number; kind: 'weekly' | 'monthly'; level: number; score: number; total: number }
+export interface Running { kind: Test['kind']; level: number; list: { id: string; part: string; mode: Mode }[]; at: number; score: number }
 export interface State {
   v: 1
   startedAt: number
-  settings: Settings
   cards: Record<string, Card>
   days: Record<string, Day>
   points: number
   pauseUntil: number
+  openUntil: number
+  toll: number
   immersionUntil: number
   immersionDay: string
-  timer: { endsAt: number; mode: 'focus' | 'break' } | null
-  lastMicro: number
   lastBackup: number
   emergencyAt: number
-  mistakes: Record<string, Mistake>
-  notes: Record<string, string>
+  mistakes: Record<string, { q: Question; at: number; right: number }>
   read: Record<string, number>
   tests: Test[]
-  pending: Pending[]
+  test: Running | null
+  task: Task | null
+  recent: string[]
+  count: number
   debt: number
   debtDay: string
-}
-
-export const MIN = 60_000
-export const DAY = 86_400_000
-
-export const DEFAULTS: Settings = {
-  goal: 100, newPerDay: 30, lockOn: true,
-  sites: ['youtube.com', 'facebook.com', 'instagram.com', 'tiktok.com', 'reddit.com', 'x.com'], offSites: [],
-  swapOn: true, swapMax: 40, ramp: 'auto', furigana: false, tapLookup: true, autoTranslate: false,
-  quizEvery: 10, romaji: 'auto', immersionMin: 20, immersionAt: '', autoBackup: true,
-  debtOn: true, delayHours: 24, theme: 'dark', voice: '', rate: 0.9, geminiKey: '',
-}
-
-export function fresh(now = Date.now()): State {
-  return {
-    v: 1, startedAt: now, settings: { ...DEFAULTS }, cards: {}, days: {}, points: 0, pauseUntil: 0,
-    immersionUntil: 0, immersionDay: '', timer: null, lastMicro: now, lastBackup: now, emergencyAt: 0,
-    mistakes: {}, notes: {}, read: {}, tests: [], pending: [], debt: 0, debtDay: dayKey(now),
-  }
-}
-
-/** Fills in anything an older save does not have. */
-export function repair(raw: unknown): State {
-  const base = fresh()
-  if (!raw || typeof raw !== 'object') return base
-  const s = raw as Partial<State>
-  return { ...base, ...s, settings: { ...base.settings, ...(s.settings ?? {}) }, cards: s.cards ?? {}, days: s.days ?? {} } as State
-}
-
-export async function load(): Promise<State> {
-  const got = await browser.storage.local.get('state')
-  return repair(got.state)
-}
-export const save = (s: State) => browser.storage.local.set({ state: s })
-
-export function watch(cb: (s: State) => void): () => void {
-  const fn = (changes: Record<string, { newValue?: unknown }>, area: string) => {
-    if (area === 'local' && changes.state) cb(repair(changes.state.newValue))
-  }
-  browser.storage.onChanged.addListener(fn)
-  return () => browser.storage.onChanged.removeListener(fn)
 }
 
 export function dayKey(t = Date.now()): string {
   const d = new Date(t)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
-const emptyDay = (): Day => ({ correct: 0, wrong: 0, fresh: 0, seconds: 0 })
+export function fresh(now = Date.now()): State {
+  return {
+    v: 1, startedAt: now, cards: {}, days: {}, points: 0, pauseUntil: 0, openUntil: 0, toll: 0, immersionUntil: 0, immersionDay: '',
+    lastBackup: now, emergencyAt: 0, mistakes: {}, read: {}, tests: [], test: null, task: null, recent: [], count: 0, debt: 0, debtDay: dayKey(now),
+  }
+}
+/** Keeps the progress of any earlier version and drops what no longer exists. */
+export function repair(raw: unknown): State {
+  const base = fresh()
+  if (!raw || typeof raw !== 'object') return base
+  const s = raw as Record<string, unknown>
+  const out = base as unknown as Record<string, unknown>
+  for (const key of Object.keys(out)) if (s[key] !== undefined) out[key] = s[key]
+  const state = out as unknown as State
+  // the old mistake notebook held questions in another shape
+  for (const [k, m] of Object.entries(state.mistakes)) if (!m?.q?.seconds) delete state.mistakes[k]
+  return state
+}
+export async function load(): Promise<State> { return repair((await browser.storage.local.get('state')).state) }
+export const save = (s: State) => browser.storage.local.set({ state: s })
+export function watch(cb: (s: State) => void): () => void {
+  const fn = (changes: Record<string, { newValue?: unknown }>, area: string) => { if (area === 'local' && changes.state) cb(repair(changes.state.newValue)) }
+  browser.storage.onChanged.addListener(fn)
+  return () => browser.storage.onChanged.removeListener(fn)
+}
+
+const emptyDay = (): Day => ({ correct: 0, wrong: 0, seconds: 0, fresh: 0 })
 export const today = (s: State, now = Date.now()): Day => s.days[dayKey(now)] ?? emptyDay()
 export const paused = (s: State, now = Date.now()) => s.pauseUntil > now
+export const locked = (s: State, now = Date.now()) => !paused(s, now) && s.openUntil <= now
 export const immersed = (s: State, now = Date.now()) => s.immersionUntil > now && !paused(s, now)
-export const goalOf = (s: State) => s.settings.goal + (s.settings.debtOn ? s.debt : 0)
-export const goalMet = (s: State, now = Date.now()) => today(s, now).correct >= goalOf(s)
 
-/** When a new day starts, what was missed is added to it. Never more than one extra goal. */
-export function rollover(s: State, now = Date.now()): void {
+export const daysLeft = (s: State, now = Date.now()) => Math.max(1, RULES.yearDays - Math.floor((now - s.startedAt) / DAY))
+/** Today's number of correct answers, worked out from what is left of the year. */
+export function quota(s: State, deck: Deck, now = Date.now()): number {
+  const left = deck.order.reduce((n, i) => n + (s.cards[i.id] ? 0 : 1), 0) + deck.grammar.length
+  const base = Math.min(RULES.quotaMax, Math.max(RULES.quotaMin, Math.ceil(left / daysLeft(s, now)) * 6))
+  return base + s.debt
+}
+export const done = (s: State, deck: Deck, now = Date.now()) => today(s, now).correct >= quota(s, deck, now)
+
+/** A missed day is added to the next one, never more than one extra day's worth. */
+export function rollover(s: State, deck: Deck, now = Date.now()): void {
   const key = dayKey(now)
   if (s.debtDay === key) return
   const [y, m, d] = s.debtDay.split('-').map(Number)
   const at = new Date(y!, m! - 1, d!, 12)
   for (let i = 0; i < 400 && dayKey(at.getTime()) < key; i++) {
-    const missed = s.settings.goal + s.debt - (s.days[dayKey(at.getTime())]?.correct ?? 0)
-    s.debt = s.settings.debtOn ? Math.max(0, Math.min(s.settings.goal, missed)) : 0
+    const had = s.days[dayKey(at.getTime())]
+    const debt = s.debt
+    s.debt = 0
+    const base = quota(s, deck, at.getTime())
+    s.debt = Math.max(0, Math.min(base, (had?.goal ?? base + debt) - (had?.correct ?? 0)))
     at.setDate(at.getDate() + 1)
   }
   s.debtDay = key
 }
 
-export const hostListed = (list: string[], host: string) => list.some(x => !!x && (host === x || host.endsWith(`.${x}`)))
-export const locked = (s: State, host: string, now = Date.now()) =>
-  s.settings.lockOn && !paused(s, now) && !goalMet(s, now) && hostListed(s.settings.sites, host)
-
-/** Days in a row with the goal met. Today does not break the streak while it is still running. */
 export function streak(s: State, now = Date.now()): number {
-  let n = goalMet(s, now) ? 1 : 0
-  for (let i = 1; ; i++) {
-    const d = s.days[dayKey(now - i * DAY)]
-    if (!d || d.correct < (d.goal ?? s.settings.goal)) return n
-    n++
-  }
-}
-
-export interface Answer { id: string; ok: boolean; typed: boolean; ms: number; q?: Question; given?: string }
-
-export function answer(s: State, a: Answer, now = Date.now()): void {
-  rollover(s, now)
-  const { id, ok, typed, ms, q } = a
-  const day = (s.days[dayKey(now)] ??= emptyDay())
-  day.seconds += Math.min(60, Math.max(1, Math.round(ms / 1000)))
-  // ids starting x: are drills without a card: sentences, particles, verbs, reading questions
-  if (!id.startsWith('x:')) {
-    let c = s.cards[id]
-    if (!c) { c = s.cards[id] = { iv: 0, due: now, ease: 2.3, reps: 0, lapses: 0 }; if (!id.startsWith('g:')) day.fresh++ }
-    if (ok) {
-      const early = c.due > now && c.iv >= 1          // reviewing ahead does not stretch the interval
-      if (!early) {
-        c.iv = c.iv === 0 ? (c.reps === 0 ? 10 / 1440 : 1) : c.iv < 1 ? 1 : Math.min(365, c.iv * c.ease)
-        c.due = now + c.iv * DAY
-      }
-      c.reps++
-    } else {
-      c.iv = 0; c.due = now + MIN; c.ease = Math.max(1.3, c.ease - 0.2); c.lapses++
-    }
-  }
-  // the mistake notebook: a miss goes in, two right answers take it out
-  const key = id.startsWith('x:') ? `${id}:${q?.prompt || q?.hint || ''}` : id
-  const m = s.mistakes[key]
-  if (ok) {
-    day.correct++
-    s.points += typed ? 2 : 1
-    if (q?.listen) day.listen = (day.listen ?? 0) + 1
-    if (m && ++m.right >= 2) delete s.mistakes[key]
-  } else {
-    day.wrong++
-    if (q) s.mistakes[key] = { q, given: a.given ?? '', n: (m?.n ?? 0) + 1, right: 0, at: now }
-  }
-  day.goal = goalOf(s)
-  if (!day.bonus && day.correct >= day.goal) { day.bonus = true; s.points += 50 }
-  missionBonus(s, now)
-}
-
-export function mission(s: State, now = Date.now()) {
-  const d = today(s, now)
-  const due = Object.values(s.cards).filter(c => c.due <= now).length
-  return [
-    { id: 'goal', label: `${goalOf(s)} correct answers`, have: d.correct, need: goalOf(s) },
-    { id: 'new', label: `${s.settings.newPerDay} new items`, have: d.fresh, need: s.settings.newPerDay },
-    { id: 'due', label: due ? `Clear reviews (${due} waiting)` : 'Reviews cleared', have: due ? 0 : 1, need: 1 },
-    { id: 'listen', label: '10 listening answers', have: d.listen ?? 0, need: 10 },
-    { id: 'grammar', label: '1 grammar lesson', have: d.grammar ?? 0, need: 1 },
-    { id: 'reading', label: '1 reading', have: d.reading ?? 0, need: 1 },
-  ]
-}
-function missionBonus(s: State, now: number): void {
-  const d = s.days[dayKey(now)]
-  if (d && !d.mission && mission(s, now).every(x => x.have >= x.need)) { d.mission = true; s.points += 100 }
-}
-/** A grammar lesson or a passage was finished. */
-export function finished(s: State, kind: 'grammar' | 'reading', id: string, score: number, now = Date.now()): void {
-  const day = (s.days[dayKey(now)] ??= emptyDay())
-  day[kind] = (day[kind] ?? 0) + 1
-  if (kind === 'reading') s.read[id] = Math.max(score, s.read[id] ?? 0)
-  missionBonus(s, now)
-}
-
-export function testDue(s: State, kind: 'weekly' | 'monthly', now = Date.now()): boolean {
-  const last = [...s.tests].reverse().find(t => t.kind === kind)?.at ?? s.startedAt
-  return now - last >= (kind === 'weekly' ? 7 : 30) * DAY
-}
-
-/** Looking a swapped word up means it is not known yet, so it comes back soon. */
-export function peek(s: State, id: string, now = Date.now()): void {
-  const c = s.cards[id]
-  if (c && c.due > now + 10 * MIN) c.due = now + 10 * MIN
+  const met = (d?: Day) => !!d && d.goal !== undefined && d.correct >= d.goal
+  let n = met(today(s, now)) ? 1 : 0
+  for (let i = 1; met(s.days[dayKey(now - i * DAY)]); i++) n++
+  return n
 }
 
 export function shuffle<T>(list: T[]): T[] {
@@ -605,54 +529,251 @@ export function shuffle<T>(list: T[]): T[] {
 }
 const any = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * list.length)]
 
-/**
- * Smart review. Due cards come in random order, not oldest first, so the order cannot be memorised.
- * New items are drawn at random from the next few in the course.
- */
-export function nextItem(s: State, deck: Deck, avoid: string[] = [], now = Date.now()): Item {
-  const skip = new Set(avoid)
-  const seen = Object.entries(s.cards).filter(([id]) => deck.byId.has(id) && !skip.has(id))
-  const due = seen.filter(([, c]) => c.due <= now)
+// ── where the course is ───────────────────────
+export type Stage = 'hira' | 'kata' | 'N5' | 'N4' | 'N3' | 'N2' | 'N1'
+export const isHira = (i: Item) => i.type === 'kana' && i.front.charCodeAt(0) < 0x30a0
+export const isKata = (i: Item) => i.type === 'kana' && i.front.charCodeAt(0) >= 0x30a0
+/** All of hiragana, then all of katakana, each answered right twice, before the first word. */
+export function stage(s: State, deck: Deck): Stage {
+  if (deck.order.some(i => isHira(i) && (s.cards[i.id]?.reps ?? 0) < 2)) return 'hira'
+  if (deck.order.some(i => isKata(i) && (s.cards[i.id]?.reps ?? 0) < 2)) return 'kata'
+  const next = deck.order.find(i => i.type !== 'kana' && !s.cards[i.id])
+  return `N${next?.level ?? 1}` as Stage
+}
+export const levelOf = (st: Stage) => (st === 'hira' || st === 'kata' ? 6 : Number(st[1]))
+
+/** The next card. Nothing is capped, and nothing comes back while there is something else to show. */
+export function nextItem(s: State, deck: Deck, now = Date.now()): Item {
+  const st = stage(s, deck)
+  const lately = new Set(s.recent)
+  const justNow = new Set(s.recent.slice(0, 6))
+  const known = Object.entries(s.cards).filter(([id]) => deck.byId.has(id) && !id.startsWith('g:'))
+  const missed = known.filter(([id, c]) => c.lapses > 0 && c.iv === 0 && c.due <= now && !justNow.has(id)).map(([id]) => deck.byId.get(id)!)
+  if (st === 'hira' || st === 'kata') {
+    const set = deck.order.filter(st === 'hira' ? isHira : isKata)
+    const unseen = set.filter(i => !s.cards[i.id])
+    if (missed.length && (Math.random() < 0.3 || !unseen.length)) return any(missed)!
+    if (unseen.length) return any(unseen)!
+    const weak = set.filter(i => (s.cards[i.id]?.reps ?? 0) < 2)
+    return any(weak.filter(i => !lately.has(i.id))) ?? any(weak.filter(i => !justNow.has(i.id))) ?? any(weak)!
+  }
+  const due = known.filter(([id, c]) => c.due <= now && !lately.has(id)).map(([id]) => deck.byId.get(id)!)
   const unseen: Item[] = []
-  for (const i of deck.order) { if (!s.cards[i.id] && !skip.has(i.id)) unseen.push(i); if (unseen.length === 10) break }
-  const room = today(s, now).fresh < s.settings.newPerDay && unseen.length > 0
-  // a long queue of reviews still lets a new item through now and then
-  if (due.length && !(room && Math.random() < 0.15)) return deck.byId.get(any(due)![0])!
-  if (room) return any(unseen)!
-  // nothing due and no room for new ones: go over the weakest things again, shuffled
-  const weak = seen.sort((a, b) => a[1].iv - b[1].iv).slice(0, 60)
-  return (weak.length ? deck.byId.get(any(weak)![0]) : any(unseen)) ?? deck.order[0]!
+  for (const i of deck.order) { if (!s.cards[i.id] && i.type !== 'kana') unseen.push(i); if (unseen.length === 40) break }
+  if (missed.length && Math.random() < 0.25) return any(missed)!
+  if (due.length && (Math.random() < 0.6 || !unseen.length)) return any(due)!
+  return any(unseen) ?? any(due) ?? deck.byId.get(any(known)![0])!
 }
 
-export const SETS = [
-  ['smart', 'Smart review'], ['hira', 'Hiragana'], ['kata', 'Katakana'], ['words', 'Words'], ['kanji', 'Kanji'],
-  ['learned', 'Everything seen'], ['weak', 'Weak ones'], ['mistakes', 'My mistakes'],
-] as const
+export const firstMeaning = (m: string) => m.split(/[;,]/)[0]!.trim()
+export type Mode = 'choose' | 'type' | 'listen'
+const unmark = (t: string) => t.replace(/\{([^|}]+)\|[^}]+\}/g, '$1')
 
-/** Every id in a practice set. */
-export function setIds(s: State, deck: Deck, set: string, level: number): string[] {
-  const kana = (hira: boolean) => deck.order.filter(i => i.type === 'kana' && (i.front.charCodeAt(0) < 0x30a0) === hira).map(i => i.id)
-  if (set === 'hira') return kana(true)
-  if (set === 'kata') return kana(false)
-  if (set === 'words') return deck.order.filter(i => i.type === 'word' && i.level === level).map(i => i.id)
-  if (set === 'kanji') return deck.order.filter(i => i.type === 'kanji' && i.level === level).map(i => i.id)
-  if (set === 'learned') return Object.keys(s.cards).filter(id => deck.byId.has(id))
-  if (set === 'weak') return Object.entries(s.cards).filter(([id, c]) => deck.byId.has(id) && (c.lapses > 0 || c.ease < 2.1)).map(([id]) => id)
-  if (set === 'mistakes') return Object.keys(s.mistakes)
-  return []
+export function grammarQuestion(deck: Deck, id: string): Question {
+  const g = deck.grammar.find(x => x.id === id)!
+  const right = unmark(/\[(.*)\]/.exec(g.cloze)![1]!)
+  return { id, label: g.clozeEn, prompt: unmark(g.cloze.replace(/\[.*\]/, '＿＿')), answer: right,
+    options: shuffle([right, ...g.wrong.map(unmark)]), typed: false, speak: '', seconds: 30 }
 }
 
-export const PAUSES = [
-  { id: '30m', label: '30 min', cost: 40 },
-  { id: '1h', label: '1 hour', cost: 70 },
-  { id: 'tomorrow', label: 'Until 6 AM', cost: 250 },
-] as const
+/** A question about one item. Nothing on it gives the answer away. */
+export function question(s: State, deck: Deck, item: Item, mode: Mode): Question {
+  if (item.type === 'grammar') return grammarQuestion(deck, item.id)
+  // things that sound the same can never be offered against each other in a listening question
+  const sound = (i: Item) => (i.type === 'kana' ? i.reading.replace('wo', 'o') : i.reading)
+  const pool = deck.order.filter(i => i.type === item.type && i.level === item.level && i.id !== item.id
+    && (item.type !== 'kana' || isHira(i) === isHira(item)))
+  const pick = (get: (i: Item) => string, right: string) => {
+    const wrong = new Set<string>()
+    for (const i of shuffle(pool)) {
+      if (wrong.size === 3) break
+      if (mode === 'listen' && sound(i) === sound(item)) continue
+      const v = get(i)
+      if (v && v !== right) wrong.add(v)
+    }
+    return shuffle([right, ...wrong])
+  }
+  const speak = item.type === 'kana' ? item.front : item.reading.replace(/[～〜]/g, '')
+  const q: Question = { id: item.id, label: '', prompt: item.front, answer: '', options: [], typed: false, speak, seconds: 15 }
+  if (item.type === 'kana') {
+    if (mode === 'listen') return { ...q, label: 'Which one did you hear?', prompt: '', listen: true, answer: item.front, options: pick(i => i.front, item.front) }
+    if (mode === 'type') return { ...q, label: 'Type how it sounds', typed: true, answer: item.reading, seconds: 25 }
+    return { ...q, label: 'How is this read?', answer: item.reading, options: pick(i => i.reading, item.reading) }
+  }
+  const meaning = firstMeaning(item.meaning)
+  if (mode === 'listen') return { ...q, label: 'What did you hear?', prompt: '', listen: true, answer: meaning, options: pick(i => firstMeaning(i.meaning), meaning) }
+  if (mode === 'type' && item.reading) return { ...q, label: 'Type how it is read', answer: item.reading.replace(/[～〜]/g, ''), typed: true, seconds: 40 }
+  const roll = (s.cards[item.id]?.reps ?? 0) >= 2 ? Math.floor(Math.random() * 3) : 0
+  if (roll === 1 && item.type === 'word') return { ...q, label: 'Which one means this?', prompt: meaning, answer: item.front, options: pick(i => i.front, item.front), speak }
+  if (roll === 2 && item.reading && item.front !== item.reading && item.type === 'word') return { ...q, label: 'Which reading is right?', answer: item.reading, options: pick(i => i.reading, item.reading) }
+  return { ...q, label: item.type === 'kanji' ? 'What does this kanji mean?' : 'What does this mean?', answer: meaning, options: pick(i => firstMeaning(i.meaning), meaning) }
+}
 
+/** The answer style gets harder as the item gets better known. */
+function modeFor(s: State, id: string, voice: boolean): Mode {
+  const reps = s.cards[id]?.reps ?? 0
+  if (reps === 0) return 'choose'
+  const roll = Math.random()
+  if (voice && roll < 0.25) return 'listen'
+  return reps >= 3 && roll < 0.65 ? 'type' : 'choose'
+}
+
+function buildTest(s: State, deck: Deck, kind: Test['kind'], voice: boolean): Running {
+  const level = levelOf(stage(s, deck))
+  const seen = Object.keys(s.cards).filter(id => deck.byId.has(id))
+  const of = (type: Item['type']) => seen.filter(id => deck.byId.get(id)!.type === type)
+  const take = (ids: string[], n: number, part: string, mode: Mode = 'choose') => shuffle(ids).slice(0, n).map(id => ({ id, part, mode }))
+  const heard: Mode = voice ? 'listen' : 'choose'
+  let list: Running['list']
+  if (kind === 'weekly') list = take(seen, 30, 'Review')
+  else if (level === 6) list = [...take(of('kana'), 30, 'Kana'), ...take(of('kana'), 10, 'Listening', heard)]
+  else list = [...take(of('word'), 20, 'Vocabulary'), ...take(of('kanji'), 10, 'Kanji'), ...take(of('grammar'), 10, 'Grammar'), ...take(of('word'), 10, 'Listening', heard)]
+  return { kind, level, list, at: 0, score: 0 }
+}
+const testDue = (s: State, kind: Test['kind'], now: number) =>
+  now - ([...s.tests].reverse().find(t => t.kind === kind)?.at ?? s.startedAt) >= (kind === 'weekly' ? 7 : 30) * DAY
+
+/**
+ * The task in front of the learner. It stays until answered, so reloading does not deal a different one.
+ * Tests, new grammar, readings, sentences, particles, verbs and old mistakes all arrive on their own.
+ */
+export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): Task {
+  if (s.task && (voice || !s.task.q.listen)) return s.task
+  const set = (t: Task) => (s.task = t)
+  const st = stage(s, deck)
+  const level = levelOf(st)
+  if (!s.test && Object.keys(s.cards).length >= 50) {
+    if (testDue(s, 'monthly', now)) s.test = buildTest(s, deck, 'monthly', voice)
+    else if (testDue(s, 'weekly', now)) s.test = buildTest(s, deck, 'weekly', voice)
+  }
+  if (s.test) {
+    const t = s.test.list[s.test.at]!
+    const q = question(s, deck, deck.byId.get(t.id)!, voice ? t.mode : 'choose')
+    return set({ q, isNew: false, part: `${s.test.kind === 'monthly' ? 'Monthly mock' : 'Weekly test'}: ${t.part}, ${s.test.at + 1} of ${s.test.list.length}` })
+  }
+  const n = s.count + 1
+  if (level <= 5) {
+    if (n % 40 === 0) {
+      const p = deck.passages.filter(x => x.level === level).sort((a, b) => (s.read[a.id] ?? 0) - (s.read[b.id] ?? 0))[0]
+      if (p) return set(passageTask(deck, p.id, 0))
+    }
+    if (n % 20 === 0) {
+      const g = deck.grammar.find(x => x.level === level && !s.cards[x.id])
+      if (g) return set({ q: grammarQuestion(deck, g.id), isNew: true, part: 'New grammar' })
+    }
+    if (n % 13 === 0 && level === 5) {
+      const one = any(SENTENCES)!
+      return set({ q: { id: 'x:sentence', label: 'Put it in Japanese', prompt: one.en, answer: one.tiles.join(''), options: [], tiles: shuffle(one.tiles), typed: false, speak: one.tiles.join(''), seconds: 60 }, isNew: false, part: 'Sentence' })
+    }
+    if (n % 9 === 0) return set({ q: n % 18 === 0 ? verbQuestion() : particleQuestion(), isNew: false })
+    const dueGrammar = Object.entries(s.cards).filter(([id, c]) => id.startsWith('g:') && c.due <= now && deck.byId.has(id) && !s.recent.includes(id))
+    if (n % 7 === 0 && dueGrammar.length) return set({ q: grammarQuestion(deck, any(dueGrammar)![0]), isNew: false })
+  }
+  const misses = Object.entries(s.mistakes).filter(([k]) => k.startsWith('x:'))
+  if (n % 11 === 0 && misses.length) {
+    const m = any(misses)![1]
+    return set({ q: { ...m.q, options: shuffle(m.q.options), tiles: m.q.tiles && shuffle(m.q.tiles) }, isNew: false, part: 'You missed this before' })
+  }
+  const item = nextItem(s, deck, now)
+  const isNew = !s.cards[item.id]
+  const q = question(s, deck, item, isNew ? 'choose' : modeFor(s, item.id, voice))
+  return set({ q: isNew ? { ...q, seconds: 0 } : q, isNew, part: isNew ? 'New' : undefined })
+}
+
+function passageTask(deck: Deck, id: string, at: number): Task {
+  const p = deck.passages.find(x => x.id === id)!
+  const one = p.questions[at]!
+  return { passage: { id, at }, isNew: false, part: 'Reading', q: {
+    id: `x:read:${id}:${at}`, label: 'Read it, then answer', prompt: one.q, answer: one.right, options: shuffle([one.right, ...one.wrong]),
+    typed: false, speak: '', seconds: 90, context: p.lines.map(l => unmark(l.jp)).join(''),
+  } }
+}
+function particleQuestion(): Question {
+  const one = any(SENTENCES.filter(s => s.tiles.some(t => PARTICLES.includes(t))))!
+  const at = any(one.tiles.map((t, k) => (PARTICLES.includes(t) ? k : -1)).filter(k => k >= 0))!
+  const right = one.tiles[at]!
+  return { id: 'x:particle', label: one.en, prompt: one.tiles.map((t, k) => (k === at ? '＿' : t)).join(' '), answer: right,
+    options: shuffle([right, ...shuffle(PARTICLES.filter(p => p !== right)).slice(0, 3)]), typed: false, speak: '', seconds: 20 }
+}
+function verbQuestion(): Question {
+  const v = any(VERBS)!
+  const f = Math.floor(Math.random() * VERB_FORMS.length)
+  return { id: 'x:verb', label: `${v[1]}: type the ${VERB_FORMS[f]}`, prompt: v[0]!, answer: v[f + 2]!, options: [], typed: true, speak: v[0]!, seconds: 40 }
+}
+
+export interface Result { ok: boolean; typed: boolean; ms: number }
+/** Records the answer to the current task, deals with tolls and tests, and clears the task. */
+export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { opened: number } {
+  const task = s.task
+  if (!task) return { opened: 0 }
+  rollover(s, deck, now)
+  const { q } = task
+  const day = (s.days[dayKey(now)] ??= emptyDay())
+  day.seconds += Math.min(90, Math.max(1, Math.round(r.ms / 1000)))
+  if (!q.id.startsWith('x:')) {
+    let c = s.cards[q.id]
+    if (!c) { c = s.cards[q.id] = { iv: 0, due: now, ease: 2.3, reps: 0, lapses: 0 }; day.fresh++; if (q.id.startsWith('g:')) day.grammar = (day.grammar ?? 0) + 1 }
+    if (r.ok) {
+      if (!(c.due > now && c.iv >= 1)) {       // answering early does not stretch the interval
+        c.iv = c.iv === 0 ? (c.reps === 0 ? 10 / 1440 : 1) : c.iv < 1 ? 1 : Math.min(365, c.iv * c.ease)
+        c.due = now + c.iv * DAY
+      }
+      c.reps++
+    } else { c.iv = 0; c.due = now + MIN; c.ease = Math.max(1.3, c.ease - 0.2); c.lapses++ }
+  }
+  const key = q.id.startsWith('x:') && !q.id.startsWith('x:read') ? `${q.id}:${q.prompt}` : q.id
+  if (r.ok) {
+    day.correct++
+    s.points += r.typed ? 2 : 1
+    if (q.listen) day.listen = (day.listen ?? 0) + 1
+    const m = s.mistakes[key]
+    if (m && ++m.right >= 2) delete s.mistakes[key]
+  } else {
+    day.wrong++
+    // meeting something for the first time and not knowing it is not a mistake
+    if (!task.isNew) s.mistakes[key] = { q, at: now, right: 0 }
+  }
+  day.goal = quota(s, deck, now)
+  if (!day.bonus && day.correct >= day.goal) { day.bonus = true; s.points += 50 }
+
+  s.count++
+  s.recent = [q.id, ...s.recent].slice(0, 30)
+  s.task = null
+  if (s.test) {
+    if (r.ok) s.test.score++
+    if (++s.test.at >= s.test.list.length) {
+      s.tests = [...s.tests, { at: now, kind: s.test.kind, level: s.test.level, score: s.test.score, total: s.test.list.length }].slice(-100)
+      if (s.test.score / s.test.list.length >= 0.6) s.points += s.test.kind === 'monthly' ? 100 : 50
+      s.test = null
+    }
+  } else if (task.passage) {
+    const p = deck.passages.find(x => x.id === task.passage!.id)!
+    if (task.passage.at + 1 < p.questions.length) s.task = passageTask(deck, p.id, task.passage.at + 1)
+    else { day.reading = (day.reading ?? 0) + 1; s.read[p.id] = (s.read[p.id] ?? 0) + 1 }
+  }
+
+  let opened = 0
+  if (r.ok && !paused(s, now)) {
+    const met = day.correct >= day.goal
+    if (++s.toll >= (met ? RULES.tollDone : RULES.toll)) {
+      s.toll = 0
+      opened = met ? RULES.windowDone : RULES.window
+      s.openUntil = Math.min(Math.max(s.openUntil, now) + opened * MIN, now + RULES.bank * MIN)
+      // the day's Japanese only stretch begins with a window after half the quota
+      if (s.immersionDay !== dayKey(now) && day.correct >= day.goal / 2 && levelOf(stage(s, deck)) <= 5) {
+        s.immersionDay = dayKey(now); s.immersionUntil = now + RULES.immersion * MIN
+      }
+    }
+  }
+  return { opened }
+}
+
+export const PAUSES = [{ id: '1h', label: '1 hour', cost: 80 }, { id: 'tomorrow', label: 'Until 6 AM', cost: 300 }] as const
 export function buyPause(s: State, id: string, now = Date.now()): string {
   const p = PAUSES.find(x => x.id === id)
-  if (!p) return 'Unknown pause.'
+  if (!p) return ''
   if (s.points < p.cost) return `You need ${p.cost - s.points} more points.`
-  let until = now + (id === '30m' ? 30 : 60) * MIN
+  let until = now + 60 * MIN
   if (id === 'tomorrow') {
     const d = new Date(now)
     if (d.getHours() >= 6) d.setDate(d.getDate() + 1)
@@ -664,107 +785,17 @@ export function buyPause(s: State, id: string, now = Date.now()): string {
   s.immersionUntil = 0
   return ''
 }
-
-/** One free 10 minute unlock every 7 days. */
+/** One free 10 minute opening every 7 days, for when there is truly no choice. */
 export function emergency(s: State, now = Date.now()): string {
-  if (now - s.emergencyAt < 7 * DAY) return `Used already. Next one in ${Math.ceil((s.emergencyAt + 7 * DAY - now) / DAY)} days.`
+  if (now - s.emergencyAt < 7 * DAY) return `Used. Next one in ${Math.ceil((s.emergencyAt + 7 * DAY - now) / DAY)} days.`
   s.emergencyAt = now
-  s.pauseUntil = Math.max(s.pauseUntil, now + 10 * MIN)
+  s.openUntil = Math.max(s.openUntil, now + 10 * MIN)
   return ''
 }
-
-function looser<K extends keyof Settings>(cur: Settings, key: K, value: Settings[K]): boolean {
-  if (key === 'lockOn' || key === 'debtOn') return cur[key] === true && value === false
-  if (key === 'goal' || key === 'delayHours') return (value as number) < (cur[key] as number)
-  if (key === 'sites') return cur.sites.some(x => !(value as string[]).includes(x))
-  return false
-}
-/** Stricter changes apply at once. Looser ones wait, so a weak moment does not win. */
-export function changeSettings(s: State, next: Partial<Settings>, now = Date.now()): string {
-  let waiting = false
-  for (const key of Object.keys(next) as (keyof Settings)[]) {
-    const value = next[key]
-    s.pending = s.pending.filter(p => p.key !== key)
-    // the first hour after installing is for setting things up
-    if (s.settings.delayHours > 0 && now - s.startedAt > 3_600_000 && looser(s.settings, key, value as never)) {
-      // sites added in the same change still apply now
-      if (key === 'sites') s.settings.sites = [...new Set([...s.settings.sites, ...(value as string[])])]
-      s.pending.push({ key, value, at: now + s.settings.delayHours * 3_600_000 })
-      waiting = true
-    } else (s.settings as unknown as Record<string, unknown>)[key] = value
-  }
-  return waiting ? `That makes things easier, so it starts in ${s.settings.delayHours} hours. You can cancel it below.` : ''
-}
-export function applyPending(s: State, now = Date.now()): void {
-  for (const p of s.pending.filter(p => p.at <= now)) (s.settings as unknown as Record<string, unknown>)[p.key] = p.value
-  s.pending = s.pending.filter(p => p.at > now)
-}
-
-export const firstMeaning = (m: string) => m.split(/[;,]/)[0]!.trim()
-
-export type Mode = 'mixed' | 'choose' | 'type' | 'listen'
-
-export function question(s: State, deck: Deck, item: Item, mode: Mode = 'mixed'): Question {
-  if (item.type === 'grammar') {
-    const g = deck.grammar.find(x => x.id === item.id)!
-    const right = /\[(.*?)\]/.exec(g.cloze)![1]!
-    const clean = (t: string) => t.replace(/\{([^|}]+)\|[^}]+\}/g, '$1')
-    return { id: g.id, label: g.clozeEn, prompt: clean(g.cloze.replace(/\[.*?\]/, '＿＿')), hint: g.pattern, answer: clean(right),
-      options: shuffle([clean(right), ...g.wrong.map(clean)]), typed: false, speak: '' }
-  }
-  const card = s.cards[item.id]
-  const reps = card?.reps ?? 0
-  const pool = deck.order.filter(i => i.type === item.type && i.level === item.level && i.id !== item.id
-    && (item.type !== 'kana' || (i.front.charCodeAt(0) < 0x30a0) === (item.front.charCodeAt(0) < 0x30a0)))
-  // things that sound the same can never be offered against each other in a listening question
-  const sound = (i: Item) => (i.type === 'kana' ? i.reading.replace('wo', 'o') : i.reading)
-  const pick = (get: (i: Item) => string, right: string) => {
-    const wrong = new Set<string>()
-    for (const i of shuffle(pool)) { if (wrong.size === 3) break; if (mode === 'listen' && sound(i) === sound(item)) continue; const v = get(i); if (v && v !== right) wrong.add(v) }
-    return shuffle([right, ...wrong])
-  }
-  const kanaKnown = Object.keys(s.cards).filter(id => id.startsWith('k:')).length
-  const showRomaji = s.settings.romaji === 'on' || (s.settings.romaji === 'auto' && (item.type === 'kana' ? reps === 0 : kanaKnown < 60))
-  const q: Question = { id: item.id, label: '', prompt: item.front, hint: '', options: [], answer: '', typed: false, speak: item.type === 'kana' ? item.front : item.reading }
-  const listen = { ...q, label: 'What did you hear?', prompt: '', listen: true }
-
-  if (item.type === 'kana') {
-    if (mode === 'listen') return { ...listen, label: 'Which kana did you hear?', answer: item.front, options: pick(i => i.front, item.front) }
-    q.typed = mode === 'type' || (mode === 'mixed' && reps >= 3)
-    q.label = q.typed ? 'Type the reading' : 'How is this read?'
-    q.answer = item.reading
-    q.options = q.typed ? [] : pick(i => i.reading, item.reading)
-    q.hint = showRomaji ? `It reads "${item.reading}"` : ''
-    return q
-  }
-  const meaning = firstMeaning(item.meaning)
-  const reading = item.front !== item.reading && item.type === 'word' ? item.reading : ''
-  if (mode === 'listen') return { ...listen, answer: meaning, options: pick(i => firstMeaning(i.meaning), meaning) }
-  if (mode === 'type' && item.reading) return { ...q, label: 'Type how it is read (romaji turns into kana)', answer: item.reading, typed: true, hint: meaning }
-  const roll = mode === 'mixed' && reps >= 2 ? Math.floor(Math.random() * 4) : 0
-  if (roll === 1 && item.type === 'word') return { ...q, label: 'Which one means this?', prompt: meaning, answer: item.front, options: pick(i => i.front, item.front), speak: '' }
-  if (roll === 2 && item.reading && item.front !== item.reading) return { ...q, label: 'Which reading is right?', answer: item.reading, options: pick(i => i.reading, item.reading), hint: meaning, speak: '' }
-  return { ...q, label: item.type === 'kanji' ? 'What does this kanji mean?' : 'What does this word mean?', answer: meaning, options: pick(i => firstMeaning(i.meaning), meaning), hint: reading }
-}
-
-/** The level being studied now: 5 while kana and N5 are still open. */
-export function levelNow(s: State, deck: Deck): number {
-  const next = deck.order.find(i => i.type !== 'kana' && !s.cards[i.id])
-  return next?.level ?? 1
-}
-
-export function stats(s: State, deck: Deck, now = Date.now()) {
-  const learned = deck.order.reduce((n, i) => n + (s.cards[i.id] ? 1 : 0), 0)
-  const due = Object.values(s.cards).filter(c => c.due <= now).length
-  const elapsed = Math.floor((now - s.startedAt) / DAY)
-  const left = deck.order.length - learned
-  const need = Math.ceil(left / Math.max(1, 365 - elapsed))
-  const recent = Array.from({ length: 7 }, (_, i) => s.days[dayKey(now - i * DAY)]?.fresh ?? 0)
-  const pace = recent.reduce((a, b) => a + b, 0) / Math.min(7, elapsed + 1)
-  const finish = pace > 0 ? new Date(now + (left / pace) * DAY) : null
-  const next = deck.order.find(i => !s.cards[i.id])
-  const stage = !next ? 'N1 complete' : next.type === 'kana' ? (next.front.charCodeAt(0) < 0x30a0 ? 'Hiragana' : 'Katakana') : `N${next.level}`
-  return { learned, total: deck.order.length, due, need, pace, finish, stage }
+export function pay(s: State, what: 'lookup' | 'translate' | 'peek'): boolean {
+  if (s.points < RULES[what]) return false
+  s.points -= RULES[what]
+  return true
 }
 
 export function clock(ms: number): string {
@@ -775,66 +806,64 @@ export function clock(ms: number): string {
 /* @arkzen:ext:script:core:end */
 
 /* @arkzen:ext:script:theme */
-// One stylesheet for the side panel. Dark by default: charcoal, soft glass cards, pill buttons.
+// Glass widgets: separate, translucent cards floating over whatever is behind them. No panel holds them.
 export const CSS = `
-:root { --bg:#0e1014; --card:#181b22; --card2:#232833; --hover:#2d3341; --line:rgba(255,255,255,.08); --ink:#eef0f5; --mute:#9ba3b4;
-  --solid:#f2f3f7; --on-solid:#12141a; --sun:#ffd257; --leaf:#63d69b; --leafbg:#16392a; --bad:#ff8a8f; --badbg:#451d24; color-scheme:dark; }
-:root[data-theme="light"] { --bg:#eef0f4; --card:#ffffff; --card2:#eef0f5; --hover:#e3e6ee; --line:rgba(15,20,35,.1); --ink:#161a24; --mute:#596175;
-  --solid:#161a24; --on-solid:#ffffff; --sun:#d99a00; --leaf:#126c45; --leafbg:#d5f0e2; --bad:#a81e28; --badbg:#fadadc; color-scheme:light; }
+:root { color-scheme:normal; --ink:#f5f6fa; --mute:rgba(235,238,248,.62); --glass:rgba(32,37,50,.62); --glass2:rgba(255,255,255,.09);
+  --hover:rgba(255,255,255,.17); --edge:rgba(255,255,255,.13); --sun:#ffd257; --leaf:#6ee7a8; --bad:#ff8f96; }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--ink); font:400 14px/1.55 ui-rounded,'SF Pro Rounded','Segoe UI Variable Text','Segoe UI',system-ui,'Hiragino Maru Gothic ProN','Yu Gothic UI','Noto Sans JP',sans-serif; }
-button, input, select, textarea { font:inherit; color:inherit; }
-button { cursor:pointer; border:1px solid transparent; border-radius:12px; padding:7px 12px; min-height:36px; background:var(--card2); font-weight:600; transition:background .15s; }
+html, body { margin:0; background:transparent; }
+body { min-height:100vh; color:var(--ink); font:500 14px/1.45 -apple-system,BlinkMacSystemFont,'SF Pro Rounded','Segoe UI Variable Display','Segoe UI',system-ui,'Hiragino Maru Gothic ProN','Yu Gothic UI','Noto Sans JP',sans-serif; -webkit-font-smoothing:antialiased; }
+body.alone { background:radial-gradient(46% 52% at 12% 8%, #3b4a8f 0, transparent 70%), radial-gradient(40% 50% at 92% 22%, #7a3f6d 0, transparent 70%), radial-gradient(52% 46% at 60% 104%, #1f6a6e 0, transparent 70%), #10121a fixed; }
+button, input { font:inherit; color:inherit; }
+button { cursor:pointer; border:1px solid transparent; border-radius:14px; background:var(--glass2); padding:8px 14px; min-height:38px; font-weight:600; transition:background .15s, transform .12s; }
 button:hover:not(:disabled) { background:var(--hover); }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--sun); outline-offset:2px; }
-button:disabled { opacity:.5; cursor:default; }
-button.main, button.on { background:var(--solid); color:var(--on-solid); }
-button.main:hover:not(:disabled), button.on:hover:not(:disabled) { background:var(--solid); opacity:.9; }
-button.link { background:none; padding:2px 4px; min-height:0; }
-input, textarea, select { background:var(--card2); border:1px solid var(--line); border-radius:10px; padding:7px 10px; max-width:100%; }
-input[type=number] { width:86px; }
-h1 { font-size:18px; margin:0; letter-spacing:-.01em; }
-h2 { font-size:15px; margin:0 0 8px; }
-h3 { font-size:14px; margin:14px 0 4px; }
-p { margin:6px 0; }
+button:active:not(:disabled) { transform:scale(.97); }
+button:focus-visible, input:focus-visible { outline:2px solid var(--sun); outline-offset:2px; }
+button:disabled { opacity:.45; cursor:default; }
+.stage { min-height:100vh; display:grid; grid-template-columns:232px minmax(0,460px) 232px; gap:16px; justify-content:center; align-content:center; align-items:start; padding:24px 16px; }
+.col { display:flex; flex-direction:column; gap:16px; }
+.widget { background:var(--glass); border:1px solid var(--edge); border-radius:28px; padding:18px; backdrop-filter:blur(30px) saturate(1.6); -webkit-backdrop-filter:blur(30px) saturate(1.6); box-shadow:0 1px 0 rgba(255,255,255,.08) inset, 0 18px 46px rgba(0,0,0,.34); animation:rise .35s cubic-bezier(.2,.8,.2,1) both; }
+.widget.blue { background:linear-gradient(155deg, rgba(56,170,240,.9), rgba(26,118,214,.88)); }
+.widget.paper { background:rgba(248,249,253,.9); color:#1b2030; --mute:#5d667d; --glass2:rgba(20,30,60,.07); --hover:rgba(20,30,60,.13); }
+.tilt { transform:rotate(-2.2deg); animation:none; }
+@keyframes rise { from { opacity:0; transform:translateY(10px) scale(.985); } }
+h2 { margin:0 0 8px; font-size:13px; font-weight:700; }
+p { margin:4px 0; }
 .mute { color:var(--mute); font-size:12.5px; }
-.top { position:sticky; top:0; z-index:4; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:12px 14px; background:var(--bg); }
-.pill { border-radius:999px; background:var(--card2); padding:3px 10px; font-size:12px; font-weight:600; white-space:nowrap; }
-main { padding:0 12px 96px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:14px; margin-bottom:10px; }
-.row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.big { font-size:34px; font-weight:750; letter-spacing:-.02em; line-height:1.05; font-variant-numeric:tabular-nums; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .split { display:flex; justify-content:space-between; gap:8px; align-items:center; }
-.list > button { display:flex; justify-content:space-between; gap:8px; width:100%; text-align:left; margin-bottom:5px; }
-.bar { height:6px; border-radius:6px; background:var(--card2); overflow:hidden; margin:8px 0; }
-.bar i { display:block; height:100%; background:var(--sun); transform-origin:left; }
-.big { font-size:30px; font-weight:700; line-height:1.1; }
-.prompt { font-size:clamp(30px,13vw,54px); text-align:center; font-weight:600; margin:10px 0 4px; overflow-wrap:anywhere; line-height:1.35; }
-.prompt.long { font-size:22px; }
-.opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
-.opts button { font-size:16px; min-height:52px; overflow-wrap:anywhere; }
-.opts button.right, button.right { background:var(--leafbg); color:var(--leaf); opacity:1; }
-.opts button.wrong, button.wrong { background:var(--badbg); color:var(--bad); opacity:1; }
-.note { min-height:22px; font-weight:600; text-align:center; margin-top:8px; }
-.kanagrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(46px,1fr)); gap:5px; }
-.cell { border-radius:10px; background:var(--card2); text-align:center; padding:4px 0; min-height:46px; }
-.cell b { display:block; font-size:20px; font-weight:600; } .cell small { display:block; color:var(--mute); font-size:10px; }
-.cell.seen { box-shadow:inset 0 -3px 0 var(--sun); } .cell.strong { box-shadow:inset 0 -3px 0 var(--leaf); }
-.days { display:grid; grid-template-rows:repeat(7,10px); grid-auto-flow:column; grid-auto-columns:10px; gap:3px; overflow:hidden; justify-content:end; }
-.days i { border-radius:3px; background:var(--card2); }
-.dock { position:fixed; left:50%; bottom:10px; transform:translateX(-50%); display:flex; gap:2px; padding:5px; border-radius:18px; background:var(--card2); border:1px solid var(--line); box-shadow:0 10px 30px rgba(0,0,0,.35); z-index:5; }
-.dock button { background:transparent; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:11px; padding:5px 12px; min-height:44px; }
-.dock button[aria-current="page"], .dock button[aria-current="page"]:hover:not(:disabled) { background:var(--solid); color:var(--on-solid); }
-rt { font-size:.5em; color:var(--mute); }
-.jp { font-size:18px; line-height:2.1; } .jp .w { cursor:pointer; border-radius:4px; } .jp .w:hover { background:var(--hover); }
-.stroke { width:180px; height:180px; display:block; margin:6px auto; background:var(--card2); border-radius:16px; }
-.stroke .guide { stroke:var(--line); stroke-width:1; stroke-dasharray:4 4; }
-.stroke .ghost { stroke:var(--mute); opacity:.25; }
-.stroke .ink { stroke:var(--ink); stroke-dasharray:1; stroke-dashoffset:1; animation:draw .7s ease forwards; }
+.bar { height:6px; border-radius:6px; background:rgba(255,255,255,.24); overflow:hidden; margin:10px 0 6px; }
+.bar i { display:block; height:100%; background:#fff; transform-origin:left; transition:transform .3s; }
+.dots { display:grid; grid-template-columns:repeat(10,1fr); gap:4px; margin:10px 0 4px; }
+.dots i { height:8px; border-radius:5px; background:var(--glass2); } .dots i.on { background:var(--leaf); }
+.tick { display:flex; gap:9px; align-items:center; margin:7px 0; font-size:13px; }
+.tick i { width:15px; height:15px; border-radius:5px; border:1.5px solid rgba(255,255,255,.7); flex:none; }
+.tick.ok i { background:#fff; } .tick.ok span { opacity:.65; text-decoration:line-through; }
+.quiz { padding:24px; }
+.limit { height:4px; border-radius:4px; background:var(--glass2); overflow:hidden; margin-top:10px; }
+.limit i { display:block; height:100%; background:var(--sun); transform-origin:left; animation:drain linear forwards; }
+@keyframes drain { to { transform:scaleX(0); } }
+.prompt { font-size:clamp(56px,11vw,92px); text-align:center; font-weight:650; line-height:1.2; margin:18px 0 8px; overflow-wrap:anywhere; }
+.prompt.long { font-size:26px; line-height:1.55; }
+.context { font-size:17px; line-height:1.95; background:var(--glass2); border-radius:18px; padding:12px 14px; margin-top:12px; }
+.opts { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
+.opts button { font-size:18px; min-height:62px; border-radius:20px; overflow-wrap:anywhere; }
+.opts button.right { background:rgba(60,200,130,.34); border-color:var(--leaf); opacity:1; }
+.opts button.wrong { background:rgba(255,90,100,.3); border-color:var(--bad); opacity:1; }
+input[type=text] { width:100%; font-size:24px; text-align:center; background:var(--glass2); border:1px solid var(--edge); border-radius:18px; padding:12px; margin-top:12px; }
+.answerline { display:flex; flex-wrap:wrap; gap:8px; min-height:56px; border-bottom:1px solid var(--edge); padding:8px 0; }
+.lesson { margin-top:14px; background:var(--glass2); border-radius:20px; padding:14px; }
+.lesson b.jp { font-size:30px; }
+.stroke { width:132px; height:132px; display:block; margin:6px auto; background:var(--glass2); border-radius:20px; }
+.stroke .guide { stroke:var(--edge); stroke-width:1; stroke-dasharray:4 4; }
+.stroke .ink { stroke:var(--ink); stroke-dasharray:1; stroke-dashoffset:1; animation:draw .6s ease forwards; }
 @keyframes draw { to { stroke-dashoffset:0; } }
-@media (prefers-reduced-motion: reduce) { .stroke .ink { animation:none; stroke-dashoffset:0; } button { transition:none; } }
-textarea { width:100%; resize:vertical; }
-.field { display:flex; justify-content:space-between; gap:8px; align-items:center; margin:8px 0; }
-.check { display:flex; gap:8px; align-items:flex-start; margin:8px 0; } .check input { margin-top:4px; }
+.main { background:#f5f6fa; color:#161a26; }
+.main:hover:not(:disabled) { background:#fff; }
+.quiet { background:none; color:var(--mute); font-size:12px; min-height:28px; padding:2px 6px; }
+@media (max-width:980px) { .stage { grid-template-columns:minmax(0,460px); align-content:start; } .col.mid { order:-1; } .tilt { transform:none; } }
+@media (prefers-reduced-motion: reduce) { .widget, .stroke .ink { animation:none; stroke-dashoffset:0; } button, .bar i { transition:none; } }
 `
 /* @arkzen:ext:script:theme:end */
 
@@ -950,708 +979,307 @@ export function furigana(deck: Deck, text: string): Piece[] {
 }
 /* @arkzen:ext:script:dict:end */
 
-/* @arkzen:ext:sidepanel
+/* @arkzen:ext:page:gate
+role: standalone
 title: Nihongo Sprint
-open_on_action_click: true
 */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { browser } from 'wxt/browser'
+import { useEffect, useRef, useState } from 'react'
 import { ext } from '@/arkzen/runtime/ext'
 import { CSS } from '@ext/theme'
-import { HIRAGANA, KATAKANA, romajiToHiragana, sameReading, toKatakana } from '@ext/kana'
-import { loadDeck, loadStrokes, plain, readingOf, ruby, PARTS, type Deck, type Item, type Grammar, type Passage, type Strokes } from '@ext/deck'
-import { SENTENCES, VERBS, VERB_FORMS, PARTICLES } from '@ext/sentences'
+import { romajiToHiragana, sameReading } from '@ext/kana'
+import { loadDeck, loadStrokes, plain, PARTS, type Deck, type Strokes } from '@ext/deck'
 import * as C from '@ext/core'
 
 const send = <T,>(type: string, payload?: unknown) => ext.messages.send<T>(type, payload)
-const say = (text: string) => { void send('say', text) }
+const framed = window.parent !== window
 
-interface Ctx { state: C.State; deck: Deck; now: number; open: (id: string) => void }
-
-/** Chrome's sandboxed Gemini call. Only runs when the user has pasted their own key. */
-let model = ''
-async function askAi(key: string, prompt: string): Promise<string> {
-  const base = 'https://generativelanguage.googleapis.com/v1beta'
-  const headers = { 'x-goog-api-key': key, 'content-type': 'application/json' }
-  if (!model) {
-    const list = await (await fetch(`${base}/models?pageSize=200`, { headers })).json() as { models?: { name: string; supportedGenerationMethods?: string[] }[]; error?: { message: string } }
-    if (!list.models) throw new Error(list.error?.message ?? 'The key was not accepted.')
-    const flash = list.models.filter(m => m.supportedGenerationMethods?.includes('generateContent') && /flash/.test(m.name) && !/image|tts|live|audio|preview|exp|thinking/.test(m.name))
-    model = (flash.find(m => /flash-latest$/.test(m.name)) ?? flash.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }))[0])?.name ?? ''
-    if (!model) throw new Error('No Flash model is available to this key.')
-  }
-  const res = await (await fetch(`${base}/${model}:generateContent`, { method: 'POST', headers, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) })).json() as { candidates?: { content?: { parts?: { text?: string }[] } }[]; error?: { message: string } }
-  const out = res.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('')
-  if (!out) throw new Error(res.error?.message ?? 'No answer came back.')
-  return out.replace(/\*\*/g, '')
+// ── Japanese speech ───────────────────────────
+const jaVoice = () => {
+  const all = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('ja'))
+  return all.find(v => /google/i.test(v.name)) ?? all[0]
 }
-function Explain({ state, what }: { state: C.State; what: string }) {
-  const [out, setOut] = useState('')
-  if (!state.settings.geminiKey) return null
-  const run = async () => {
-    setOut('Asking Gemini.')
-    try { setOut(await askAi(state.settings.geminiKey, `Explain to a beginner learning Japanese, in under 90 words of plain English with one example: ${what}`)) }
-    catch (e) { setOut((e as Error).message) }
-  }
-  return <div><button onClick={run}>Explain with Gemini</button>{out && <p style={{ whiteSpace: 'pre-wrap' }}>{out}</p>}</div>
+function say(text: string) {
+  const voice = jaVoice()
+  if (!voice || !text) return
+  // the leading comma is a short silent beat, so the audio device does not swallow the first sound
+  const u = new SpeechSynthesisUtterance(`、${text}`)
+  u.voice = voice; u.lang = voice.lang; u.rate = 0.9
+  if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), 120) }
+  else speechSynthesis.speak(u)
+}
+function useVoice(): boolean | null {
+  const [has, setHas] = useState<boolean | null>(null)
+  useEffect(() => {
+    const check = () => { if (jaVoice()) setHas(true) }
+    check()
+    speechSynthesis.addEventListener('voiceschanged', check)
+    const giveUp = setTimeout(() => setHas(h => h ?? !!jaVoice()), 900)
+    return () => { speechSynthesis.removeEventListener('voiceschanged', check); clearTimeout(giveUp) }
+  }, [])
+  return has
 }
 
-// ── Japanese text with readings and tappable words ──
-function JP({ text, furi, open }: { text: string; furi: boolean; open: (id: string) => void }) {
-  const flat = plain(text)
-  let at = 0
-  const tap = async (pos: number) => { const hit = await send<{ id: string } | null>('lookup', { text: flat, at: pos }); if (hit) open(hit.id) }
+// ── translator, fetched on its own ────────────
+type Tr = { availability(o: object): Promise<string>; create(o: object): Promise<unknown> }
+function useTranslator(): string {
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    // the download is only started from the extension's own tab, never from inside a website's frame
+    const api = framed ? undefined : (self as unknown as { Translator?: Tr }).Translator
+    if (!api) return
+    const pairs = [{ sourceLanguage: 'en', targetLanguage: 'ja' }, { sourceLanguage: 'ja', targetLanguage: 'en' }]
+    const missing: object[] = []
+    void Promise.all(pairs.map(async p => { const a = await api.availability(p); if (a === 'downloadable' || a === 'downloading') missing.push(p) }))
+    // Chrome only allows the download from a click, and each click can start one, so the answers do it
+    const onClick = () => {
+      const pair = missing.shift()
+      if (!pair) return
+      setNote('Getting the Japanese translator ready.')
+      api.create(pair).then(() => setNote(''), () => { missing.push(pair); setNote('') })
+    }
+    window.addEventListener('click', onClick, true)
+    return () => window.removeEventListener('click', onClick, true)
+  }, [])
+  return note
+}
+function TranslatorSetup() {
+  const [needed, setNeeded] = useState(false)
+  useEffect(() => { if (framed) void send('translator').then(() => send<boolean>('translator-ready')).then(ready => setNeeded(!ready), () => {}) }, [])
+  if (!needed) return null
+  return <div className="widget"><p className="mute">Japanese sentences on websites need Chrome's translator. It downloads once.</p><button onClick={() => void send('setup')}>Get it</button></div>
+}
+
+// ── what is shown after a miss ────────────────
+function Teach({ q, deck }: { q: C.Question; deck: Deck }) {
+  const [strokes, setStrokes] = useState<Strokes | null>(null)
+  const item = deck.byId.get(q.id)
+  const ch = item && item.front.length === 1 ? item.front : item?.type === 'word' ? [...item.front].find(c => deck.byId.has(`j:${c}`)) : undefined
+  useEffect(() => { if (ch) void loadStrokes().then(m => setStrokes(m.get(ch) ?? null)) }, [ch])
+  const g = deck.grammar.find(x => x.id === q.id)
+  const sentence = q.id === 'x:sentence'
   return (
-    <span className="jp" lang="ja">
-      {ruby(text).map(([t, r], n) => {
-        const start = at
-        const clean = t.replace(/[\[\]]/g, '')
-        at += clean.length
-        if (r) return <ruby key={n} className="w" tabIndex={0} onClick={() => tap(start)} onKeyDown={e => e.key === 'Enter' && tap(start)}>{clean}{furi && <rt>{r}</rt>}</ruby>
-        return <span key={n}>{[...clean].map((c, i) => <span key={i} className="w" onClick={() => tap(start + i)}>{c}</span>)}</span>
-      })}
-    </span>
+    <div className="lesson">
+      {g && <><p><b>{g.pattern}</b>: {g.meaning}. {g.note}</p><p lang="ja">{plain(g.example)}</p><p className="mute">{g.exampleEn}</p></>}
+      {item && !g && <p style={{ textAlign: 'center' }} lang="ja"><b className="jp">{item.front}</b> {item.type === 'kana' ? item.reading : `${item.reading}: ${item.meaning}`}</p>}
+      {!item && !g && <p lang="ja" style={{ fontSize: 20, textAlign: 'center' }}>{q.answer}</p>}
+      {sentence && <p className="mute" style={{ textAlign: 'center' }}>{q.prompt}</p>}
+      {strokes && (
+        <svg className="stroke" viewBox="0 0 109 109" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" role="img" aria-label={`Stroke order of ${ch}`}>
+          <path className="guide" d="M54.5 6V103M6 54.5H103" />
+          {strokes.paths.map((d, i) => <path key={i} className="ink" d={d} pathLength={1} style={{ animationDelay: `${i * 0.6}s` }} />)}
+        </svg>
+      )}
+      {strokes && item?.type === 'kanji' && strokes.parts.length > 0 && <p className="mute" style={{ textAlign: 'center' }}>Built from {strokes.parts.map(p => { const k = deck.byId.get(`j:${p}`); const name = k ? C.firstMeaning(k.meaning).toLowerCase() : PARTS[p]; return name ? `${p} (${name})` : p }).join(' + ')}</p>}
+      {item && deck.mnemonics.get(item.front) && <p className="mute" style={{ textAlign: 'center' }}>Picture {deck.mnemonics.get(item.front)}.</p>}
+    </div>
   )
 }
 
-// ── one question ──
-function Ask({ q, onDone, open, state }: { q: C.Question; onDone: (ok: boolean, typed: boolean, ms: number, given: string) => void; open?: (id: string) => void; state: C.State }) {
-  const [picked, setPicked] = useState<string | null>(null)
-  const [typed, setTyped] = useState('')
+// ── the one question ──────────────────────────
+function Quiz({ task, deck, onNext }: { task: C.Task; deck: Deck; onNext: () => void }) {
+  const { q } = task
   const [result, setResult] = useState<boolean | null>(null)
+  const [picked, setPicked] = useState('')
+  const [typed, setTyped] = useState('')
+  const [used, setUsed] = useState<number[]>([])
+  const [ready, setReady] = useState(false)
   const started = useRef(Date.now())
-  const done = useRef<() => void>(() => {})
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => { if (q.listen && q.speak) say(q.speak); return () => clearTimeout(timer.current) }, [q])
+  const answered = useRef(false)
+  const sent = useRef<Promise<unknown>>(Promise.resolve())
+  const kanaReply = q.typed && !/^[\x00-\x7f]*$/.test(q.answer)
 
-  function finish(ok: boolean, given: string) {
+  function finish(ok: boolean) {
+    if (answered.current) return
+    answered.current = true
     setResult(ok)
-    const ms = Date.now() - started.current
-    done.current = () => { clearTimeout(timer.current); done.current = () => {}; onDone(ok, q.typed, ms, given) }
-    if (ok) timer.current = setTimeout(() => done.current(), 450)
+    if (q.speak) say(q.speak)
+    // sent at once, so closing or reloading does not undo a miss
+    sent.current = send('answer', { ok, typed: q.typed || !!q.tiles, ms: Date.now() - started.current })
+    if (ok) setTimeout(() => void sent.current.then(onNext), 600)
+    else setTimeout(() => setReady(true), 2000)
   }
-  const isKanaReply = q.typed && !/^[\x00-\x7f]*$/.test(q.answer)
+  const next = () => void sent.current.then(onNext)
   const check = () => {
-    if (!typed.trim() || result !== null) return
-    finish(isKanaReply ? sameReading(typed, q.answer) : typed.trim().toLowerCase() === q.answer || sameReading(typed, romajiToHiragana(q.answer)), typed)
+    if (!typed.trim()) return
+    finish(kanaReply ? sameReading(typed, q.answer) : typed.trim().toLowerCase() === q.answer)
   }
+  useEffect(() => {
+    if (q.listen) say(q.speak)
+    const limit = q.seconds ? setTimeout(() => finish(false), q.seconds * 1000) : undefined
+    return () => clearTimeout(limit)
+  }, [])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const n = Number(e.key)
+      if (!q.typed && !q.tiles && n >= 1 && n <= q.options.length && !answered.current) { setPicked(q.options[n - 1]!); finish(q.options[n - 1] === q.answer) }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+
   return (
-    <div>
-      <p className="mute">{q.label}</p>
-      <div className={q.prompt.length > 6 ? 'prompt long' : 'prompt'} lang="ja">{q.listen ? <button onClick={() => say(q.speak)}>Play it again</button> : q.prompt}</div>
-      <p className="mute" style={{ textAlign: 'center' }}>{q.hint} {!q.listen && q.speak ? <button className="link" onClick={() => say(q.speak)}>Hear it</button> : null}</p>
-      {q.typed ? (
-        <form onSubmit={e => { e.preventDefault(); check() }} style={{ textAlign: 'center' }}>
-          <div className="row" style={{ justifyContent: 'center' }}><input autoFocus aria-label="Your answer" value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" readOnly={result !== null} /><button className="main" disabled={result !== null}>Check</button></div>
-          {isKanaReply && <p className="mute" lang="ja">{romajiToHiragana(typed)}</p>}
+    <section className="widget quiz" aria-label="Question">
+      <div className="split"><span className="mute">{q.label}</span>{task.part && <span className="mute">{task.part}</span>}</div>
+      {q.seconds > 0 && result === null && <div className="limit" aria-hidden="true"><i style={{ animationDuration: `${q.seconds}s` }} /></div>}
+      {q.context && <div className="context" lang="ja">{q.context}</div>}
+      {q.listen
+        ? <div className="prompt"><button onClick={() => say(q.speak)}>Play it again</button></div>
+        : <div className={[...q.prompt].length > 6 ? 'prompt long' : 'prompt'} lang="ja">{q.prompt}</div>}
+      {q.tiles ? (
+        <>
+          <div className="answerline" lang="ja">{used.map(k => <button key={k} disabled={result !== null} onClick={() => setUsed(used.filter(x => x !== k))}>{q.tiles![k]}</button>)}</div>
+          <div className="row" lang="ja" style={{ marginTop: 12 }}>
+            {q.tiles.map((t, k) => used.includes(k) ? null : <button key={k} disabled={result !== null} onClick={() => { const now = [...used, k]; setUsed(now); if (now.length === q.tiles!.length) finish(now.map(i => q.tiles![i]).join('') === q.answer) }}>{t}</button>)}
+          </div>
+        </>
+      ) : q.typed ? (
+        <form onSubmit={e => { e.preventDefault(); check() }}>
+          <input type="text" autoFocus aria-label="Your answer" value={typed} readOnly={result !== null} onChange={e => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+          <p className="mute" lang="ja" style={{ textAlign: 'center', minHeight: 20 }}>{kanaReply ? romajiToHiragana(typed) : ''}</p>
         </form>
       ) : (
         <div className="opts">
           {q.options.map(o => (
-            <button key={o} lang="ja" disabled={result !== null}
-              className={picked === null ? '' : o === q.answer ? 'right' : o === picked ? 'wrong' : ''}
-              onClick={() => { setPicked(o); finish(o === q.answer, o) }}>{o}</button>
+            <button key={o} lang="ja" disabled={result !== null} className={result === null ? '' : o === q.answer ? 'right' : o === picked ? 'wrong' : ''}
+              onClick={() => { setPicked(o); finish(o === q.answer) }}>{o}</button>
           ))}
         </div>
       )}
-      <div className="note" aria-live="polite" style={{ color: result ? 'var(--leaf)' : 'var(--bad)' }}>{result === null ? '' : result ? 'Correct' : `It is ${q.answer}`}</div>
-      {result === false && (
-        <div className="row" style={{ justifyContent: 'center' }}>
-          {open && !q.id.startsWith('x:') && <button onClick={() => open(q.id)}>Details</button>}
-          <button className="main" autoFocus onClick={() => done.current()}>Next</button>
-        </div>
-      )}
-      {result === false && <Explain state={state} what={`${q.label} "${q.prompt || q.hint}". The answer is "${q.answer}".`} />}
-    </div>
+      <p aria-live="assertive" style={{ textAlign: 'center', minHeight: 22, fontWeight: 700, color: result ? 'var(--leaf)' : 'var(--bad)' }}>
+        {result === null ? '' : result ? 'Correct' : `It was ${q.answer}`}
+      </p>
+      {result === false && <><Teach q={q} deck={deck} /><div style={{ textAlign: 'center', marginTop: 12 }}><button className="main" autoFocus disabled={!ready} onClick={next}>Next</button></div></>}
+    </section>
   )
 }
 
-// ── study ──
-const EXTRA_SETS = [['grammar', 'Grammar learned'], ['sentence', 'Arrange sentences'], ['particle', 'Particles'], ['verb', 'Verb forms']] as const
-
-function particleQuestion(): C.Question {
-  const fits = SENTENCES.filter(s => s.tiles.some(t => PARTICLES.includes(t)))
-  const one = fits[Math.floor(Math.random() * fits.length)]!
-  const at = C.shuffle(one.tiles.map((t, k) => (PARTICLES.includes(t) ? k : -1)).filter(k => k >= 0))[0]!
-  const right = one.tiles[at]!
-  return { id: 'x:particle', label: one.en, prompt: one.tiles.map((t, k) => (k === at ? '＿' : t)).join(' '), hint: '', answer: right, options: C.shuffle([right, ...C.shuffle(PARTICLES.filter(p => p !== right)).slice(0, 3)]), typed: false, speak: '' }
-}
-function verbQuestion(): C.Question {
-  const v = VERBS[Math.floor(Math.random() * VERBS.length)]!
-  const f = Math.floor(Math.random() * VERB_FORMS.length)
-  return { id: 'x:verb', label: `${v[1]}: give the ${VERB_FORMS[f]}`, prompt: v[0]!, hint: 'Type in romaji, it turns into kana', answer: v[f + 2]!, options: [], typed: true, speak: v[0]! }
-}
-
-/** Never-ending questions from one set. Every item comes up once, in random order, before any repeats. */
-function Drill({ set, level, mode, ctx }: { set: string; level: number; mode: C.Mode; ctx: Ctx }) {
-  const [q, setQ] = useState<C.Question | null>(null)
-  const [turn, setTurn] = useState(0)
-  const bag = useRef<string[]>([])
-  const recent = useRef<string[]>([])
-  const next = useCallback(async () => {
-    const s = await C.load()
-    const { deck } = ctx
-    let out: C.Question | null = null
-    if (set === 'particle') out = particleQuestion()
-    else if (set === 'verb') out = verbQuestion()
-    else if (set === 'smart') {
-      const item = C.nextItem(s, deck, recent.current)
-      recent.current = [item.id, ...recent.current].slice(0, 6)
-      out = C.question(s, deck, item, mode)
-    } else {
-      if (!bag.current.length) {
-        const ids = set === 'grammar' ? Object.keys(s.cards).filter(id => id.startsWith('g:')) : C.setIds(s, deck, set, level)
-        bag.current = C.shuffle(ids)
-        if (bag.current.length > 1 && bag.current.at(-1) === recent.current[0]) bag.current.reverse()
-      }
-      let id = bag.current.pop()
-      while (id !== undefined && !deck.byId.has(id) && !s.mistakes[id]) id = bag.current.pop()
-      if (id !== undefined) {
-        recent.current = [id]
-        const miss = set === 'mistakes' ? s.mistakes[id]!.q : null
-        out = miss ? { ...miss, options: C.shuffle(miss.options) } : C.question(s, deck, deck.byId.get(id)!, mode)
-      }
-    }
-    setQ(out); setTurn(t => t + 1)
-  }, [set, level, mode, ctx.deck])
-  useEffect(() => { bag.current = []; void next() }, [next])
-  if (turn === 0) return <p>Loading.</p>
-  if (!q) return <p>{set === 'mistakes' ? 'No mistakes to fix. Anything you miss lands here.' : set === 'weak' ? 'Nothing is weak yet.' : 'Nothing in this set yet. Study something first.'}</p>
-  return <Ask key={turn} q={q} state={ctx.state} open={ctx.open} onDone={async (ok, typed, ms, given) => { await send('answer', { id: q.id, ok, typed, ms, q, given }); await next() }} />
-}
-
-function Sentences() {
-  const [bag, setBag] = useState(() => C.shuffle(SENTENCES.map((_, i) => i)))
-  const one = SENTENCES[bag[0]!]!
-  const tiles = useMemo(() => C.shuffle(one.tiles.map((t, k) => ({ t, k }))), [one])
-  const [used, setUsed] = useState<number[]>([])
-  const full = used.length === one.tiles.length
-  const ok = full && used.map(k => one.tiles[k]!).join('') === one.tiles.join('')
-  const next = async () => {
-    const q: C.Question = { id: 'x:sentence', label: one.en, prompt: one.en, hint: '', answer: one.tiles.join(' '), options: [], typed: true, speak: '' }
-    await send('answer', { id: 'x:sentence', ok, typed: true, ms: 15000, q: ok ? undefined : q })
-    setUsed([]); setBag(bag.length > 1 ? bag.slice(1) : C.shuffle(SENTENCES.map((_, i) => i)))
-  }
-  return (
-    <div>
-      <p className="mute">Put the words in Japanese order</p>
-      <p style={{ fontSize: 17 }}>{one.en}</p>
-      <div className="row" lang="ja" style={{ minHeight: 48, borderBottom: '1px solid var(--line)', paddingBottom: 8 }}>
-        {used.map(k => <button key={k} onClick={() => setUsed(used.filter(x => x !== k))}>{one.tiles[k]}</button>)}
-      </div>
-      <div className="row" lang="ja" style={{ marginTop: 10 }}>
-        {tiles.filter(x => !used.includes(x.k)).map(x => <button key={x.k} onClick={() => setUsed([...used, x.k])}>{x.t}</button>)}
-      </div>
-      <div className="note" aria-live="polite">{full ? (ok ? 'Correct' : `Answer: ${one.tiles.join(' ')}`) : ''}</div>
-      <div className="row">{full && <button className="main" onClick={next}>Next</button>}<button onClick={() => say(one.tiles.join(''))}>Hear the answer</button></div>
-    </div>
-  )
-}
-
-function Study({ ctx, set, setSet }: { ctx: Ctx; set: string; setSet: (s: string) => void }) {
-  const [mode, setMode] = useState<C.Mode>('mixed')
-  const [level, setLevel] = useState(5)
-  return (
-    <>
-      <section className="card">
-        <div className="row">
-          <select aria-label="Practice set" value={set} onChange={e => setSet(e.target.value)} style={{ flex: 1 }}>
-            {[...C.SETS, ...EXTRA_SETS].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
-          {(set === 'words' || set === 'kanji') && <select aria-label="Level" value={level} onChange={e => setLevel(Number(e.target.value))}>{[5, 4, 3, 2, 1].map(n => <option key={n} value={n}>N{n}</option>)}</select>}
-        </div>
-        {!['sentence', 'particle', 'verb', 'grammar', 'mistakes'].includes(set) && (
-          <div className="row" style={{ marginTop: 8 }} role="group" aria-label="Answer style">
-            {([['mixed', 'Mixed'], ['choose', 'Choose'], ['type', 'Type'], ['listen', 'Listen']] as const).map(([id, label]) => <button key={id} className={mode === id ? 'on' : ''} aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>)}
-          </div>
-        )}
-      </section>
-      <section className="card">
-        {set === 'sentence' ? <Sentences /> : <Drill key={`${set}${level}${mode}`} set={set} level={level} mode={mode} ctx={ctx} />}
-      </section>
-    </>
-  )
-}
-
-// ── grammar, reading, tests ──
-function Lesson({ g, ctx, back }: { g: Grammar; ctx: Ctx; back: () => void }) {
-  const [english, setEnglish] = useState(true)
-  const [passed, setPassed] = useState(false)
-  const [turn, setTurn] = useState(0)
-  const q = useMemo(() => C.question(ctx.state, ctx.deck, ctx.deck.byId.get(g.id)!), [g.id, turn])
-  return (
-    <>
-      <button onClick={back}>Back to lessons</button>
-      <section className="card" style={{ marginTop: 8 }}>
-        <p className="mute">N{g.level} grammar</p>
-        <h2 lang="ja" style={{ fontSize: 22 }}>{g.pattern}</h2>
-        <p><b>{g.meaning}.</b> {g.note}</p>
-        {[[g.cloze, g.clozeEn], [g.example, g.exampleEn]].map(([jp, en]) => (
-          <div key={jp} style={{ marginTop: 10 }}>
-            <JP text={jp!} furi open={ctx.open} /> <button className="link" onClick={() => say(readingOf(jp!))}>Hear it</button>
-            {english && <p className="mute">{en}</p>}
-          </div>
-        ))}
-        <button className="link mute" onClick={() => setEnglish(!english)}>{english ? 'Hide English' : 'Show English'}</button>
-        <Explain state={ctx.state} what={`the Japanese grammar pattern ${g.pattern} (${g.meaning})`} />
-      </section>
-      <section className="card">
-        <h2>Fill the gap</h2>
-        {passed ? <><p>Done. It will come back in your reviews.</p><button className="main" onClick={back}>Next lesson</button></> : (
-          <Ask key={turn} q={q} state={ctx.state} onDone={async (ok, typed, ms, given) => {
-            await send('answer', { id: q.id, ok, typed, ms, q, given })
-            if (ok) { await send('finished', { kind: 'grammar', id: g.id, score: 1 }); setPassed(true) } else setTurn(turn + 1)
-          }} />
-        )}
-      </section>
-    </>
-  )
-}
-
-function Reader({ p, ctx, back }: { p: Passage; ctx: Ctx; back: () => void }) {
-  const [furi, setFuri] = useState(true)
-  const [english, setEnglish] = useState<number[]>([])
-  const [picks, setPicks] = useState<Record<number, string>>({})
-  const options = useMemo(() => p.questions.map(q => C.shuffle([q.right, ...q.wrong])), [p.id])
-  const answered = Object.keys(picks).length === p.questions.length
-  const score = p.questions.filter((q, i) => picks[i] === q.right).length
-  async function pick(i: number, o: string) {
-    const q = p.questions[i]!
-    const next = { ...picks, [i]: o }
-    setPicks(next)
-    const asked: C.Question = { id: `x:read:${p.id}`, label: `Reading: ${plain(p.title)}`, prompt: q.q, hint: '', answer: q.right, options: options[i]!, typed: false, speak: '' }
-    await send('answer', { id: asked.id, ok: o === q.right, typed: false, ms: 20000, q: asked, given: o })
-    if (Object.keys(next).length === p.questions.length) await send('finished', { kind: 'reading', id: p.id, score: p.questions.filter((x, n) => next[n] === x.right).length })
-  }
-  return (
-    <>
-      <button onClick={back}>Back to readings</button>
-      <section className="card" style={{ marginTop: 8 }}>
-        <p className="mute">N{p.level} reading. Tap any word to look it up.</p>
-        <h2><JP text={p.title} furi={furi} open={ctx.open} /></h2>
-        <div className="row"><button className={furi ? 'on' : ''} aria-pressed={furi} onClick={() => setFuri(!furi)}>Furigana</button><button onClick={() => say(p.lines.map(l => readingOf(l.jp)).join(' '))}>Read aloud</button></div>
-        {p.lines.map((l, i) => (
-          <div key={i} style={{ marginTop: 8 }}>
-            <JP text={l.jp} furi={furi} open={ctx.open} />
-            <div><button className="link mute" onClick={() => setEnglish(english.includes(i) ? english.filter(x => x !== i) : [...english, i])}>{english.includes(i) ? l.en : 'Show English'}</button></div>
-          </div>
-        ))}
-      </section>
-      <section className="card">
-        {p.questions.map((q, i) => (
-          <div key={q.q} style={{ marginBottom: 12 }}>
-            <p><b>{q.q}</b></p>
-            <div className="list">{options[i]!.map(o => <button key={o} disabled={picks[i] !== undefined} className={picks[i] === undefined ? '' : o === q.right ? 'right' : o === picks[i] ? 'wrong' : ''} onClick={() => pick(i, o)}>{o}</button>)}</div>
-          </div>
-        ))}
-        {answered && <><p>{score} of {p.questions.length} right.</p><button className="main" onClick={back}>Done</button></>}
-      </section>
-    </>
-  )
-}
-
-interface Run { kind: C.Test['kind']; level: number; list: { q: C.Question; part: string; context?: string }[]; at: number; got: Record<string, [number, number]>; end: number }
-
-function buildTest(ctx: Ctx, kind: C.Test['kind']): Run | string {
-  const { state, deck } = ctx
-  const level = C.levelNow(state, deck)
-  const seen = Object.keys(state.cards).filter(id => deck.byId.has(id))
-  if (seen.length < 10) return 'Learn at least 10 items first, then take a test.'
-  const ask = (ids: string[], n: number, part: string, mode: C.Mode = 'choose') =>
-    C.shuffle(ids).slice(0, n).map(id => ({ part, q: C.question(state, deck, deck.byId.get(id)!, mode) }))
-  let list: Run['list']
-  if (kind !== 'monthly') {
-    const week = Date.now() - 7 * C.DAY
-    const recent = seen.filter(id => state.cards[id]!.due > week)
-    list = ask(recent.length >= 10 ? recent : seen, kind === 'weekly' ? 30 : 10, 'Review')
-  } else {
-    const of = (type: Item['type']) => seen.filter(id => deck.byId.get(id)!.type === type)
-    const words = of('word')
-    if (words.length < 20) list = [...ask(of('kana'), 30, 'Kana'), ...ask(of('kana'), 10, 'Listening', 'listen')]
-    else {
-      const all = (type: Item['type']) => deck.order.filter(i => i.type === type && i.level === level).map(i => i.id)
-      const passage = C.shuffle(deck.passages.filter(p => p.level === level))[0]!
-      list = [
-        ...ask(all('word'), 15, 'Vocabulary'), ...ask(all('kanji'), 10, 'Kanji'),
-        ...ask(deck.grammar.filter(g => g.level === level).map(g => g.id), 10, 'Grammar'),
-        ...passage.questions.map(q => ({ part: 'Reading', context: passage.lines.map(l => plain(l.jp)).join(''), q: { id: `x:test:${passage.id}`, label: 'Read, then answer', prompt: q.q, hint: '', answer: q.right, options: C.shuffle([q.right, ...q.wrong]), typed: false, speak: '' } as C.Question })),
-        ...ask(all('word'), 5, 'Listening', 'listen'),
-      ]
-    }
-  }
-  return { kind, level, list, at: 0, got: {}, end: Date.now() + list.length * 25_000 }
-}
-
-function Tests({ ctx }: { ctx: Ctx }) {
-  const [run, setRun] = useState<Run | null>(null)
-  const [done, setDone] = useState<C.Test | null>(null)
-  const [msg, setMsg] = useState('')
-  async function finish(r: Run) {
-    const parts = Object.entries(r.got).map(([k, [a, b]]) => `${k} ${a}/${b}`).join(', ')
-    const t: C.Test = { at: Date.now(), kind: r.kind, level: r.level, score: Object.values(r.got).reduce((n, g) => n + g[0], 0), total: r.list.length, parts }
-    await send('test-done', t)
-    setRun(null); setDone(t)
-  }
-  useEffect(() => { if (run && ctx.now > run.end) void finish(run) }, [ctx.now])
-  const start = (kind: C.Test['kind']) => { const r = buildTest(ctx, kind); setDone(null); if (typeof r === 'string') setMsg(r); else { setMsg(''); setRun(r) } }
-  if (run) {
-    const item = run.list[run.at]!
-    return (
-      <section className="card">
-        <div className="split"><span className="mute">{item.part}, question {run.at + 1} of {run.list.length}</span><span className="pill">{C.clock(run.end - ctx.now)}</span></div>
-        {item.context && <p lang="ja" style={{ fontSize: 16, lineHeight: 1.9 }}>{item.context}</p>}
-        <Ask key={run.at} q={item.q} state={ctx.state} onDone={async (ok, typed, ms, given) => {
-          await send('answer', { id: item.q.id, ok, typed, ms, q: item.q, given })
-          const [a, b] = run.got[item.part] ?? [0, 0]
-          const next = { ...run, at: run.at + 1, got: { ...run.got, [item.part]: [a + (ok ? 1 : 0), b + 1] as [number, number] } }
-          if (next.at >= next.list.length) await finish(next); else setRun(next)
-        }} />
-        <button className="link mute" onClick={() => setRun(null)}>Stop without saving</button>
-      </section>
-    )
-  }
-  return (
-    <>
-      {done && <section className="card"><p className="big">{done.score} / {done.total}</p><p>{done.score / done.total >= 0.6 ? 'Passed.' : 'Not a pass yet. 60% is needed.'} {done.parts}.</p></section>}
-      <section className="card">
-        <h2>Tests</h2>
-        <div className="list">
-          <button onClick={() => start('quick')}><span>Quick check</span><span className="mute">10 questions</span></button>
-          <button onClick={() => start('weekly')}><span>Weekly test</span><span className="mute">{C.testDue(ctx.state, 'weekly') ? 'due now' : '30 questions'}</span></button>
-          <button onClick={() => start('monthly')}><span>Monthly mock</span><span className="mute">{C.testDue(ctx.state, 'monthly') ? 'due now' : `timed, N${C.levelNow(ctx.state, ctx.deck)}`}</span></button>
-        </div>
-        <p aria-live="polite">{msg}</p>
-        {[...ctx.state.tests].reverse().slice(0, 8).map(t => <p key={t.at} className="mute">{new Date(t.at).toLocaleDateString()} {t.kind} N{t.level}: {t.score}/{t.total}</p>)}
-      </section>
-    </>
-  )
-}
-
-function Learn({ ctx }: { ctx: Ctx }) {
-  const [tab, setTab] = useState<'grammar' | 'reading' | 'tests'>('grammar')
-  const [level, setLevel] = useState(() => C.levelNow(ctx.state, ctx.deck))
-  const [lesson, setLesson] = useState<string | null>(null)
-  const [passage, setPassage] = useState<string | null>(null)
-  const g = ctx.deck.grammar.find(x => x.id === lesson)
-  if (g) return <Lesson key={g.id} g={g} ctx={ctx} back={() => setLesson(null)} />
-  const p = ctx.deck.passages.find(x => x.id === passage)
-  if (p) return <Reader key={p.id} p={p} ctx={ctx} back={() => setPassage(null)} />
-  const levels = <div className="row" style={{ marginBottom: 8 }}>{[5, 4, 3, 2, 1].map(n => <button key={n} className={level === n ? 'on' : ''} aria-pressed={level === n} onClick={() => setLevel(n)}>N{n}</button>)}</div>
-  return (
-    <>
-      <div className="row" style={{ marginBottom: 8 }}>{([['grammar', 'Grammar'], ['reading', 'Reading'], ['tests', 'Tests']] as const).map(([id, label]) => <button key={id} className={tab === id ? 'main' : ''} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
-      {tab === 'tests' ? <Tests ctx={ctx} /> : (
-        <section className="card">
-          {levels}
-          <div className="list">
-            {tab === 'grammar'
-              ? ctx.deck.grammar.filter(x => x.level === level).map(x => <button key={x.id} onClick={() => setLesson(x.id)}><span><span lang="ja">{x.pattern}</span><br /><span className="mute">{x.meaning}</span></span>{ctx.state.cards[x.id] && <span className="pill">done</span>}</button>)
-              : ctx.deck.passages.filter(x => x.level === level).map(x => <button key={x.id} onClick={() => setPassage(x.id)}><span lang="ja">{plain(x.title)}</span>{ctx.state.read[x.id] !== undefined && <span className="pill">{ctx.state.read[x.id]}/{x.questions.length}</span>}</button>)}
-          </div>
-        </section>
-      )}
-    </>
-  )
-}
-
-// ── words, kana, kanji, and one item up close ──
-function StrokeOrder({ ch }: { ch: string }) {
-  const [data, setData] = useState<Strokes | null>(null)
-  const [run, setRun] = useState(0)
-  useEffect(() => { void loadStrokes().then(m => setData(m.get(ch) ?? null)) }, [ch])
-  if (!data) return null
-  return (
-    <div style={{ textAlign: 'center' }}>
-      <svg key={`${ch}${run}`} className="stroke" viewBox="0 0 109 109" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" role="img" aria-label={`Stroke order of ${ch}, ${data.paths.length} strokes`}>
-        <path className="guide" d="M54.5 6V103M6 54.5H103" />
-        {data.paths.map((d, i) => <path key={`g${i}`} className="ghost" d={d} />)}
-        {data.paths.map((d, i) => <path key={i} className="ink" d={d} pathLength={1} style={{ animationDelay: `${i * 0.75}s` }} />)}
-      </svg>
-      <button className="link mute" onClick={() => setRun(run + 1)}>{data.paths.length} strokes. Play again</button>
-    </div>
-  )
-}
-function KanjiParts({ ch, ctx }: { ch: string; ctx: Ctx }) {
-  const [data, setData] = useState<Strokes | null>(null)
-  useEffect(() => { void loadStrokes().then(m => setData(m.get(ch) ?? null)) }, [ch])
-  if (!data?.parts.length) return null
-  return (
-    <p>Built from {data.parts.map((part, i) => {
-      const k = ctx.deck.byId.get(`j:${part}`)
-      const name = k ? C.firstMeaning(k.meaning).toLowerCase() : PARTS[part]
-      return <span key={part}>{i ? ' + ' : ''}{k ? <button className="link" lang="ja" onClick={() => ctx.open(k.id)}>{part}</button> : <b lang="ja">{part}</b>}{name ? ` (${name})` : ''}</span>
-    })}</p>
-  )
-}
-
-function Detail({ id, ctx, close }: { id: string; ctx: Ctx; close: () => void }) {
-  const item = ctx.deck.byId.get(id)
-  const [note, setNote] = useState(ctx.state.notes[id] ?? '')
-  if (!item) return null
-  const kanjiIn = item.type === 'word' ? [...new Set([...item.front].filter(c => ctx.deck.byId.has(`j:${c}`)))] : []
-  const card = ctx.state.cards[id]
-  return (
-    <>
-      <button onClick={close}>Back</button>
-      <section className="card" style={{ marginTop: 8 }}>
-        <div className="prompt" lang="ja">{item.front}</div>
-        <p style={{ textAlign: 'center' }}><span lang="ja">{item.type === 'kana' ? '' : item.reading}</span> <button className="link" onClick={() => say(item.type === 'kana' ? item.front : item.reading)}>Hear it</button></p>
-        <p style={{ textAlign: 'center' }}>{item.type === 'kana' ? `Reads "${item.reading}"` : item.meaning}</p>
-        {item.type === 'kanji' && <p className="mute" style={{ textAlign: 'center' }} lang="ja">on: {item.on || 'none'} / kun: {item.kun || 'none'}</p>}
-        {(item.type === 'kanji' || (item.type === 'kana' && item.front.length === 1)) && <StrokeOrder ch={item.front} />}
-        {item.type === 'kanji' && <KanjiParts ch={item.front} ctx={ctx} />}
-        {kanjiIn.length > 0 && <div className="row">{kanjiIn.map(c => <button key={c} lang="ja" onClick={() => ctx.open(`j:${c}`)}>{c}</button>)}</div>}
-        {ctx.deck.mnemonics.get(item.front) && <p>To remember it: {ctx.deck.mnemonics.get(item.front)}.</p>}
-        <label className="mute" htmlFor="note">Your own memory note</label>
-        <textarea id="note" rows={2} value={note} onChange={e => setNote(e.target.value)} onBlur={() => send('note', { id, text: note })} />
-        <div className="row" style={{ marginTop: 8 }}>
-          {card ? <span className="mute">In your reviews. Missed {card.lapses} {card.lapses === 1 ? 'time' : 'times'}.</span> : <button className="main" onClick={() => send('add-card', id)}>Add to my reviews</button>}
-        </div>
-        <Explain state={ctx.state} what={`the Japanese ${item.type} ${item.front} (${item.meaning})`} />
-      </section>
-    </>
-  )
-}
-
-function Words({ ctx }: { ctx: Ctx }) {
-  const { deck, state, open } = ctx
+// ── help of last resort ───────────────────────
+function LastResort({ state, deck }: { state: C.State; deck: Deck }) {
+  const [until, setUntil] = useState(0)
   const [find, setFind] = useState('')
-  const [tab, setTab] = useState<'kana' | 'kanji' | 'mistakes'>('kana')
-  const [level, setLevel] = useState(5)
-  const cls = (id: string) => { const c = state.cards[id]; return c ? (c.iv >= 7 ? 'cell strong' : 'cell seen') : 'cell' }
+  const [msg, setMsg] = useState('')
+  const open = until > Date.now()
+  useEffect(() => { if (!until) return; const t = setTimeout(() => setUntil(0), until - Date.now()); return () => clearTimeout(t) }, [until])
   const f = find.trim().toLowerCase()
-  const hits = f ? deck.order.filter(i => i.type !== 'kana' && (i.front.includes(f) || i.reading.includes(romajiToHiragana(f)) || i.reading.includes(toKatakana(romajiToHiragana(f))) || i.meaning.toLowerCase().includes(f))).slice(0, 40) : []
-  const misses = Object.entries(state.mistakes).sort((a, b) => b[1].at - a[1].at)
+  const hits = open && f.length > 1 ? deck.order.filter(i => i.type !== 'kana' && (i.front === f || i.reading === romajiToHiragana(f) || C.firstMeaning(i.meaning).toLowerCase() === f)).slice(0, 4) : []
+  if (!open) return <div style={{ textAlign: 'center' }}><button className="quiet" onClick={async () => { if (await send<boolean>('pay', 'lookup')) { setMsg(''); setFind(''); setUntil(Date.now() + 60_000) } else setMsg(`A lookup costs ${C.RULES.lookup} points. You have ${state.points}.`) }}>No choice? Look one word up ({C.RULES.lookup} pts)</button><p className="mute">{msg}</p></div>
   return (
-    <>
-      <section className="card">
-        <input aria-label="Search" placeholder="Search: water, mizu, 水" value={find} onChange={e => setFind(e.target.value)} style={{ width: '100%' }} />
-        {hits.length > 0 && <div className="list" style={{ marginTop: 8 }}>{hits.map(i => <button key={i.id} onClick={() => open(i.id)}><span lang="ja">{i.front} <span className="mute">{i.front !== i.reading ? i.reading : ''}</span></span><span className="mute">{C.firstMeaning(i.meaning)}</span></button>)}</div>}
-        {f && !hits.length ? <p>Nothing found. Try the English meaning or the romaji.</p> : null}
-      </section>
-      <div className="row" style={{ marginBottom: 8 }}>{([['kana', 'Kana'], ['kanji', 'Kanji'], ['mistakes', `Mistakes (${misses.length})`]] as const).map(([id, label]) => <button key={id} className={tab === id ? 'main' : ''} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
-      <section className="card">
-        {tab === 'kana' && [HIRAGANA, KATAKANA].map((set, n) => <div key={n} className="kanagrid" style={{ marginBottom: 12 }}>{set.map(k => <button key={k.kana} className={cls(`k:${k.kana}`)} onClick={() => open(`k:${k.kana}`)}><b lang="ja">{k.kana}</b><small>{k.romaji}</small></button>)}</div>)}
-        {tab === 'kanji' && <>
-          <div className="row" style={{ marginBottom: 8 }}>{[5, 4, 3, 2, 1].map(n => <button key={n} className={level === n ? 'on' : ''} aria-pressed={level === n} onClick={() => setLevel(n)}>N{n}</button>)}</div>
-          <div className="kanagrid">{deck.order.filter(i => i.type === 'kanji' && i.level === level).map(i => <button key={i.id} className={cls(i.id)} title={i.meaning} onClick={() => open(i.id)}><b lang="ja">{i.front}</b></button>)}</div>
-        </>}
-        {tab === 'mistakes' && (misses.length ? misses.map(([key, m]) => <div key={key} style={{ borderBottom: '1px solid var(--line)', padding: '6px 0' }}>
-          <p lang="ja"><b>{m.q.prompt || m.q.hint || m.q.label}</b> {m.q.answer}</p>
-          <p className="mute">{m.given ? `You said ${m.given}. ` : ''}Missed {m.n} {m.n === 1 ? 'time' : 'times'}. {2 - m.right} right {2 - m.right === 1 ? 'answer' : 'answers'} clears it.</p>
-        </div>) : <p>No mistakes saved. Anything you miss lands here.</p>)}
-      </section>
-      <p className="mute">JLPT lists by Jonathan Waller (tanos.co.uk, CC BY) via open-anki-jlpt-decks (MIT). Kanji from KANJIDIC (EDRDG, CC BY-SA 4.0) via kanji-data (MIT). Stroke data from KanjiVG (Ulrich Apel, CC BY-SA 3.0). There is no official JLPT list, so levels are estimates.</p>
-    </>
+    <section className="widget">
+      <h2>Lookup closes in a minute</h2>
+      <input type="text" autoFocus aria-label="Word to look up" value={find} onChange={e => setFind(e.target.value)} />
+      {hits.map(i => <p key={i.id} lang="ja">{i.front} {i.reading}: {i.meaning}</p>)}
+      {f.length > 1 && !hits.length && <p className="mute">Type the whole word, or its whole meaning.</p>}
+    </section>
   )
 }
 
-// ── today ──
-async function activeTab(): Promise<{ id: number; host: string } | null> {
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true })
-  if (tab?.id === undefined) return null
-  try { const host = await ext.messages.send<string>('where', undefined, { tabId: tab.id }); return host ? { id: tab.id, host } : null } catch { return null }
-}
-
-function Today({ ctx, go }: { ctx: Ctx; go: (tab: Tab, set?: string) => void }) {
-  const { state, deck, now } = ctx
-  const [msg, setMsg] = useState('')
-  const [site, setSite] = useState('')
-  useEffect(() => { void activeTab().then(t => setSite(t?.host ?? '')) }, [now - (now % 3000)])
-  const st = C.stats(state, deck, now)
-  const goal = C.goalOf(state)
-  const act = async (type: string, payload?: unknown) => setMsg((await send<string>(type, payload)) || '')
-  const heat = Array.from({ length: 140 }, (_, i) => { const k = C.dayKey(now - (139 - i) * C.DAY); return { k, n: state.days[k]?.correct ?? 0 } })
-  const off = C.hostListed(state.settings.offSites, site)
-  const jumps: Record<string, () => void> = { goal: () => go('study', 'smart'), new: () => go('study', 'smart'), due: () => go('study', 'smart'), listen: () => go('study', 'smart'), grammar: () => go('learn'), reading: () => go('learn') }
-  return (
-    <>
-      <section className="card">
-        <h2>Daily mission</h2>
-        <div className="list">{C.mission(state, now).map(m => <button key={m.id} onClick={jumps[m.id]} className={m.have >= m.need ? 'right' : ''}><span>{m.label}</span><span>{m.have >= m.need ? 'done' : `${m.have}/${m.need}`}</span></button>)}</div>
-        <p className="mute">Finishing everything adds 100 points. Only the first line unlocks your sites.</p>
-        {state.debt > 0 && state.settings.debtOn && <p>{state.debt} of today's target is carried over from missed study.</p>}
-        {(C.testDue(state, 'weekly') || C.testDue(state, 'monthly')) && <button onClick={() => go('learn')}>A {C.testDue(state, 'monthly') ? 'monthly mock' : 'weekly test'} is due (in Learn, Tests)</button>}
-      </section>
-      <section className="card">
-        <div className="split"><h2>Unlock</h2><span className="mute">{state.points} points</span></div>
-        {C.paused(state, now)
-          ? <div className="split"><span>Paused for {C.clock(state.pauseUntil - now)}</span><button className="main" onClick={() => act('resume')}>Turn back on</button></div>
-          : <div className="row">{C.PAUSES.map(p => <button key={p.id} disabled={state.points < p.cost} onClick={() => act('pause', p.id)}>{p.label} ({p.cost})</button>)}<button onClick={() => act('emergency')}>Emergency 10 min (weekly)</button></div>}
-        {site && <label className="check"><input type="checkbox" checked={off} onChange={e => act('site-off', { host: site, off: e.target.checked })} /><span>Leave {site} alone (no word swaps, furigana or pop-ups)</span></label>}
-        <p aria-live="polite">{msg}</p>
-      </section>
-      <section className="card">
-        <h2>Japanese only</h2>
-        {C.immersed(state, now)
-          ? <div className="split"><span className="big">{C.clock(state.immersionUntil - now)}</span><button onClick={() => act('immersion', false)}>Give up (20 points)</button></div>
-          : <button className="main" onClick={() => act('immersion', true)}>Start {state.settings.immersionMin} minutes</button>}
-        <h3>Study timer</h3>
-        {state.timer
-          ? <div className="split"><span className="big">{C.clock(state.timer.endsAt - now)}</span><span>{state.timer.mode}</span><button onClick={() => act('timer', null)}>Stop</button></div>
-          : <div className="row"><button onClick={() => act('timer', 'focus')}>Focus 25 min</button><button onClick={() => act('timer', 'break')}>Break 5 min</button></div>}
-      </section>
-      <section className="card">
-        <div className="split"><h2>Road to N1</h2><span className="mute">{C.streak(state, now)} day streak</span></div>
-        <p>{st.learned.toLocaleString()} of {st.total.toLocaleString()} items started. Now on {st.stage}.</p>
-        <div className="bar"><i style={{ transform: `scaleX(${st.learned / st.total})` }} /></div>
-        <p className="mute">A one year finish needs {st.need} new a day. Your last week averaged {st.pace.toFixed(1)}.{st.finish ? ` At this pace you finish around ${st.finish.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}.` : ''}</p>
-        <div className="days" role="img" aria-label="Correct answers over the last 20 weeks">{heat.map(d => <i key={d.k} title={`${d.k}: ${d.n}`} style={d.n ? { background: d.n >= goal ? 'var(--leaf)' : 'var(--sun)' } : undefined} />)}</div>
-        {st.learned < HIRAGANA.length && <button style={{ marginTop: 8 }} onClick={() => act('know-kana')}>I already know kana</button>}
-      </section>
-    </>
-  )
-}
-
-// ── settings ──
-type Api = { availability(o: object): Promise<string>; create(o: object): Promise<unknown> }
-function Translator() {
-  const [status, setStatus] = useState('Checking the translator.')
-  const api = (self as unknown as { Translator?: Api }).Translator
-  const pairs = [{ sourceLanguage: 'en', targetLanguage: 'ja' }, { sourceLanguage: 'ja', targetLanguage: 'en' }]
-  const check = useCallback(async () => {
-    if (!api) return setStatus('none')
-    const all = await Promise.all(pairs.map(p => api.availability(p)))
-    setStatus(all.every(a => a === 'available') ? 'ready' : all.includes('unavailable') ? 'none' : 'download')
-  }, [])
-  useEffect(() => { void check() }, [check])
-  async function prepare() {
-    setStatus('Downloading. This can take a few minutes.')
-    try { await Promise.all(pairs.map(p => api!.create(p))); await check() } catch (e) { setStatus(`Download failed: ${(e as Error).message}`) }
-  }
-  if (status === 'ready') return <p className="mute">Chrome translator is ready.</p>
-  if (status === 'download') return <p><button className="main" onClick={prepare}>Download the translator (one time)</button></p>
-  if (status === 'none') return <p className="mute">This browser has no built-in translator, so whole sentences are not translated. Words and phrases still swap. Chrome 138 or newer on desktop has it.</p>
-  return <p className="mute">{status}</p>
-}
-
-function Settings({ ctx }: { ctx: Ctx }) {
-  const s = ctx.state.settings
-  const [msg, setMsg] = useState('')
-  const [sites, setSites] = useState(s.sites.join('\n'))
-  const [voices, setVoices] = useState<{ voiceName?: string; lang?: string }[] | null>(null)
-  useEffect(() => { void send<{ voiceName?: string; lang?: string }[]>('voices').then(setVoices) }, [])
-  const set = async (next: Partial<C.Settings>) => setMsg((await send<string>('settings', next)) || 'Saved.')
-  const num = (label: string, key: 'goal' | 'newPerDay' | 'quizEvery' | 'immersionMin' | 'swapMax' | 'delayHours', min: number, max: number) => (
-    <div className="field"><label htmlFor={key}>{label}</label><input id={key} type="number" min={min} max={max} defaultValue={s[key]} key={s[key]} onBlur={e => { const v = Math.min(max, Math.max(min, Math.round(Number(e.target.value)))); if (Number.isFinite(v) && v !== s[key]) void set({ [key]: v }) }} /></div>
-  )
-  const check = (label: string, key: 'lockOn' | 'swapOn' | 'autoBackup' | 'furigana' | 'tapLookup' | 'autoTranslate' | 'debtOn') => (
-    <label className="check"><input type="checkbox" checked={s[key]} onChange={e => set({ [key]: e.target.checked })} /><span>{label}</span></label>
-  )
-  const choose = <K extends 'ramp' | 'romaji' | 'theme' | 'voice'>(label: string, key: K, options: [string, string][]) => (
-    <div className="field"><label htmlFor={key}>{label}</label><select id={key} value={s[key]} onChange={e => set({ [key]: e.target.value } as Partial<C.Settings>)} style={{ maxWidth: 190 }}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-  )
-  const card = (title: string, children: ReactNode) => <section className="card"><h2>{title}</h2>{children}</section>
-  function download() {
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...ctx.state, settings: { ...s, geminiKey: '' } })], { type: 'application/json' }))
-    a.download = `nihongo-sprint-${C.dayKey()}.json`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
-  }
-  return (
-    <>
-      <p className="mute" aria-live="polite">{msg || 'Changes are saved as you make them.'}</p>
-      {ctx.state.pending.length > 0 && card('Waiting to take effect', ctx.state.pending.map(p => <div key={p.key} className="split"><span>{p.key} in {C.clock(p.at - ctx.now)}</span><button onClick={() => send('cancel-pending', p.key)}>Cancel</button></div>))}
-      {card('Daily plan', <>
-        {num('Correct answers to unlock', 'goal', 10, 1000)}
-        {num('New items a day', 'newPerDay', 5, 200)}
-        {check('Missed study is added to the next day', 'debtOn')}
-        {choose('Romaji hints', 'romaji', [['auto', 'Fade out'], ['on', 'Always'], ['off', 'Never']])}
-        {num('Minutes between pop-up quizzes (0 = off)', 'quizEvery', 0, 240)}
-      </>)}
-      {card('Site lock', <>
-        {check('Lock these sites until today is done', 'lockOn')}
-        <textarea aria-label="Locked sites, one per line" rows={6} value={sites} onChange={e => setSites(e.target.value)} />
-        <button onClick={() => set({ sites: sites.split(/\s+/).map(x => x.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0]!).filter(Boolean) })}>Save sites</button>
-        {num('Hours before an easier rule starts', 'delayHours', 0, 72)}
-      </>)}
-      {card('On web pages', <>
-        {check('Put Japanese into English pages', 'swapOn')}
-        {choose('How much', 'ramp', [['auto', 'Grow as I learn'], ['words', 'Single words'], ['phrases', 'Words and phrases'], ['sentences', 'Some sentences'], ['paragraphs', 'Some paragraphs']])}
-        {num('Most swaps on a page', 'swapMax', 5, 200)}
-        {check('Furigana over kanji on Japanese pages', 'furigana')}
-        {check('Alt + click any Japanese word to look it up', 'tapLookup')}
-        {check('Translate selected text straight away', 'autoTranslate')}
-        {s.offSites.length > 0 && <div><p className="mute">Sites left alone</p>{s.offSites.map(h => <div key={h} className="split"><span>{h}</span><button onClick={() => send('site-off', { host: h, off: false })}>Remove</button></div>)}</div>}
-        {num('Japanese only mode, minutes', 'immersionMin', 5, 120)}
-        <div className="field"><label htmlFor="at">Start it daily at</label><input id="at" type="time" value={s.immersionAt} onChange={e => set({ immersionAt: e.target.value })} /></div>
-        <Translator />
-      </>)}
-      {card('Sound and look', <>
-        {voices && !voices.length ? <p className="mute">No Japanese voice was found. Add one in your computer's speech settings, then reopen this panel.</p> : choose('Voice', 'voice', [['', 'Best available'], ...(voices ?? []).map(v => [v.voiceName!, v.voiceName!] as [string, string])])}
-        <div className="field"><label htmlFor="rate">Speed</label><input id="rate" type="range" min="0.6" max="1.2" step="0.05" value={s.rate} onChange={e => set({ rate: Number(e.target.value) })} /></div>
-        <button onClick={() => say('こんにちは。いっしょに にほんご を べんきょう しましょう。')}>Test the voice</button>
-        {choose('Theme', 'theme', [['dark', 'Dark'], ['light', 'Light'], ['system', 'Follow my computer']])}
-      </>)}
-      {card('Gemini (optional)', <>
-        <p className="mute">Paste your own free key from Google AI Studio to get an Explain button. Without one, nothing is sent anywhere.</p>
-        <input type="password" aria-label="Gemini API key" style={{ width: '100%' }} defaultValue={s.geminiKey} onBlur={e => { model = ''; void set({ geminiKey: e.target.value.trim() }) }} />
-      </>)}
-      {card('Your progress', <>
-        <p className="mute">Saved in this browser. Removing the extension deletes it, so keep a backup.</p>
-        {check('Save a backup to Downloads once a week', 'autoBackup')}
-        <button onClick={download}>Download backup now</button>
-        <div className="field"><label htmlFor="restore">Restore</label><input id="restore" type="file" accept="application/json" style={{ maxWidth: 220 }} onChange={async e => { const f = e.target.files?.[0]; if (f) setMsg((await send<string>('import', await f.text())) || 'Progress restored.') }} /></div>
-      </>)}
-    </>
-  )
-}
-
-type Tab = 'study' | 'learn' | 'words' | 'today' | 'settings'
-const ICONS: Record<Tab, string> = {
-  study: 'M5 3h14v18H5zM9 8h6M9 12h6', learn: 'M12 6c-2-2-5-2-9-1v14c4-1 7-1 9 1 2-2 5-2 9-1V5c-4-1-7-1-9 1zM12 6v14',
-  words: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5', today: 'M4 6h16v15H4zM4 10h16M9 3v5M15 3v5', settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6',
-}
-
-export default function SidePanel() {
+export default function Gate() {
   const [state, setState] = useState<C.State | null>(null)
   const [deck, setDeck] = useState<Deck | null>(null)
+  const [task, setTask] = useState<{ t: C.Task; n: number } | null>(null)
   const [now, setNow] = useState(Date.now())
-  const [tab, setTab] = useState<Tab>('study')
-  const [set, setSet] = useState('smart')
-  const [detail, setDetail] = useState<string | null>(null)
+  const [msg, setMsg] = useState('')
+  const voice = useVoice()
+  const translating = useTranslator()
+  const turn = useRef(0)
+  const next = async () => { const t = await send<C.Task>('task', { voice: !!jaVoice() }); setTask({ t, n: ++turn.current }) }
+
   useEffect(() => {
+    document.body.classList.toggle('alone', !framed)
     void C.load().then(setState); void loadDeck().then(setDeck)
     const off = C.watch(setState)
     const tick = setInterval(() => setNow(Date.now()), 1000)
     return () => { off(); clearInterval(tick) }
   }, [])
-  const theme = state?.settings.theme ?? 'dark'
-  useEffect(() => {
-    const light = theme === 'light' || (theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches)
-    document.documentElement.dataset.theme = light ? 'light' : 'dark'
-  }, [theme])
-  if (!state || !deck) return <><style>{CSS}</style><main><p>Loading your words.</p></main></>
-  const ctx: Ctx = { state, deck, now, open: setDetail }
-  const day = C.today(state, now), goal = C.goalOf(state)
+  useEffect(() => { if (voice !== null) void next() }, [voice])
+
+  if (!state || !deck || !task) return <><style>{CSS}</style></>
+  const day = C.today(state, now)
+  const goal = C.quota(state, deck, now)
+  const met = day.correct >= goal
+  const st = C.stage(state, deck)
+  const [needToll, minutes] = met ? [C.RULES.tollDone, C.RULES.windowDone] : [C.RULES.toll, C.RULES.window]
+  const openFor = Math.max(state.openUntil, state.pauseUntil) - now
+  const inStage = st === 'hira' || st === 'kata' ? deck.order.filter(st === 'hira' ? C.isHira : C.isKata) : deck.order.filter(i => i.type !== 'kana' && i.level === C.levelOf(st))
+  const learned = inStage.filter(i => (state.cards[i.id]?.reps ?? 0) >= (i.type === 'kana' ? 2 : 1)).length
+  const lastTest = state.tests.at(-1)
+  const act = async (type: string, payload?: unknown) => setMsg((await send<string>(type, payload)) || '')
+  const close = () => (framed ? window.parent.postMessage('ns-close', '*') : window.close())
+  const mission = [
+    { ok: met, label: `${day.correct} of ${goal} correct` },
+    { ok: (day.listen ?? 0) >= 10, label: 'Listening, 10 answers' },
+    { ok: (day.grammar ?? 0) >= 1, label: 'New grammar', hide: C.levelOf(st) > 5 },
+    { ok: (day.reading ?? 0) >= 1, label: 'One reading', hide: C.levelOf(st) > 5 },
+  ].filter(m => !m.hide && !(m.label.startsWith('Listening') && !voice))
+
   return (
     <>
       <style>{CSS}</style>
-      <header className="top">
-        <h1>Nihongo Sprint</h1>
-        <div className="row"><span className="pill">{C.goalMet(state, now) ? 'Sites open' : `${day.correct}/${goal}`}</span><span className="pill">{state.points} pts</span></div>
-      </header>
-      <main>
-        {/* the page under the detail view stays mounted, so a question or a test is not lost */}
-        {detail && <Detail key={detail} id={detail} ctx={ctx} close={() => setDetail(null)} />}
-        <div hidden={!!detail}>
-          {tab === 'study' ? <Study ctx={ctx} set={set} setSet={setSet} /> : tab === 'learn' ? <Learn ctx={ctx} /> : tab === 'words' ? <Words ctx={ctx} />
-            : tab === 'today' ? <Today ctx={ctx} go={(t, s) => { setTab(t); if (s) setSet(s) }} /> : <Settings ctx={ctx} />}
+      <main className="stage">
+        <div className="col">
+          <section className="widget blue">
+            <h2>Today</h2>
+            <div className="big">{Math.max(0, goal - day.correct)}</div>
+            <p>{met ? 'Quota done. Anything more is a head start.' : 'correct answers to go'}</p>
+            <div className="bar"><i style={{ transform: `scaleX(${Math.min(1, day.correct / goal)})` }} /></div>
+            {mission.map(m => <div key={m.label} className={m.ok ? 'tick ok' : 'tick'}><i /><span>{m.label}</span></div>)}
+            {state.debt > 0 && <p>{state.debt} carried over from missed days.</p>}
+          </section>
+          <section className="widget paper tilt">
+            <h2 style={{ color: '#d8434b' }}>DAY {C.RULES.yearDays - C.daysLeft(state, now) + 1}</h2>
+            <div className="big">{C.daysLeft(state, now)}</div>
+            <p className="mute">days left to N1. Streak: {C.streak(state, now)}.</p>
+          </section>
+        </div>
+
+        <div className="col mid">
+          <Quiz key={task.n} task={task.t} deck={deck} onNext={() => void next()} />
+          {voice === false && <p className="widget mute">No Japanese voice on this computer, so listening questions are off. Add Japanese speech in your computer's language settings, then restart Chrome.</p>}
+          {translating && <p className="widget mute">{translating}</p>}
+          <TranslatorSetup />
+        </div>
+
+        <div className="col">
+          <section className="widget">
+            {openFor > 0 ? (
+              <>
+                <h2>{C.paused(state, now) ? 'Lock paused' : 'The web is open'}</h2>
+                <div className="big">{C.clock(openFor)}</div>
+                <div className="row" style={{ marginTop: 10 }}><button className="main" onClick={close}>Go</button>{C.paused(state, now) && <button onClick={() => act('resume')}>Lock again</button>}</div>
+              </>
+            ) : (
+              <>
+                <h2>Web locked</h2>
+                <div className="big">{needToll - state.toll}</div>
+                <p className="mute">more correct opens every site for {minutes} minutes.</p>
+                <div className="dots" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${needToll},1fr)` }}>{Array.from({ length: needToll }, (_, i) => <i key={i} className={i < state.toll ? 'on' : ''} />)}</div>
+              </>
+            )}
+          </section>
+          <section className="widget">
+            <h2>{st === 'hira' ? 'All of hiragana' : st === 'kata' ? 'All of katakana' : `JLPT ${st}`}</h2>
+            <div className="big">{learned}<span className="mute"> / {inStage.length}</span></div>
+            <div className="bar"><i style={{ transform: `scaleX(${learned / inStage.length})` }} /></div>
+            <p className="mute">{st === 'hira' ? 'Katakana starts when every one has been right twice.' : st === 'kata' ? 'Words start when every one has been right twice.' : lastTest ? `Last ${lastTest.kind} test: ${lastTest.score}/${lastTest.total}.` : 'Tests arrive on their own.'}</p>
+          </section>
+          <section className="widget">
+            <div className="split"><h2 style={{ margin: 0 }}>Points</h2><b>{state.points}</b></div>
+            <div className="row" style={{ marginTop: 10 }}>
+              {!C.paused(state, now) && C.PAUSES.map(p => <button key={p.id} disabled={state.points < p.cost} onClick={() => act('pause', p.id)}>{p.label}, {p.cost}</button>)}
+              <button className="quiet" onClick={() => act('emergency')}>Emergency 10 min, once a week</button>
+            </div>
+            <p className="mute" aria-live="polite">{msg}</p>
+          </section>
+          <LastResort state={state} deck={deck} />
+          {state.count === 0 && (
+            <label className="mute" style={{ textAlign: 'center' }}>Have a backup? Restore it <input type="file" accept="application/json" onChange={async e => { const f = e.target.files?.[0]; if (f) { setMsg((await send<string>('import', await f.text())) || 'Restored.'); void next() } }} /></label>
+          )}
         </div>
       </main>
-      <nav className="dock" aria-label="Sections">
-        {(Object.keys(ICONS) as Tab[]).map(id => (
-          <button key={id} aria-current={tab === id && !detail ? 'page' : undefined} onClick={() => { setTab(id); setDetail(null) }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[id]} /></svg>
-            {id[0]!.toUpperCase() + id.slice(1)}
-          </button>
-        ))}
-      </nav>
     </>
   )
 }
-/* @arkzen:ext:sidepanel:end */
+/* @arkzen:ext:page:gate:end */
 
 /* @arkzen:ext:page:translator
 role: offscreen
@@ -1667,6 +1295,13 @@ interface Tr { translate(text: string): Promise<string> }
 const made = new Map<string, Promise<Tr>>()
 
 export default function Page() {
+  // asked before the lock screen offers the set-up: only extension pages can tell
+  useEffect(() => ext.messages.on('translator-ready', async () => {
+    const api = (self as unknown as { Translator?: { availability(o: object): Promise<string> } }).Translator
+    if (!api) return true            // nothing to set up in a browser without one
+    const both = await Promise.all([{ sourceLanguage: 'en', targetLanguage: 'ja' }, { sourceLanguage: 'ja', targetLanguage: 'en' }].map(p => api.availability(p)))
+    return both.every(a => a === 'available' || a === 'unavailable')
+  }), [])
   useEffect(() => ext.messages.define<{ translate: { req: { texts: string[]; to: 'ja' | 'en' }; res: string[] } }>().on('translate', async ({ texts, to }) => {
     const api = (self as unknown as { Translator?: { availability(o: object): Promise<string>; create(o: object): Promise<Tr> } }).Translator
     if (!api) throw new Error('No built-in translator in this browser.')
@@ -1701,10 +1336,8 @@ import { PHRASES } from '@ext/sentences'
 if (window.top !== window) return
 
 const send = <T>(type: string, payload?: unknown) => ext.messages.send<T>(type, payload)
-const host = location.hostname.replace(/^www\./, '')
 const SKIP = 'script,style,noscript,textarea,input,select,option,code,pre,kbd,samp,svg,canvas,iframe,ruby,[contenteditable],[translate="no"],#nihongo-sprint,[data-ns]'
 const privatePage = () => !!document.querySelector('input[type="password"], input[autocomplete^="cc-"]')
-const leftAlone = () => C.hostListed(state.settings.offSites, host)
 
 let state: C.State
 let ui: ShadowRoot
@@ -1716,22 +1349,14 @@ function mount() {
   const style = document.createElement('style')
   style.textContent = `
     :host { all: initial; }
-    * { box-sizing: border-box; font-family: ui-rounded,'SF Pro Rounded','Segoe UI',system-ui,'Hiragino Maru Gothic ProN','Yu Gothic UI','Noto Sans JP',sans-serif; }
-    .veil { position: fixed; inset: 0; z-index: 2147483646; background: #0e1014; display: flex; padding: 16px; overflow: auto; }
-    .veil > .box { margin: auto; width: min(460px, 100%); }
-    .box { background: #181b22; color: #eef0f5; border: 1px solid rgba(255,255,255,.08); border-radius: 22px; padding: 20px; font-size: 16px; line-height: 1.5; }
-    .corner { position: fixed; right: 16px; bottom: 16px; z-index: 2147483646; width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 12px 32px rgba(0,0,0,.45); }
-    h2 { margin: 0 0 8px; font-size: 18px; } p { margin: 6px 0; } .mute { color: #9ba3b4; font-size: 13px; }
-    .prompt { font-size: 52px; text-align: center; font-weight: 600; overflow-wrap: anywhere; } .prompt.long { font-size: 24px; }
-    .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-    .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
-    button { cursor: pointer; border: 0; border-radius: 12px; min-height: 44px; padding: 8px 12px; background: #232833; color: #eef0f5; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-    button:hover:not(:disabled) { background: #2d3341; } button:disabled { opacity: .55; cursor: default; }
+    * { box-sizing: border-box; font-family: -apple-system,BlinkMacSystemFont,'SF Pro Rounded','Segoe UI',system-ui,'Hiragino Maru Gothic ProN','Yu Gothic UI','Noto Sans JP',sans-serif; }
+    .veil { position: fixed; inset: 0; z-index: 2147483646; background: rgba(8,10,18,.55); backdrop-filter: blur(26px) saturate(1.4); -webkit-backdrop-filter: blur(26px) saturate(1.4); }
+    .veil iframe { width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+    .chip { position: fixed; right: 16px; bottom: 16px; z-index: 2147483645; display: flex; gap: 8px; align-items: center; cursor: pointer; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 8px 14px; background: rgba(32,37,50,.72); color: #f5f6fa; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 10px 28px rgba(0,0,0,.3); }
+    .bubble { position: fixed; z-index: 2147483647; max-width: 320px; background: rgba(32,37,50,.86); color: #f5f6fa; border: 1px solid rgba(255,255,255,.13); border-radius: 18px; padding: 10px 14px; font-size: 14px; line-height: 1.45; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 14px 34px rgba(0,0,0,.4); }
+    button { cursor: pointer; border: 0; border-radius: 12px; min-height: 34px; padding: 6px 12px; background: rgba(255,255,255,.12); color: #f5f6fa; font-size: 14px; font-weight: 600; }
     button:focus-visible { outline: 2px solid #ffd257; outline-offset: 2px; }
-    button.main { background: #f2f3f7; color: #12141a; } button.right { background: #16392a; color: #63d69b; opacity: 1; } button.wrong { background: #451d24; color: #ff8a8f; opacity: 1; }
-    .bubble { position: fixed; z-index: 2147483647; max-width: 320px; background: #232833; color: #eef0f5; border: 1px solid rgba(255,255,255,.1); border-radius: 14px; padding: 10px 12px; font-size: 14px; line-height: 1.45; box-shadow: 0 10px 28px rgba(0,0,0,.4); }
-    .bubble b { font-size: 20px; }
-    .strip { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 2147483645; background: #181b22; color: #eef0f5; border-radius: 999px; padding: 8px 16px; font-size: 13px; max-width: calc(100vw - 24px); }
+    .strip { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 2147483645; background: rgba(32,37,50,.82); color: #f5f6fa; border-radius: 999px; padding: 8px 16px; font-size: 13px; max-width: calc(100vw - 24px); }
   `
   ui.appendChild(style)
   document.documentElement.appendChild(holder)
@@ -1743,71 +1368,39 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   return node
 }
 
-const say = (text: string) => { void send('say', text) }
-
-function quizCard(q: C.Question, done: () => void): HTMLElement {
-  const note = el('p', {})
-  note.setAttribute('aria-live', 'polite')
-  const started = Date.now()
-  const opts = el('div', { className: 'opts' })
-  for (const option of q.options) {
-    const b = el('button', { type: 'button' }, option)
-    b.onclick = async () => {
-      const ok = option === q.answer
-      for (const other of opts.querySelectorAll('button')) { other.disabled = true; if (other.textContent === q.answer) other.className = 'right' }
-      if (!ok) b.className = 'wrong'
-      note.textContent = ok ? 'Correct' : `It is ${q.answer}`
-      await send('answer', { id: q.id, ok, typed: false, ms: Date.now() - started })
-      setTimeout(done, ok ? 600 : 2500)
-    }
-    opts.append(b)
-  }
-  const head = q.prompt ? el('div', { className: q.prompt.length > 6 ? 'prompt long' : 'prompt', lang: 'ja' }, q.prompt) : el('button', { type: 'button', onclick: () => say(q.speak) }, 'Play sound')
-  return el('div', {}, el('p', {}, q.label), head, el('p', {}, q.hint), opts, note)
-}
-
-// ── site lock ─────────────────────────────────
+// ── the widgets over the page ─────────────────
 let veil: HTMLElement | null = null
-async function lockCheck() {
-  if (!C.locked(state, host)) { veil?.remove(); veil = null; return }
-  if (veil) return
+let asked = false          // opened from the toolbar while the web is open
+const origin = new URL(browser.runtime.getURL('/' as Parameters<typeof browser.runtime.getURL>[0])).origin
+
+function gate() {
+  const wanted = C.locked(state) || asked
+  if (!wanted) { veil?.remove(); veil = null; return }
+  if (veil?.isConnected) return
   veil = el('div', { className: 'veil' })
-  veil.setAttribute('role', 'dialog')
-  veil.setAttribute('aria-label', 'Study before using this site')
+  const frame = el('iframe', { src: browser.runtime.getURL('/gate.html' as Parameters<typeof browser.runtime.getURL>[0]), title: 'Nihongo Sprint' })
+  frame.setAttribute('allow', 'translator; autoplay')
+  frame.onload = () => frame.focus()
+  veil.append(frame)
   ui.append(veil)
-  document.querySelectorAll('video,audio').forEach(v => (v as HTMLMediaElement).pause())
-  await lockQuestion()
+  if (document.fullscreenElement) void document.exitFullscreen()
 }
-async function lockQuestion() {
-  const q = await send<C.Question>('quiz', { force: true })
-  if (!veil) return
-  const rest = C.goalOf(state) - C.today(state).correct
-  const buy = async (type: string, payload?: unknown) => { const msg = await send<string>(type, payload); if (msg) note.textContent = msg }
-  const note = el('p', { className: 'mute' }, 'More practice, grammar and reading are in the side panel: click the toolbar icon.')
-  const box = el('div', { className: 'box' },
-    el('h2', {}, `${host} opens after ${rest} more correct`),
-    quizCard(q, () => void lockQuestion()),
-    el('p', { className: 'mute' }, `Or spend points (you have ${state.points})`),
-    el('div', { className: 'row' },
-      ...C.PAUSES.map(p => el('button', { type: 'button', disabled: state.points < p.cost, onclick: () => void buy('pause', p.id) }, `${p.label} (${p.cost})`)),
-      el('button', { type: 'button', onclick: () => void buy('emergency') }, 'Emergency 10 min')),
-    note)
-  veil.replaceChildren(box)
-}
-// keys typed on the locked page must not drive the site behind the veil
+window.addEventListener('message', (e) => { if (e.origin === origin && e.data === 'ns-close') { asked = false; gate() } })
+// keys typed while locked must not drive the site behind the widgets
 for (const type of ['keydown', 'keyup', 'keypress'] as const) {
-  window.addEventListener(type, e => { if (veil && !e.composedPath().includes(veil)) e.stopImmediatePropagation() }, true)
+  window.addEventListener(type, e => { if (veil && !e.composedPath().includes(veil)) { e.stopImmediatePropagation(); e.preventDefault() } }, true)
 }
 
-// ── pop-up quiz ───────────────────────────────
-let popped: HTMLElement | null = null
-async function popQuiz(force = false) {
-  if (popped || veil || (!force && (leftAlone() || document.visibilityState !== 'visible' || !document.hasFocus() || privatePage() || document.fullscreenElement))) return
-  const q = await send<C.Question | null>('quiz', { force })
-  if (!q || popped) return
-  const close = () => { popped?.remove(); popped = null }
-  popped = el('div', { className: 'box corner' }, quizCard(q, close), el('button', { type: 'button', onclick: close }, 'Later'))
-  ui.append(popped)
+let chip: HTMLElement | null = null
+function countdown() {
+  const left = Math.max(state.openUntil, state.pauseUntil) - Date.now()
+  if (left <= 0 || veil) { chip?.remove(); chip = null; return }
+  if (!chip?.isConnected) {
+    chip = el('button', { type: 'button', className: 'chip', title: 'Open Nihongo Sprint' })
+    chip.onclick = () => { asked = true; gate(); countdown() }
+    ui.append(chip)
+  }
+  chip.textContent = `${C.paused(state) ? 'Paused' : 'Open'} ${C.clock(left)}`
 }
 
 // ── text helpers ──────────────────────────────
@@ -1831,63 +1424,80 @@ function unswap() {
   swapped = []
 }
 
-/** Puts `jp` in place of `length` characters at `index`; hovering shows the English. */
-function replace(node: Text, index: number, length: number, jp: string, tooltip: string, id?: string): Text {
+/** Puts `jp` in place of `length` characters at `index`. Seeing the English again costs a point. */
+function replace(node: Text, index: number, length: number, jp: string, id?: string): void {
   const span = el('span', { textContent: jp, lang: 'ja' })
   span.dataset.ns = '1'
   span.dataset.en = node.textContent!.slice(index, index + length)
   span.style.cssText = 'border-bottom:2px dotted currentColor;cursor:help'
-  span.onmouseenter = () => { bubble(span.getBoundingClientRect(), tooltip); if (id) void send('peek', id) }
-  span.onmouseleave = () => hideBubble()
+  span.title = `Click to see the English (${C.RULES.peek} point)`
+  span.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation()
+    const at = span.getBoundingClientRect()
+    void send<boolean>('pay', 'peek').then(ok => { bubble(at, ok ? span.dataset.en! : 'No points left. Read it.'); if (ok && id) void send('forgot', id); setTimeout(hideBubble, 2500) })
+  })
   const rest = node.splitText(index)
   rest.textContent = rest.textContent!.slice(length)
   rest.before(span)
   swapped.push(span)
-  return rest
 }
 const free = (n: Text) => !n.parentElement?.closest('a,button,[role="button"],nav,header')
 
-async function swap(max: number) {
+interface Plan { mode: string; kana: Record<string, { jp: string; id: string }>; words: Record<string, { jp: string; id: string }> }
+async function swap() {
   if (swapping || swapped.length || privatePage() || !document.body) return
   swapping = true
   try {
-    const plan = await send<{ words: Record<string, { jp: string; id: string; hint: string }>; stage: string }>('swapplan')
-    if (plan.stage === 'sentences' || plan.stage === 'paragraphs') await swapLong(plan.stage, Math.ceil(max / 5)).catch(() => {})
-    if (plan.stage !== 'words') {
+    const plan = await send<Plan>('swapplan')
+    if (plan.mode === 'kana') return swapKana(plan.kana)
+    if (plan.mode === 'sentences' || plan.mode === 'paragraphs') await swapLong(plan.mode, 10).catch(() => {})
+    if (plan.mode !== 'words') {
       for (const [en, jp] of PHRASES) {
-        if (swapped.length >= max) break
         const re = new RegExp(`\\b${en}\\b`, 'i')
-        const node = textNodes(document.body, 3000).find(n => free(n) && re.test(n.textContent ?? ''))
-        if (node) { const m = re.exec(node.textContent!)!; replace(node, m.index, m[0].length, jp, m[0]) }
+        const node = textNodes(document.body, 2000).find(n => free(n) && re.test(n.textContent ?? ''))
+        if (node) { const m = re.exec(node.textContent!)!; replace(node, m.index, m[0].length, jp) }
       }
     }
     for (const node of textNodes(document.body, 3000)) {
-      if (swapped.length >= max) break
+      if (swapped.length >= 60) break
       if (!free(node)) continue
       // one swap for each run of text keeps sentences readable
       for (const m of (node.textContent ?? '').matchAll(/\b[A-Za-z]{3,14}\b/g)) {
         const hit = plan.words[m[0].toLowerCase()]
         if (!hit) continue
-        replace(node, m.index!, m[0].length, hit.jp, hit.hint.toLowerCase() === m[0].toLowerCase() ? m[0] : `${m[0]} (${hit.hint})`, hit.id)
+        replace(node, m.index!, m[0].length, hit.jp, hit.id)
         break
       }
     }
   } finally { swapping = false }
 }
 
+/** While kana are being learned, the ones already met stand in for their sounds inside English words. */
+function swapKana(kana: Plan['kana']) {
+  const sounds = Object.keys(kana).sort((a, b) => b.length - a.length)
+  if (!sounds.length) return
+  const re = new RegExp(sounds.join('|'), 'i')
+  for (const node of textNodes(document.body, 3000)) {
+    if (swapped.length >= 150) break
+    if (!free(node)) continue
+    const m = re.exec(node.textContent ?? '')
+    if (m) { const hit = kana[m[0].toLowerCase()]!; replace(node, m.index, m[0].length, hit.jp, hit.id) }
+  }
+}
+
 /** The bigger steps: a sentence here and there, or whole paragraphs. Needs the translator. */
-async function swapLong(stage: 'sentences' | 'paragraphs', max: number) {
+async function swapLong(mode: 'sentences' | 'paragraphs', max: number) {
   const blocks = textNodes(document.body, 3000).filter(n => free(n) && (n.textContent?.trim().length ?? 0) > 40 && n.parentElement!.closest('p,li'))
   const picked: { node: Text; index: number; text: string }[] = []
   for (let i = 0; i < blocks.length && picked.length < max; i += 3) {
     const node = blocks[i]!, all = node.textContent!
-    const found = stage === 'sentences' ? /[A-Z][^.!?]{20,200}[.!?]/.exec(all) : null
-    const text = stage === 'sentences' ? found?.[0] : all.trim()
+    const found = mode === 'sentences' ? /[A-Z][^.!?]{20,200}[.!?]/.exec(all) : null
+    const text = mode === 'sentences' ? found?.[0] : all.trim()
     if (text) picked.push({ node, index: found ? found.index : all.indexOf(text), text })
   }
   if (!picked.length) return
   const out = await translate(picked.map(p => p.text), 'ja')
-  picked.forEach((p, i) => { if (p.node.isConnected) replace(p.node, p.index, p.text.length, out[i]!, p.text) })
+  picked.forEach((p, i) => { if (p.node.isConnected) replace(p.node, p.index, p.text.length, out[i]!) })
 }
 
 // ── furigana on Japanese pages ────────────────
@@ -1921,40 +1531,6 @@ async function annotate() {
   } finally { annotating = false }
 }
 
-// ── Alt + click a Japanese word ───────────────
-type Found = { id: string; type: string; level: number; front: string; reading: string; meaning: string }
-document.addEventListener('click', (e) => {
-  if (!e.altKey || !state?.settings.tapLookup || privatePage()) return
-  const range = document.caretRangeFromPoint(e.clientX, e.clientY)
-  const node = range?.startContainer
-  if (!node || node.nodeType !== Node.TEXT_NODE) return
-  // with furigana on, a word is split into pieces, so read the whole original run
-  const holder = node.parentElement?.closest('[data-ns]')
-  const known = annotated.find(a => a.span === holder)
-  let text = node.textContent ?? '', at = range.startOffset
-  if (known && holder) {
-    const before = document.createRange()
-    before.setStart(holder, 0); before.setEnd(node, at)
-    const part = before.cloneContents()
-    part.querySelectorAll('rt').forEach(rt => rt.remove())
-    at = part.textContent?.length ?? 0
-    text = known.text
-  }
-  const from = Math.max(0, at - 8)
-  const slice = text.slice(from, at + 14)
-  if (!/[぀-ヿ一-鿿]/.test(slice)) return
-  e.preventDefault(); e.stopPropagation()
-  const rect = new DOMRect(e.clientX, e.clientY, 1, 1)
-  void send<Found | null>('lookup', { text: slice, at: at - from }).then(hit => {
-    if (!hit) return bubble(rect, 'Not in the word lists.')
-    const add = el('button', { type: 'button' }, 'Add to my reviews')
-    add.onclick = () => { void send('add-card', hit.id); add.textContent = 'Added'; add.disabled = true }
-    bubble(rect, el('div', {}, el('b', { lang: 'ja' }, hit.front), ' ', el('span', { lang: 'ja' }, hit.reading)),
-      el('div', {}, hit.meaning), el('div', { className: 'mute' }, hit.type === 'kana' ? 'Kana' : `N${hit.level} ${hit.type}`), add,
-      el('button', { type: 'button', onclick: () => say(hit.type === 'kana' ? hit.front : hit.reading) }, 'Hear it'))
-  })
-}, true)
-
 // ── translation ───────────────────────────────
 async function translate(texts: string[], to: 'ja' | 'en'): Promise<string[]> {
   await send('translator')
@@ -1980,21 +1556,22 @@ async function showTranslation(text: string, at: DOMRect) {
   bubble(at, 'Translating')
   try {
     const [out] = await translate([text.slice(0, 500)], to)
-    bubble(at, el('div', { lang: to }, out!), ...(to === 'ja' ? [el('button', { type: 'button', onclick: () => say(out!) }, 'Hear it')] : []))
+    if (!await send<boolean>('pay', 'translate')) return bubble(at, `Translating costs ${C.RULES.translate} points.`)
+    bubble(at, el('div', { lang: to }, out!))
   } catch {
-    bubble(at, 'The translator is not ready. Open the side panel, Settings, and download it.')
+    bubble(at, 'The translator is still being fetched. Answer a few more questions.')
   }
 }
 
+// selecting text offers the translation straight away, for a price
 document.addEventListener('mouseup', (e) => {
   if (e.composedPath().some(n => n === tip)) return
   hideBubble()
   const sel = getSelection()
   const text = sel?.toString().trim() ?? ''
-  if (!state || C.paused(state) || !text || text.length > 200 || privatePage() || (e.target as Element).closest?.('input,textarea,[contenteditable]')) return
+  if (!state || veil || C.paused(state) || !text || text.length > 200 || privatePage() || (e.target as Element).closest?.('input,textarea,[contenteditable]')) return
   const rect = sel!.getRangeAt(0).getBoundingClientRect()
-  if (state.settings.autoTranslate && !e.altKey) return void showTranslation(text, rect)
-  bubble(rect, el('button', { type: 'button', onclick: (ev: Event) => { ev.stopPropagation(); void showTranslation(text, rect) } }, isJapanese(text) ? 'To English' : '日本語'))
+  bubble(rect, el('button', { type: 'button', onclick: (ev: Event) => { ev.stopPropagation(); void showTranslation(text, rect) } }, `${isJapanese(text) ? 'To English' : '日本語'} (${C.RULES.translate} pts)`))
 })
 
 // ── Japanese only mode ────────────────────────
@@ -2020,8 +1597,8 @@ async function immerse() {
     }
   } catch {
     if (!immersing) return
-    strip.textContent = 'Translator not ready, so only words you know are swapped. Download it in the side panel settings.'
-    await swap(400)
+    strip.textContent = 'Translator not ready yet, so only what you know is swapped.'
+    await swap()
   }
 }
 function surface() {
@@ -2035,43 +1612,40 @@ function surface() {
 
 // ── keep the page in step with the state ──────
 async function apply() {
-  await lockCheck()
+  gate()
+  countdown()
   if (veil) return
-  if (C.immersed(state) && !leftAlone()) { void immerse(); return }
+  if (C.immersed(state)) { void immerse(); return }
   surface()
-  const on = !C.paused(state) && !leftAlone()
-  if (on && state.settings.swapOn) await swap(state.settings.swapMax)
-  else unswap()
-  if (on && state.settings.furigana) await annotate()
-  else unannotate()
+  if (C.paused(state)) { unswap(); unannotate(); return }
+  await swap()
+  await annotate()
 }
-
-// what a page should look like; a change here means apply again
-const shape = (s: C.State) => [C.locked(s, host), C.immersed(s), C.paused(s), s.settings.swapOn, s.settings.ramp, s.settings.furigana, s.settings.offSites.join()].join()
+const shape = (s: C.State) => [C.locked(s), C.immersed(s), C.paused(s)].join()
 
 void (async () => {
   state = await C.load()
   mount()
-  ext.messages.on<string>('show-translation', (text) => { const r = getSelection()?.rangeCount ? getSelection()!.getRangeAt(0).getBoundingClientRect() : new DOMRect(16, 16, 0, 0); void showTranslation(text, r) })
-  ext.messages.on('show-quiz', () => { void popQuiz(true) })
-  ext.messages.on('where', () => host)
+  ext.messages.on('widgets', () => { asked = true; gate(); countdown(); return true })
   let seen = shape(state)
   C.watch((next) => {
-    const before = state
     state = next
-    if (next.settings.ramp !== before.settings.ramp) unswap()
     const now = shape(next)
     if (now !== seen) { seen = now; void apply() }
+    else countdown()
   })
   await apply()
-  // pauses and immersion end by the clock, with nothing changing in storage
+  let beat = 0
+  // windows, pauses and immersion end by the clock, with nothing changing in storage
   setInterval(() => {
     if (!browser.runtime?.id) return
     const now = shape(state)
-    if (now !== seen || C.locked(state, host) !== !!veil) { seen = now; void apply() }
-    else if (state.settings.furigana && !veil && !immersing && !C.paused(state) && !leftAlone()) void annotate()
-    void popQuiz()
-  }, 15000)
+    if (now !== seen) { seen = now; void apply() }
+    gate()
+    countdown()
+    if (veil) document.querySelectorAll('video,audio').forEach(v => (v as HTMLMediaElement).pause())
+    else if (++beat % 15 === 0 && !immersing && !C.paused(state)) void annotate()
+  }, 1000)
 })()
 /* @arkzen:ext:content:study:end */
 
@@ -2079,188 +1653,117 @@ void (async () => {
 import { browser } from 'wxt/browser'
 import { ext } from '@/arkzen/runtime/ext'
 import * as C from '@ext/core'
-import { loadDeck } from '@ext/deck'
-import { furigana, wordAt, KANJI } from '@ext/dict'
+import { loadDeck, type Deck } from '@ext/deck'
+import { furigana } from '@ext/dict'
 
-type Voice = { voiceName?: string; lang?: string }
-const tts = () => (globalThis as unknown as { chrome: { tts: { speak(t: string, o: object): void; stop(): void; getVoices(): Promise<Voice[]> } } }).chrome.tts
 const url = (path: string) => browser.runtime.getURL(path as Parameters<typeof browser.runtime.getURL>[0])
 
 // every change to the saved state goes through here, one at a time
 let queue: Promise<unknown> = Promise.resolve()
-function change<T>(fn: (s: C.State) => T | Promise<T>): Promise<T> {
-  const run = queue.then(async () => { const s = await C.load(); C.rollover(s); const out = await fn(s); await C.save(s); return out })
+function change<T>(fn: (s: C.State, deck: Deck) => T | Promise<T>): Promise<T> {
+  const run = queue.then(async () => {
+    const deck = await loadDeck()
+    const s = await C.load()
+    C.rollover(s, deck)
+    const out = await fn(s, deck)
+    await C.save(s)
+    return out
+  })
   queue = run.catch(() => {})
   return run
 }
 
 async function badge() {
   const s = await C.load()
-  const rest = C.goalOf(s) - C.today(s).correct
-  const text = C.paused(s) ? 'II' : C.immersed(s) ? 'JP' : rest > 0 ? String(rest) : 'OK'
-  await browser.action.setBadgeText({ text })
-  await browser.action.setBadgeBackgroundColor({ color: C.paused(s) ? '#8a6500' : rest > 0 ? '#3a4152' : '#177a4c' })
+  const open = Math.max(s.openUntil, s.pauseUntil) - Date.now()
+  await browser.action.setBadgeText({ text: open > 0 ? (open > 99 * C.MIN ? 'off' : `${Math.ceil(open / C.MIN)}m`) : String(C.RULES.toll - s.toll) })
+  await browser.action.setBadgeBackgroundColor({ color: open > 0 ? '#177a4c' : '#a8323c' })
 }
-const changed = <T>(fn: (s: C.State) => T | Promise<T>) => change(fn).then(async r => { await badge(); return r })
-
-async function notify(title: string, message: string) {
-  await browser.notifications.create({ type: 'basic', iconUrl: url('/icons/icon-128.png'), title, message })
-}
+const changed = <T>(fn: (s: C.State, deck: Deck) => T | Promise<T>) => change(fn).then(async r => { await badge(); return r })
 
 async function backup(s: C.State) {
-  const safe = { ...s, settings: { ...s.settings, geminiKey: '' } }
-  const data = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(safe))}`
+  const data = `data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(s))}`
   await browser.downloads.download({ url: data, filename: 'nihongo-sprint-backup.json', conflictAction: 'overwrite', saveAs: false })
 }
-
 async function offscreen() {
   const chromeApi = (globalThis as unknown as { chrome: { offscreen: { hasDocument(): Promise<boolean>; createDocument(o: object): Promise<void> } } }).chrome
   if (await chromeApi.offscreen.hasDocument()) return
   await chromeApi.offscreen.createDocument({ url: 'translator.html', reasons: ['DOM_PARSER'], justification: 'Run the built-in translator for page text.' }).catch(() => {})
 }
-
-async function japaneseVoices(): Promise<Voice[]> {
-  return (await tts().getVoices()).filter(v => v.lang?.toLowerCase().startsWith('ja'))
-}
-async function speak(text: string) {
-  const s = await C.load()
-  const voices = await japaneseVoices()
-  const voice = voices.find(v => v.voiceName === s.settings.voice) ?? voices.find(v => /google/i.test(v.voiceName ?? '')) ?? voices[0]
-  // chrome.tts replaces what is playing by itself, so nothing is cancelled by hand and no start gets clipped
-  tts().speak(text, { lang: 'ja-JP', rate: s.settings.rate, enqueue: false, ...(voice?.voiceName ? { voiceName: voice.voiceName } : {}) })
-}
-
 async function tick() {
-  const now = Date.now()
-  const done = await change(async (s) => {
-    let ended = ''
-    if (s.timer && s.timer.endsAt <= now) { ended = s.timer.mode; s.timer = null }
+  await changed(async (s) => {
+    const now = Date.now()
     if (s.pauseUntil && s.pauseUntil <= now) s.pauseUntil = 0
-    C.applyPending(s, now)
-    const at = s.settings.immersionAt
-    const d = new Date(now)
-    const clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-    if (at && clock >= at && s.immersionDay !== C.dayKey(now) && !C.paused(s, now)) {
-      s.immersionDay = C.dayKey(now); s.immersionUntil = now + s.settings.immersionMin * C.MIN
-    }
-    if (s.settings.autoBackup && now - s.lastBackup > 7 * C.DAY) { s.lastBackup = now; await backup(s).catch(() => {}) }
-    return ended
+    if (now - s.lastBackup > 7 * C.DAY) { s.lastBackup = now; await backup(s).catch(() => {}) }
   })
-  if (done === 'focus') await notify('Focus time is over', 'Take a five minute break.')
-  if (done === 'break') await notify('Break is over', 'Back to the cards.')
-  await badge()
 }
 
 const m = ext.messages
-m.on<C.Answer>('answer', (a) => changed(s => C.answer(s, a)))
-m.on<string>('peek', (id) => change(s => C.peek(s, id)))
-m.on<Partial<C.Settings>>('settings', (next) => changed(s => C.changeSettings(s, next)))
-m.on<keyof C.Settings>('cancel-pending', (key) => change(s => { s.pending = s.pending.filter(p => p.key !== key) }))
+m.on<{ voice: boolean }>('task', ({ voice }) => change((s, deck) => C.serve(s, deck, voice)))
+m.on<C.Result>('answer', (r) => changed((s, deck) => C.answer(s, deck, r)))
 m.on<string>('pause', (id) => changed(s => C.buyPause(s, id)))
-m.on('resume', () => changed(s => { s.pauseUntil = 0; return '' }))
+m.on('resume', () => changed(s => { s.pauseUntil = 0; s.openUntil = 0; return '' }))
 m.on('emergency', () => changed(s => C.emergency(s)))
-m.on<boolean>('immersion', (on) => changed(s => {
-  if (on) {
-    if (C.paused(s)) return 'Turn the extension back on first.'
-    s.immersionUntil = Date.now() + s.settings.immersionMin * C.MIN
-  } else if (C.immersed(s)) { s.immersionUntil = 0; s.points = Math.max(0, s.points - 20) }
-  return ''
-}))
-m.on<'focus' | 'break' | null>('timer', (mode) => change(s => {
-  s.timer = mode ? { mode, endsAt: Date.now() + (mode === 'focus' ? 25 : 5) * C.MIN } : null
-  return ''
-}))
-m.on<{ host: string; off: boolean }>('site-off', ({ host, off }) => change(s => {
-  const rest = s.settings.offSites.filter(h => h !== host && !host.endsWith(`.${h}`))
-  s.settings.offSites = off ? [...rest, host] : rest
-  return ''
-}))
-m.on('know-kana', async () => {
-  const deck = await loadDeck()
-  return changed(s => {
-    for (const item of deck.order) if (item.type === 'kana') s.cards[item.id] ??= { iv: 7, due: Date.now() + Math.random() * 14 * C.DAY, ease: 2.3, reps: 3, lapses: 0 }
-    return ''
-  })
-})
-m.on<{ kind: 'grammar' | 'reading'; id: string; score: number }>('finished', (a) => changed(s => C.finished(s, a.kind, a.id, a.score)))
-m.on<C.Test>('test-done', (t) => change(s => { s.tests = [...s.tests, t].slice(-100); if (t.score / t.total >= 0.6) s.points += t.kind === 'monthly' ? 100 : t.kind === 'weekly' ? 50 : 0 }))
-m.on<{ id: string; text: string }>('note', ({ id, text }) => change(s => { if (text.trim()) s.notes[id] = text.slice(0, 500); else delete s.notes[id] }))
-m.on<string>('add-card', (id) => changed(s => { s.cards[id] ??= { iv: 0, due: Date.now(), ease: 2.3, reps: 0, lapses: 0 } }))
-m.on<string>('import', (text) => changed(s => {
+m.on<'lookup' | 'translate' | 'peek'>('pay', (what) => changed(s => C.pay(s, what)))
+/** A word seen on a page and looked up is not known yet: it comes back soon. */
+m.on<string>('forgot', (id) => change(s => { const c = s.cards[id]; if (c) c.due = Math.min(c.due, Date.now() + 5 * C.MIN) }))
+// a backup is only taken in before anything has been studied, so it cannot be used to undo a bad day
+m.on<string>('import', (text) => changed((s) => {
+  if (s.count > 0) return 'A backup can only be restored before the first answer.'
   let raw: Partial<C.State>
   try { raw = JSON.parse(text) } catch { return 'That file is not a backup.' }
-  if (raw.v !== 1 || !raw.cards || !raw.settings) return 'That file is not a backup.'
-  const key = s.settings.geminiKey
+  if (raw.v !== 1 || !raw.cards) return 'That file is not a backup.'
   Object.assign(s, C.repair(raw))
-  s.settings.geminiKey = key
+  s.task = null
   return ''
 }))
 
-/** A question for the lock screen, or for the pop-up quiz (null when it is not time for one yet). */
-let recent: string[] = []
-m.on<{ force?: boolean }>('quiz', async ({ force }) => {
-  const deck = await loadDeck()
-  return change(s => {
-    const now = Date.now()
-    if (!force) {
-      if (C.paused(s, now) || !s.settings.quizEvery || now - s.lastMicro < s.settings.quizEvery * C.MIN) return null
-      s.lastMicro = now
-    }
-    const item = C.nextItem(s, deck, recent)
-    recent = [item.id, ...recent].slice(0, 6)
-    return C.question(s, deck, item, 'choose')       // answered with a click, never typed
-  })
-})
-
-/** English words to swap on pages, limited to what has already been studied. */
+/** What a web page should show in Japanese: kana inside English first, then words, then whole stretches. */
 m.on('swapplan', async () => {
   const deck = await loadDeck()
   const s = await C.load()
-  const words: Record<string, { jp: string; id: string; hint: string }> = {}
+  const stage = C.stage(s, deck)
+  const kana: Record<string, { jp: string; id: string }> = {}
+  for (const i of deck.order) {
+    if (i.type === 'kana' && (s.cards[i.id]?.reps ?? 0) > 0 && i.reading.length >= 2 && !(C.isKata(i) && kana[i.reading] && Math.random() < 0.65)) kana[i.reading] = { jp: i.front, id: i.id }
+  }
+  const words: Record<string, { jp: string; id: string }> = {}
   const skip = new Set(['the', 'and', 'for', 'you', 'this', 'that', 'can', 'not', 'are', 'was', 'one', 'all', 'but', 'his', 'her', 'its', 'our', 'out', 'get'])
-  const add = (id: string) => {
+  const known = Object.keys(s.cards).filter(id => id.startsWith('w:'))
+  for (const id of known) {
     const i = deck.byId.get(id)
-    if (!i || i.type !== 'word') return
+    if (!i) continue
     for (const part of i.meaning.toLowerCase().split(/[;,]/)) {
       const w = part.trim().replace(/^(a|an|the|to) /, '')
-      if (/^[a-z]{3,14}$/.test(w) && !skip.has(w) && !words[w]) { words[w] = { jp: i.reading, id, hint: i.meaning }; return }
+      if (/^[a-z]{3,14}$/.test(w) && !skip.has(w) && !words[w]) { words[w] = { jp: i.reading, id }; break }
     }
   }
-  Object.keys(s.cards).forEach(add)
-  // before there are enough learned words, a few everyday ones so pages change from day one
-  if (Object.keys(words).length < 25) {
-    const everyday = new Set(['water', 'cat', 'dog', 'book', 'tea', 'fish', 'car', 'house', 'school', 'friend', 'today', 'tomorrow', 'morning', 'night', 'food', 'money', 'time', 'people', 'movie', 'music', 'phone', 'room', 'train', 'station', 'rain'])
-    for (const i of deck.order) {
-      if (i.type === 'word' && i.level === 5 && i.meaning.toLowerCase().split(/[;,]/).some(p => everyday.has(p.trim()))) add(i.id)
-    }
-  }
-  const learned = Object.keys(s.cards).filter(id => id.startsWith('w:')).length
-  const stage = s.settings.ramp !== 'auto' ? s.settings.ramp : learned < 100 ? 'words' : learned < 600 ? 'phrases' : learned < 1800 ? 'sentences' : 'paragraphs'
-  return { words, stage }
+  const mode = stage === 'hira' || stage === 'kata' ? 'kana' : known.length < 100 ? 'words' : known.length < 600 ? 'phrases' : known.length < 1800 ? 'sentences' : 'paragraphs'
+  return { mode, kana, words }
 })
 
-m.on<{ text: string; at: number }>('lookup', async ({ text, at }) => {
+/** Furigana, but only over kanji that have not been learned yet. */
+m.on<string[]>('furigana', async (texts) => {
   const deck = await loadDeck()
-  const ch = text[at] ?? ''
-  if (/^[ぁ-ヶ]$/.test(ch) && text.length === 1) return deck.byId.get(`k:${ch}`) ?? null
-  const hit = wordAt(deck, text, at)
-  return hit ? hit.item : deck.byId.get(KANJI.test(ch) ? `j:${ch}` : `k:${ch}`) ?? null
+  const s = await C.load()
+  const known = (ch: string) => !/[一-鿿]/.test(ch) || (s.cards[`j:${ch}`]?.reps ?? 0) >= 3
+  return texts.map(t => furigana(deck, t).map(p => (p.r && [...p.t].every(known) ? { t: p.t } : p)))
 })
-m.on<string[]>('furigana', async (texts) => { const deck = await loadDeck(); return texts.map(t => furigana(deck, t)) })
-m.on<string>('say', (text) => speak(text))
-m.on('voices', () => japaneseVoices())
 m.on('translator', offscreen)
+m.on('setup', async () => { await browser.tabs.create({ url: url('/gate.html') }) })
 
-ext.menus.on('translate', async (info, tab) => {
-  if (tab?.id !== undefined && info.selectionText) await m.send('show-translation', info.selectionText, { tabId: tab.id })
-})
-ext.commands.on('quiz-now', async (tab) => {
-  if (tab?.id !== undefined) await m.send('show-quiz', undefined, { tabId: tab.id }).catch(() => {})
-})
+/** The toolbar icon brings the widgets up. On pages the extension cannot draw on, they open in a tab. */
+async function widgets(tabId?: number) {
+  try {
+    if (tabId === undefined || !await m.send<boolean>('widgets', undefined, { tabId })) throw new Error('no page')
+  } catch { await browser.tabs.create({ url: url('/gate.html') }) }
+}
+browser.action.onClicked.addListener(tab => void widgets(tab.id))
+ext.commands.on('quiz-now', (tab) => void widgets(tab?.id))
 ext.alarms.on('tick', tick)
 void ext.alarms.create('tick', { periodInMinutes: 0.5 })
 browser.runtime.onInstalled.addListener((d) => {
-  if (d.reason === 'install') void change(() => {}).then(() => notify('Nihongo Sprint is ready', 'Click its toolbar icon to open the study panel.'))
+  if (d.reason === 'install' || d.reason === 'update') void change(() => {}).then(() => browser.tabs.create({ url: url('/gate.html') }))
 })
 void badge()
 /* @arkzen:ext:background:end */
@@ -2268,13 +1771,7 @@ void badge()
 /* @arkzen:ext:commands
 - id: quiz-now
   key: Alt+Shift+J
-  description: Quiz me on this page
-*/
-
-/* @arkzen:ext:menus
-- id: translate
-  title: Translate to or from Japanese
-  contexts: [selection]
+  description: Bring up the study widgets
 */
 
 /* @arkzen:ext:export
