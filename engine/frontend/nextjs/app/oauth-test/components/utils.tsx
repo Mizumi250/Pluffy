@@ -2,7 +2,7 @@
 // ARKZEN GENERATED UTILITIES — oauth-test
 // Source: @arkzen:components (oauth-test)
 // DO NOT EDIT DIRECTLY. Edit the tatemono file instead.
-// Generated: 2026-12-10T15:04:16.315Z
+// Generated: 2026-12-14T07:17:02.894Z
 // ============================================================
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
@@ -23,4 +23,4 @@ export const envKeysFor = (p: OAuthProviderInfo): string[] => {
 }
 
 export const callbackUrlFor = (id: string): string =>
-  oauthLoginUrl(id).replace(/\/redirect$/, '/callback')
+  `/api/oauth-test/auth/oauth/${encodeURIComponent(id)}/callback` // own slug, not oauthLoginUrl(): runs during server rendering, where the active tatemono is unknown

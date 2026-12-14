@@ -111,7 +111,7 @@ export const envKeysFor = (p: OAuthProviderInfo): string[] => {
 }
 
 export const callbackUrlFor = (id: string): string =>
-  oauthLoginUrl(id).replace(/\/redirect$/, '/callback')
+  `/api/oauth-test/auth/oauth/${encodeURIComponent(id)}/callback` // own slug, not oauthLoginUrl(): runs during server rendering, where the active tatemono is unknown
 
 export const BrandIcon = ({ provider, size = 18 }: { provider: OAuthProviderInfo; size?: number }) => (
   <svg width={size} height={size} viewBox={provider.vb} fill={provider.color} aria-hidden="true" focusable="false">
