@@ -208,26 +208,20 @@ if (!fs.existsSync(tatPath)) {
   process.exit(1)
 }
 
-// @arkzen:meta:<platform>:...:<name> with no matching block is only a warning while developing; an export stops.
+// @arkzen:meta:page:<name> with no matching page is only a warning while developing; an export stops.
 {
   const source = fs.readFileSync(tatPath, 'utf-8').replace(/`(?:\\[\s\S]|[^`\\])*`/g, '``')
-  const kinds = 'web:page|native:page|term:screen|ext:page|godot:scene|unity:scene|unreal:scene'
-  const token = '(?:(?:vue|svelte|angular|lynx|dart|kt|swift):)?'
-  const found = new Set()
-  for (const m of source.matchAll(new RegExp(`\\/\\*[ \\t]*@arkzen:(${kinds}):${token}([A-Za-z0-9_-]+)`, 'g'))) {
-    if (m[2] !== 'layout') found.add(`${m[1]}:${m[2]}`)
+  const names = new Set()
+  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:(?:web:page|native:page|term:screen|ext:page|godot:scene|unity:scene|unreal:scene):(?:(?:vue|svelte|angular|lynx|dart|kt|swift):)?([A-Za-z0-9_-]+)/g)) {
+    if (m[1] !== 'layout') names.add(m[1])
   }
-  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:ext:(popup|sidepanel)\b/g)) found.add(`ext:page:${m[1]}`)
-  const problems = []
-  for (const m of source.matchAll(new RegExp(`\\/\\*[ \\t]*@arkzen:meta:(${kinds}):${token}([A-Za-z0-9_-]+)(?!:end)\\b`, 'g'))) {
-    if (!found.has(`${m[1]}:${m[2]}`)) problems.push(`@arkzen:meta:${m[1]}:${m[2]} has no matching @arkzen:${m[1]}:${m[2]}`)
-  }
-  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:meta:page:([A-Za-z0-9_-]+)/g)) {
-    problems.push(`@arkzen:meta:page:${m[1]} was split by platform: use @arkzen:meta:web:page:${m[1]}, meta:native:page, meta:term:screen, meta:ext:page or meta:<engine>:scene`)
-  }
-  if (problems.length) {
-    for (const problem of new Set(problems)) console.log(`\n  ✗ ${problem} (tatemonos/${tatName}/core.tsx)`)
-    console.log(`    Blocks found: ${[...found].join(', ') || 'none'}\n`)
+  for (const m of source.matchAll(/\/\*[ \t]*@arkzen:ext:(popup|sidepanel)\b/g)) names.add(m[1])
+  const orphans = [...source.matchAll(/\/\*[ \t]*@arkzen:meta:page:([A-Za-z0-9_-]+)(?!:end)\b/g)]
+    .map(m => m[1])
+    .filter(name => !names.has(name))
+  if (orphans.length) {
+    for (const name of new Set(orphans)) console.log(`\n  ✗ @arkzen:meta:page:${name} has no matching page in tatemonos/${tatName}/core.tsx`)
+    console.log(`    Pages found: ${[...names].join(', ') || 'none'}\n`)
     process.exit(1)
   }
 }
@@ -2749,14 +2743,62 @@ if (!isInertia && !isNative) {
 // Skip: Inertia (pages live in resources/js/Pages, not app/)
 // ─────────────────────────────────────────────
 
+// Moving a folder changes how every relative import into, out of and inside it must be written. This rewrites
+// them all before the move: for every source file under root, each relative specifier is resolved from where the
+// file is now, mapped through the moves ({ from, to } folders), and written again from where the file will be.
+// A specifier is touched only when its file or its target moves. (Aliases and package names never change.)
+function rewriteRelativeImportsForMoves(root, moves) {
+  const mapPath = p => {
+    for (const { from, to } of moves) {
+      if (p === from) return to
+      if (p.startsWith(from + path.sep)) return path.join(to, p.slice(from.length + 1))
+    }
+    return p
+  }
+  const walk = (dir, out = []) => {
+    if (!fs.existsSync(dir)) return out
+    for (const entry of fs.readdirSync(dir)) {
+      if (entry === 'node_modules') continue
+      const full = path.join(dir, entry)
+      if (fs.statSync(full).isDirectory()) walk(full, out)
+      else if (/\.(tsx?|jsx?|mjs|cjs)$/.test(full)) out.push(full)
+    }
+    return out
+  }
+  let changed = 0
+  for (const file of walk(root)) {
+    const newDir = path.dirname(mapPath(file))
+    const oldDir = path.dirname(file)
+    const before = fs.readFileSync(file, 'utf-8')
+    const after = before.replace(/(from\s+|import\s*\(?\s*|require\(\s*)(['"])(\.{1,2}\/[^'"]*)\2/g, (m, pre, q, spec) => {
+      const target = path.resolve(oldDir, spec)
+      const newTarget = mapPath(target)
+      if (newDir === oldDir && newTarget === target) return m
+      let rel = path.relative(newDir, newTarget).split(path.sep).join('/')
+      if (!rel.startsWith('.')) rel = './' + rel
+      return `${pre}${q}${rel}${q}`
+    })
+    if (after !== before) { fs.writeFileSync(file, after); changed++ }
+  }
+  return changed
+}
+
 // Expo: hoist app/<tatName>/ → app/ and src/screens/<tatName>/ → src/screens/
 // Expo Router uses app/ for file-based routing, screens live in src/screens/
 if (isNative) {
   log(`Hoisting Expo routes and screens for ${tatName}...`)
 
-  // Hoist app/<tatName>/* → app/*
   const tatAppDir  = path.join(PROJ_FRONT, 'app', tatName)
   const rootAppDir = path.join(PROJ_FRONT, 'app')
+  const tatScreensDir  = path.join(PROJ_FRONT, 'src', 'screens', tatName)
+  const rootScreensDir = path.join(PROJ_FRONT, 'src', 'screens')
+
+  // Every relative import that crosses a moved folder (into it, out of it, or inside it) is rewritten first,
+  // so the moved files still find the arkzen core, the hooks, the layouts and each other.
+  const moves = [tatAppDir, tatScreensDir].filter(d => fs.existsSync(d)).map(d => ({ from: d, to: path.dirname(d) }))
+  if (moves.length) success(`Rewrote relative imports for the hoist in ${rewriteRelativeImportsForMoves(PROJ_FRONT, moves)} file(s)`)
+
+  // Hoist app/<tatName>/* → app/*
   if (fs.existsSync(tatAppDir)) {
     for (const entry of fs.readdirSync(tatAppDir)) {
       fs.renameSync(path.join(tatAppDir, entry), path.join(rootAppDir, entry))
@@ -2766,30 +2808,7 @@ if (isNative) {
   }
 
   // Hoist src/screens/<tatName>/* → src/screens/*
-  const tatScreensDir  = path.join(PROJ_FRONT, 'src', 'screens', tatName)
-  const rootScreensDir = path.join(PROJ_FRONT, 'src', 'screens')
   if (fs.existsSync(tatScreensDir)) {
-    // Bare RN screens import with relative paths. Moving them up one level changes every
-    // specifier that points outside src/screens/<tatName> (arkzen core, hooks, layouts).
-    if (activeStack === 'react-native') {
-      const relocate = (dir) => {
-        for (const entry of fs.readdirSync(dir)) {
-          const full = path.join(dir, entry)
-          if (fs.statSync(full).isDirectory()) { relocate(full); continue }
-          if (!/\.(tsx?|jsx?)$/.test(full)) continue
-          const newDir = path.dirname(path.join(rootScreensDir, path.relative(tatScreensDir, full)))
-          const text = fs.readFileSync(full, 'utf-8').replace(/(from\s+|import\s*\(?\s*|require\(\s*)(['"])(\.{1,2}\/[^'"]*)\2/g, (m, pre, q, spec) => {
-            const target = path.resolve(path.dirname(full), spec)
-            if (target === tatScreensDir || target.startsWith(tatScreensDir + path.sep)) return m
-            let rel = path.relative(newDir, target).split(path.sep).join('/')
-            if (!rel.startsWith('.')) rel = './' + rel
-            return `${pre}${q}${rel}${q}`
-          })
-          fs.writeFileSync(full, text)
-        }
-      }
-      relocate(tatScreensDir)
-    }
     for (const entry of fs.readdirSync(tatScreensDir)) {
       fs.renameSync(path.join(tatScreensDir, entry), path.join(rootScreensDir, entry))
     }
