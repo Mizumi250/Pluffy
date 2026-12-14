@@ -1,5 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { parseComponentDeclaration, parseComponentUse } from '../common/component-schema.js'
+import { planGameFreeFiles } from '../free-files.js'
 import {
   createAssert,
   createValidators,
@@ -34,6 +36,11 @@ const ASSET_EXTENSIONS = new Set([
   '.svg', '.wav', '.mp3', '.ogg', '.aiff', '.flac',
   '.fbx', '.obj', '.dae', '.gltf', '.glb', '.blend',
 ])
+const ASSET_KIND_BY_EXTENSION = {
+  '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.tga': 'image', '.bmp': 'image', '.psd': 'image', '.gif': 'image', '.tif': 'image', '.tiff': 'image', '.svg': 'image',
+  '.wav': 'audio', '.mp3': 'audio', '.ogg': 'audio', '.aiff': 'audio', '.flac': 'audio',
+  '.fbx': 'model', '.obj': 'model', '.dae': 'model', '.gltf': 'model', '.glb': 'model', '.blend': 'model',
+}
 const SCRIPT_GUID = '88a93e9b5b9743e7ad6efab895b7d199'
 
 const assert = createAssert('Unity scene generator')
@@ -71,7 +78,7 @@ function resolveUnityKeys(value, fallback, allowed, label, input = {}, slot = ''
   return keys.join(',')
 }
 
-function validateNode(node, context, assets, names, targets, depth = 0, input = {}) {
+function validateNode(node, context, assets, names, targets, depth = 0, input = {}, custom = { declarations: new Map(), pending: [] }) {
   assert(depth <= 32, `${context} exceeds the 32-level hierarchy limit`)
   assert(node && typeof node === 'object' && !Array.isArray(node), `${context} must be a mapping`)
   const allowed = [
@@ -121,9 +128,14 @@ function validateNode(node, context, assets, names, targets, depth = 0, input = 
 
   node.components ??= []
   assert(Array.isArray(node.components), `${context}.components must be a list`)
-  for (const component of node.components) {
+  for (const [componentIndex, component] of node.components.entries()) {
     assert(component && typeof component === 'object' && !Array.isArray(component), `${context} component must be a mapping`)
-    assert(COMPONENT_TYPES.has(component.type), `${context} has unsupported component "${component.type}"`)
+    if (!COMPONENT_TYPES.has(component.type) && custom.declarations.has(component.type)) {
+      // A component the Tatemono declared itself. It is checked once every object name in the scene is known.
+      custom.pending.push({ components: node.components, index: componentIndex, context })
+      continue
+    }
+    assert(COMPONENT_TYPES.has(component.type), `${context} has unsupported component "${component.type}"; declare your own with @arkzen:unity:component:<name>`)
     const componentKeys = new Set([
       'type', 'size', 'center', 'radius', 'height', 'mass', 'use_gravity',
       'is_kinematic', 'speed', 'jump_height', 'gravity', 'keys', 'axis',
@@ -247,7 +259,7 @@ function validateNode(node, context, assets, names, targets, depth = 0, input = 
   }
   node.children ??= []
   assert(Array.isArray(node.children), `${context}.children must be a list`)
-  for (const child of node.children) validateNode(child, `${context}.${child?.name ?? 'child'}`, assets, names, targets, depth + 1, input)
+  for (const child of node.children) validateNode(child, `${context}.${child?.name ?? 'child'}`, assets, names, targets, depth + 1, input, custom)
 }
 
 function parseSceneTatemono(source, tatemonoPath) {
@@ -279,6 +291,19 @@ function parseSceneTatemono(source, tatemonoPath) {
     assets.set(name, normalized)
   }
 
+  const assetKinds = new Map([...assets].map(([name, file]) => [name, ASSET_KIND_BY_EXTENSION[path.posix.extname(file).toLowerCase()]]))
+  const custom = { declarations: new Map(), pending: [] }
+  const providedFiles = planGameFreeFiles(source).plan.map(file => file.rel)
+  for (const block of readNamedYamlBlocks(source, 'unity:component', { assert })) {
+    const { name, ...body } = block
+    assert(!custom.declarations.has(name), `Duplicate Unity component "${name}"`)
+    const declaration = parseComponentDeclaration(name, body, `@arkzen:unity:component:${name}`, assert, { reserved: [...COMPONENT_TYPES], scriptExtensions: ['.cs'] })
+    assert(declaration.script.startsWith('Assets/'), `@arkzen:unity:component:${name} script must be under Assets/`)
+    assert(providedFiles.includes(declaration.script), `@arkzen:unity:component:${name} script "${declaration.script}" must be provided with an @arkzen:file block`)
+    assert(![...custom.declarations.values()].some(other => other.class === declaration.class), `Unity component class "${declaration.class}" is used by more than one component`)
+    custom.declarations.set(name, declaration)
+  }
+
   const targets = []
   const scenes = sceneBlocks(source)
   assert(scenes.length > 0, 'At least one @arkzen:unity:scene:<name> block is required')
@@ -293,7 +318,7 @@ function parseSceneTatemono(source, tatemonoPath) {
     assert(Array.isArray(scene.nodes) && scene.nodes.length > 0, `Scene "${scene.name}" must declare nodes`)
     const names = new Set()
     const sceneTargets = []
-    for (const node of scene.nodes) validateNode(node, `scene ${scene.name} node`, assets, names, sceneTargets, 0, inputActions)
+    for (const node of scene.nodes) validateNode(node, `scene ${scene.name} node`, assets, names, sceneTargets, 0, inputActions, custom)
     const cameras = []
     const collectCameras = nodes => {
       for (const node of nodes) {
@@ -302,6 +327,11 @@ function parseSceneTatemono(source, tatemonoPath) {
       }
     }
     collectCameras(scene.nodes)
+    for (const { components, index, context } of custom.pending.splice(0)) {
+      const declaration = custom.declarations.get(components[index].type)
+      const { type, values } = parseComponentUse(components[index], declaration, `${context} component "${components[index].type}"`, assert, { nodeNames: names, assets: assetKinds })
+      components[index] = { type: 'custom', component: type, component_class: declaration.class, config_json: JSON.stringify(values) }
+    }
     assert(cameras.length > 0, `Scene "${scene.name}" needs a camera`)
     assert(cameras.filter(camera => camera.main).length === 1, `Scene "${scene.name}" must have exactly one camera with main: true`)
     for (const { from, target } of sceneTargets) {
@@ -421,6 +451,7 @@ using UnityEngine;
     public PluffOrbitData orbit;
     public bool use_gravity, is_kinematic, loop, play_on_awake, camera_relative;
     public string forward, backward, left, right, up, down, jump, run;
+    public string component, component_class, config_json;
 }
 
 public sealed class PluffSceneBootstrap : MonoBehaviour
@@ -428,6 +459,7 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
     public string sceneKey = "main";
     readonly Dictionary<string, Transform> objects = new Dictionary<string, Transform>();
     readonly List<PluffCameraFollow> followers = new List<PluffCameraFollow>();
+    readonly List<KeyValuePair<GameObject, PluffComponentData>> customs = new List<KeyValuePair<GameObject, PluffComponentData>>();
 
     void Start()
     {
@@ -438,12 +470,34 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
         Application.targetFrameRate = 60;
         ApplyEnvironment(scene.environment);
         foreach (PluffNodeData node in scene.nodes) BuildNode(node, transform);
+        PluffScene.Objects.Clear();
+        foreach (KeyValuePair<string, Transform> entry in objects) PluffScene.Objects[entry.Key] = entry.Value;
+        foreach (KeyValuePair<GameObject, PluffComponentData> custom in customs) AttachCustom(custom.Key, custom.Value);
         foreach (PluffCameraFollow follow in followers)
         {
             if (!objects.TryGetValue(follow.targetName, out Transform target))
                 Debug.LogError("Camera follow target not found: " + follow.targetName);
             else follow.target = target;
         }
+    }
+
+    // Adds the Tatemono's own component class to the object and hands it its checked values.
+    void AttachCustom(GameObject target, PluffComponentData data)
+    {
+        Type type = null;
+        foreach (System.Reflection.Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            type = assembly.GetType(data.component_class);
+            if (type != null) break;
+        }
+        if (type == null || !typeof(MonoBehaviour).IsAssignableFrom(type))
+        {
+            Debug.LogError("Custom component " + data.component + " needs a MonoBehaviour class named " + data.component_class);
+            return;
+        }
+        Component created = target.AddComponent(type);
+        IPluffComponent configurable = created as IPluffComponent;
+        if (configurable != null) configurable.PluffConfigure(new PluffConfig(data.config_json));
     }
 
     void ApplyEnvironment(PluffEnvironmentData environment)
@@ -566,6 +620,9 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
         {
             switch (data.type)
             {
+                case "custom":
+                    customs.Add(new KeyValuePair<GameObject, PluffComponentData>(gameObject, data));
+                    break;
                 case "box_collider":
                 {
                     BoxCollider collider = gameObject.GetComponent<BoxCollider>() ?? gameObject.AddComponent<BoxCollider>();
@@ -717,6 +774,179 @@ public sealed class PluffRotate : MonoBehaviour
     public Vector3 axis = Vector3.up;
     public float speed = 45;
     void Update() { transform.Rotate(axis, speed * Time.deltaTime, Space.Self); }
+}
+
+public interface IPluffComponent
+{
+    void PluffConfigure(PluffConfig config);
+}
+
+public static class PluffScene
+{
+    public static readonly Dictionary<string, Transform> Objects = new Dictionary<string, Transform>();
+    public static GameObject Find(string name)
+    {
+        Transform item;
+        return Objects.TryGetValue(name, out item) ? item.gameObject : null;
+    }
+}
+
+public sealed class PluffConfig
+{
+    readonly Dictionary<string, object> values;
+
+    public PluffConfig(string json)
+    {
+        Dictionary<string, object> parsed = null;
+        try { parsed = PluffJson.Parse(json) as Dictionary<string, object>; }
+        catch (Exception error) { Debug.LogError("Invalid custom component data: " + error.Message); }
+        values = parsed ?? new Dictionary<string, object>();
+    }
+
+    public IEnumerable<string> Keys { get { return values.Keys; } }
+    public bool Has(string name) { return values.ContainsKey(name); }
+    public object GetRaw(string name) { object value; return values.TryGetValue(name, out value) ? value : null; }
+    public float GetNumber(string name, float fallback = 0f) { object value = GetRaw(name); return value is double ? (float)(double)value : fallback; }
+    public int GetInt(string name, int fallback = 0) { object value = GetRaw(name); return value is double ? (int)Math.Round((double)value) : fallback; }
+    public bool GetBool(string name, bool fallback = false) { object value = GetRaw(name); return value is bool ? (bool)value : fallback; }
+    public string GetString(string name, string fallback = "") { return GetRaw(name) as string ?? fallback; }
+    public Color GetColor(string name, Color fallback)
+    {
+        Color color;
+        return ColorUtility.TryParseHtmlString(GetRaw(name) as string ?? "", out color) ? color : fallback;
+    }
+    public Vector2 GetVector2(string name, Vector2 fallback)
+    {
+        List<object> list = GetRaw(name) as List<object>;
+        return list != null && list.Count == 2 ? new Vector2(ToFloat(list[0]), ToFloat(list[1])) : fallback;
+    }
+    public Vector3 GetVector3(string name, Vector3 fallback)
+    {
+        List<object> list = GetRaw(name) as List<object>;
+        return list != null && list.Count == 3 ? new Vector3(ToFloat(list[0]), ToFloat(list[1]), ToFloat(list[2])) : fallback;
+    }
+    public List<object> GetList(string name) { return GetRaw(name) as List<object> ?? new List<object>(); }
+    public GameObject GetNode(string name) { string target = GetRaw(name) as string; return target == null ? null : PluffScene.Find(target); }
+    public List<GameObject> GetNodes(string name)
+    {
+        List<GameObject> result = new List<GameObject>();
+        foreach (object item in GetList(name)) { string target = item as string; if (target != null) result.Add(PluffScene.Find(target)); }
+        return result;
+    }
+    public T GetAsset<T>(string name) where T : UnityEngine.Object { string asset = GetRaw(name) as string; return asset == null ? null : Resources.Load<T>(asset); }
+    public List<T> GetAssets<T>(string name) where T : UnityEngine.Object
+    {
+        List<T> result = new List<T>();
+        foreach (object item in GetList(name)) { string asset = item as string; if (asset != null) result.Add(Resources.Load<T>(asset)); }
+        return result;
+    }
+    static float ToFloat(object value) { return value is double ? (float)(double)value : 0f; }
+}
+
+// Small JSON reader for custom component data: objects become Dictionary<string, object>, arrays List<object>,
+// numbers double, plus string, bool and null.
+public static class PluffJson
+{
+    public static object Parse(string json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        int index = 0;
+        return ReadValue(json, ref index);
+    }
+
+    static void SkipSpace(string json, ref int index) { while (index < json.Length && char.IsWhiteSpace(json[index])) index++; }
+
+    static void Expect(string json, ref int index, char expected)
+    {
+        if (index >= json.Length || json[index] != expected) throw new FormatException("Expected " + expected + " at position " + index);
+        index++;
+    }
+
+    static object ReadValue(string json, ref int index)
+    {
+        SkipSpace(json, ref index);
+        if (index >= json.Length) throw new FormatException("Unexpected end of JSON");
+        char c = json[index];
+        if (c == '{') return ReadObject(json, ref index);
+        if (c == '[') return ReadArray(json, ref index);
+        if (c == '"') return ReadString(json, ref index);
+        if (string.CompareOrdinal(json, index, "true", 0, 4) == 0) { index += 4; return true; }
+        if (string.CompareOrdinal(json, index, "false", 0, 5) == 0) { index += 5; return false; }
+        if (string.CompareOrdinal(json, index, "null", 0, 4) == 0) { index += 4; return null; }
+        return ReadNumber(json, ref index);
+    }
+
+    static Dictionary<string, object> ReadObject(string json, ref int index)
+    {
+        Dictionary<string, object> result = new Dictionary<string, object>();
+        Expect(json, ref index, '{');
+        SkipSpace(json, ref index);
+        if (index < json.Length && json[index] == '}') { index++; return result; }
+        while (true)
+        {
+            SkipSpace(json, ref index);
+            string key = ReadString(json, ref index);
+            SkipSpace(json, ref index);
+            Expect(json, ref index, ':');
+            result[key] = ReadValue(json, ref index);
+            SkipSpace(json, ref index);
+            if (index < json.Length && json[index] == ',') { index++; continue; }
+            Expect(json, ref index, '}');
+            return result;
+        }
+    }
+
+    static List<object> ReadArray(string json, ref int index)
+    {
+        List<object> result = new List<object>();
+        Expect(json, ref index, '[');
+        SkipSpace(json, ref index);
+        if (index < json.Length && json[index] == ']') { index++; return result; }
+        while (true)
+        {
+            result.Add(ReadValue(json, ref index));
+            SkipSpace(json, ref index);
+            if (index < json.Length && json[index] == ',') { index++; continue; }
+            Expect(json, ref index, ']');
+            return result;
+        }
+    }
+
+    static string ReadString(string json, ref int index)
+    {
+        Expect(json, ref index, '"');
+        System.Text.StringBuilder builder = new System.Text.StringBuilder();
+        while (index < json.Length)
+        {
+            char c = json[index++];
+            if (c == '"') return builder.ToString();
+            if (c != (char)92) { builder.Append(c); continue; }
+            if (index >= json.Length) break;
+            char escaped = json[index++];
+            switch (escaped)
+            {
+                case 'n': builder.Append((char)10); break;
+                case 't': builder.Append((char)9); break;
+                case 'r': builder.Append((char)13); break;
+                case 'b': builder.Append((char)8); break;
+                case 'f': builder.Append((char)12); break;
+                case 'u':
+                    builder.Append((char)Convert.ToInt32(json.Substring(index, 4), 16));
+                    index += 4;
+                    break;
+                default: builder.Append(escaped); break;
+            }
+        }
+        throw new FormatException("Unterminated string in JSON");
+    }
+
+    static double ReadNumber(string json, ref int index)
+    {
+        int start = index;
+        while (index < json.Length && "+-0123456789.eE".IndexOf(json[index]) >= 0) index++;
+        if (index == start) throw new FormatException("Unexpected character at position " + index);
+        return double.Parse(json.Substring(start, index - start), System.Globalization.CultureInfo.InvariantCulture);
+    }
 }
 
 public static class PluffKeys

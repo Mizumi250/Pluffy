@@ -2,7 +2,7 @@
 
 The engine does not decide what a game is. A fighting system, an inventory, a quest log or a Genshin-style character kit is **logic the Tatemono writes**. The built-in components (rotate, camera follow, the NPC and UI defaults) are conveniences that must never lock anything. This document is the mechanism that makes that true: **custom components**.
 
-Status: the shared schema (`engine/game/common/component-schema.js`) and its tests exist. Nothing is exposed to Tatemonos yet; the engine runtimes come next (see "Plan").
+Status: the shared schema (`engine/game/common/component-schema.js`) is done and **Unity now supports it end to end** (declaration block, scene use, C# runtime, tests). Unreal and Godot are next (see "Plan").
 
 ## 1. What blocks a Tatemono today
 
@@ -66,7 +66,7 @@ Each engine attaches the script its own way, and the script receives a small con
 | Script language | C# | C++ | GDScript |
 | Attached as | a `MonoBehaviour` added to the object | a `UActorComponent` added to the actor | a child `Node` named after the component, with the script set on it |
 | Setup call | `PluffConfigure(PluffConfig config)` (from `IPluffComponent`) | `PluffConfigure(const FPluffConfig& Config)` (from a generated `UPluffComponent` base class) | `pluff_configure(config: Dictionary)` |
-| Reading values | `config.Number("max")`, `Int`, `Bool`, `String`, `Color`, `Vector2`, `Vector3`, `Node("target")`, `Asset("weapon")`, `List`, `Json("extra")` | the same getters on `FPluffConfig` | plain dictionary access, nodes and assets resolved to paths or nodes |
+| Reading values | `config.GetNumber("max")`, `GetInt`, `GetBool`, `GetString`, `GetColor`, `GetVector2`, `GetVector3`, `GetList`, `GetNode("target")`, `GetNodes`, `GetAsset<T>("weapon")`, `GetAssets<T>`, `GetRaw("extra")` for `any` fields, `Has`, `Keys` | the same `Get*` names on `FPluffConfig` (planned) | plain dictionary access, nodes and assets resolved to paths or nodes (planned) |
 
 A fighting system then looks like this, all written by the Tatemono: a `health` component, an `attack` component, and a few lines of game code. The engine only gives it the object, the values and the event hooks (below).
 
@@ -83,7 +83,7 @@ These are separate steps that build on this one.
 ## 6. Plan
 
 1. **Done:** the shared schema and tests.
-2. **Unity:** accept `@arkzen:unity:component:<name>` blocks, allow declared component types in scenes, and add the `IPluffComponent`, `PluffConfig` and loader code.
+2. **Unity (done):** `@arkzen:unity:component:<name>` blocks are read and checked, declared component types are allowed in scenes and checked against their declaration once all object names in the scene are known, the script must be written by an `@arkzen:file` block under `Assets/`, and the generated loader (`IPluffComponent`, `PluffConfig`, a small `PluffJson` reader, `AttachCustom`) adds the class and calls `PluffConfigure` after the whole scene is built. Asset references work for images, audio and models, because those are the kinds Unity assets can have.
 3. **Unreal:** the same, with `UPluffComponent` and `FPluffConfig`.
 4. **Godot:** the same, with a child node and `pluff_configure`.
 5. Docs, example Tatemonos (a small fighting system in each engine) and parity table updates after each step.

@@ -525,3 +525,126 @@ test('rejects invalid Unity run settings', () => {
     assert.throws(() => generateUnityStarter(tempDir, 'run-key-only', source => source.replace('          jump: Space\n', '          jump: Space\n          run: Q\n')), /keys\.run requires run_multiplier/)
   })
 })
+
+// ---- custom components ----
+const HEALTH_DECLARATION = `/* @arkzen:unity:component:health
+script: Assets/Scripts/Health.cs
+description: Hit points and a team.
+fields:
+  max: { type: number, default: 100, min: 1 }
+  team: { type: enum, values: [player, enemy], default: enemy }
+  target: { type: node }
+  hit_sound: { type: asset, kind: audio }
+  extra: { type: any }
+*/
+/* @arkzen:unity:component:health:end */
+
+/* @arkzen:file:health
+path: Assets/Scripts/Health.cs
+*/
+using UnityEngine;
+public class Health : MonoBehaviour, IPluffComponent
+{
+    public float max;
+    public void PluffConfigure(PluffConfig config) { max = config.GetNumber("max"); }
+}
+/* @arkzen:file:health:end */
+`
+
+function tinyWavBytes() {
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0); header.writeUInt32LE(36, 4); header.write('WAVE', 8); header.write('fmt ', 12)
+  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22); header.writeUInt32LE(8000, 24)
+  header.writeUInt32LE(16000, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34); header.write('data', 36)
+  return header
+}
+
+function generateUnityCustom(tempDir, name, { declaration = HEALTH_DECLARATION, use = '      - type: health\n        max: 40\n        team: player\n        target: Player\n        extra:\n          skills: [slash, dash]\n', withAudio = true } = {}) {
+  const tatemonoDir = path.join(tempDir, name)
+  fs.mkdirSync(path.join(tatemonoDir, 'assets'), { recursive: true })
+  fs.writeFileSync(path.join(tatemonoDir, 'assets', 'hit.wav'), tinyWavBytes())
+  fs.writeFileSync(path.join(tatemonoDir, 'assets', 'icon.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
+  const assetsBlock = withAudio ? '/* @arkzen:unity:assets\nhit:\n  source: assets/hit.wav\nicon:\n  source: assets/icon.png\n*/\n\n' : ''
+  const source = fs.readFileSync(path.join(ROOT_DIR, 'tatemonos', 'unity-scene-starter', 'core.tsx'), 'utf8')
+    .replace('name: unity-scene-starter', `name: ${name}`)
+    .replace('/* @arkzen:unity:environment', `${declaration}\n${assetsBlock}/* @arkzen:unity:environment`)
+    .replace('  - name: Ground\n    type: cube\n    position: [0, -0.5, 0]\n    scale: [20, 1, 20]\n    color: "#456b46"\n    components:\n', `  - name: Ground\n    type: cube\n    position: [0, -0.5, 0]\n    scale: [20, 1, 20]\n    color: "#456b46"\n    components:\n${use}`)
+  const tatemonoPath = path.join(tatemonoDir, 'core.tsx')
+  fs.writeFileSync(tatemonoPath, source)
+  const outputDir = path.join(tempDir, `${name}-out`)
+  generateUnityProject({ tatemonoPath, outputDir })
+  return outputDir
+}
+
+const readUnityScenes = outputDir => fs.readFileSync(path.join(outputDir, 'Assets', 'Resources', 'pluff_scenes', 'main.json'), 'utf8')
+const readUnityScripts = outputDir => fs.readdirSync(path.join(outputDir, 'Assets', 'Scripts')).map(file => fs.readFileSync(path.join(outputDir, 'Assets', 'Scripts', file), 'utf8')).join('\n')
+
+test('a declared custom component is attached with its checked values in Unity', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityCustom(tempDir, 'custom-game')
+    const scene = JSON.parse(readUnityScenes(outputDir))
+    const ground = scene.nodes.find(node => node.name === 'Ground')
+    const custom = ground.components.find(component => component.type === 'custom')
+    assert.equal(custom.component, 'health')
+    assert.equal(custom.component_class, 'Health')
+    assert.deepEqual(JSON.parse(custom.config_json), { max: 40, team: 'player', target: 'Player', extra: { skills: ['slash', 'dash'] } })
+    assert.ok(ground.components.some(component => component.type === 'box_collider'), 'built-in components still work next to custom ones')
+    assert.ok(fs.existsSync(path.join(outputDir, 'Assets', 'Scripts', 'Health.cs')), 'the Tatemono script is written by the @arkzen:file block')
+  })
+})
+
+test('the Unity runtime can attach custom components and read their data', () => {
+  withTempDir(tempDir => {
+    const scripts = readUnityScripts(generateUnityCustom(tempDir, 'custom-runtime'))
+    assert.match(scripts, /public interface IPluffComponent/)
+    assert.match(scripts, /void PluffConfigure\(PluffConfig config\)/)
+    assert.match(scripts, /public sealed class PluffConfig/)
+    assert.match(scripts, /public float GetNumber\(string name/)
+    assert.match(scripts, /public GameObject GetNode\(string name\)/)
+    assert.match(scripts, /public T GetAsset<T>\(string name\)/)
+    assert.match(scripts, /public static class PluffJson/)
+    assert.match(scripts, /case "custom":/)
+    assert.match(scripts, /void AttachCustom\(GameObject target, PluffComponentData data\)/)
+    assert.match(scripts, /AttachCustom\(custom\.Key, custom\.Value\)/)
+  })
+})
+
+test('custom component defaults are filled in and asset references are checked by kind', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityCustom(tempDir, 'custom-defaults', { use: '      - type: health\n        hit_sound: hit\n' })
+    const custom = JSON.parse(readUnityScenes(outputDir)).nodes.find(node => node.name === 'Ground').components.find(component => component.type === 'custom')
+    assert.deepEqual(JSON.parse(custom.config_json), { max: 100, team: 'enemy', hit_sound: 'hit' })
+  })
+})
+
+test('rejects invalid custom component uses in Unity', () => {
+  const use = lines => ({ use: `      - type: health\n${lines}` })
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'c-range', use('        max: 0\n')), /component "health"\.max must be at least 1/))
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'c-key', use('        mana: 5\n')), /has unsupported key "mana"; health declares max, team, target, hit_sound, extra/))
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'c-enum', use('        team: neutral\n')), /team must be one of player, enemy/))
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'c-node', use('        target: Dragon\n')), /target must name an object in the same scene/))
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'c-kind', use('        hit_sound: icon\n')), /hit_sound must name a declared audio asset/))
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'c-asset', use('        hit_sound: missing\n')), /hit_sound must name a declared asset/))
+})
+
+test('an undeclared component type points the Tatemono to the component block', () => {
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'c-undeclared', { use: '      - type: mana\n' }), /unsupported component "mana"; declare your own with @arkzen:unity:component:<name>/))
+})
+
+test('rejects invalid custom component declarations in Unity', () => {
+  const declared = body => `/* @arkzen:unity:component:health\n${body}\n*/\n/* @arkzen:unity:component:health:end */\n`
+  const file = path => `/* @arkzen:file:health\npath: ${path}\n*/\nclass Health {}\n/* @arkzen:file:health:end */\n`
+  const attempt = (name, declaration, pattern) => withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, name, { declaration, use: '      - type: health\n' }), pattern))
+  attempt('d-nofile', declared('script: Assets/Scripts/Health.cs'), /script "Assets\/Scripts\/Health\.cs" must be provided with an @arkzen:file block/)
+  attempt('d-outside', declared('script: Scripts/Health.cs') + file('Scripts/Health.cs'), /script must be under Assets\//)
+  attempt('d-ext', declared('script: Assets/Scripts/Health.gd') + file('Assets/Scripts/Health.gd'), /script must end with \.cs/)
+  attempt('d-reserved', declared('script: Assets/Scripts/Health.cs').replace(/component:health/g, 'component:rotate') + file('Assets/Scripts/Health.cs'), /name "rotate" is already a built-in component/)
+  attempt('d-field', declared('script: Assets/Scripts/Health.cs\nfields:\n  max: { type: float }') + file('Assets/Scripts/Health.cs'), /fields\.max\.type must be one of/)
+})
+
+test('a Unity scene without custom components still builds and uses no custom data', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'no-custom', source => source)
+    assert.doesNotMatch(readUnityScenes(outputDir), /"custom"|config_json":\s*"\{/)
+  })
+})
