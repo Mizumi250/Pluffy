@@ -512,3 +512,113 @@ test('rejects invalid Unreal run settings', () => {
     assert.throws(() => generate(tempDir, 'run-key-only', readSource('unreal-scene-starter').replace('          jump: SpaceBar\n', '          jump: SpaceBar\n          run: Q\n')), /keys\.run requires run_multiplier/)
   })
 })
+
+// ---- custom components ----
+const UNREAL_HEALTH = `/* @arkzen:unreal:component:health
+script: Source/{module}/Health.h
+description: Hit points and a team.
+fields:
+  max: { type: number, default: 100, min: 1 }
+  team: { type: enum, values: [player, enemy], default: enemy }
+  target: { type: node }
+  extra: { type: any }
+*/
+/* @arkzen:unreal:component:health:end */
+
+/* @arkzen:file:health_h
+path: Source/{module}/Health.h
+*/
+#pragma once
+#include "PluffComponents.h"
+#include "Health.generated.h"
+UCLASS()
+class UHealth : public UPluffComponent
+{
+    GENERATED_BODY()
+public:
+    virtual void PluffConfigure(const FPluffConfig& Config) override;
+};
+/* @arkzen:file:health_h:end */
+`
+
+function generateUnrealCustom(tempDir, name, { declaration = UNREAL_HEALTH, use = '      - type: health\n        max: 40\n        team: player\n        target: Player\n        extra:\n          skills: [slash, dash]\n' } = {}) {
+  const source = readSource('unreal-scene-starter')
+    .replace('/* @arkzen:unreal:project', `${declaration}\n/* @arkzen:unreal:project`)
+    .replace('    components:\n      - type: rotate\n', `    components:\n${use}      - type: rotate\n`)
+  return generate(tempDir, name, source)
+}
+
+const customOf = (outputDir, nodeName = 'Beacon') => readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json')).nodes.find(node => node.name === nodeName).components.find(component => component.type === 'custom')
+
+test('a declared custom component is attached with its checked values in Unreal', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generateUnrealCustom(tempDir, 'custom-game')
+    const custom = customOf(outputDir)
+    assert.equal(custom.component, 'health')
+    assert.equal(custom.component_path, '/Script/CustomGame.Health')
+    assert.deepEqual(custom.config, { max: 40, team: 'player', target: 'Player', extra: { skills: ['slash', 'dash'] } })
+    assert.ok(fs.existsSync(path.join(outputDir, 'Source', 'CustomGame', 'Health.h')), 'the Tatemono header is written by the @arkzen:file block')
+  })
+})
+
+test('the Unreal runtime can attach custom components and read their data', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generateUnrealCustom(tempDir, 'custom-runtime')
+    const header = text(outputDir, 'Source', 'CustomRuntime', 'PluffComponents.h')
+    assert.match(header, /struct FPluffConfig/)
+    assert.match(header, /class CUSTOMRUNTIME_API UPluffComponent : public UActorComponent/)
+    assert.match(header, /virtual void PluffConfigure\(const FPluffConfig& Config\) \{\}/)
+    const components = text(outputDir, 'Source', 'CustomRuntime', 'PluffComponents.cpp')
+    for (const method of ['GetNumber', 'GetInt', 'GetBool', 'GetString', 'GetColor', 'GetVector2', 'GetVector3', 'GetList', 'GetNode', 'GetNodes', 'GetRaw', 'Keys', 'Has']) {
+      assert.match(components, new RegExp(`FPluffConfig::${method}\\(`))
+    }
+    const gameMode = text(outputDir, 'Source', 'CustomRuntime', 'PluffGameMode.cpp')
+    assert.match(gameMode, /void APluffGameMode::ResolveCustomComponents\(\)/)
+    assert.match(gameMode, /LoadClass<UActorComponent>\(nullptr, \*Pending\.ClassPath\)/)
+    assert.match(gameMode, /PluffComponent->PluffConfigure\(Config\)/)
+    assert.match(gameMode, /ResolveFollowTargets\(\);\n    ResolveCustomComponents\(\);/)
+    assert.match(text(outputDir, 'Source', 'CustomRuntime', 'PluffGameMode.h'), /struct FPluffPendingCustom/)
+  })
+})
+
+test('custom component defaults are filled in for Unreal', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generateUnrealCustom(tempDir, 'custom-defaults', { use: '      - type: health\n' })
+    assert.deepEqual(customOf(outputDir).config, { max: 100, team: 'enemy' })
+  })
+})
+
+test('rejects invalid custom component uses in Unreal', () => {
+  const use = lines => ({ use: `      - type: health\n${lines}` })
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'c-range', use('        max: 0\n')), /component "health"\.max must be at least 1/))
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'c-key', use('        mana: 5\n')), /has unsupported key "mana"; health declares max, team, target, extra/))
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'c-enum', use('        team: neutral\n')), /team must be one of player, enemy/))
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'c-node', use('        target: Dragon\n')), /target must name an object in the same scene/))
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'c-twice', { use: '      - type: health\n      - type: health\n' }), /declares component "health" more than once/))
+})
+
+test('an undeclared component type points the Tatemono to the component block in Unreal', () => {
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'c-undeclared', { use: '      - type: mana\n' }), /declare your own with @arkzen:unreal:component:<name>/))
+})
+
+test('rejects invalid custom component declarations in Unreal', () => {
+  const declared = body => `/* @arkzen:unreal:component:health\n${body}\n*/\n/* @arkzen:unreal:component:health:end */\n`
+  const file = path => `/* @arkzen:file:health_h\npath: ${path}\n*/\nclass UHealth {};\n/* @arkzen:file:health_h:end */\n`
+  const attempt = (name, declaration, pattern) => withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, name, { declaration, use: '      - type: health\n' }), pattern))
+  attempt('d-nofile', declared('script: Source/{module}/Health.h'), /script "Source\/DNofile\/Health\.h" must be provided with an @arkzen:file block/)
+  attempt('d-outside', declared('script: Health.h') + file('Health.h'), /script must be under Source\/DOutside\//)
+  attempt('d-ext', declared('script: Source/{module}/Health.cs') + file('Source/DExt/Health.cs'), /script must end with \.h/)
+  attempt('d-reserved', declared('script: Source/{module}/Health.h').replace(/component:health/g, 'component:physics') + file('Source/DReserved/Health.h'), /name "physics" is already a built-in component/)
+  // Unreal has no assets block yet, so an asset reference can never name a declared asset.
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'd-asset', {
+    declaration: declared('script: Source/{module}/Health.h\nfields:\n  sound: { type: asset, kind: audio }') + file('Source/DAsset/Health.h'),
+    use: '      - type: health\n        sound: hit\n',
+  }), /sound must name a declared asset/))
+})
+
+test('an Unreal scene without custom components has no custom data', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generate(tempDir, 'no-custom', readSource('unreal-scene-starter'))
+    assert.doesNotMatch(JSON.stringify(readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json'))), /"custom"|component_path/)
+  })
+})

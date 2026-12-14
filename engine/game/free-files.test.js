@@ -6,7 +6,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { generateGodotProject } from './godot/generator.js'
 import { generateUnityProject } from './unity/generator.js'
-import { writeGameFreeFiles } from './free-files.js'
+import { planGameFreeFiles, writeGameFreeFiles } from './free-files.js'
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const GODOT_DIR = path.join(ROOT_DIR, 'tatemonos', 'godot-game')
@@ -158,4 +158,19 @@ test('tatemonos without file blocks behave exactly as before', () => {
     assert.deepEqual(godot.freeFiles, { written: [], overridden: [] })
     assert.deepEqual(unity.freeFiles, { written: [], overridden: [] })
   })
+})
+
+test('free file paths can use a {module} placeholder when the engine provides one', () => {
+  const source = '/* @arkzen:file:header\npath: Source/{module}/Health.h\n*/\n#pragma once\n/* @arkzen:file:header:end */\n'
+  const withModule = planGameFreeFiles(source, { substitutions: { module: 'MyGame' } })
+  assert.deepEqual(withModule.errors, [])
+  assert.equal(withModule.plan[0].rel, 'Source/MyGame/Health.h')
+  // Without a substitution the placeholder is left alone, so other engines keep their current behavior.
+  assert.equal(planGameFreeFiles(source).plan[0].rel, 'Source/{module}/Health.h')
+})
+
+test('{frontend} style placeholders are still refused in game projects', () => {
+  const source = '/* @arkzen:file:bad\npath: {frontend}/a.txt\n*/\nx\n/* @arkzen:file:bad:end */\n'
+  const result = planGameFreeFiles(source, { substitutions: { module: 'MyGame' } })
+  assert.match(result.errors[0], /is not available in game projects/)
 })

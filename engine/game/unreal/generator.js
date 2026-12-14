@@ -10,6 +10,8 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { parseComponentDeclaration, parseComponentUse } from '../common/component-schema.js'
+import { planGameFreeFiles } from '../free-files.js'
 import {
   assertOutputIsSeparate,
   createAssert,
@@ -141,9 +143,16 @@ function validateNode(node, context, state, depth = 0, topLevel = true) {
   node.components ??= []
   assert(Array.isArray(node.components), `${context}.components must be a list`)
   const seenComponents = new Set()
-  for (const component of node.components) {
+  for (const [componentIndex, component] of node.components.entries()) {
     assert(component && typeof component === 'object' && !Array.isArray(component), `${context} component must be a mapping`)
-    assert(COMPONENT_TYPES.has(component.type), `${context} has unsupported component "${component.type}" (supported: ${[...COMPONENT_TYPES].join(', ')})`)
+    if (!COMPONENT_TYPES.has(component.type) && state.custom.declarations.has(component.type)) {
+      // A component the Tatemono declared itself. It is checked once every object name in the scene is known.
+      assert(!seenComponents.has(component.type), `${context} declares component "${component.type}" more than once`)
+      seenComponents.add(component.type)
+      state.custom.pending.push({ components: node.components, index: componentIndex, context })
+      continue
+    }
+    assert(COMPONENT_TYPES.has(component.type), `${context} has unsupported component "${component.type}" (supported: ${[...COMPONENT_TYPES].join(', ')}; declare your own with @arkzen:unreal:component:<name>)`)
     assert(!seenComponents.has(component.type), `${context} declares component "${component.type}" more than once`)
     seenComponents.add(component.type)
     for (const key of Object.keys(component)) assert(COMPONENT_KEYS.has(key), `${context} component "${component.type}" has unsupported key "${key}"`)
@@ -248,6 +257,19 @@ export function parseUnrealTatemono(source, tatemonoPath) {
 
   const inputActions = parseInputActions('unreal', project.input, '@arkzen:unreal:project.input', assert, KEY_NAMES)
 
+  const custom = { declarations: new Map(), pending: [] }
+  const providedFiles = planGameFreeFiles(source, { substitutions: { module: moduleName } }).plan.map(file => file.rel)
+  for (const block of readNamedYamlBlocks(source, 'unreal:component', { assert })) {
+    const { name, ...body } = block
+    assert(!custom.declarations.has(name), `Duplicate Unreal component "${name}"`)
+    const declaration = parseComponentDeclaration(name, body, `@arkzen:unreal:component:${name}`, assert, { reserved: [...COMPONENT_TYPES], scriptExtensions: ['.h'] })
+    declaration.script = declaration.script.replace('{module}', moduleName)
+    assert(declaration.script.startsWith(`Source/${moduleName}/`), `@arkzen:unreal:component:${name} script must be under Source/${moduleName}/ (you can write Source/{module}/${declaration.script.split('/').pop()})`)
+    assert(providedFiles.includes(declaration.script), `@arkzen:unreal:component:${name} script "${declaration.script}" must be provided with an @arkzen:file block`)
+    assert(![...custom.declarations.values()].some(other => other.class === declaration.class), `Unreal component class "${declaration.class}" is used by more than one component`)
+    custom.declarations.set(name, declaration)
+  }
+
   const scenes = readNamedYamlBlocks(source, 'unreal:scene', { assert })
   assert(scenes.length > 0, 'At least one @arkzen:unreal:scene:<name> block is required')
   const sceneNames = new Set()
@@ -257,8 +279,14 @@ export function parseUnrealTatemono(source, tatemonoPath) {
     assert(!sceneNames.has(scene.name), `Duplicate Unreal scene "${scene.name}"`)
     sceneNames.add(scene.name)
     assert(Array.isArray(scene.nodes) && scene.nodes.length > 0, `Scene "${scene.name}" must declare nodes`)
-    const state = { names: new Set(), targets: [], cameras: [], hasCharacter: false, input: inputActions }
+    const state = { names: new Set(), targets: [], cameras: [], hasCharacter: false, input: inputActions, custom }
     for (const node of scene.nodes) validateNode(node, `scene ${scene.name} node`, state)
+    // Unreal assets are not supported yet, so a custom component cannot hold asset references here.
+    for (const { components, index, context } of custom.pending.splice(0)) {
+      const declaration = custom.declarations.get(components[index].type)
+      const { type, values } = parseComponentUse(components[index], declaration, `${context} component "${components[index].type}"`, assert, { nodeNames: state.names, assets: new Map() })
+      components[index] = { type: 'custom', component: type, component_path: `/Script/${moduleName}.${declaration.class}`, config: values }
+    }
     assert(state.cameras.length > 0, `Scene "${scene.name}" needs a camera`)
     assert(state.cameras.filter(camera => camera.main).length === 1, `Scene "${scene.name}" must have exactly one camera with main: true`)
     for (const { from, target } of state.targets) assert(state.names.has(target), `${from} refers to missing camera-follow target "${target}"`)
@@ -290,6 +318,7 @@ export function parseUnrealTatemono(source, tatemonoPath) {
 // ---- scene JSON (Unreal space) -------------------------------------------------------------
 
 function convertComponent(component) {
+  if (component.type === 'custom') return component
   if (component.type === 'physics') {
     return { type: 'physics', mass: component.mass, use_gravity: component.use_gravity }
   }
@@ -552,12 +581,12 @@ export function generateUnrealProject({ tatemonoPath, outputDir }) {
 
   const source = fs.readFileSync(absoluteTatemonoPath, 'utf8')
   const model = parseUnrealTatemono(source, absoluteTatemonoPath)
-  validateGameFreeFiles(source, 'Unreal generator')
+  validateGameFreeFiles(source, 'Unreal generator', { substitutions: { module: model.moduleName } })
   const { generated, freeFiles } = stageAndReplace(absoluteOutputPath, stagingDir => {
     const generated = writeUnrealProject(model, stagingDir)
     writeSceneMeta(source, tatemonoDir, stagingDir, 'unreal')
     // @arkzen:file blocks go last so they can add to or replace anything generated above.
-    const freeFiles = writeGameFreeFiles(source, stagingDir, 'Unreal generator')
+    const freeFiles = writeGameFreeFiles(source, stagingDir, 'Unreal generator', { substitutions: { module: model.moduleName } })
     return { generated, freeFiles }
   })
 

@@ -91,7 +91,42 @@ export function componentsHeader(moduleName) {
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Dom/JsonObject.h"
 #include "PluffComponents.generated.h"
+
+class AActor;
+
+// Typed access to the values a Tatemono gave one of its own components.
+struct FPluffConfig
+{
+    TSharedPtr<FJsonObject> Values;
+    const TMap<FString, TWeakObjectPtr<AActor>>* Actors = nullptr;
+
+    bool Has(const FString& Name) const;
+    double GetNumber(const FString& Name, double Fallback = 0.0) const;
+    int32 GetInt(const FString& Name, int32 Fallback = 0) const;
+    bool GetBool(const FString& Name, bool Fallback = false) const;
+    FString GetString(const FString& Name, const FString& Fallback = FString()) const;
+    FLinearColor GetColor(const FString& Name, const FLinearColor& Fallback) const;
+    FVector2D GetVector2(const FString& Name, const FVector2D& Fallback) const;
+    FVector GetVector3(const FString& Name, const FVector& Fallback) const;
+    TArray<TSharedPtr<FJsonValue>> GetList(const FString& Name) const;
+    AActor* GetNode(const FString& Name) const;
+    TArray<AActor*> GetNodes(const FString& Name) const;
+    TSharedPtr<FJsonValue> GetRaw(const FString& Name) const;
+    TArray<FString> Keys() const;
+};
+
+// Base class for a Tatemono's own component. Derive from it and override PluffConfigure to read the values
+// that were set in the scene. It is called once, after the whole scene is built and before the component starts.
+UCLASS(Abstract)
+class ${api} UPluffComponent : public UActorComponent
+{
+    GENERATED_BODY()
+
+public:
+    virtual void PluffConfigure(const FPluffConfig& Config) {}
+};
 
 // Spins its owner around a local axis (the "rotate" component).
 UCLASS()
@@ -152,6 +187,136 @@ export function componentsSource(moduleName) {
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetMathLibrary.h"
+
+bool FPluffConfig::Has(const FString& Name) const
+{
+    return Values.IsValid() && Values->HasField(Name);
+}
+
+double FPluffConfig::GetNumber(const FString& Name, double Fallback) const
+{
+    double Out = Fallback;
+    if (Values.IsValid())
+    {
+        Values->TryGetNumberField(Name, Out);
+    }
+    return Out;
+}
+
+int32 FPluffConfig::GetInt(const FString& Name, int32 Fallback) const
+{
+    int32 Out = Fallback;
+    if (Values.IsValid())
+    {
+        Values->TryGetNumberField(Name, Out);
+    }
+    return Out;
+}
+
+bool FPluffConfig::GetBool(const FString& Name, bool Fallback) const
+{
+    bool Out = Fallback;
+    if (Values.IsValid())
+    {
+        Values->TryGetBoolField(Name, Out);
+    }
+    return Out;
+}
+
+FString FPluffConfig::GetString(const FString& Name, const FString& Fallback) const
+{
+    FString Out = Fallback;
+    if (Values.IsValid())
+    {
+        Values->TryGetStringField(Name, Out);
+    }
+    return Out;
+}
+
+FLinearColor FPluffConfig::GetColor(const FString& Name, const FLinearColor& Fallback) const
+{
+    FString Hex;
+    if (Values.IsValid() && Values->TryGetStringField(Name, Hex))
+    {
+        return FLinearColor::FromSRGBColor(FColor::FromHex(Hex));
+    }
+    return Fallback;
+}
+
+FVector2D FPluffConfig::GetVector2(const FString& Name, const FVector2D& Fallback) const
+{
+    const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+    if (Values.IsValid() && Values->TryGetArrayField(Name, List) && List && List->Num() == 2)
+    {
+        return FVector2D((*List)[0]->AsNumber(), (*List)[1]->AsNumber());
+    }
+    return Fallback;
+}
+
+FVector FPluffConfig::GetVector3(const FString& Name, const FVector& Fallback) const
+{
+    const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+    if (Values.IsValid() && Values->TryGetArrayField(Name, List) && List && List->Num() == 3)
+    {
+        return FVector((*List)[0]->AsNumber(), (*List)[1]->AsNumber(), (*List)[2]->AsNumber());
+    }
+    return Fallback;
+}
+
+TArray<TSharedPtr<FJsonValue>> FPluffConfig::GetList(const FString& Name) const
+{
+    const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+    if (Values.IsValid() && Values->TryGetArrayField(Name, List) && List)
+    {
+        return *List;
+    }
+    return TArray<TSharedPtr<FJsonValue>>();
+}
+
+AActor* FPluffConfig::GetNode(const FString& Name) const
+{
+    FString Target;
+    if (Actors && Values.IsValid() && Values->TryGetStringField(Name, Target))
+    {
+        if (const TWeakObjectPtr<AActor>* Found = Actors->Find(Target))
+        {
+            return Found->Get();
+        }
+    }
+    return nullptr;
+}
+
+TArray<AActor*> FPluffConfig::GetNodes(const FString& Name) const
+{
+    TArray<AActor*> Result;
+    for (const TSharedPtr<FJsonValue>& Item : GetList(Name))
+    {
+        FString Target;
+        if (Actors && Item.IsValid() && Item->TryGetString(Target))
+        {
+            if (const TWeakObjectPtr<AActor>* Found = Actors->Find(Target))
+            {
+                Result.Add(Found->Get());
+            }
+        }
+    }
+    return Result;
+}
+
+TSharedPtr<FJsonValue> FPluffConfig::GetRaw(const FString& Name) const
+{
+    return Values.IsValid() ? Values->TryGetField(Name) : TSharedPtr<FJsonValue>();
+}
+
+TArray<FString> FPluffConfig::Keys() const
+{
+    TArray<FString> Result;
+    if (Values.IsValid())
+    {
+        Values->Values.GetKeys(Result);
+    }
+    return Result;
+}
 
 UPluffRotateComponent::UPluffRotateComponent()
 {
@@ -447,6 +612,15 @@ struct FPluffPendingFollow
     FString TargetName;
 };
 
+// A component the Tatemono declared itself, attached once the whole scene exists.
+struct FPluffPendingCustom
+{
+    TWeakObjectPtr<AActor> Actor;
+    FString ClassPath;
+    FString ComponentName;
+    TSharedPtr<FJsonObject> Config;
+};
+
 // Reads Content/PluffScenes/<scene>.json and builds the scene when the game starts.
 // Pass -PluffScene=<name> on the command line to start a different declared scene.
 UCLASS()
@@ -466,6 +640,7 @@ private:
     UStaticMesh* MeshForType(const FString& Type) const;
     void ApplyColor(UStaticMeshComponent* Mesh, const FString& Hex);
     void ResolveFollowTargets();
+    void ResolveCustomComponents();
     void ShowError(const FString& Message) const;
 
     UPROPERTY()
@@ -488,6 +663,7 @@ private:
 
     TMap<FString, TWeakObjectPtr<AActor>> SpawnedByName;
     TArray<FPluffPendingFollow> PendingFollows;
+    TArray<FPluffPendingCustom> PendingCustoms;
     TWeakObjectPtr<AActor> MainCamera;
     TWeakObjectPtr<APluffCharacter> Player;
     TWeakObjectPtr<ASkyLight> SkyLightActor;
@@ -754,6 +930,7 @@ void APluffGameMode::BeginPlay()
     }
 
     ResolveFollowTargets();
+    ResolveCustomComponents();
 
     if (Player.IsValid())
     {
@@ -1072,6 +1249,24 @@ AActor* APluffGameMode::SpawnNode(const TSharedPtr<FJsonObject>& Node, AActor* P
         PendingFollows.Add(Pending);
     }
 
+    const TArray<TSharedPtr<FJsonValue>>* ComponentList = nullptr;
+    if (Node->TryGetArrayField(TEXT("components"), ComponentList) && ComponentList)
+    {
+        for (const TSharedPtr<FJsonValue>& Value : *ComponentList)
+        {
+            const TSharedPtr<FJsonObject> Spec = AsObject(Value);
+            if (Spec.IsValid() && ReadString(Spec, TEXT("type"), FString()) == TEXT("custom"))
+            {
+                FPluffPendingCustom Pending;
+                Pending.Actor = Actor;
+                Pending.ClassPath = ReadString(Spec, TEXT("component_path"), FString());
+                Pending.ComponentName = ReadString(Spec, TEXT("component"), FString());
+                Pending.Config = ReadObject(Spec, TEXT("config"));
+                PendingCustoms.Add(Pending);
+            }
+        }
+    }
+
     const TArray<TSharedPtr<FJsonValue>>* Children = nullptr;
     if (Node->TryGetArrayField(TEXT("children"), Children) && Children)
     {
@@ -1103,6 +1298,33 @@ void APluffGameMode::ResolveFollowTargets()
         }
     }
     PendingFollows.Empty();
+}
+
+// Adds each custom component to its actor and hands it its checked values before it starts.
+void APluffGameMode::ResolveCustomComponents()
+{
+    for (const FPluffPendingCustom& Pending : PendingCustoms)
+    {
+        AActor* Actor = Pending.Actor.Get();
+        UClass* ComponentClass = LoadClass<UActorComponent>(nullptr, *Pending.ClassPath);
+        if (!Actor || !ComponentClass)
+        {
+            UE_LOG(LogPluff, Error, TEXT("Custom component %s needs a UActorComponent class at %s (derive it from UPluffComponent)."), *Pending.ComponentName, *Pending.ClassPath);
+            continue;
+        }
+
+        UActorComponent* Component = NewObject<UActorComponent>(Actor, ComponentClass);
+        if (UPluffComponent* PluffComponent = Cast<UPluffComponent>(Component))
+        {
+            FPluffConfig Config;
+            Config.Values = Pending.Config;
+            Config.Actors = &SpawnedByName;
+            PluffComponent->PluffConfigure(Config);
+        }
+        Component->RegisterComponent();
+        Actor->AddInstanceComponent(Component);
+    }
+    PendingCustoms.Empty();
 }
 `
 }

@@ -105,7 +105,9 @@ function blockedReason(segments) {
 }
 
 // Pure: validates every block, touches no files.
-export function planGameFreeFiles(source) {
+// `options.substitutions` maps names to values for `{name}` placeholders in block paths, for example
+// { module: 'MyGame' } so an Unreal block can write `Source/{module}/Health.h`. Unknown placeholders stay as they are.
+export function planGameFreeFiles(source, options = {}) {
   const errors = []
   const plan = []
 
@@ -127,7 +129,8 @@ export function planGameFreeFiles(source) {
 
     if (!block.path) { errors.push(`${tag} - missing "path:" in the header`); continue }
 
-    const raw = block.path.replace(/\\/g, '/').trim()
+    let raw = block.path.replace(/\\/g, '/').trim()
+    for (const [key, value] of Object.entries(options.substitutions ?? {})) raw = raw.replaceAll(`{${key}}`, value)
     if (!raw) { errors.push(`${tag} - path is empty`); continue }
     if (raw.includes('\0')) { errors.push(`${tag} - path contains a null byte`); continue }
     if (/^[A-Za-z]:/.test(raw)) { errors.push(`${tag} - drive letters are not allowed ("${raw}")`); continue }
@@ -168,18 +171,18 @@ function fail(label, errors) {
 }
 
 // Fail fast: call right after parsing, before any staging folder exists.
-export function validateGameFreeFiles(source, label = 'Free files') {
+export function validateGameFreeFiles(source, label = 'Free files', options = {}) {
   if (!hasFileBlocks(source)) return
-  const { errors } = planGameFreeFiles(source)
+  const { errors } = planGameFreeFiles(source, options)
   if (errors.length > 0) fail(label, errors)
 }
 
 // Writes every block into the (staging) project folder. Call after the engine finished generating.
-export function writeGameFreeFiles(source, projectDir, label = 'Free files') {
+export function writeGameFreeFiles(source, projectDir, label = 'Free files', options = {}) {
   const result = { written: [], overridden: [] }
   if (!hasFileBlocks(source)) return result
 
-  const { plan, errors } = planGameFreeFiles(source)
+  const { plan, errors } = planGameFreeFiles(source, options)
   if (errors.length > 0) fail(label, errors)
 
   const root = path.resolve(projectDir)
