@@ -12,6 +12,8 @@
 // Unreal Header Tool expects for a module with that name.
 // ============================================================
 
+import { eventConstantName } from '../common/events-schema.js'
+
 const apiMacro = moduleName => `${moduleName.toUpperCase()}_API`
 
 export function targetCs(moduleName) {
@@ -85,16 +87,46 @@ IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, ${moduleName}, "${moduleNa
 `
 }
 
-export function componentsHeader(moduleName) {
+// Typed names for the events a Tatemono declared, so code can write PluffEvents::EnemyDied.
+function eventConstantsCpp(events) {
+  if (events.length === 0) return ''
+  const lines = events.map(event => `${event.description ? `    // ${event.description.replace(/\s+/g, ' ')}\n` : ''}    static const FName ${eventConstantName(event.name, 'pascal')}(TEXT("${event.name}"));`)
+  return `namespace PluffEvents\n{\n${lines.join('\n')}\n}\n\n`
+}
+
+export function componentsHeader(moduleName, events = []) {
   const api = apiMacro(moduleName)
   return `#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Dom/JsonObject.h"
+#include "Subsystems/GameInstanceSubsystem.h"
 #include "PluffComponents.generated.h"
 
 class AActor;
+
+${eventConstantsCpp(events)}
+// Game-wide events. Components and the Tatemono's own code emit and listen by name; names that were never
+// declared in the events block work too. Use AddUObject or AddLambda on Event(Name) to listen.
+DECLARE_MULTICAST_DELEGATE_OneParam(FPluffEventDelegate, const TSharedPtr<FJsonObject>&);
+
+UCLASS()
+class ${api} UPluffGameSubsystem : public UGameInstanceSubsystem
+{
+    GENERATED_BODY()
+
+public:
+    // The subsystem of the running game, or nullptr when there is no world.
+    static UPluffGameSubsystem* Get(const UObject* WorldContext);
+
+    FPluffEventDelegate& Event(FName Name) { return Events.FindOrAdd(Name); }
+    void Emit(FName Name, const TSharedPtr<FJsonObject>& Data = nullptr);
+    void ClearAll() { Events.Empty(); }
+
+private:
+    TMap<FName, FPluffEventDelegate> Events;
+};
 
 // Typed access to the values a Tatemono gave one of its own components.
 struct FPluffConfig
@@ -182,11 +214,29 @@ private:
 export function componentsSource(moduleName) {
   return `#include "PluffComponents.h"
 
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetMathLibrary.h"
+
+UPluffGameSubsystem* UPluffGameSubsystem::Get(const UObject* WorldContext)
+{
+    const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+    UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+    return GameInstance ? GameInstance->GetSubsystem<UPluffGameSubsystem>() : nullptr;
+}
+
+void UPluffGameSubsystem::Emit(FName Name, const TSharedPtr<FJsonObject>& Data)
+{
+    if (const FPluffEventDelegate* Delegate = Events.Find(Name))
+    {
+        // Listeners may add or remove themselves while the event is being sent, so send to a copy.
+        const FPluffEventDelegate Copy = *Delegate;
+        Copy.Broadcast(Data.IsValid() ? Data : MakeShared<FJsonObject>());
+    }
+}
 
 bool FPluffConfig::Has(const FString& Name) const
 {
@@ -1085,6 +1135,12 @@ bool APluffGameMode::LoadSceneFile(const FString& SceneKey, TSharedPtr<FJsonObje
 void APluffGameMode::BeginPlay()
 {
     Super::BeginPlay();
+
+    // Drop listeners left over from a previous level, so they do not pile up.
+    if (UPluffGameSubsystem* PluffEvents = UPluffGameSubsystem::Get(this))
+    {
+        PluffEvents->ClearAll();
+    }
 
     FString SceneKey = MainSceneKey;
     FParse::Value(FCommandLine::Get(), TEXT("PluffScene="), SceneKey);

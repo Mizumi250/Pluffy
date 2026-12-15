@@ -50,6 +50,7 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | Multiplayer | ✅ ENet host/join | ❌ deferred | ❌ |
 | Free files (`@arkzen:file`) | ✅ | ✅ | ✅ |
 | Set any engine property on an object | ✅ flat `properties` | ➕ `properties` by component (reflection) | ➕ `properties` by component (reflection) |
+| Event bus and declared events (`events` block, `event` field type) | ➕ `pluff_game.gd` | ➕ `PluffGame` | ➕ `UPluffGameSubsystem` |
 | Tatemono-declared components with typed fields | ➕ `godot:component:<name>` | ➕ `unity:component:<name>` | ➕ `unreal:component:<name>` (no `asset` fields until A7) |
 | Export targets | windows, linux, macos, web | windows, linux, macos, webgl | windows, linux, macos (development/shipping) |
 | CI workflow | ❌ | ✅ GameCI | ❌ |

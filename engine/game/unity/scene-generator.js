@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseComponentDeclaration, parseComponentUse } from '../common/component-schema.js'
 import { parseProperties } from '../common/properties-schema.js'
+import { eventConstantName, parseEvents } from '../common/events-schema.js'
 import { planGameFreeFiles } from '../free-files.js'
 import {
   createAssert,
@@ -298,6 +299,8 @@ function parseSceneTatemono(source, tatemonoPath) {
   }
 
   const assetKinds = new Map([...assets].map(([name, file]) => [name, ASSET_KIND_BY_EXTENSION[path.posix.extname(file).toLowerCase()]]))
+  const events = parseEvents(yamlBlock(source, 'unity:events'), '@arkzen:unity:events', assert)
+  const eventNames = new Set(events.map(event => event.name))
   const custom = { declarations: new Map(), pending: [] }
   const providedFiles = planGameFreeFiles(source).plan.map(file => file.rel)
   for (const block of readNamedYamlBlocks(source, 'unity:component', { assert })) {
@@ -335,7 +338,7 @@ function parseSceneTatemono(source, tatemonoPath) {
     collectCameras(scene.nodes)
     for (const { components, index, context } of custom.pending.splice(0)) {
       const declaration = custom.declarations.get(components[index].type)
-      const { type, values } = parseComponentUse(components[index], declaration, `${context} component "${components[index].type}"`, assert, { nodeNames: names, assets: assetKinds })
+      const { type, values } = parseComponentUse(components[index], declaration, `${context} component "${components[index].type}"`, assert, { nodeNames: names, assets: assetKinds, eventNames })
       components[index] = { type: 'custom', component: type, component_class: declaration.class, config_json: JSON.stringify(values) }
     }
     assert(cameras.length > 0, `Scene "${scene.name}" needs a camera`)
@@ -365,7 +368,7 @@ function parseSceneTatemono(source, tatemonoPath) {
   for (const target of exportConfig.targets) assert(Object.hasOwn(EXPORT_TARGETS, target), `Unsupported Unity build target "${target}"`)
 
   const mainScene = scenes.find(scene => scene.path === project.main_scene)
-  return { meta, project, assets, scenes, environment, exportConfig, mainScene, mode: 'scene' }
+  return { meta, project, assets, scenes, environment, exportConfig, mainScene, events, mode: 'scene' }
 }
 
 function hashGuid(value) {
@@ -430,7 +433,14 @@ function resolveSceneAsset(tatemonoDir, source, name) {
   return resolveAssetFile(assert, tatemonoDir, source, name, 'Unity asset')
 }
 
-function runtimeScript() {
+// Typed names for the events a Tatemono declared, so code can write PluffEvents.EnemyDied instead of a string.
+function eventConstantsCs(events) {
+  if (events.length === 0) return ''
+  const lines = events.map(event => `${event.description ? `    // ${event.description.replace(/\s+/g, ' ')}\n` : ''}    public const string ${eventConstantName(event.name, 'pascal')} = "${event.name}";`)
+  return `public static class PluffEvents\n{\n${lines.join('\n')}\n}\n\n`
+}
+
+function runtimeScript(events = []) {
   return `using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -470,6 +480,7 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
 
     void Start()
     {
+        PluffGame.Clear();
         TextAsset json = Resources.Load<TextAsset>("pluff_scenes/" + sceneKey);
         if (json == null) { Debug.LogError("Missing Unity scene DSL data: " + sceneKey); return; }
         PluffSceneData scene = JsonUtility.FromJson<PluffSceneData>(json.text);
@@ -908,6 +919,45 @@ public static class PluffProperties
     }
 }
 
+// Game-wide events. Components and the Tatemono's own code emit and listen by name. Names that were never
+// declared in the events block work too; declaring them only adds typed constants and DSL checks.
+public static class PluffGame
+{
+    static readonly Dictionary<string, List<Action<Dictionary<string, object>>>> listeners = new Dictionary<string, List<Action<Dictionary<string, object>>>>();
+
+    public static void On(string name, Action<Dictionary<string, object>> handler)
+    {
+        List<Action<Dictionary<string, object>>> list;
+        if (!listeners.TryGetValue(name, out list))
+        {
+            list = new List<Action<Dictionary<string, object>>>();
+            listeners[name] = list;
+        }
+        if (!list.Contains(handler)) list.Add(handler);
+    }
+
+    public static void Off(string name, Action<Dictionary<string, object>> handler)
+    {
+        List<Action<Dictionary<string, object>>> list;
+        if (listeners.TryGetValue(name, out list)) list.Remove(handler);
+    }
+
+    public static void Emit(string name, Dictionary<string, object> data = null)
+    {
+        List<Action<Dictionary<string, object>>> list;
+        if (!listeners.TryGetValue(name, out list)) return;
+        Dictionary<string, object> payload = data ?? new Dictionary<string, object>();
+        foreach (Action<Dictionary<string, object>> handler in list.ToArray())
+        {
+            try { handler(payload); }
+            catch (Exception error) { Debug.LogException(error); }
+        }
+    }
+
+    // Drops every listener. The scene loader calls it first, so listeners from a previous load do not pile up.
+    public static void Clear() { listeners.Clear(); }
+}
+
 public interface IPluffComponent
 {
     void PluffConfigure(PluffConfig config);
@@ -1081,7 +1131,7 @@ public static class PluffJson
     }
 }
 
-public static class PluffKeys
+${eventConstantsCs(events)}public static class PluffKeys
 {
     public static KeyCode[] Parse(string list)
     {
@@ -1339,7 +1389,7 @@ export function writeUnitySceneProject(model, tatemonoDir, outputDir) {
     fs.writeFileSync(`${outputScene}.meta`, sceneMeta(guid), 'utf8')
   }
 
-  fs.writeFileSync(path.join(scriptsDir, 'PluffSceneBootstrap.cs'), runtimeScript(), 'utf8')
+  fs.writeFileSync(path.join(scriptsDir, 'PluffSceneBootstrap.cs'), runtimeScript(model.events), 'utf8')
   fs.writeFileSync(path.join(scriptsDir, 'PluffSceneBootstrap.cs.meta'), scriptMeta(SCRIPT_GUID), 'utf8')
   fs.writeFileSync(path.join(editorDir, 'PluffBuild.cs'), buildScript(model), 'utf8')
   fs.writeFileSync(path.join(editorDir, 'PluffBuild.cs.meta'), scriptMeta(hashGuid('pluff-build-script')), 'utf8')

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { parseComponentDeclaration, parseComponentUse } from '../common/component-schema.js'
+import { eventConstantName, parseEvents } from '../common/events-schema.js'
 import { planGameFreeFiles, validateGameFreeFiles, writeGameFreeFiles } from '../free-files.js'
 import { writeSceneMeta } from '../common/scene-meta.js'
 
@@ -102,6 +103,8 @@ function parseTatemono(source, tatemonoPath) {
     }
   }
 
+  const events = parseEvents(blocks.get('godot:events'), '@arkzen:godot:events', assert)
+  const eventNames = new Set(events.map(event => event.name))
   const custom = new Map()
   const providedFiles = planGameFreeFiles(source).plan.map(file => file.rel)
   for (const [marker, body] of blocks) {
@@ -192,7 +195,7 @@ function parseTatemono(source, tatemonoPath) {
 
   const assets = parseAssets(blocks.get('godot:assets') ?? {})
   for (const scene of scenes.values()) {
-    resolveCustomComponents(scene, custom, assets, scene.path === behaviors.get('player').scene)
+    resolveCustomComponents(scene, custom, assets, scene.path === behaviors.get('player').scene, eventNames)
   }
   const world = blocks.get('godot:world') ?? {}
   if (Object.keys(world).length > 0) {
@@ -304,6 +307,7 @@ function parseTatemono(source, tatemonoPath) {
     exportConfig,
     multiplayer: multiplayerConfig ?? null,
     world: buildWorldData(world),
+    events,
   }
 }
 
@@ -373,11 +377,11 @@ function validateNodeConfig(config, context, custom = new Map(), allowCustom = f
 
 // Replaces each use of a declared component with a spawnable entry holding its checked values. Runs once the
 // assets are known. In the player scene only the top level `components` list is built, so nested uses are refused.
-function resolveCustomComponents(scene, custom, assets, isPlayerScene) {
+function resolveCustomComponents(scene, custom, assets, isPlayerScene, eventNames) {
   if (custom.size === 0) return
   const nodeNames = new Set()
   walkNodeConfigs(scene, config => { if (typeof config.name === 'string') nodeNames.add(config.name) })
-  const context = { nodeNames, assets: new Map([...assets].map(([name, item]) => [name, ASSET_KIND_FOR_GROUP[item.kind]])) }
+  const context = { nodeNames, eventNames, assets: new Map([...assets].map(([name, item]) => [name, ASSET_KIND_FOR_GROUP[item.kind]])) }
   const label = `scene ${scene.path}`
 
   const rewriteList = (list, owner) => {
@@ -2313,6 +2317,47 @@ func _process(delta: float) -> void:
 `
 }
 
+function pluffGameScript(events) {
+  const constants = events.map(event => `${event.description ? `# ${event.description.replace(/\s+/g, ' ')}\n` : ''}const ${eventConstantName(event.name, 'snake')} := "${event.name}"\n`).join('')
+  return `extends RefCounted
+
+# Game-wide events. Components and the Tatemono's own code emit and listen by name; names that were never declared
+# in the events block work too. Load it where you need it:
+#   const PluffGame = preload("res://scripts/pluff_game.gd")
+#   PluffGame.on("enemy_died", _on_enemy_died)
+#   PluffGame.emit("enemy_died", {"enemy": self})
+# Listeners whose object was freed are skipped and removed the next time that event is sent.
+${constants ? constants + '\n' : ''}static func _listeners() -> Dictionary:
+\tif not Engine.has_meta("pluff_events"):
+\t\tEngine.set_meta("pluff_events", {})
+\treturn Engine.get_meta("pluff_events")
+
+static func on(event_name: String, handler: Callable) -> void:
+\tvar listeners := _listeners()
+\tif not listeners.has(event_name):
+\t\tlisteners[event_name] = []
+\tvar handlers: Array = listeners[event_name]
+\tif not handlers.has(handler):
+\t\thandlers.append(handler)
+
+static func off(event_name: String, handler: Callable) -> void:
+\tvar handlers: Array = _listeners().get(event_name, [])
+\thandlers.erase(handler)
+
+static func emit(event_name: String, data: Dictionary = {}) -> void:
+\tvar handlers: Array = _listeners().get(event_name, [])
+\tfor handler in handlers.duplicate():
+\t\tvar callable := handler as Callable
+\t\tif callable.is_valid():
+\t\t\tcallable.call(data)
+\t\telse:
+\t\t\thandlers.erase(handler)
+
+static func clear() -> void:
+\t_listeners().clear()
+`
+}
+
 function multiplayerScript(config) {
   return `extends Node
 
@@ -2522,6 +2567,7 @@ export function generateGodotProject({ tatemonoPath, outputDir }) {
   assert(model.behaviors.get('player').script !== 'res://scripts/main.gd', 'Player script path conflicts with the generated main script')
   assert(model.behaviors.get('camera').script !== 'res://scripts/main.gd', 'Camera script path conflicts with the generated main script')
   assert(model.behaviors.get('camera').script !== model.behaviors.get('player').script, 'Player and camera behaviors must use different script paths')
+  for (const [name, behavior] of model.behaviors) assert(behavior.script !== 'res://scripts/pluff_game.gd', `${name} behavior script path conflicts with the generated event script`)
   for (const scene of outputScenes) {
     if (scene.path === model.project.main_scene || scene.path === playerBehavior.scene) continue
     const generatedScript = `res://scripts/${path.posix.basename(scene.path, '.tscn')}.gd`
@@ -2567,6 +2613,7 @@ export function generateGodotProject({ tatemonoPath, outputDir }) {
     fs.writeFileSync(mainSceneScriptPath, mainScript(mainScene, model.input, model.assets, camera, model.world, model.multiplayer, playerBehavior.scene, model.multiplayer?.player_node), 'utf8')
     fs.writeFileSync(mainScriptPath, playerScript(playerBehavior, model.scenes.get(playerBehavior.scene), model.assets, model.world, model.multiplayer), 'utf8')
     fs.writeFileSync(cameraScriptPath, cameraScript(camera), 'utf8')
+    fs.writeFileSync(path.join(stagingDir, 'scripts', 'pluff_game.gd'), pluffGameScript(model.events), 'utf8')
     if (model.multiplayer) {
       fs.writeFileSync(path.join(stagingDir, 'scripts', 'multiplayer.gd'), multiplayerScript(model.multiplayer), 'utf8')
     }

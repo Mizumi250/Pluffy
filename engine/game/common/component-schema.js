@@ -13,10 +13,11 @@
 //     team:   { type: enum, values: [player, enemy], default: enemy }
 //     target: { type: node }
 //     loot:   { type: list, of: asset }
+//     on_death: { type: event }          # the name of a declared event
 //     extra:  { type: any }              # any JSON-like value, passed through untouched
 
 export const FIELD_TYPES = [
-  'number', 'integer', 'boolean', 'string', 'color', 'vector2', 'vector3', 'enum', 'list', 'node', 'asset', 'any',
+  'number', 'integer', 'boolean', 'string', 'color', 'vector2', 'vector3', 'enum', 'list', 'node', 'asset', 'event', 'any',
 ]
 export const ASSET_KINDS = ['any', 'image', 'audio', 'model', 'font', 'data']
 
@@ -86,6 +87,9 @@ export function validateValue(spec, value, label, assert, context = {}) {
       assert(spec.kind === 'any' || kind === spec.kind, `${label} must name a declared ${spec.kind} asset`)
       return value
     }
+    case 'event':
+      assert(typeof value === 'string' && context.eventNames?.has(value), `${label} must name a declared event`)
+      return value
     case 'any':
       validateAny(value, label, assert)
       return value
@@ -146,7 +150,7 @@ function parseFieldSpec(raw, label, assert, { allowDefault = true, allowRequired
     result.kind = kind
   }
   if (spec.default !== undefined) {
-    assert(!['node', 'asset'].includes(spec.type), `${label}.default is not allowed for ${spec.type} fields, because the target cannot be checked here`)
+    assert(!['node', 'asset', 'event'].includes(spec.type), `${label}.default is not allowed for ${spec.type} fields, because the target cannot be checked here`)
     result.default = validateValue(result, spec.default, `${label}.default`, assert)
   }
   return result

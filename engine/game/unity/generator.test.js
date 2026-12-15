@@ -691,3 +691,59 @@ test('rejects invalid node properties in Unity', () => {
   withTempDir(tempDir => assert.throws(() => generateUnityStarter(tempDir, 'p-name', withGroundProperties('      Light: { "a b": 1 }\n')), /invalid property name "a b"/))
   withTempDir(tempDir => assert.throws(() => generateUnityStarter(tempDir, 'p-shape', source => source.replace('  - name: Ground\n    type: cube\n', '  - name: Ground\n    type: cube\n    properties: 5\n')), /properties must be a mapping of targets to property mappings/))
 })
+
+// ---- events ----
+const UNITY_EVENTS_BLOCK = `/* @arkzen:unity:events
+enemy_died:
+  description: An enemy ran out of health.
+level_up: {}
+*/
+/* @arkzen:unity:events:end */
+`
+const HEALTH_WITH_EVENT = UNITY_EVENTS_BLOCK + HEALTH_DECLARATION.replace('  extra: { type: any }\n', '  extra: { type: any }\n  on_death: { type: event }\n  watch: { type: list, of: event }\n')
+
+test('declared events become typed constants in the Unity runtime', () => {
+  withTempDir(tempDir => {
+    const scripts = readUnityScripts(generateUnityCustom(tempDir, 'events-game', { declaration: HEALTH_WITH_EVENT }))
+    assert.match(scripts, /public static class PluffEvents\n\{\n    \/\/ An enemy ran out of health\.\n    public const string EnemyDied = "enemy_died";\n    public const string LevelUp = "level_up";\n\}/)
+  })
+})
+
+test('the Unity runtime has an event bus that survives a failing listener and is cleared on load', () => {
+  withTempDir(tempDir => {
+    const scripts = readUnityScripts(generateUnityCustom(tempDir, 'events-bus', { declaration: HEALTH_WITH_EVENT }))
+    assert.match(scripts, /public static class PluffGame/)
+    for (const method of ['On(string name, Action<Dictionary<string, object>> handler)', 'Off(string name, Action<Dictionary<string, object>> handler)', 'Emit(string name, Dictionary<string, object> data = null)', 'Clear()']) {
+      assert.ok(scripts.includes(`public static void ${method}`), `missing ${method}`)
+    }
+    assert.match(scripts, /foreach \(Action<Dictionary<string, object>> handler in list\.ToArray\(\)\)\n\s+\{\n\s+try \{ handler\(payload\); \}\n\s+catch \(Exception error\) \{ Debug\.LogException\(error\); \}/)
+    assert.match(scripts, /PluffGame\.Clear\(\);\n\s+TextAsset json = Resources\.Load<TextAsset>/)
+  })
+})
+
+test('the event bus exists even when no events are declared, with no constants class', () => {
+  withTempDir(tempDir => {
+    const scripts = readUnityScripts(generateUnityStarter(tempDir, 'no-events', source => source))
+    assert.match(scripts, /public static class PluffGame/)
+    assert.doesNotMatch(scripts, /class PluffEvents/)
+  })
+})
+
+test('an event field in a Unity component only accepts declared events', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityCustom(tempDir, 'events-field', { declaration: HEALTH_WITH_EVENT, use: '      - type: health\n        on_death: enemy_died\n        watch: [enemy_died, level_up]\n' })
+    const custom = JSON.parse(readUnityScenes(outputDir)).nodes.find(node => node.name === 'Ground').components.find(component => component.type === 'custom')
+    const values = JSON.parse(custom.config_json)
+    assert.equal(values.on_death, 'enemy_died')
+    assert.deepEqual(values.watch, ['enemy_died', 'level_up'])
+  })
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'events-typo', { declaration: HEALTH_WITH_EVENT, use: '      - type: health\n        on_death: enemy_dead\n' }), /on_death must name a declared event/))
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'events-none', { declaration: HEALTH_DECLARATION.replace('  extra: { type: any }\n', '  extra: { type: any }\n  on_death: { type: event }\n'), use: '      - type: health\n        on_death: enemy_died\n' }), /on_death must name a declared event/))
+})
+
+test('rejects invalid Unity event declarations', () => {
+  const attempt = (name, body, pattern) => withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, name, { declaration: `/* @arkzen:unity:events\n${body}\n*/\n/* @arkzen:unity:events:end */\n${HEALTH_DECLARATION}`, use: '      - type: health\n' }), pattern))
+  attempt('ev-name', 'EnemyDied: {}', /event name "EnemyDied" must use lowercase/)
+  attempt('ev-key', 'enemy_died:\n  payload: {}', /has unsupported key "payload"/)
+  attempt('ev-shape', 'enemy_died: 5', /enemy_died must be a mapping/)
+})

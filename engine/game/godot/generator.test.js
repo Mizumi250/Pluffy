@@ -628,3 +628,60 @@ test('a Godot scene without custom components has no component data', () => {
     assert.doesNotMatch(readGodotMain(outputDir), /pluff_component\\+"/)
   })
 })
+
+// ---- events ----
+const GODOT_EVENTS_BLOCK = `/* @arkzen:godot:events
+enemy_died:
+  description: An enemy ran out of health.
+level_up: {}
+*/
+/* @arkzen:godot:events:end */
+`
+const GODOT_HEALTH_WITH_EVENT = GODOT_EVENTS_BLOCK + GODOT_HEALTH.replace('  extra: { type: any }\n', '  extra: { type: any }\n  on_death: { type: event }\n  watch: { type: list, of: event }\n')
+const readGodotBus = outputDir => fs.readFileSync(path.join(outputDir, 'scripts', 'pluff_game.gd'), 'utf8')
+
+test('declared events become constants in the Godot event script', () => {
+  withTempDir(tempDir => {
+    const bus = readGodotBus(generateGodotCustom(tempDir, 'events-game', { declaration: GODOT_HEALTH_WITH_EVENT }))
+    assert.match(bus, /# An enemy ran out of health\.\nconst ENEMY_DIED := "enemy_died"\nconst LEVEL_UP := "level_up"\n/)
+  })
+})
+
+test('the Godot event script has on, off, emit and clear that skip freed listeners', () => {
+  withTempDir(tempDir => {
+    const bus = readGodotBus(generateGodotCustom(tempDir, 'events-bus', { declaration: GODOT_HEALTH_WITH_EVENT }))
+    assert.match(bus, /^extends RefCounted/)
+    for (const signature of ['static func on(event_name: String, handler: Callable) -> void:', 'static func off(event_name: String, handler: Callable) -> void:', 'static func emit(event_name: String, data: Dictionary = {}) -> void:', 'static func clear() -> void:']) {
+      assert.ok(bus.includes(signature), `missing ${signature}`)
+    }
+    assert.match(bus, /static func _listeners\(\) -> Dictionary:\n\tif not Engine\.has_meta\("pluff_events"\):\n\t\tEngine\.set_meta\("pluff_events", \{\}\)\n\treturn Engine\.get_meta\("pluff_events"\)/)
+    assert.match(bus, /for handler in handlers\.duplicate\(\):\n\t\tvar callable := handler as Callable\n\t\tif callable\.is_valid\(\):\n\t\t\tcallable\.call\(data\)\n\t\telse:\n\t\t\thandlers\.erase\(handler\)/)
+  })
+})
+
+test('the Godot event script exists even when no events are declared, with no constants', () => {
+  withTempDir(tempDir => {
+    const outputDir = path.join(tempDir, 'output')
+    generateGodotProject({ tatemonoPath: TATEMONO_PATH, outputDir })
+    const bus = readGodotBus(outputDir)
+    assert.match(bus, /static func emit\(/)
+    assert.doesNotMatch(bus, /^const /m)
+  })
+})
+
+test('an event field in a Godot component only accepts declared events', () => {
+  withTempDir(tempDir => {
+    const main = readGodotMain(generateGodotCustom(tempDir, 'events-field', { declaration: GODOT_HEALTH_WITH_EVENT, use: '      - type: health\n        on_death: enemy_died\n        watch: [enemy_died, level_up]\n' }))
+    assert.match(main, /on_death\\+":\\+"enemy_died/)
+    assert.match(main, /watch\\+":\[\\+"enemy_died\\+",\\+"level_up/)
+  })
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'events-typo', { declaration: GODOT_HEALTH_WITH_EVENT, use: '      - type: health\n        on_death: enemy_dead\n' }), /on_death must name a declared event/))
+  withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, 'events-none', { declaration: GODOT_HEALTH.replace('  extra: { type: any }\n', '  extra: { type: any }\n  on_death: { type: event }\n'), use: '      - type: health\n        on_death: enemy_died\n' }), /on_death must name a declared event/))
+})
+
+test('rejects invalid Godot event declarations', () => {
+  const attempt = (name, body, pattern) => withTempDir(tempDir => assert.throws(() => generateGodotCustom(tempDir, name, { declaration: `/* @arkzen:godot:events\n${body}\n*/\n/* @arkzen:godot:events:end */\n${GODOT_HEALTH}`, use: '      - type: health\n' }), pattern))
+  attempt('ev-name', 'EnemyDied: {}', /event name "EnemyDied" must use lowercase/)
+  attempt('ev-key', 'enemy_died:\n  payload: {}', /has unsupported key "payload"/)
+  attempt('ev-shape', 'enemy_died: 5', /enemy_died must be a mapping/)
+})

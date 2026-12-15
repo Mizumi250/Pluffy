@@ -672,3 +672,62 @@ test('rejects invalid node properties in Unreal', () => {
   withTempDir(tempDir => assert.throws(() => generate(tempDir, 'p-name', withBeaconProperties('      Actor: { "a b": 1 }\n')), /invalid property name "a b"/))
   withTempDir(tempDir => assert.throws(() => generate(tempDir, 'p-shape', readSource('unreal-scene-starter').replace('    emission: "#168a7d"\n', '    emission: "#168a7d"\n    properties: [1]\n')), /properties must be a mapping of targets to property mappings/))
 })
+
+// ---- events ----
+const UNREAL_EVENTS_BLOCK = `/* @arkzen:unreal:events
+enemy_died:
+  description: An enemy ran out of health.
+level_up: {}
+*/
+`
+const UNREAL_HEALTH_WITH_EVENT = UNREAL_EVENTS_BLOCK + UNREAL_HEALTH.replace('  extra: { type: any }\n', '  extra: { type: any }\n  on_death: { type: event }\n  watch: { type: list, of: event }\n')
+
+test('declared events become typed constants in the Unreal header', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generateUnrealCustom(tempDir, 'events-game', { declaration: UNREAL_HEALTH_WITH_EVENT })
+    const header = text(outputDir, 'Source', 'EventsGame', 'PluffComponents.h')
+    assert.match(header, /namespace PluffEvents\n\{\n    \/\/ An enemy ran out of health\.\n    static const FName EnemyDied\(TEXT\("enemy_died"\)\);\n    static const FName LevelUp\(TEXT\("level_up"\)\);\n\}/)
+  })
+})
+
+test('the Unreal runtime has an event subsystem that is cleared when a level starts', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generateUnrealCustom(tempDir, 'events-bus', { declaration: UNREAL_HEALTH_WITH_EVENT })
+    const header = text(outputDir, 'Source', 'EventsBus', 'PluffComponents.h')
+    assert.match(header, /DECLARE_MULTICAST_DELEGATE_OneParam\(FPluffEventDelegate, const TSharedPtr<FJsonObject>&\);/)
+    assert.match(header, /class EVENTSBUS_API UPluffGameSubsystem : public UGameInstanceSubsystem/)
+    assert.match(header, /FPluffEventDelegate& Event\(FName Name\) \{ return Events\.FindOrAdd\(Name\); \}/)
+    assert.match(header, /void Emit\(FName Name, const TSharedPtr<FJsonObject>& Data = nullptr\);/)
+    assert.match(header, /static UPluffGameSubsystem\* Get\(const UObject\* WorldContext\);/)
+    const components = text(outputDir, 'Source', 'EventsBus', 'PluffComponents.cpp')
+    assert.match(components, /GameInstance->GetSubsystem<UPluffGameSubsystem>\(\)/)
+    assert.match(components, /const FPluffEventDelegate Copy = \*Delegate;\n        Copy\.Broadcast\(/)
+    const gameMode = text(outputDir, 'Source', 'EventsBus', 'PluffGameMode.cpp')
+    assert.match(gameMode, /Super::BeginPlay\(\);\n\n    \/\/ Drop listeners left over from a previous level[^\n]*\n    if \(UPluffGameSubsystem\* PluffEvents = UPluffGameSubsystem::Get\(this\)\)\n    \{\n        PluffEvents->ClearAll\(\);/)
+  })
+})
+
+test('the Unreal event subsystem exists even when no events are declared, with no constants', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generate(tempDir, 'no-events', readSource('unreal-scene-starter'))
+    const header = text(outputDir, 'Source', 'NoEvents', 'PluffComponents.h')
+    assert.match(header, /class NOEVENTS_API UPluffGameSubsystem/)
+    assert.doesNotMatch(header, /namespace PluffEvents/)
+  })
+})
+
+test('an event field in an Unreal component only accepts declared events', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generateUnrealCustom(tempDir, 'events-field', { declaration: UNREAL_HEALTH_WITH_EVENT, use: '      - type: health\n        on_death: enemy_died\n        watch: [enemy_died, level_up]\n' })
+    assert.deepEqual(customOf(outputDir).config, { max: 100, team: 'enemy', on_death: 'enemy_died', watch: ['enemy_died', 'level_up'] })
+  })
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'events-typo', { declaration: UNREAL_HEALTH_WITH_EVENT, use: '      - type: health\n        on_death: enemy_dead\n' }), /on_death must name a declared event/))
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'events-none', { declaration: UNREAL_HEALTH.replace('  extra: { type: any }\n', '  extra: { type: any }\n  on_death: { type: event }\n'), use: '      - type: health\n        on_death: enemy_died\n' }), /on_death must name a declared event/))
+})
+
+test('rejects invalid Unreal event declarations', () => {
+  const attempt = (name, body, pattern) => withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, name, { declaration: `/* @arkzen:unreal:events\n${body}\n*/\n${UNREAL_HEALTH}`, use: '      - type: health\n' }), pattern))
+  attempt('ev-name', 'EnemyDied: {}', /event name "EnemyDied" must use lowercase/)
+  attempt('ev-key', 'enemy_died:\n  payload: {}', /has unsupported key "payload"/)
+  attempt('ev-shape', 'enemy_died: 5', /enemy_died must be a mapping/)
+})

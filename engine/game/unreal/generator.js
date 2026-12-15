@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseComponentDeclaration, parseComponentUse } from '../common/component-schema.js'
+import { parseEvents } from '../common/events-schema.js'
 import { parseProperties } from '../common/properties-schema.js'
 import { planGameFreeFiles } from '../free-files.js'
 import {
@@ -259,6 +260,7 @@ export function parseUnrealTatemono(source, tatemonoPath) {
 
   const inputActions = parseInputActions('unreal', project.input, '@arkzen:unreal:project.input', assert, KEY_NAMES)
 
+  const events = parseEvents(readYamlBlock(source, 'unreal:events', { assert }), '@arkzen:unreal:events', assert)
   const custom = { declarations: new Map(), pending: [] }
   const providedFiles = planGameFreeFiles(source, { substitutions: { module: moduleName } }).plan.map(file => file.rel)
   for (const block of readNamedYamlBlocks(source, 'unreal:component', { assert })) {
@@ -286,7 +288,7 @@ export function parseUnrealTatemono(source, tatemonoPath) {
     // Unreal assets are not supported yet, so a custom component cannot hold asset references here.
     for (const { components, index, context } of custom.pending.splice(0)) {
       const declaration = custom.declarations.get(components[index].type)
-      const { type, values } = parseComponentUse(components[index], declaration, `${context} component "${components[index].type}"`, assert, { nodeNames: state.names, assets: new Map() })
+      const { type, values } = parseComponentUse(components[index], declaration, `${context} component "${components[index].type}"`, assert, { nodeNames: state.names, assets: new Map(), eventNames: new Set(events.map(event => event.name)) })
       components[index] = { type: 'custom', component: type, component_path: `/Script/${moduleName}.${declaration.class}`, config: values }
     }
     assert(state.cameras.length > 0, `Scene "${scene.name}" needs a camera`)
@@ -314,7 +316,7 @@ export function parseUnrealTatemono(source, tatemonoPath) {
   exportConfig.configuration ??= 'development'
   assert(Object.hasOwn(CONFIGURATIONS, exportConfig.configuration), `unreal:export.configuration must be one of ${Object.keys(CONFIGURATIONS).join(', ')}`)
 
-  return { meta, project, moduleName, scenes, environment, exportConfig, aspect, mode: 'scene' }
+  return { meta, project, moduleName, scenes, environment, exportConfig, aspect, events, mode: 'scene' }
 }
 
 // ---- scene JSON (Unreal space) -------------------------------------------------------------
@@ -554,7 +556,7 @@ export function writeUnrealProject(model, outputDir) {
   write(path.join(sourceDir, `${module}.Build.cs`), buildCs(module))
   write(path.join(sourceDir, `${module}.h`), moduleHeader(module))
   write(path.join(sourceDir, `${module}.cpp`), moduleSource(module))
-  write(path.join(sourceDir, 'PluffComponents.h'), componentsHeader(module))
+  write(path.join(sourceDir, 'PluffComponents.h'), componentsHeader(module, model.events))
   write(path.join(sourceDir, 'PluffComponents.cpp'), componentsSource(module))
   write(path.join(sourceDir, 'PluffCharacter.h'), characterHeader(module))
   write(path.join(sourceDir, 'PluffCharacter.cpp'), characterSource(module))
