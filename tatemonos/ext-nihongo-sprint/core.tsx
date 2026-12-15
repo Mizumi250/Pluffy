@@ -1,6 +1,6 @@
 /* @arkzen:meta
 name: ext-nihongo-sprint
-version: 4.0.0
+version: 6.0.0
 description: Japanese from zero toward JLPT N1, built into your browsing
 auth: false
 */
@@ -10,7 +10,8 @@ name: Nihongo Sprint
 description: Every website stays locked until you study Japanese. Zero to N1 in one year.
 targets: [chrome]
 minimum_chrome_version: "116"
-permissions: [storage, unlimitedStorage, downloads]
+permissions: [storage, unlimitedStorage, downloads, scripting]
+host_permissions: ["http://*/*", "https://*/*"]
 web_accessible_resources:
   - resources: [gate.html]
     matches: ["http://*/*", "https://*/*"]
@@ -426,7 +427,8 @@ export const RULES = {
   quotaMin: 150, quotaMax: 400,      // correct answers a day
   immersion: 20,                     // minutes of Japanese only, once a day
   lookup: 30, translate: 5, peek: 1, // what help costs, in points
-  times: [60, 50, 40, 30],           // seconds allowed for a kana sheet, from first to last
+  times: [60, 50],                   // seconds allowed for a kana sheet, from first to last
+  unlock: 1000,                      // points that open the next stage without finishing this one
   passes: 2,                         // clean runs needed at each time
   slips: 3,                          // most wrong characters for a run to still pass
   kanaToll: 100,                     // typed kana that open the web without a pass
@@ -472,6 +474,8 @@ export interface State {
   passed: number       // clean runs at this time so far
   best: number
   kanaTyped: number
+  jlpt: number          // the furthest JLPT level opened with points: 5 until one is bought
+  focus: number | null  // an earlier stage being revisited, or null for the newest
 }
 
 export function dayKey(t = Date.now()): string {
@@ -482,7 +486,7 @@ export function fresh(now = Date.now()): State {
   return {
     v: 1, startedAt: now, cards: {}, days: {}, points: 0, pauseUntil: 0, openUntil: 0, toll: 0, immersionUntil: 0, immersionDay: '',
     lastBackup: now, emergencyAt: 0, mistakes: {}, read: {}, tests: [], test: null, task: null, recent: [], count: 0, debt: 0, debtDay: dayKey(now),
-    sheet: 0, rung: 0, passed: 0, best: 0, kanaTyped: 0,
+    sheet: 0, rung: 0, passed: 0, best: 0, kanaTyped: 0, jlpt: 5, focus: null,
   }
 }
 /** Keeps the progress of any earlier version and drops what no longer exists. */
@@ -497,6 +501,7 @@ export function repair(raw: unknown): State {
   for (const [k, m] of Object.entries(state.mistakes)) if (!m?.q?.steps) delete state.mistakes[k]
   // a question saved by an earlier version may still carry choices
   if (state.task && !state.task.q?.steps) state.task = null
+  state.rung = Math.min(state.rung, RULES.times.length - 1)
   if (state.test && !state.test.list) state.test = null
   return state
 }
@@ -567,11 +572,38 @@ export const sheetIds = (deck: Deck, index: number) => {
   const one = SHEETS[index]!
   return deck.order.filter(one.kata ? isKata : isHira).slice(one.from, one.to).map(i => i.id)
 }
-/** Kana sheets first, then the JLPT levels. */
+/** Every stage in order: the six kana sheets, then the JLPT levels. */
+export const STAGES = [...SHEETS.map(x => x.name), 'JLPT N5', 'JLPT N4', 'JLPT N3', 'JLPT N2', 'JLPT N1']
+/** The newest stage that is open. */
+export function frontier(s: State, deck: Deck): number {
+  if (s.sheet < SHEETS.length) return s.sheet
+  const next = deck.order.find(i => i.type !== 'kana' && i.level <= s.jlpt && !s.cards[i.id])
+  return SHEETS.length + 5 - (next?.level ?? 1)
+}
+/** The stage being studied: the newest, unless an earlier one was picked. */
+export const active = (s: State, deck: Deck) => Math.min(s.focus ?? Infinity, frontier(s, deck))
 export function stage(s: State, deck: Deck): Stage {
-  if (s.sheet < SHEETS.length) return SHEETS[s.sheet]!.kata ? 'kata' : 'hira'
-  const next = deck.order.find(i => i.type !== 'kana' && !s.cards[i.id])
-  return `N${next?.level ?? 1}` as Stage
+  const at = active(s, deck)
+  if (at < SHEETS.length) return SHEETS[at]!.kata ? 'kata' : 'hira'
+  return `N${5 - (at - SHEETS.length)}` as Stage
+}
+export function pick(s: State, deck: Deck, index: number): string {
+  const newest = frontier(s, deck)
+  if (index < 0 || index > newest) return 'That stage is still locked.'
+  s.focus = index === newest ? null : index
+  s.task = null
+  return ''
+}
+export function unlock(s: State, deck: Deck): string {
+  const newest = frontier(s, deck)
+  if (newest >= STAGES.length - 1) return 'Everything is already open.'
+  if (s.points < RULES.unlock) return `The next stage costs ${RULES.unlock} points. You have ${s.points}.`
+  s.points -= RULES.unlock
+  if (newest < SHEETS.length) { s.sheet = newest + 1; s.rung = 0; s.passed = 0 }
+  else s.jlpt = 4 - (newest - SHEETS.length)
+  s.focus = null
+  s.task = null
+  return `${STAGES[newest + 1]} is open.`
 }
 export const levelOf = (st: Stage) => (st === 'hira' || st === 'kata' ? 6 : Number(st[1]))
 
@@ -582,8 +614,14 @@ export function nextItem(s: State, deck: Deck, now = Date.now()): Item {
   const known = Object.entries(s.cards).filter(([id]) => deck.byId.has(id) && !id.startsWith('g:') && !id.startsWith('k:'))
   const missed = known.filter(([id, c]) => c.lapses > 0 && c.iv === 0 && c.due <= now && !justNow.has(id)).map(([id]) => deck.byId.get(id)!)
   const due = known.filter(([id, c]) => c.due <= now && !lately.has(id)).map(([id]) => deck.byId.get(id)!)
+  const level = levelOf(stage(s, deck))
+  if (s.focus !== null) {
+    // revisiting an earlier level: only that level, seen or not
+    const here = deck.order.filter(i => i.type !== 'kana' && i.type !== 'grammar' && i.level === level && !justNow.has(i.id))
+    return any(here.filter(i => s.cards[i.id] && s.cards[i.id]!.due <= now)) ?? any(here)!
+  }
   const unseen: Item[] = []
-  for (const i of deck.order) { if (!s.cards[i.id] && i.type !== 'kana') unseen.push(i); if (unseen.length === 40) break }
+  for (const i of deck.order) { if (!s.cards[i.id] && i.type !== 'kana' && i.level <= s.jlpt) unseen.push(i); if (unseen.length === 40) break }
   if (missed.length && Math.random() < 0.25) return any(missed)!
   if (due.length && (Math.random() < 0.6 || !unseen.length)) return any(due)!
   return any(unseen) ?? any(due) ?? deck.byId.get(any(known)![0])!
@@ -656,17 +694,19 @@ export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): T
   const st = stage(s, deck)
   const level = levelOf(st)
   // kana come only as whole sheets against the clock
-  if (s.sheet < SHEETS.length) {
-    const seconds = RULES.times[s.rung]!
-    return set({ isNew: false, sheet: { index: s.sheet, order: shuffle(sheetIds(deck, s.sheet)), seconds },
-      q: { id: `x:sheet:${s.sheet}`, label: SHEETS[s.sheet]!.name, prompt: '', steps: [], speak: '', seconds } })
+  const at = active(s, deck)
+  if (at < SHEETS.length) {
+    // a sheet already passed is revisited at the last time
+    const seconds = RULES.times[at < s.sheet ? RULES.times.length - 1 : s.rung]!
+    return set({ isNew: false, sheet: { index: at, order: shuffle(sheetIds(deck, at)), seconds },
+      q: { id: `x:sheet:${at}`, label: SHEETS[at]!.name, prompt: '', steps: [], speak: '', seconds } })
   }
   const studied = Object.keys(s.cards).filter(id => !id.startsWith('k:')).length
-  if (!s.test && studied >= 50) {
+  if (!s.test && studied >= 50 && s.focus === null) {
     if (testDue(s, 'monthly', now)) s.test = buildTest(s, deck, 'monthly', voice)
     else if (testDue(s, 'weekly', now)) s.test = buildTest(s, deck, 'weekly', voice)
   }
-  if (s.test) {
+  if (s.test && s.focus === null) {
     const t = s.test.list[s.test.at]!
     const q = question(s, deck, deck.byId.get(t.id)!, voice ? t.mode : 'type')
     return set({ q, isNew: false, part: `${s.test.kind === 'monthly' ? 'Monthly mock' : 'Weekly test'}: ${t.part}, ${s.test.at + 1} of ${s.test.list.length}` })
@@ -750,16 +790,17 @@ function sheetAnswer(s: State, deck: Deck, r: Result, now: number): { opened: nu
     else { c.reps++; c.iv = 1; c.due = now + DAY }
   }
   const good = right.filter(id => !wrong.includes(id)).length
+  const worth = sheet.index < s.sheet ? 0.5 : 1
   day.correct += good
   day.wrong += wrong.length
-  s.points += good
+  s.points += Math.round(good * worth)
   s.best = Math.max(s.best, right.length)
   day.goal = quota(s, deck, now)
   if (!day.bonus && day.correct >= day.goal) { day.bonus = true; s.points += 50 }
 
   const passed = complete && wrong.length <= RULES.slips && r.ms <= sheet.seconds * 1000 + 500
+  if (passed) s.points += Math.round(20 * worth)
   if (passed && sheet.index === s.sheet) {
-    s.points += 20
     if (++s.passed >= RULES.passes) {
       s.passed = 0
       s.best = 0
@@ -811,7 +852,7 @@ export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { ope
   s.count++
   s.recent = [q.id, ...s.recent].slice(0, 30)
   s.task = null
-  if (s.test) {
+  if (s.test && s.focus === null) {
     if (r.ok) s.test.score++
     if (++s.test.at >= s.test.list.length) {
       s.tests = [...s.tests, { at: now, kind: s.test.kind, level: s.test.level, score: s.test.score, total: s.test.list.length }].slice(-100)
@@ -876,15 +917,45 @@ export const CSS = `
 * { box-sizing:border-box; }
 html, body { margin:0; background:transparent; }
 body { min-height:100vh; color:var(--ink); font:500 14px/1.45 -apple-system,BlinkMacSystemFont,'SF Pro Rounded','Segoe UI Variable Display','Segoe UI',system-ui,'Hiragino Maru Gothic ProN','Yu Gothic UI','Noto Sans JP',sans-serif; -webkit-font-smoothing:antialiased; }
-body.alone { background:radial-gradient(46% 52% at 12% 8%, #3b4a8f 0, transparent 70%), radial-gradient(40% 50% at 92% 22%, #7a3f6d 0, transparent 70%), radial-gradient(52% 46% at 60% 104%, #1f6a6e 0, transparent 70%), #10121a fixed; }
+body.alone { background:#10121a; }
 button, input { font:inherit; color:inherit; }
 button { cursor:pointer; border:1px solid transparent; border-radius:14px; background:var(--glass2); padding:8px 14px; min-height:38px; font-weight:600; transition:background .15s, transform .12s; }
 button:hover:not(:disabled) { background:var(--hover); }
 button:active:not(:disabled) { transform:scale(.97); }
 button:focus-visible, input:focus-visible { outline:2px solid var(--sun); outline-offset:2px; }
 button:disabled { opacity:.45; cursor:default; }
-.stage { min-height:100vh; display:grid; grid-template-columns:232px minmax(0,460px) 232px; gap:16px; justify-content:center; align-content:center; align-items:start; padding:24px 16px; }
-.col { display:flex; flex-direction:column; gap:16px; }
+.stage { min-height:100vh; display:flex; flex-direction:column; gap:18px; padding:16vh 0 24px; }
+.toggle { align-self:center; min-height:30px; padding:4px 14px; font-size:12px; border-radius:999px; background:rgba(75,84,101,.92); color:rgba(255,255,255,.75); }
+.cards { display:grid; grid-template-columns:repeat(4,240px); justify-content:center; align-items:stretch; gap:14px; padding:0 16px; }
+.cards .widget { display:flex; flex-direction:column; margin:0; padding:18px; border-radius:16px; background:rgba(75,84,101,.94); border-color:rgba(255,255,255,.1); box-shadow:0 10px 28px rgba(0,0,0,.24); --glass2:rgba(255,255,255,.12); --mute:rgba(255,255,255,.66); }
+.cards .big { font-size:30px; }
+.cards .end { margin-top:auto; padding-top:10px; }
+.cards .row { flex-direction:column; align-items:stretch; }
+.cards .row button { width:100%; }
+.foot { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px 18px; padding:0 16px; }
+.foot p { margin:0; }
+.foot > div, .foot > label { text-align:center; padding:6px 14px; border-radius:14px; background:rgba(75,84,101,.92); }
+.foot .mute { color:rgba(255,255,255,.75); }
+.foot button.quiet { color:rgba(255,255,255,.85); }
+.foot .widget { max-width:420px; }
+@media (max-width:1060px) { .cards { grid-template-columns:repeat(2,240px); } }
+@media (max-width:540px) { .cards { grid-template-columns:minmax(0,1fr); } }
+.teach { width:min(560px, calc(100% - 32px)); margin:0 auto; }
+.teach .lesson { margin:0; background:none; padding:0; }
+.line { width:100%; box-shadow:0 18px 46px rgba(0,0,0,.3); }
+.lane { position:relative; height:148px; overflow:hidden; background:rgba(75,84,101,.96); }
+.under { position:relative; min-height:104px; background:rgba(107,114,128,.96); padding:12px 16px 10px; display:flex; flex-direction:column; align-items:center; }
+.note { min-height:20px; margin:6px 0 0; font-size:13px; color:rgba(255,255,255,.78); text-align:center; }
+.side { position:absolute; right:16px; bottom:10px; display:flex; gap:12px; align-items:baseline; font-size:12px; color:rgba(255,255,255,.55); }
+.count { font-size:14px; font-variant-numeric:tabular-nums; }
+.tape { position:absolute; left:calc(50% - 31px); top:0; height:100%; display:flex; align-items:center; white-space:nowrap; transition:transform .14s ease-out; }
+.tape, .lane .prompt, .missed b { font-family:'Noto Sans JP','Yu Gothic UI','Hiragino Sans','Meiryo',sans-serif; font-weight:400; }
+.tape span { flex:none; padding:0 2px; font-size:58px; line-height:1.3; color:rgba(255,255,255,.34); }
+.tape span.now { color:#fff; }
+.tape span.ok { color:rgba(190,235,205,.6); } .tape span.no { color:rgba(255,170,175,.85); }
+.result { height:100%; overflow:auto; text-align:center; padding:10px 16px; }
+.lane.ask { height:auto; min-height:148px; text-align:center; padding:12px 16px; }
+.said { min-height:22px; margin:0; font-weight:600; color:rgba(190,235,205,.95); } .said.no { color:rgba(255,185,190,.95); }
 .widget { background:var(--glass); border:1px solid var(--edge); border-radius:28px; padding:18px; backdrop-filter:blur(30px) saturate(1.6); -webkit-backdrop-filter:blur(30px) saturate(1.6); box-shadow:0 1px 0 rgba(255,255,255,.08) inset, 0 18px 46px rgba(0,0,0,.34); animation:rise .35s cubic-bezier(.2,.8,.2,1) both; }
 .widget.blue { background:linear-gradient(155deg, rgba(56,170,240,.9), rgba(26,118,214,.88)); }
 .widget.paper { background:rgba(248,249,253,.9); color:#1b2030; --mute:#5d667d; --glass2:rgba(20,30,60,.07); --hover:rgba(20,30,60,.13); }
@@ -903,32 +974,29 @@ p { margin:4px 0; }
 .tick { display:flex; gap:9px; align-items:center; margin:7px 0; font-size:13px; }
 .tick i { width:15px; height:15px; border-radius:5px; border:1.5px solid rgba(255,255,255,.7); flex:none; }
 .tick.ok i { background:#fff; } .tick.ok span { opacity:.65; text-decoration:line-through; }
-.quiz { padding:24px; }
-.limit { height:4px; border-radius:4px; background:var(--glass2); overflow:hidden; margin-top:10px; }
-.limit i { display:block; height:100%; background:var(--sun); transform-origin:left; animation:drain linear forwards; }
-@keyframes drain { to { transform:scaleX(0); } }
-.prompt { font-size:clamp(56px,11vw,92px); text-align:center; font-weight:650; line-height:1.2; margin:18px 0 8px; overflow-wrap:anywhere; }
+.prompt { font-size:clamp(50px,8vw,66px); text-align:center; line-height:1.3; margin:4px 0; overflow-wrap:anywhere; }
 .prompt.long { font-size:26px; line-height:1.55; }
 .context { font-size:17px; line-height:1.95; background:var(--glass2); border-radius:18px; padding:12px 14px; margin-top:12px; }
 .opts { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
 .opts button { font-size:18px; min-height:62px; border-radius:20px; overflow-wrap:anywhere; }
 .opts button.right { background:rgba(60,200,130,.34); border-color:var(--leaf); opacity:1; }
 .opts button.wrong { background:rgba(255,90,100,.3); border-color:var(--bad); opacity:1; }
-input[type=text] { width:100%; font-size:24px; text-align:center; background:var(--glass2); border:1px solid var(--edge); border-radius:18px; padding:12px; margin-top:12px; }
-.strip { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:6px; margin:18px 0 6px; white-space:nowrap; min-height:128px; }
-.strip > div { display:flex; gap:6px; overflow:hidden; } .strip > div:first-child { justify-content:flex-end; }
-.limit.still i { animation:none; transform-origin:left; }
-.verdict { font-size:34px; font-weight:750; margin:22px 0 6px; }
-.missed { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:14px 0; } .missed span { background:var(--glass2); border-radius:12px; padding:6px 10px; } .missed b { font-size:22px; }
-.strip span { flex:none; width:44px; text-align:center; font-size:26px; color:var(--mute); }
-.strip span.now { width:136px; font-size:84px; font-weight:650; color:var(--ink); line-height:1.2; }
-.strip span.now.pair { font-size:62px; }
-.strip span.ok { color:var(--leaf); } .strip span.no { color:var(--bad); }
-.strip span.edge { opacity:.45; }
-.typed { font-size:26px; text-align:center; min-height:40px; letter-spacing:.08em; border-bottom:2px solid var(--edge); margin:0 auto; max-width:200px; }
-.typed.bad { color:var(--bad); border-color:var(--bad); }
-.count { font-size:30px; font-weight:750; font-variant-numeric:tabular-nums; }
-.count.low { color:var(--bad); }
+input[type=text] { width:100%; font-size:24px; text-align:center; background:var(--glass2); border:1px solid var(--edge); border-radius:18px; padding:12px; margin-top:12px; caret-color:var(--sun); }
+.verdict { font-size:24px; font-weight:600; margin:4px 0; }
+.lane .mute, .under .mute { color:rgba(255,255,255,.66); }
+.missed { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:6px 0 0; } .missed span { background:rgba(255,255,255,.1); border-radius:10px; padding:2px 9px; } .missed b { font-size:19px; }
+.under input.typed[type=text] { width:220px; margin:0; height:48px; padding:0 10px; font-size:26px; letter-spacing:.04em; border-radius:10px; }
+.under input.typed::placeholder { font-size:14px; }
+.under input.typed.bad { border-color:rgba(255,150,155,1); color:#ffc2c6; background:rgba(255,120,130,.2); }
+.under form { width:min(420px,100%); }
+.under input[type=text] { margin:0; font-size:22px; padding:8px 12px; border-radius:10px; background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.28); caret-color:#fff; }
+.under input::placeholder { color:rgba(255,255,255,.5); font-size:15px; }
+.under input:focus-visible { outline-color:rgba(255,255,255,.7); }
+.x { position:fixed; top:16px; right:16px; z-index:5; width:44px; height:44px; padding:0; display:grid; place-items:center; border-radius:50%; background:var(--glass); border-color:var(--edge); backdrop-filter:blur(20px); }
+.stages { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; }
+.stages button { min-height:28px; padding:2px 9px; font-size:12px; border-radius:9px; }
+.stages button[aria-pressed=true] { background:var(--ink); color:#161a26; }
+.unlock { width:100%; margin-top:10px; font-size:12.5px; }
 .rungs { display:flex; gap:6px; margin-top:10px; } .rungs i { flex:1; text-align:center; font-style:normal; font-size:12px; border-radius:10px; padding:5px 0; background:var(--glass2); color:var(--mute); }
 .rungs i.on { background:var(--ink); color:#161a26; font-weight:700; } .rungs i.past { background:rgba(60,200,130,.34); color:var(--ink); }
 .answerline { display:flex; flex-wrap:wrap; gap:8px; min-height:56px; border-bottom:1px solid var(--edge); padding:8px 0; }
@@ -941,8 +1009,8 @@ input[type=text] { width:100%; font-size:24px; text-align:center; background:var
 .main { background:#f5f6fa; color:#161a26; }
 .main:hover:not(:disabled) { background:#fff; }
 .quiet { background:none; color:var(--mute); font-size:12px; min-height:28px; padding:2px 6px; }
-@media (max-width:980px) { .stage { grid-template-columns:minmax(0,460px); align-content:start; } .col.mid { order:-1; } .tilt { transform:none; } }
-@media (prefers-reduced-motion: reduce) { .widget, .stroke .ink { animation:none; stroke-dashoffset:0; } button, .bar i { transition:none; } }
+@media (max-width:620px) { .side { position:static; margin-top:6px; } .tape span { font-size:46px; } }
+@media (prefers-reduced-motion: reduce) { .tape { transition:none; } .widget, .stroke .ink { animation:none; stroke-dashoffset:0; } button, .bar i { transition:none; } }
 `
 /* @arkzen:ext:script:theme:end */
 
@@ -1062,7 +1130,8 @@ export function furigana(deck: Deck, text: string): Piece[] {
 role: standalone
 title: Nihongo Sprint
 */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { browser } from 'wxt/browser'
 import { ext } from '@/arkzen/runtime/ext'
 import { CSS } from '@ext/theme'
 import { romajiToHiragana, sameReading, spellings } from '@ext/kana'
@@ -1153,7 +1222,7 @@ function Teach({ q, deck }: { q: C.Question; deck: Deck }) {
 }
 
 // ── kana, as fast as you can type ─────────────
-function Sprint({ task, onNext }: { task: C.Task; onNext: () => void }) {
+function Sprint({ task, onNext, onTyping }: { task: C.Task; onNext: () => void; onTyping: (busy: boolean) => void }) {
   const sheet = task.sheet!
   const kana = sheet.order.map(id => id.slice(2))
   const [at, setAt] = useState(0)
@@ -1163,14 +1232,21 @@ function Sprint({ task, onNext }: { task: C.Task; onNext: () => void }) {
   const [end, setEnd] = useState<{ done: boolean; passed: boolean } | null>(null)
   const [ready, setReady] = useState(false)
   const [ime, setIme] = useState(false)
+  const [focused, setFocused] = useState(true)
   // key presses arrive faster than renders, so the run itself lives outside state
-  const run = useRef({ at: 0, typed: '', start: 0, over: false, ready: false, wrong: new Set<number>() })
+  const box = useRef<HTMLInputElement>(null)
+  const run = useRef({ at: 0, start: 0, over: false, ready: false, wrong: new Set<number>() })
   const sent = useRef<Promise<unknown>>(Promise.resolve())
+  // the line slides so the kana to type is always in the same place
+  const tape = useRef<HTMLDivElement>(null)
+  const [shift, setShift] = useState(0)
+  useLayoutEffect(() => { const here = tape.current?.children[at] as HTMLElement | undefined; if (here) setShift(here.offsetLeft) }, [at])
 
   function finish(done: boolean) {
     const r = run.current
     if (r.over) return
     r.over = true
+    onTyping(false)
     const ms = r.start ? Date.now() - r.start : 0
     const passed = done && r.wrong.size <= C.RULES.slips && ms <= sheet.seconds * 1000 + 500
     setEnd({ done, passed })
@@ -1179,72 +1255,85 @@ function Sprint({ task, onNext }: { task: C.Task; onNext: () => void }) {
     setTimeout(() => { r.ready = true; setReady(true) }, 1200)
   }
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return
-      const r = run.current
-      if (e.key === 'Process') { setIme(true); return }
-      if (e.ctrlKey || e.metaKey || e.altKey) return
-      if (r.over) { if (e.key === 'Enter') { e.preventDefault(); if (r.ready) { r.ready = false; void sent.current.then(onNext) } } return }
-      if (e.key === 'Backspace') { r.typed = r.typed.slice(0, -1); setTyped(r.typed); return }
-      const ch = e.key.toLowerCase()
-      if (!/^[a-z ]$/.test(ch)) return
-      e.preventDefault()
-      setIme(false)
-      if (!r.start) r.start = Date.now()
-      const ways = spellings(kana[r.at]!)
-      const next = r.typed + ch
-      // the second n of "nn" after ん belongs to nothing
-      const spare = ch === 'n' && kana[r.at - 1]?.match(/^[んン]$/) && (next === 'n' ? !ways.some(w => w.startsWith('n')) : next === 'nn')
-      if (spare) return
-      if (ways.includes(next)) {
-        r.at++; r.typed = ''
-        setAt(r.at); setTyped(''); setReveal(false)
-        if (r.at === kana.length) finish(true)
-      } else if (ch !== ' ' && ways.some(w => w.startsWith(next))) {
-        r.typed = next; setTyped(next)
-      } else {
-        r.wrong.add(r.at); r.typed = ''
-        setTyped(''); setReveal(true)
-      }
+  function begin() {
+    if (run.current.start) return
+    run.current.start = Date.now()
+    onTyping(true)
+  }
+  /** What is in the box stays there, right or wrong, until it matches or is erased. */
+  function type(value: string) {
+    const r = run.current
+    if (r.over) return
+    setIme(/[^\x00-\x7f]/.test(value))
+    let v = value.toLowerCase().replace(/[^a-z]/g, '').slice(0, 6)
+    if (v) begin()
+    const ways = spellings(kana[r.at]!)
+    // the second n of "nn" after ん belongs to nothing
+    if (kana[r.at - 1]?.match(/^[んン]$/)) {
+      if (v === 'n' && !ways.some(w => w.startsWith('n'))) v = ''
+      else if (v === 'nn') v = 'n'
     }
+    if (ways.includes(v)) {
+      r.at++
+      setAt(r.at); setTyped(''); setReveal(false)
+      if (r.at === kana.length) finish(true)
+    } else setTyped(v)
+  }
+  /** Asking to be shown the romaji is what counts as a miss. */
+  function show() {
+    begin()
+    run.current.wrong.add(run.current.at)
+    setReveal(true); setTyped('')
+  }
+
+  useEffect(() => {
+    box.current?.focus()
+    const again = () => box.current?.focus()
+    const key = (e: KeyboardEvent) => {
+      const r = run.current
+      if (r.over) { if (e.key === 'Enter') { e.preventDefault(); if (r.ready) { r.ready = false; void sent.current.then(onNext) } } return }
+      // a letter pressed after clicking something else still lands in the box
+      if (e.target !== box.current && !(e.target instanceof HTMLInputElement) && /^[a-z]$/i.test(e.key)) box.current?.focus()
+    }
+    window.addEventListener('focus', again)
     window.addEventListener('keydown', key)
     const tick = setInterval(() => {
       const r = run.current
+      setFocused(document.hasFocus() && document.activeElement === box.current)
       if (!r.start || r.over) return
       const rest = sheet.seconds - (Date.now() - r.start) / 1000
       setLeft(Math.max(0, rest))
       if (rest <= 0) finish(false)
     }, 100)
-    return () => { window.removeEventListener('keydown', key); clearInterval(tick) }
+    return () => { window.removeEventListener('focus', again); window.removeEventListener('keydown', key); clearInterval(tick) }
   }, [])
 
-  const cell = (i: number) => <span key={i} className={i < at ? (run.current.wrong.has(i) ? 'no' : 'ok') : 'edge'}>{kana[i]}</span>
+  const wrong = !!typed && !spellings(kana[at] ?? '').some(w => w.startsWith(typed))
   const missed = end ? [...run.current.wrong] : []
+  const tone = (i: number) => (i === at ? 'now' : i > at ? undefined : run.current.wrong.has(i) ? 'no' : 'ok')
   return (
-    <section className="widget quiz" aria-label="Kana sprint">
-      <div className="split"><span className="mute">{C.SHEETS[sheet.index]!.name}, {kana.length} kana</span><span className={left <= 10 ? 'count low' : 'count'}>{Math.ceil(left)}s</span></div>
-      <div className="limit still" aria-hidden="true"><i style={{ transform: `scaleX(${left / sheet.seconds})` }} /></div>
-      {!end ? (
-        <>
-          <div className="strip" lang="ja">
-            <div>{[at - 2, at - 1].filter(i => i >= 0).map(cell)}</div>
-            <span className={[...kana[at]!].length > 1 ? 'now pair' : 'now'}>{kana[at]}</span>
-            <div>{[at + 1, at + 2, at + 3, at + 4].filter(i => i < kana.length).map(i => <span key={i} className={i > at + 1 ? 'edge' : ''}>{kana[i]}</span>)}</div>
+    <section className="line" aria-label="Kana sprint">
+      <div className="lane">
+        {!end ? (
+          <div className="tape" ref={tape} lang="ja" style={{ transform: `translateX(${-shift}px)` }}>{kana.map((k, i) => <span key={i} className={tone(i)}>{k}</span>)}</div>
+        ) : (
+          <div className="result" aria-live="assertive">
+            <p className="verdict">{end.passed ? 'Passed' : end.done ? 'Too many shown' : 'Time is up'}</p>
+            <p className="mute">{at} of {kana.length} typed, {missed.length} shown. A run passes with every kana in time and {C.RULES.slips} shown or fewer.</p>
+            {missed.length > 0 && <div className="missed" lang="ja">{missed.map(i => <span key={i}><b>{kana[i]}</b> {spellings(kana[i]!)[0]}</span>)}</div>}
           </div>
-          <div className={reveal ? 'typed bad' : 'typed'}>{typed}</div>
-          <p className="mute" style={{ textAlign: 'center', minHeight: 20 }} aria-live="polite">
-            {ime ? 'Switch your keyboard to English to type romaji.' : reveal ? `Type: ${spellings(kana[at]!)[0]}` : run.current.start ? `${at} of ${kana.length}, ${run.current.wrong.size} missed` : 'Type the romaji. The clock starts on your first key.'}
-          </p>
-        </>
-      ) : (
-        <div style={{ textAlign: 'center' }} aria-live="assertive">
-          <p className="verdict" style={{ color: end.passed ? 'var(--leaf)' : 'var(--bad)' }}>{end.passed ? 'Passed' : end.done ? 'Too many misses' : 'Time is up'}</p>
-          <p className="mute">{at} of {kana.length} typed, {missed.length} missed. A run passes with every kana in time and {C.RULES.slips} misses or fewer.</p>
-          {missed.length > 0 && <div className="missed" lang="ja">{missed.map(i => <span key={i}><b>{kana[i]}</b> {spellings(kana[i]!)[0]}</span>)}</div>}
-          <p className="mute">{ready ? 'Press Enter for the next run.' : ' '}</p>
-        </div>
-      )}
+        )}
+      </div>
+      <div className="under">
+        {!end
+          ? <input ref={box} className={wrong ? 'typed bad' : 'typed'} type="text" aria-label="Romaji" placeholder={focused ? '' : 'Click to type'} value={typed} autoComplete="off" autoCapitalize="off" spellCheck={false}
+              onChange={e => type(e.target.value)} onPaste={e => e.preventDefault()} onKeyDown={e => { if (e.key === ' ') { e.preventDefault(); show() } }} />
+          : <p className="note">{ready ? 'Press Enter for the next run.' : ' '}</p>}
+        <p className="note" aria-live="polite">
+          {end ? '' : ime ? 'Switch your keyboard to English to type romaji.' : reveal ? `Type: ${spellings(kana[at]!)[0]}` : wrong ? 'Backspace to fix it, or Space to see it.' : run.current.start ? `${at} of ${kana.length}` : 'Type the romaji. The clock starts on your first key.'}
+        </p>
+        <div className="side"><span>{C.SHEETS[sheet.index]!.name}</span><span className="count">{Math.ceil(left)}s</span></div>
+      </div>
     </section>
   )
 }
@@ -1254,7 +1343,7 @@ const fits = (step: C.Step, typed: string) => step.kind === 'english'
   ? step.accept.includes(C.plainEnglish(typed))
   : step.accept.some(a => sameReading(typed.replace(/[.,!?。、！？"]/g, ''), a))
 
-function Quiz({ task, deck, onNext }: { task: C.Task; deck: Deck; onNext: () => void }) {
+function Quiz({ task, deck, onNext, onTyping }: { task: C.Task; deck: Deck; onNext: () => void; onTyping: (busy: boolean) => void }) {
   const { q } = task
   const [at, setAt] = useState(0)
   const [typed, setTyped] = useState('')
@@ -1308,24 +1397,28 @@ function Quiz({ task, deck, onNext }: { task: C.Task; deck: Deck; onNext: () => 
   }, [])
 
   return (
-    <section className="widget quiz" aria-label="Question">
-      <div className="split"><span className="mute">{q.label}{task.part ? `, ${task.part}` : ''}</span>{q.seconds > 0 && result === null && <span className={left <= 5 ? 'count low' : 'count'}>{Math.ceil(left)}s</span>}</div>
-      {q.seconds > 0 && result === null && <div className="limit still" aria-hidden="true"><i style={{ transform: `scaleX(${left / q.seconds})` }} /></div>}
-      {q.context && <div className="context" lang="ja">{q.context}</div>}
-      {q.listen
-        ? <div className="prompt"><button onClick={() => { say(q.speak); box.current?.focus() }}>Play it again</button></div>
-        : <div className={[...q.prompt].length > 6 ? 'prompt long' : 'prompt'} lang="ja">{q.prompt}</div>}
-      <form onSubmit={e => { e.preventDefault(); enter() }}>
-        <p className="mute" style={{ textAlign: 'center' }}>{result === false ? 'Type it to go on' : step.ask}</p>
-        <input ref={box} type="text" aria-label="Your answer" value={typed} onChange={e => { setTyped(e.target.value); setNudge('') }} autoComplete="off" autoCapitalize="off" spellCheck={false} />
-        <p className="mute" lang="ja" style={{ textAlign: 'center', minHeight: 20 }}>{step.kind === 'kana' ? romajiToHiragana(typed) : ''}</p>
-      </form>
-      <p aria-live="assertive" style={{ textAlign: 'center', minHeight: 22, fontWeight: 700, color: result === false ? 'var(--bad)' : 'var(--leaf)' }}>
-        {result === true ? 'Correct' : result === false ? `It was ${q.steps.map(x => x.show).join(' / ')}` : at > 0 ? `${q.steps[at - 1]!.show} is right` : ''}
-      </p>
-      <p className="mute" style={{ textAlign: 'center' }}>{nudge || (result === null && at === 0 ? 'Enter on an empty box if you do not know it.' : ' ')}</p>
-      {result === false && <Teach q={q} deck={deck} />}
-    </section>
+    <>
+      <section className="line" aria-label="Question">
+        <div className="lane ask">
+          <p className="mute">{q.label}{task.part ? `, ${task.part}` : ''}</p>
+          {q.context && <div className="context" lang="ja">{q.context}</div>}
+          {q.listen
+            ? <div className="prompt"><button onClick={() => { say(q.speak); box.current?.focus() }}>Play it again</button></div>
+            : <div className={[...q.prompt].length > 8 ? 'prompt long' : 'prompt'} lang="ja">{q.prompt}</div>}
+          <p aria-live="assertive" className={result === false ? 'said no' : 'said'}>
+            {result === true ? 'Correct' : result === false ? `It was ${q.steps.map(x => x.show).join(' / ')}` : at > 0 ? `${q.steps[at - 1]!.show} is right` : ''}
+          </p>
+        </div>
+        <div className="under">
+          <form onSubmit={e => { e.preventDefault(); enter() }}>
+            <input ref={box} type="text" aria-label="Your answer" placeholder={result === false ? 'Type it to go on' : step.ask} value={typed} onChange={e => { setTyped(e.target.value); setNudge(''); onTyping(true) }} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+          </form>
+          <p className="note" lang="ja">{nudge || (step.kind === 'kana' && typed ? romajiToHiragana(typed) : result === false ? 'Type it to go on' : typed ? '' : at > 0 ? step.ask : 'Enter on an empty box if you do not know it.')}</p>
+          <div className="side">{q.seconds > 0 && result === null && <span className="count">{Math.ceil(left)}s</span>}</div>
+        </div>
+      </section>
+      {result === false && <div className="widget teach"><Teach q={q} deck={deck} /></div>}
+    </>
   )
 }
 
@@ -1355,6 +1448,9 @@ export default function Gate() {
   const [task, setTask] = useState<{ t: C.Task; n: number } | null>(null)
   const [now, setNow] = useState(Date.now())
   const [msg, setMsg] = useState('')
+  const [typing, setTyping] = useState(false)
+  const [hide, setHide] = useState(false)
+  useEffect(() => { void browser.storage.local.get('hideCards').then(r => setHide(!!r.hideCards)) }, [])
   const voice = useVoice()
   const translating = useTranslator()
   const turn = useRef(0)
@@ -1368,6 +1464,15 @@ export default function Gate() {
     return () => { off(); clearInterval(tick) }
   }, [])
   useEffect(() => { if (voice !== null) void next() }, [voice])
+  // Esc closes too, as long as there is open time
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !state || Math.max(state.openUntil, state.pauseUntil) <= Date.now()) return
+      if (framed) window.parent.postMessage('ns-close', '*'); else window.close()
+    }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [state])
 
   if (!state || !deck || !task) return <><style>{CSS}</style></>
   const day = C.today(state, now)
@@ -1379,8 +1484,8 @@ export default function Gate() {
   const openFor = Math.max(state.openUntil, state.pauseUntil) - now
   const inStage = inKana ? [] : deck.order.filter(i => i.type !== 'kana' && i.level === C.levelOf(st))
   const learned = inStage.filter(i => (state.cards[i.id]?.reps ?? 0) >= 1).length
-  // the last run stays on screen after the sheet count has already moved on
-  const sheetNo = Math.min(state.sheet, C.SHEETS.length - 1)
+  const open = C.active(state, deck)
+  const newest = C.frontier(state, deck)
   const lastTest = state.tests.at(-1)
   const act = async (type: string, payload?: unknown) => setMsg((await send<string>(type, payload)) || '')
   const close = () => (framed ? window.parent.postMessage('ns-close', '*') : window.close())
@@ -1391,36 +1496,29 @@ export default function Gate() {
     { ok: (day.reading ?? 0) >= 1, label: 'One reading', hide: C.levelOf(st) > 5 },
   ].filter(m => !m.hide && !(m.label.startsWith('Listening') && !voice))
 
+  const shown = !hide && !typing
+  const toggle = () => { setTyping(false); setHide(shown); void browser.storage.local.set({ hideCards: shown }) }
+
   return (
     <>
       <style>{CSS}</style>
+      {openFor > 0 && <button className="x" aria-label="Close" title="Close (Esc)" onClick={close}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button>}
       <main className="stage">
-        <div className="col">
-          <section className="widget blue">
+        {task.t.sheet
+          ? <Sprint key={task.n} task={task.t} onNext={() => void next()} onTyping={setTyping} />
+          : <Quiz key={task.n} task={task.t} deck={deck} onNext={() => void next()} onTyping={setTyping} />}
+        <button className="toggle" onMouseDown={e => e.preventDefault()} onClick={toggle}>{shown ? 'Hide cards' : 'Show cards'}</button>
+        {shown && <>
+        <div className="cards">
+          <section className="widget">
             <h2>Today</h2>
             <div className="big">{Math.max(0, goal - day.correct)}</div>
-            <p>{met ? 'Quota done. Anything more is a head start.' : 'correct answers to go'}</p>
+            <p className="mute">{met ? 'Quota done. Anything more is a head start.' : 'correct answers to go'}</p>
             <div className="bar"><i style={{ transform: `scaleX(${Math.min(1, day.correct / goal)})` }} /></div>
             {mission.map(m => <div key={m.label} className={m.ok ? 'tick ok' : 'tick'}><i /><span>{m.label}</span></div>)}
-            {state.debt > 0 && <p>{state.debt} carried over from missed days.</p>}
+            {state.debt > 0 && <p className="mute">{state.debt} carried over from missed days.</p>}
+            <p className="mute end">Day {C.RULES.yearDays - C.daysLeft(state, now) + 1}. {C.daysLeft(state, now)} days left. Streak {C.streak(state, now)}.</p>
           </section>
-          <section className="widget paper tilt">
-            <h2 style={{ color: '#d8434b' }}>DAY {C.RULES.yearDays - C.daysLeft(state, now) + 1}</h2>
-            <div className="big">{C.daysLeft(state, now)}</div>
-            <p className="mute">days left to N1. Streak: {C.streak(state, now)}.</p>
-          </section>
-        </div>
-
-        <div className="col mid">
-          {task.t.sheet
-            ? <Sprint key={task.n} task={task.t} onNext={() => void next()} />
-            : <Quiz key={task.n} task={task.t} deck={deck} onNext={() => void next()} />}
-          {voice === false && <p className="widget mute">No Japanese voice on this computer, so listening questions are off. Add Japanese speech in your computer's language settings, then restart Chrome.</p>}
-          {translating && <p className="widget mute">{translating}</p>}
-          <TranslatorSetup />
-        </div>
-
-        <div className="col">
           <section className="widget">
             {openFor > 0 ? (
               <>
@@ -1443,21 +1541,25 @@ export default function Gate() {
               </>
             )}
           </section>
-          {inKana ? (
-            <section className="widget">
-              <h2>{C.SHEETS[sheetNo]!.name}</h2>
-              <p className="mute">Sheet {sheetNo + 1} of {C.SHEETS.length}. Pass {state.passed} of {C.RULES.passes} at this time.</p>
-              <div className="rungs">{C.RULES.times.map((t, i) => <i key={t} className={i === state.rung ? 'on' : i < state.rung ? 'past' : ''}>{t}s</i>)}</div>
-              <p className="mute">{sheetNo < 3 ? 'Three hiragana sheets, then three katakana.' : 'Words start after the last katakana sheet.'}</p>
-            </section>
-          ) : (
-            <section className="widget">
-              <h2>JLPT {st}</h2>
-              <div className="big">{learned}<span className="mute"> / {inStage.length}</span></div>
-              <div className="bar"><i style={{ transform: `scaleX(${learned / inStage.length})` }} /></div>
-              <p className="mute">{lastTest ? `Last ${lastTest.kind} test: ${lastTest.score}/${lastTest.total}.` : 'Tests arrive on their own.'}</p>
-            </section>
-          )}
+          <section className="widget">
+            <h2>{C.STAGES[open]}</h2>
+            {inKana ? (
+              open < state.sheet
+                ? <p className="mute">Going back over it, at {C.RULES.times.at(-1)}s. Half points.</p>
+                : <>
+                    <p className="mute">Pass {state.passed} of {C.RULES.passes} at this time.</p>
+                    <div className="rungs">{C.RULES.times.map((t, i) => <i key={t} className={i === state.rung ? 'on' : i < state.rung ? 'past' : ''}>{t}s</i>)}</div>
+                  </>
+            ) : (
+              <>
+                <div className="big">{learned}<span className="mute"> / {inStage.length}</span></div>
+                <div className="bar"><i style={{ transform: `scaleX(${learned / inStage.length})` }} /></div>
+                <p className="mute">{lastTest ? `Last ${lastTest.kind} test: ${lastTest.score}/${lastTest.total}.` : 'Tests arrive on their own.'}</p>
+              </>
+            )}
+            {newest > 0 && <div className="stages">{C.STAGES.slice(0, newest + 1).map((name, i) => <button key={name} aria-pressed={i === open} onClick={async () => { await act('stage', i); await next() }}>{name.replace('Hiragana', 'Hira').replace('Katakana', 'Kata').replace('JLPT ', '')}</button>)}</div>}
+            {newest < C.STAGES.length - 1 && <button className="unlock" disabled={state.points < C.RULES.unlock} onClick={async () => { await act('unlock'); await next() }}>Unlock {C.STAGES[newest + 1]}, {C.RULES.unlock} pts</button>}
+          </section>
           <section className="widget">
             <div className="split"><h2 style={{ margin: 0 }}>Points</h2><b>{state.points}</b></div>
             <div className="row" style={{ marginTop: 10 }}>
@@ -1466,11 +1568,17 @@ export default function Gate() {
             </div>
             <p className="mute" aria-live="polite">{msg}</p>
           </section>
+        </div>
+        <div className="foot">
           <LastResort state={state} deck={deck} />
+          {voice === false && <p className="mute">No Japanese voice on this computer, so listening is off.</p>}
+          {translating && <p className="mute">{translating}</p>}
+          <TranslatorSetup />
           {state.count === 0 && (
             <label className="mute" style={{ textAlign: 'center' }}>Have a backup? Restore it <input type="file" accept="application/json" onChange={async e => { const f = e.target.files?.[0]; if (f) { setMsg((await send<string>('import', await f.text())) || 'Restored.'); void next() } }} /></label>
           )}
         </div>
+        </>}
       </main>
     </>
   )
@@ -1521,7 +1629,7 @@ export default function Page() {
 
 /* @arkzen:ext:content:study
 matches: ["http://*/*", "https://*/*"]
-run_at: document_idle
+run_at: document_end
 mode: script
 */
 import { browser } from 'wxt/browser'
@@ -1530,6 +1638,10 @@ import * as C from '@ext/core'
 import { PHRASES } from '@ext/sentences'
 
 if (window.top !== window) return
+// pushed into open tabs as well as loaded with new ones, so only one copy may run
+const world = globalThis as unknown as { __nihongoSprint?: () => boolean }
+if (world.__nihongoSprint?.()) return
+world.__nihongoSprint = () => !!browser.runtime?.id
 
 const send = <T>(type: string, payload?: unknown) => ext.messages.send<T>(type, payload)
 const SKIP = 'script,style,noscript,textarea,input,select,option,code,pre,kbd,samp,svg,canvas,iframe,ruby,[contenteditable],[translate="no"],#nihongo-sprint,[data-ns]'
@@ -1537,16 +1649,19 @@ const privatePage = () => !!document.querySelector('input[type="password"], inpu
 
 let state: C.State
 let ui: ShadowRoot
+let holder: HTMLElement
 
 function mount() {
-  const holder = document.createElement('div')
+  // a copy left behind by an older install is cleared away
+  document.querySelectorAll('#nihongo-sprint').forEach(old => old.remove())
+  holder = document.createElement('div')
   holder.id = 'nihongo-sprint'
   ui = holder.attachShadow({ mode: 'open' })
   const style = document.createElement('style')
   style.textContent = `
     :host { all: initial; }
     * { box-sizing: border-box; font-family: -apple-system,BlinkMacSystemFont,'SF Pro Rounded','Segoe UI',system-ui,'Hiragino Maru Gothic ProN','Yu Gothic UI','Noto Sans JP',sans-serif; }
-    .veil { position: fixed; inset: 0; z-index: 2147483646; background: rgba(8,10,18,.55); backdrop-filter: blur(26px) saturate(1.4); -webkit-backdrop-filter: blur(26px) saturate(1.4); }
+    .veil { position: fixed; inset: 0; z-index: 2147483646; background: rgba(8,10,18,.18); backdrop-filter: blur(9px) saturate(1.3); -webkit-backdrop-filter: blur(9px) saturate(1.3); }
     .veil iframe { width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
     .chip { position: fixed; right: 16px; bottom: 16px; z-index: 2147483645; display: flex; gap: 8px; align-items: center; cursor: pointer; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 8px 14px; background: rgba(32,37,50,.72); color: #f5f6fa; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 10px 28px rgba(0,0,0,.3); }
     .bubble { position: fixed; z-index: 2147483647; max-width: 320px; background: rgba(32,37,50,.86); color: #f5f6fa; border: 1px solid rgba(255,255,255,.13); border-radius: 18px; padding: 10px 14px; font-size: 14px; line-height: 1.45; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 14px 34px rgba(0,0,0,.4); }
@@ -1570,8 +1685,11 @@ let asked = false          // opened from the toolbar while the web is open
 const origin = new URL(browser.runtime.getURL('/' as Parameters<typeof browser.runtime.getURL>[0])).origin
 
 function gate() {
-  const wanted = C.locked(state) || asked
-  if (!wanted) { veil?.remove(); veil = null; return }
+  const locked = C.locked(state)
+  if (locked) asked = false
+  // unlocked while being looked at: stay up with an X instead of vanishing mid read
+  else if (veil && !document.hidden) asked = true
+  if (!locked && !asked) { veil?.remove(); veil = null; return }
   if (veil?.isConnected) return
   veil = el('div', { className: 'veil' })
   const frame = el('iframe', { src: browser.runtime.getURL('/gate.html' as Parameters<typeof browser.runtime.getURL>[0]), title: 'Nihongo Sprint' })
@@ -1581,7 +1699,13 @@ function gate() {
   ui.append(veil)
   if (document.fullscreenElement) void document.exitFullscreen()
 }
-window.addEventListener('message', (e) => { if (e.origin === origin && e.data === 'ns-close') { asked = false; gate() } })
+function close() {
+  if (C.locked(state)) return
+  asked = false
+  veil?.remove(); veil = null
+  void apply()
+}
+window.addEventListener('message', (e) => { if (e.origin === origin && e.data === 'ns-close') close() })
 // keys typed while locked must not drive the site behind the widgets
 // and the next one should land in the widgets
 function refocus() {
@@ -1829,6 +1953,7 @@ const shape = (s: C.State) => [C.locked(s), C.immersed(s), C.paused(s)].join()
 void (async () => {
   state = await C.load()
   mount()
+  ext.messages.on('ping', () => true)
   ext.messages.on('widgets', () => { asked = true; gate(); countdown(); return true })
   let seen = shape(state)
   C.watch((next) => {
@@ -1840,8 +1965,10 @@ void (async () => {
   await apply()
   let beat = 0
   // windows, pauses and immersion end by the clock, with nothing changing in storage
-  setInterval(() => {
-    if (!browser.runtime?.id) return
+  const timer = setInterval(() => {
+    // this copy has been replaced: take its widgets with it
+    if (!browser.runtime?.id) { clearInterval(timer); veil = null; holder.remove(); return }
+    if (!holder.isConnected) document.documentElement.appendChild(holder)
     const now = shape(state)
     if (now !== seen) { seen = now; void apply() }
     gate()
@@ -1906,6 +2033,8 @@ m.on<{ voice: boolean }>('task', ({ voice }) => change((s, deck) => C.serve(s, d
 m.on<C.Result>('answer', (r) => changed((s, deck) => C.answer(s, deck, r)))
 m.on<string>('pause', (id) => changed(s => C.buyPause(s, id)))
 m.on('resume', () => changed(s => { s.pauseUntil = 0; s.openUntil = 0; return '' }))
+m.on<number>('stage', (index) => changed((s, deck) => C.pick(s, deck, index)))
+m.on('unlock', () => changed((s, deck) => C.unlock(s, deck)))
 m.on('emergency', () => changed(s => C.emergency(s)))
 m.on<'lookup' | 'translate' | 'peek'>('pay', (what) => changed(s => C.pay(s, what)))
 /** A word seen on a page and looked up is not known yet: it comes back soon. */
@@ -1957,17 +2086,31 @@ m.on('setup', async () => { await browser.tabs.create({ url: url('/gate.html') }
 
 /** The toolbar icon brings the widgets up. On pages the extension cannot draw on, they open in a tab. */
 async function widgets(tabId?: number) {
-  try {
-    if (tabId === undefined || !await m.send<boolean>('widgets', undefined, { tabId })) throw new Error('no page')
-  } catch { await browser.tabs.create({ url: url('/gate.html') }) }
+  const show = async (id: number) => { await cover(id); return !!await m.send<boolean>('widgets', undefined, { tabId: id }) }
+  if (tabId !== undefined && await show(tabId).catch(() => false)) return
+  // a browser page cannot be drawn on, so go to a website and draw there
+  const site = (await pages()).sort((a, b) => ((b as { lastAccessed?: number }).lastAccessed ?? 0) - ((a as { lastAccessed?: number }).lastAccessed ?? 0))[0]
+  if (site?.id !== undefined && await show(site.id).catch(() => false)) { await browser.tabs.update(site.id, { active: true }); return }
+  await browser.tabs.create({ url: url('/gate.html') })
+}
+
+// Chrome only puts the lock into pages loaded from now on, so tabs that were already open get it pushed in
+const pages = () => browser.tabs.query({ url: ['http://*/*', 'https://*/*'] })
+async function cover(tabId: number) {
+  if (await m.send<boolean>('ping', undefined, { tabId }).catch(() => false)) return
+  await browser.scripting.executeScript({ target: { tabId }, files: ['/content-scripts/study.js'] }).catch(() => {})
+}
+async function coverAll() {
+  for (const tab of await pages()) if (tab.id !== undefined && !tab.discarded) void cover(tab.id)
 }
 browser.action.onClicked.addListener(tab => void widgets(tab.id))
 ext.commands.on('quiz-now', (tab) => void widgets(tab?.id))
 ext.alarms.on('tick', tick)
 void ext.alarms.create('tick', { periodInMinutes: 0.5 })
-browser.runtime.onInstalled.addListener((d) => {
-  if (d.reason === 'install' || d.reason === 'update') void change(() => {}).then(() => browser.tabs.create({ url: url('/gate.html') }))
-})
+browser.runtime.onInstalled.addListener(() => void change(() => {}).then(coverAll))
+browser.runtime.onStartup.addListener(() => void coverAll())
+browser.tabs.onActivated.addListener(({ tabId }) => void cover(tabId))
+void coverAll()
 void badge()
 /* @arkzen:ext:background:end */
 
