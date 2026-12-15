@@ -299,7 +299,7 @@ function collect(dir) {
 
 // ---------- evaluate ----------
 function status(row, newest) {
-  if (row.exact) return cmp(parseV(newest), parseV(row.declared) ?? { n: [-1, 0, 0, 0] }) === 0 ? 'ok' : (parseV(row.declared) ? 'behind' : 'skip')
+  if (row.exact && !String(row.declared).includes('*')) return cmp(parseV(newest), parseV(row.declared) ?? { n: [-1, 0, 0, 0] }) === 0 ? 'ok' : (parseV(row.declared) ? 'behind' : 'skip')
   if (row.eco === 'pypi') { const r = satisfiesPy(row.py, newest); return r === null ? 'skip' : r ? 'ok' : 'behind' }
   const r = satisfies(row.declared, newest, row.mode || 'npm')
   return r === null ? 'skip' : r ? 'ok' : 'behind'

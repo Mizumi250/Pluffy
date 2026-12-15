@@ -243,7 +243,7 @@ impl RealtimeHub {
         let message = pusher_message(event, data, Some(channel));
         for socket_id in subscribers {
             if let Some(client) = inner.clients.get(socket_id) {
-                let _ = client.sender.send(Message::Text(message.clone()));
+                let _ = client.sender.send(Message::Text(message.clone().into()));
             }
         }
     }
@@ -283,7 +283,7 @@ async fn handle_socket(mut socket: WebSocket, hub: RealtimeHub) {
         &json!({"socket_id": socket_id, "activity_timeout": 30}),
         None,
     );
-    if sender.send(Message::Text(established)).is_err() {
+    if sender.send(Message::Text(established.into())).is_err() {
         remove_client(&hub, &socket_id);
         return;
     }
@@ -399,13 +399,13 @@ fn subscribe(hub: &RealtimeHub, socket_id: &str, data: &Value) {
                 "pusher_internal:subscription_succeeded",
                 &members,
                 Some(channel),
-            )));
+            ).into()));
         }
         if let Some(info) = presence_info {
             let message = pusher_message("pusher_internal:member_added", &info, Some(channel));
             for other_id in others {
                 if let Some(other) = inner.clients.get(&other_id) {
-                    let _ = other.sender.send(Message::Text(message.clone()));
+                    let _ = other.sender.send(Message::Text(message.clone().into()));
                 }
             }
         }
@@ -414,7 +414,7 @@ fn subscribe(hub: &RealtimeHub, socket_id: &str, data: &Value) {
             "pusher_internal:subscription_succeeded",
             &json!({}),
             Some(channel),
-        )));
+        ).into()));
     }
 }
 
@@ -443,7 +443,7 @@ fn unsubscribe(hub: &RealtimeHub, socket_id: &str, channel: &str) {
         );
         for target in targets {
             if let Some(client) = inner.clients.get(&target) {
-                let _ = client.sender.send(Message::Text(message.clone()));
+                let _ = client.sender.send(Message::Text(message.clone().into()));
             }
         }
     }
@@ -473,7 +473,7 @@ fn remove_client(hub: &RealtimeHub, socket_id: &str) {
             );
             for target in inner.channels.get(&channel).cloned().unwrap_or_default() {
                 if let Some(client) = inner.clients.get(&target) {
-                    let _ = client.sender.send(Message::Text(message.clone()));
+                    let _ = client.sender.send(Message::Text(message.clone().into()));
                 }
             }
         }
@@ -519,7 +519,7 @@ fn send_to_client(
     if let Some(client) = inner.clients.get(socket_id) {
         let _ = client
             .sender
-            .send(Message::Text(pusher_message(event, data, channel)));
+            .send(Message::Text(pusher_message(event, data, channel).into()));
     }
 }
 

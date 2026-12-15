@@ -276,7 +276,7 @@ pub fn app(state: AppState) -> Router {
         .route("/arkzen/expo-registry", get(expo_registry))
         .route("/arkzen/build", post(build))
         .route("/arkzen/remove", post(remove))
-        .route("/app/:app_key", get(realtime::websocket))
+        .route("/app/{app_key}", get(realtime::websocket))
         .fallback(dispatch)
         .with_state(state)
         .layer(cors)
@@ -284,7 +284,7 @@ pub fn app(state: AppState) -> Router {
 
 pub fn realtime_app(state: AppState) -> Router {
     Router::new()
-        .route("/app/:app_key", get(realtime::websocket))
+        .route("/app/{app_key}", get(realtime::websocket))
         .with_state(state)
 }
 
@@ -2076,12 +2076,12 @@ mod tests {
                 "content":{"type":"string","nullable":false},
                 "channel_type":{"type":"string","nullable":true}
             }}],
-            "apis":[{"model":"Message","prefix":"/api/sse-stream/messages","endpoints":{
+            "apis":[{"model":"Message","controller":"MessageController","prefix":"/api/sse-stream/messages","endpoints":{
                 "store":{"method":"POST","route":"/","type":"broadcast"}
             }}],
             "realtimes":["message-sent-public:\n  channel: sse-stream-public\n  type: public"]
         }"#;
-        let (status, _) = request(
+        let (status, build_body) = request(
             state.clone(),
             Method::POST,
             "/arkzen/build",
@@ -2089,7 +2089,7 @@ mod tests {
             Some(payload),
         )
         .await;
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::OK, "{build_body:?}");
         for content in ["first", "second"] {
             let body = format!(r#"{{"channel_type":"public","content":"{content}"}}"#);
             let (status, _) = request(
@@ -2247,8 +2247,24 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
     }
 
+
+    /// Some tests drive modules that the engine generates from tatemonos into storage/arkzen-modules/generated and
+    /// that build.rs compiles into the registry. A fresh checkout (CI) has none, so such a test skips itself there.
+    fn generated_module_exists(slug: &str) -> bool {
+        let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let dir = option_env!("ARKZEN_MODULE_DIR")
+            .map(std::path::PathBuf::from)
+            .map(|path| if path.is_absolute() { path } else { manifest.join(path) })
+            .unwrap_or_else(|| manifest.join("storage").join("arkzen-modules"));
+        dir.join("generated").join(format!("{slug}.rs")).exists()
+    }
+
     #[tokio::test]
     async fn role_notification_and_scheduler_test_emulations_match_go_behavior() {
+        if !generated_module_exists("roles-test") {
+            eprintln!("skipped: needs the engine-generated Rust module for roles-test (run the engine first)");
+            return;
+        }
         let directory = tempfile::tempdir().unwrap();
         let state = test_state(directory.path());
         let payload = json!({

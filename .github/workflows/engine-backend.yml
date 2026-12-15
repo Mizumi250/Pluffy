@@ -100,7 +100,17 @@ jobs:
         run: |
           go version
           go build ./...
-          go test ./...
+          go test ./... 2>&1 | tee "$RUNNER_TEMP/go-test.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            names=$(grep -oE '^--- FAIL: [A-Za-z0-9_]+' "$RUNNER_TEMP/go-test.log" | awk '{print $3}' | sort -u | paste -sd'|' -)
+            if [ -n "$names" ]; then
+              echo "::group::verbose rerun of the failing tests: $names"
+              go test ./internal/backend -count=1 -v -run "^($names)$" 2>&1 | tail -200 || true
+              echo "::endgroup::"
+            fi
+            exit "$status"
+          fi
 
       # ---------- rust ----------
       - name: Setup Rust 1.100.1
@@ -178,6 +188,10 @@ jobs:
         if: matrix.backend == 'laravel' || matrix.backend == 'laravel-inertia'
         working-directory: engine/backend/${{ matrix.backend }}
         run: |
+          # The repo does not carry bootstrap/cache or the storage/framework folders (their contents are ignored),
+          # and composer's post-install package:discover needs them to exist and be writable.
+          mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
+          chmod -R ug+rwx bootstrap/cache storage
           composer install --no-interaction --prefer-dist --no-progress
           cp .env.example .env
           php artisan key:generate

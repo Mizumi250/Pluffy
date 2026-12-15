@@ -599,8 +599,7 @@ impl Connection {
                 let statement = connection.prepare(sql)?;
                 statement
                     .column_names()
-                    .iter()
-                    .map(|name| (*name).to_owned())
+                    .map(|name| name.to_owned())
                     .collect()
             }
             Inner::Postgres(client) => {
@@ -759,8 +758,7 @@ impl Connection {
                 let columns = std::rc::Rc::new(
                     statement
                         .column_names()
-                        .iter()
-                        .map(|name| (*name).to_owned())
+                        .map(|name| name.to_owned())
                         .collect::<Vec<_>>(),
                 );
                 let params = rusqlite::params_from_iter(values.iter().map(to_rusqlite));

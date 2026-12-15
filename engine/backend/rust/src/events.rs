@@ -169,8 +169,22 @@ mod tests {
         );
     }
 
+    // Needs the engine-generated listener module for events-test, which a fresh checkout does not have.
+    fn generated_module_exists(slug: &str) -> bool {
+        let manifest = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let dir = option_env!("ARKZEN_MODULE_DIR")
+            .map(std::path::PathBuf::from)
+            .map(|path| if path.is_absolute() { path } else { manifest.join(path) })
+            .unwrap_or_else(|| manifest.join("storage").join("arkzen-modules"));
+        dir.join("generated").join(format!("{slug}.rs")).exists()
+    }
+
     #[test]
     fn repeated_fires_write_timestamped_listener_rows() {
+        if !generated_module_exists("events-test") {
+            eprintln!("skipped: needs the engine-generated Rust module for events-test (run the engine first)");
+            return;
+        }
         let directory = tempfile::tempdir().unwrap();
         let schema = json!({
             "databases": [{

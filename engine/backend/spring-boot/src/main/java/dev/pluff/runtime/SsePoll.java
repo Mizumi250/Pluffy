@@ -16,7 +16,7 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 public final class SsePoll {
   private SsePoll() {}
 
-  public static <M extends Model> Object poll(Request request, Response response, QueryBuilder<M> query,
+  public static <M extends Model> Response.Result poll(Request request, Response response, QueryBuilder<M> query,
                                               Map<String, String> events, String channelType) {
     if (!List.of("public", "private", "presence").contains(channelType)) {
       return response.json(Map.of("message", "Not Found"), 404);

@@ -6,5 +6,9 @@
   "kt:agp": "See kt:kotlin: bump the whole Kotlin / Compose / AGP / Gradle set together after a Gradle build.",
   "kt:gradle": "See kt:kotlin: bump the whole Kotlin / Compose / AGP / Gradle set together after a Gradle build.",
   "kt:serialization": "See kt:kotlin: bump the whole Kotlin / Compose / AGP / Gradle set together after a Gradle build.",
-  "dart:windowManager": "window_manager 0.5 to 0.7 may change the desktop window API the generated Flutter app uses. Bump after a Flutter desktop build."
+  "dart:windowManager": "window_manager 0.5 to 0.7 may change the desktop window API the generated Flutter app uses. Bump after a Flutter desktop build.",
+  "backend/go::github.com/go-chi/chi/v5": "Raising Go module versions needs go.mod and go.sum regenerated with network access (go get -u ./... && go mod tidy) and a Go test run. Not done yet.",
+  "backend/go::golang.org/x/crypto": "Raising Go module versions needs go.mod and go.sum regenerated with network access (go get -u ./... && go mod tidy) and a Go test run. Not done yet.",
+  "backend/go::modernc.org/sqlite": "Raising Go module versions needs go.mod and go.sum regenerated with network access (go get -u ./... && go mod tidy) and a Go test run. Not done yet.",
+  "backend/aspnet::Microsoft.CodeAnalysis.CSharp.Scripting": "Roslyn 4 to 5 is a major change to the scripting API the ASP.NET engine compiles endpoint bodies with. Bump after checking the aspnet tests."
 }
