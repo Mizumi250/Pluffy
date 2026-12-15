@@ -1,6 +1,6 @@
 /* @arkzen:meta
 name: ext-nihongo-sprint
-version: 6.0.0
+version: 7.0.0
 description: Japanese from zero toward JLPT N1, built into your browsing
 auth: false
 */
@@ -314,9 +314,11 @@ export interface Passage {
   lines: { jp: string; en: string }[]
   questions: { q: string; right: string; wrong: string[] }[]
 }
+export interface Talk { id: string; level: number; lines: { who: string; jp: string; en: string }[]; q: string; right: string }
+export interface Arrange { id: string; level: number; parts: string[]; en: string }
 export interface Deck {
   order: Item[]; byId: Map<string, Item>
-  grammar: Grammar[]; passages: Passage[]; mnemonics: Map<string, string>
+  grammar: Grammar[]; passages: Passage[]; talks: Talk[]; arranges: Arrange[]; mnemonics: Map<string, string>
 }
 
 async function text(path: string): Promise<string> {
@@ -336,7 +338,7 @@ export function ruby(s: string): [string, string][] {
 
 let cache: Promise<Deck> | null = null
 async function build(): Promise<Deck> {
-  const [w, k, g, r, mn] = await Promise.all(['words.tsv', 'kanji.tsv', 'grammar.txt', 'reading.txt', 'mnemonics.txt'].map(f => text(`/data/${f}`)))
+  const [w, k, g, r, mn, li, ar] = await Promise.all(['words.tsv', 'kanji.tsv', 'grammar.txt', 'reading.txt', 'mnemonics.txt', 'listening.txt', 'arrange.txt'].map(f => text(`/data/${f}`)))
   // notes such as (する) are not part of the word; the id keeps them so saved cards still match
   const bare = (t: string) => t.replace(/\s*[(（][^)）]*[)）]\s*/g, '').trim() || t
   const words: Item[] = rows(w!).map(([level, front, reading, meaning]) => ({
@@ -364,6 +366,17 @@ async function build(): Promise<Deck> {
       passages.at(-1)!.lines.push({ jp: jp!, en: en! })
     }
   }
+  const talks: Talk[] = []
+  for (const line of li!.split('\n').filter(Boolean)) {
+    if (line.startsWith('?')) { const [q, right] = line.slice(1).split('~'); const t = talks.at(-1)!; t.q = q!; t.right = right! }
+    else {
+      const m = /^@(\d) ([AB]): (.*)$/.exec(line.split('~')[0]!)!
+      const en = line.split('~')[1]!
+      if (m[2] === 'A') talks.push({ id: `t:${talks.length}`, level: Number(m[1]), lines: [], q: '', right: '' })
+      talks.at(-1)!.lines.push({ who: m[2]!, jp: m[3]!, en })
+    }
+  }
+  const arranges: Arrange[] = rows(ar!, '~').map(([level, parts, en], i) => ({ id: `a:${i}`, level: Number(level), parts: parts!.split('/'), en: en! }))
   const mnemonics = new Map(mn!.split('\n').filter(Boolean).map(l => [l[0]!, l.slice(2)]))
 
   // kana first, then each JLPT level with kanji spread evenly between the words
@@ -381,7 +394,7 @@ async function build(): Promise<Deck> {
   }
   const byId = new Map(order.map(i => [i.id, i]))
   for (const x of grammar) byId.set(x.id, { id: x.id, type: 'grammar', level: x.level, front: x.pattern, reading: '', meaning: x.meaning })
-  return { order, byId, grammar, passages, mnemonics }
+  return { order, byId, grammar, passages, talks, arranges, mnemonics }
 }
 export function loadDeck(): Promise<Deck> {
   cache ??= build()
@@ -438,7 +451,7 @@ export const RULES = {
 export interface Card { iv: number; due: number; ease: number; reps: number; lapses: number }
 export interface Day { correct: number; wrong: number; seconds: number; fresh: number; listen?: number; grammar?: number; reading?: number; bonus?: boolean; goal?: number }
 /** One thing to type. `accept` holds every answer that counts, `show` is what is revealed after a miss. */
-export interface Step { kind: 'kana' | 'english'; ask: string; accept: string[]; show: string }
+export interface Step { kind: 'kana' | 'english'; ask: string; accept: string[]; show: string; loose?: boolean }
 export interface Question {
   id: string; label: string; prompt: string; steps: Step[]; speak: string
   listen?: boolean; seconds: number; context?: string
@@ -720,6 +733,25 @@ export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): T
     const g = deck.grammar.find(x => x.level === level && !s.cards[x.id])
     if (g) return set({ q: grammarQuestion(deck, g.id), isNew: true, part: 'New grammar' })
   }
+  if (n % 17 === 0) {
+    const t = any(deck.talks.filter(x => x.level === level))
+    if (t) {
+      const jp = t.lines.map(l => read(l.jp))
+      return set({ isNew: false, part: 'Conversation', q: { id: `x:talk:${t.id}`, label: t.q, prompt: voice ? '' : t.lines.map(l => `${l.who}: ${unmark(l.jp)}`).join('\n'), listen: voice, speak: jp.join('。'), seconds: 60,
+        steps: [{ kind: 'english', ask: voice ? 'Listen, then type the answer in English' : 'Type the answer in English', accept: t.right.split('|').map(plainEnglish), show: t.right.split('|')[0]!, loose: true }] } })
+    }
+  }
+  if (n % 15 === 0) {
+    const a = any(deck.arranges.filter(x => x.level === level))
+    if (a) {
+      const full = a.parts.map(read).join('')
+      const bare = full.replace(/[。、！？「」・]/g, '')
+      let ways = [bare]
+      for (const [from, to] of [['は', 'わ'], ['を', 'お'], ['へ', 'え']] as const) ways = ways.flatMap(w => (w.includes(from) ? [w, w.replace(new RegExp(from, 'g'), to)] : [w]))
+      return set({ isNew: false, part: 'Put in order', q: { id: `x:arrange:${a.id}`, label: a.en, prompt: shuffle(a.parts.map(unmark)).join('  /  '), speak: '', seconds: 90,
+        steps: [{ kind: 'kana', ask: 'Type the sentence in the right order, in romaji', accept: ways, show: `${a.parts.map(unmark).join('')}` }] } })
+    }
+  }
   if (n % 13 === 0 && level === 5) {
     const one = any(SENTENCES)!
     const text = one.tiles.join('')
@@ -740,6 +772,14 @@ export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): T
 /** Reading is done line by line: type how the whole line is read. */
 function passageTask(deck: Deck, id: string, at: number): Task {
   const p = deck.passages.find(x => x.id === id)!
+  if (at >= p.lines.length) {
+    const k = p.questions[at - p.lines.length]!
+    const ok = k.right.split('|')
+    return { passage: { id, at }, isNew: false, part: `Reading, question ${at - p.lines.length + 1} of ${p.questions.length}`, q: {
+      id: `x:readq:${id}:${at}`, label: k.q, prompt: '', speak: '', seconds: 60, context: p.lines.map(l => unmark(l.jp)).join('\n'),
+      steps: [{ kind: 'english', ask: 'Type your answer in English', accept: ok.map(plainEnglish), show: ok[0]!, loose: true }],
+    } }
+  }
   const line = p.lines[at]!
   const bare = (t: string) => t.replace(/[。、！？「」・]/g, '')
   const kana = bare(read(line.jp))
@@ -861,7 +901,7 @@ export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { ope
     }
   } else if (task.passage) {
     const p = deck.passages.find(x => x.id === task.passage!.id)!
-    if (task.passage.at + 1 < p.lines.length) s.task = passageTask(deck, p.id, task.passage.at + 1)
+    if (task.passage.at + 1 < p.lines.length + p.questions.length) s.task = passageTask(deck, p.id, task.passage.at + 1)
     else { day.reading = (day.reading ?? 0) + 1; s.read[p.id] = (s.read[p.id] ?? 0) + 1 }
   }
 
@@ -976,7 +1016,7 @@ p { margin:4px 0; }
 .tick.ok i { background:#fff; } .tick.ok span { opacity:.65; text-decoration:line-through; }
 .prompt { font-size:clamp(50px,8vw,66px); text-align:center; line-height:1.3; margin:4px 0; overflow-wrap:anywhere; }
 .prompt.long { font-size:26px; line-height:1.55; }
-.context { font-size:17px; line-height:1.95; background:var(--glass2); border-radius:18px; padding:12px 14px; margin-top:12px; }
+.context { white-space:pre-line; font-size:17px; line-height:1.95; background:var(--glass2); border-radius:18px; padding:12px 14px; margin-top:12px; }
 .opts { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
 .opts button { font-size:18px; min-height:62px; border-radius:20px; overflow-wrap:anywhere; }
 .opts button.right { background:rgba(60,200,130,.34); border-color:var(--leaf); opacity:1; }
@@ -1340,7 +1380,7 @@ function Sprint({ task, onNext, onTyping }: { task: C.Task; onNext: () => void; 
 
 // ── everything else is typed too ──────────────
 const fits = (step: C.Step, typed: string) => step.kind === 'english'
-  ? step.accept.includes(C.plainEnglish(typed))
+  ? step.loose ? step.accept.some(a => a && new RegExp(`(^| )${a}( |$)`).test(C.plainEnglish(typed))) : step.accept.includes(C.plainEnglish(typed))
   : step.accept.some(a => sameReading(typed.replace(/[.,!?。、！？"]/g, ''), a))
 
 function Quiz({ task, deck, onNext, onTyping }: { task: C.Task; deck: Deck; onNext: () => void; onTyping: (busy: boolean) => void }) {
@@ -14909,6 +14949,191 @@ path: public/data/grammar.txt
 1~〜いかんで~depending on~Formal "it depends on".~{結果|けっか}[いかんで]{方針|ほうしん}を{変|か}える。~We change policy depending on the result.~ながらに/ゆえに/かたがた~{理由|りゆう}のいかんを{問|と}わず{返金|へんきん}しない。~No refunds whatever the reason.
 1~〜そばから~no sooner than~It is undone as soon as it is done.~{覚|おぼ}える[そばから]{忘|わす}れる。~I forget things as fast as I learn them.~が{早|はや}いか/や{否|いな}や/なり~{片付|かたづ}けるそばから{散|ち}らかす。~Messing up as fast as I tidy.
 1~〜が早いか~the moment~Almost simultaneous events.~ベルが{鳴|な}る[が{早|はや}いか]{飛|と}び{出|だ}した。~He dashed out the moment the bell rang.~そばから/ともなく/がてら~{座|すわ}るが{早|はや}いか{寝|ね}た。~Asleep as soon as he sat.
+5~X でした~X was Y~The past of です.~{昨日|きのう}は{雨|あめ}[でした]。~It was rainy yesterday.~~{先生|せんせい}は{医者|いしゃ}でした。~The teacher used to be a doctor.
+5~X じゃなかったです~X was not Y~Past negative of です. Formal: ではありませんでした.~{昨日|きのう}は{休|やす}み[じゃなかったです]。~Yesterday was not a day off.~=ではありませんでした/じゃありませんでした~{簡単|かんたん}じゃなかったです。~It was not easy.
+5~〜かったです~was (i-adjective)~Drop い and add かった.~{映画|えいが}は{面白|おもしろ}[かったです]。~The movie was interesting.~~{旅行|りょこう}は{楽|たの}しかったです。~The trip was fun.
+5~〜くないです~is not (i-adjective)~Drop い and add くない.~この{本|ほん}は{高|たか}[くないです]。~This book is not expensive.~=くありません~{今日|きょう}は{寒|さむ}くないです。~It is not cold today.
+5~〜くて~and (i-adjective)~Drop い, add くて to join descriptions.~この{部屋|へや}は{広|ひろ}[くて]{明|あか}るいです。~This room is large and bright.~~{安|やす}くておいしいです。~It is cheap and tasty.
+5~〜くなる / 〜になる~become~い becomes く; nouns and な-adjectives take に.~{暖|あたた}か[くなり]ました。~It has become warm.~~{医者|いしゃ}になりたいです。~I want to become a doctor.
+5~〜に いきます~go in order to~Verb stem or activity noun + に + a movement verb.~{映画|えいが}を{見|み}[に]{行|い}きます。~I am going to see a movie.~~{公園|こうえん}へ{遊|あそ}びに{行|い}きます。~I go to the park to play.
+5~〜かた~how to~Verb stem + {方|かた}.~この{漢字|かんじ}の{読|よ}み[{方|かた}]を{教|おし}えてください。~Please tell me how to read this kanji.~~{使|つか}い{方|かた}が{分|わ}かりません。~I do not understand how to use it.
+5~まだ 〜ていません~not yet~Something expected has not happened so far.~{宿題|しゅくだい}は[まだ]していません。~I have not done the homework yet.~~まだ{食|た}べていません。~I have not eaten yet.
+5~もう 〜ました~already~Says something is done.~[もう]{昼|ひる}ご{飯|はん}を{食|た}べました。~I have already eaten lunch.~~もう{帰|かえ}りました。~They have already gone home.
+5~〜ないでください~please do not~Verb ない form + でください.~ここで{写真|しゃしん}を{撮|と}ら[ないでください]。~Please do not take photos here.~~{忘|わす}れないでください。~Please do not forget.
+5~〜と いいます~is called, says~と marks the exact name or words.~{私|わたし}は{田中|たなか}[と]いいます。~My name is Tanaka.~=と{言|い}います~これは{日本語|にほんご}で{何|なん}といいますか。~What is this called in Japanese?
+5~いちばん~the most~Put it before the adjective.~{果物|くだもの}の{中|なか}でいちごが[いちばん]{好|す}きです。~Of all fruit I like strawberries best.~=いちばん~{富士山|ふじさん}は{日本|にほん}でいちばん{高|たか}い{山|やま}です。~Mount Fuji is the highest mountain in Japan.
+5~〜だけ~only~Follows the word it limits.~{一|ひと}つ[だけ]ください。~Just one, please.~~{日曜日|にちようび}だけ{休|やす}みます。~I rest only on Sundays.
+5~あまり 〜ない~not very~Always with a negative.~{魚|さかな}は[あまり]{好|す}きじゃないです。~I do not like fish very much.~~あまり{寒|さむ}くないです。~It is not very cold.
+5~ぜんぜん 〜ない~not at all~Always with a negative.~その{話|はなし}は[ぜんぜん]{知|し}りません。~I do not know that story at all.~=ぜんぜん~{漢字|かんじ}がぜんぜん{読|よ}めません。~I cannot read kanji at all.
+5~〜や〜など~things like~An incomplete list.~{机|つくえ}の{上|うえ}に{本|ほん}[や]ペンなどがあります。~On the desk there are books, pens and so on.~~{京都|きょうと}や{大阪|おおさか}へ{行|い}きました。~I went to places like Kyoto and Osaka.
+5~〜ごろ~around (a time)~For points in time. Use ぐらい for amounts.~{七時|しちじ}[ごろ]{帰|かえ}ります。~I will be home around seven.~~{三月|さんがつ}ごろ{行|い}きます。~I will go around March.
+5~〜ぐらい~about (an amount)~For lengths and quantities.~{駅|えき}まで{十分|じゅっぷん}[ぐらい]かかります。~It takes about ten minutes to the station.~=くらい~{百人|ひゃくにん}ぐらい{来|き}ました。~About a hundred people came.
+5~〜ちゅう~in the middle of~Noun + {中|ちゅう}.~{今|いま}は{勉強|べんきょう}[{中|ちゅう}]です。~I am studying right now.~~{電話|でんわ}{中|ちゅう}です。~On the phone.
+5~〜たあとで~after~Past form + あとで.~{仕事|しごと}が{終|お}わった[あとで]{会|あ}いましょう。~Let us meet after work ends.~~{食|た}べたあとで{歯|は}を{磨|みが}きます。~I brush my teeth after eating.
+5~〜とき~when~Plain form, or noun + の, then とき.~{子供|こども}の[とき]、{北海道|ほっかいどう}にいました。~When I was a child I was in Hokkaido.~=とき~{暇|ひま}なとき、{何|なに}をしますか。~What do you do when you are free?
+4~〜し〜し~and what is more~Lists reasons.~この{店|みせ}は{安|やす}い[し]、おいしいです。~This shop is cheap, and the food is good too.~~{雨|あめ}だし、{寒|さむ}いし、{出|で}かけません。~It is raining and cold, so I am not going out.
+4~〜あいだに~while, during~Something happens at some point inside a period.~{留守|るす}の[{間|あいだ}に]{友達|ともだち}が{来|き}ました。~A friend came while I was out.~=あいだに~{夏休|なつやす}みの{間|あいだ}に{本|ほん}を{十冊|じゅっさつ}{読|よ}みました。~I read ten books during summer break.
+4~〜てくれる~does for me~Someone does something for the speaker.~{友達|ともだち}が{手伝|てつだ}って[くれました]。~A friend helped me.~=くれた~{母|はは}が{弁当|べんとう}を{作|つく}ってくれます。~My mother makes my lunch box.
+4~〜てもらう~have someone do~The receiver is the subject; the doer takes に.~{先生|せんせい}に{作文|さくぶん}を{直|なお}して[もらいました]。~I had the teacher correct my essay.~=もらった~{兄|あに}に{駅|えき}まで{送|おく}ってもらいました。~My brother took me to the station.
+4~〜てあげる~do for someone~The speaker's side does a favour.~{弟|おとうと}に{本|ほん}を{読|よ}んで[あげました]。~I read a book to my little brother.~=あげた~{写真|しゃしん}を{撮|と}ってあげましょうか。~Shall I take a photo for you?
+4~〜ていく~go on doing~Change or movement away from now.~これからも{日本語|にほんご}を{勉強|べんきょう}して[いきます]。~I will keep studying Japanese from now on.~=いくつもりです~{人口|じんこう}は{減|へ}っていくでしょう。~The population will probably keep falling.
+4~〜てくる~have been doing, come to~Change up to now, or movement toward here.~だんだん{寒|さむ}くなって[きました]。~It has been getting colder.~=きた~{飲|の}み{物|もの}を{買|か}ってきます。~I will go and buy drinks.
+4~〜はじめる~begin to~Verb stem + はじめる.~{雨|あめ}が{降|ふ}り[{始|はじ}めました]。~It started to rain.~=はじめました/{出|だ}しました~{去年|きょねん}から{習|なら}い{始|はじ}めました。~I started learning last year.
+4~〜おわる~finish doing~Verb stem + おわる.~この{本|ほん}を{読|よ}み[{終|お}わりました]。~I finished reading this book.~=おわりました~{食|た}べ{終|お}わったら{出|で}かけます。~I will go out when I finish eating.
+4~〜つづける~keep doing~Verb stem + つづける.~{三時間|さんじかん}{歩|ある}き[{続|つづ}けました]。~I kept walking for three hours.~=つづけました~{彼|かれ}は{働|はたら}き{続|つづ}けています。~He keeps on working.
+4~〜ようと おもう~thinking of doing~Volitional form + と{思|おも}う.~{来年|らいねん}{日本|にほん}へ{行|い}こう[と]{思|おも}っています。~I am thinking of going to Japan next year.~~{早|はや}く{寝|ね}ようと{思|おも}います。~I think I will go to bed early.
+4~〜なさい~do (instruction)~Verb stem + なさい. From parents and teachers.~{早|はや}く{起|お}き[なさい]。~Get up now.~~ちゃんと{聞|き}きなさい。~Listen properly.
+4~〜な (prohibition)~do not~Dictionary form + な. Very strong.~ここに{入|はい}る[な]。~Do not enter here.~~{触|さわ}るな。~Do not touch.
+4~〜かどうか~whether or not~Plain form + かどうか.~{明日|あした}{来|く}る[かどうか]{分|わ}かりません。~I do not know whether they will come tomorrow.~~おいしいかどうか{食|た}べてみてください。~Try it and see whether it is good.
+4~question word + か~embedded question~A question inside a sentence.~{駅|えき}がどこにある[か]{知|し}っていますか。~Do you know where the station is?~~{何時|なんじ}に{始|はじ}まるか{教|おし}えてください。~Please tell me what time it starts.
+4~〜という~called, named~Names a thing the listener may not know.~「さくら」[という]{店|みせ}を{知|し}っていますか。~Do you know a shop called Sakura?~=と{言|い}う~{山本|やまもと}という{人|ひと}から{電話|でんわ}がありました。~There was a call from someone called Yamamoto.
+4~〜のは〜です~it is ... that~の turns a clause into a noun.~{日本語|にほんご}を{勉強|べんきょう}する[のは]{楽|たの}しいです。~Studying Japanese is fun.~~{好|す}きなのは{夏|なつ}です。~The one I like is summer.
+4~〜ことがある~sometimes~Non-past plain form + ことがある.~{朝|あさ}ご{飯|はん}を{食|た}べない[ことがあります]。~I sometimes skip breakfast.~=こともあります~たまに{寝坊|ねぼう}することがあります。~I occasionally oversleep.
+4~〜がする~sense (smell, sound)~For what you smell, hear or taste.~いいにおい[がします]。~Something smells good.~=がする~{変|へん}な{音|おと}がします。~I hear a strange noise.
+4~〜にする~decide on~Choosing from options.~{私|わたし}はコーヒー[にします]。~I will have coffee.~~{会議|かいぎ}は{金曜日|きんようび}にしましょう。~Let us make the meeting Friday.
+4~〜でも~or something, even~Softens a suggestion.~お{茶|ちゃ}[でも]{飲|の}みませんか。~Shall we have some tea or something?~~{子供|こども}でもできます。~Even a child can do it.
+4~〜ずに~without doing~ない stem + ずに. する becomes せずに.~{朝|あさ}ご{飯|はん}を{食|た}べ[ずに]{出|で}かけました。~I left without eating breakfast.~=ないで~{何|なに}も{言|い}わずに{帰|かえ}りました。~They went home without saying anything.
+4~お〜になる~honorific~Raises the person who acts.~{先生|せんせい}はもうお{帰|かえ}り[になりました]。~The teacher has already gone home.~~{社長|しゃちょう}は{新聞|しんぶん}をお{読|よ}みになります。~The president reads the newspaper.
+4~お〜する~humble~Lowers your own action.~お{荷物|にもつ}をお{持|も}ち[します]。~Let me carry your luggage.~=いたします~{後|あと}でお{電話|でんわ}します。~I will call you later.
+4~〜までに~by (a deadline)~まで is "until"; までに is "by".~{金曜日|きんようび}[までに]{出|だ}してください。~Please hand it in by Friday.~~{十時|じゅうじ}までに{帰|かえ}ります。~I will be back by ten.
+4~〜させてください~please let me~Causative て form + ください.~この{仕事|しごと}は{私|わたし}にやら[せてください]。~Please let me do this job.~~{今日|きょう}は{早|はや}く{帰|かえ}らせてください。~Please let me leave early today.
+4~〜ようにしている~make a point of~A habit kept on purpose.~{毎日|まいにち}{歩|ある}く[ようにしています]。~I make a point of walking every day.~=ようにしている~{野菜|やさい}を{食|た}べるようにしています。~I try to eat vegetables.
+4~〜ところが~however (unexpected)~The next thing is a surprise.~{晴|は}れると{聞|き}いていた。[ところが]、{雨|あめ}だった。~I heard it would be sunny. However, it rained.~~{急|いそ}いで{行|い}った。ところが、{店|みせ}は{閉|し}まっていた。~I hurried there, only to find the shop closed.
+4~〜けれど~although~A casual "but".~{行|い}きたい[けれど]、{時間|じかん}がありません。~I want to go, but I have no time.~=けど/けれども~{高|たか}いけれど、いい{品|しな}です。~It is expensive but good.
+4~〜てある~has been done~The result of someone's deliberate action.~{窓|まど}が{開|あ}けて[あります]。~The window has been left open.~=ある~{名前|なまえ}が{書|か}いてあります。~The name is written on it.
+3~〜に くらべて~compared with~Noun + に{比|くら}べて.~{去年|きょねん}[に{比|くら}べて]{今年|ことし}は{暑|あつ}い。~This year is hot compared with last year.~=にくらべて/と{比|くら}べて~{兄|あに}に{比|くら}べて{弟|おとうと}は{静|しず}かだ。~The younger brother is quiet compared with the older one.
+3~〜に はんして~contrary to~For expectations and predictions.~{予想|よそう}[に{反|はん}して]、{試合|しあい}に{負|ま}けた。~Contrary to expectations, we lost the match.~=にはんして~{期待|きたい}に{反|はん}して{売|う}れなかった。~Against hopes, it did not sell.
+3~〜に したがって~as ... then~Two changes move together, or following a rule.~{年|とし}を{取|と}る[にしたがって]、{体力|たいりょく}が{落|お}ちる。~As one grows older, strength declines.~=につれて/に{従|したが}って~{指示|しじ}に{従|したが}って{行動|こうどう}してください。~Please act according to instructions.
+3~〜に つれて~as~One change brings another, gradually.~{時間|じかん}がたつ[につれて]、{緊張|きんちょう}がとけた。~As time passed, the tension eased.~=にしたがって~{北|きた}へ{行|い}くにつれて{寒|さむ}くなる。~It gets colder as you go north.
+3~〜と ともに~together with, as~Formal.~{経済|けいざい}の{発展|はってん}[とともに]、{生活|せいかつ}が{変|か}わった。~Life changed along with economic growth.~~{家族|かぞく}とともに{暮|く}らす。~To live together with family.
+3~〜に ともなって~accompanying~A change that comes with another.~{人口|じんこう}の{増加|ぞうか}[に{伴|ともな}って]、ごみも{増|ふ}えた。~As the population grew, so did waste.~=にともなって~{移転|いてん}に{伴|ともな}う{手続|てつづ}き。~Procedures that come with relocating.
+3~〜に おいて~in, at (formal)~A formal で.~{会議|かいぎ}は{東京|とうきょう}[において]{行|おこな}われる。~The conference will be held in Tokyo.~~{現代|げんだい}において{電話|でんわ}は{欠|か}かせない。~In the present age the phone is indispensable.
+3~〜に わたって~across, over~A wide range of time or space.~{会議|かいぎ}は{三日間|みっかかん}[にわたって]{続|つづ}いた。~The conference went on over three days.~~{広|ひろ}い{地域|ちいき}にわたって{雨|あめ}が{降|ふ}った。~Rain fell across a wide area.
+3~〜を つうじて~through, throughout~A go-between, or a whole period.~{友人|ゆうじん}[を{通|つう}じて]{彼|かれ}と{知|し}り{合|あ}った。~I got to know him through a friend.~=をつうじて/を{通|とお}して~{一年|いちねん}を{通|つう}じて{暖|あたた}かい。~It is warm all year round.
+3~〜を ちゅうしんに~centred on~Noun + を{中心|ちゅうしん}に.~{駅|えき}[を{中心|ちゅうしん}に]{町|まち}が{広|ひろ}がっている。~The town spreads out around the station.~~{若者|わかもの}を{中心|ちゅうしん}に{人気|にんき}がある。~It is popular mainly among the young.
+3~〜を はじめ~starting with~Gives the main example.~{社長|しゃちょう}[をはじめ]、{皆|みな}さんにお{世話|せわ}になりました。~Everyone, starting with the president, has been very kind to me.~~{日本|にほん}をはじめ、{多|おお}くの{国|くに}が{参加|さんか}した。~Many countries took part, Japan among them.
+3~〜に かんして~regarding~More formal than について.~この{件|けん}[に{関|かん}して]{質問|しつもん}はありますか。~Are there questions regarding this matter?~=にかんして/について~{環境|かんきょう}に{関|かん}する{本|ほん}。~A book about the environment.
+3~〜に もとづいて~based on~Noun + に{基|もと}づいて.~{調査|ちょうさ}[に{基|もと}づいて]{計画|けいかく}を{立|た}てる。~We make a plan based on a survey.~=にもとづいて~{事実|じじつ}に{基|もと}づいた{映画|えいが}。~A film based on fact.
+3~〜に おうじて~depending on, in line with~Changes to suit the noun.~{能力|のうりょく}[に{応|おう}じて]{給料|きゅうりょう}が{決|き}まる。~Pay is set according to ability.~=におうじて~{予算|よさん}に{応|おう}じて{選|えら}べます。~You can choose to suit your budget.
+3~〜むけ~aimed at~Made for a target group.~これは{子供|こども}[{向|む}け]の{番組|ばんぐみ}だ。~This is a programme made for children.~=むけ~{外国人|がいこくじん}{向|む}けの{案内|あんない}。~Guidance for foreigners.
+3~〜むき~suited to~Naturally fits.~この{家|いえ}はお{年寄|としよ}り[{向|む}き]だ。~This house suits elderly people.~=むき~{初心者|しょしんしゃ}{向|む}きのスキー{場|じょう}。~A ski slope good for beginners.
+3~〜だらけ~full of (bad)~Covered in something unwanted.~テストは{間違|まちが}い[だらけ]だった。~The test was full of mistakes.~~{泥|どろ}だらけの{靴|くつ}。~Shoes covered in mud.
+3~〜っぽい~-ish, prone to~Resembles, or does it easily.~{彼|かれ}は{怒|おこ}り[っぽい]。~He gets angry easily.~~{子供|こども}っぽい{服|ふく}。~Childish clothes.
+3~〜ぎみ~slightly, tending to~A slight feeling of something.~{最近|さいきん}{疲|つか}れ[{気味|ぎみ}]です。~I have been a bit tired lately.~=ぎみ~{風邪|かぜ}{気味|ぎみ}なので{帰|かえ}ります。~I have a slight cold, so I am going home.
+3~〜がち~often, apt to~An unwanted tendency.~{冬|ふゆ}は{病気|びょうき}になり[がち]だ。~People tend to fall ill in winter.~~{忘|わす}れがちなこと。~Something easily forgotten.
+3~〜かけ~half done~Verb stem + かけ.~{机|つくえ}に{食|た}べ[かけ]のパンがある。~There is half-eaten bread on the desk.~~{読|よ}みかけの{本|ほん}。~A half-read book.
+3~〜きる / 〜きれない~completely / cannot finish~Verb stem + {切|き}る.~{量|りょう}が{多|おお}くて{食|た}べ[きれない]。~There is too much to eat it all.~={切|き}れない~{長|なが}い{本|ほん}を{読|よ}みきった。~I read the long book to the end.
+3~〜ぬく~see through to the end~Verb stem + {抜|ぬ}く, despite difficulty.~{最後|さいご}まで{走|はし}り[{抜|ぬ}いた]。~I ran it through to the very end.~=ぬいた~{考|かんが}え{抜|ぬ}いた{結果|けっか}だ。~It is the result of thinking it right through.
+3~〜とおり~as, just as~Exactly as said, shown or planned.~{説明書|せつめいしょ}の[とおり]に{組|く}み{立|た}てた。~I assembled it just as the manual said.~={通|とお}り~{思|おも}ったとおりだ。~It is just as I thought.
+3~〜たとたん~the moment~Past form + とたん. The result is unexpected.~{立|た}ち{上|あ}がった[とたん]、めまいがした。~The moment I stood up I felt dizzy.~={途端|とたん}~{窓|まど}を{開|あ}けたとたん、{虫|むし}が{入|はい}ってきた。~As soon as I opened the window a bug flew in.
+3~〜さいちゅうに~right in the middle of~Interrupted while doing.~{会議|かいぎ}の[{最中|さいちゅう}に]{電話|でんわ}が{鳴|な}った。~The phone rang right in the middle of the meeting.~=さいちゅうに~{食事|しょくじ}している{最中|さいちゅう}に{地震|じしん}が{来|き}た。~An earthquake hit while we were eating.
+3~〜てたまらない~unbearably~A feeling too strong to hold.~{暑|あつ}くて[たまらない]。~It is unbearably hot.~=しょうがない/しかたがない~{家族|かぞく}に{会|あ}いたくてたまらない。~I long to see my family.
+3~〜てしょうがない~cannot help feeling~Casual.~{眠|ねむ}くて[しょうがない]。~I am so sleepy I cannot stand it.~=しかたがない/たまらない~{気|き}になってしょうがない。~I cannot stop wondering about it.
+3~〜てならない~feel strongly~Formal, for spontaneous feelings.~{将来|しょうらい}が{心配|しんぱい}で[ならない]。~I cannot help worrying about the future.~~{残念|ざんねん}でならない。~It is deeply regrettable.
+3~〜ことはない~no need to~Dictionary form + ことはない.~そんなに{急|いそ}ぐ[ことはない]。~There is no need to hurry so much.~=ことはありません~{心配|しんぱい}することはありません。~There is nothing to worry about.
+3~〜ものだ~that is how it is / used to~General truths, or fond memories with た.~{子供|こども}の{頃|ころ}はよく{川|かわ}で{遊|あそ}んだ[ものだ]。~As a child I would often play in the river.~=ものです~{人|ひと}の{心|こころ}は{変|か}わるものだ。~People's hearts do change.
+3~〜ことだ~you should~Advice. Dictionary or ない form + ことだ.~{上手|じょうず}になりたいなら、{毎日|まいにち}{練習|れんしゅう}する[ことだ]。~If you want to improve, practise every day.~~{無理|むり}をしないことだ。~The thing is not to overdo it.
+3~〜わけがない~there is no way~Strong denial of a possibility.~あんな{高|たか}い{車|くるま}が{買|か}える[わけがない]。~There is no way I can buy a car that expensive.~=はずがない~{彼|かれ}が{知|し}らないわけがない。~He cannot possibly not know.
+3~〜わけにはいかない~cannot very well~Social or moral reasons forbid it.~{約束|やくそく}したので、{行|い}かない[わけにはいかない]。~I promised, so I cannot very well not go.~~{今|いま}やめるわけにはいかない。~I cannot quit now.
+3~〜どころか~far from~The reality is much further.~{貯金|ちょきん}する[どころか]、{借金|しゃっきん}がある。~Far from saving, I am in debt.~~{涼|すず}しいどころか{寒|さむ}い。~Never mind cool, it is cold.
+3~〜いっぽうだ~keeps on (one way)~A trend that does not stop.~{物価|ぶっか}は{上|あ}がる[{一方|いっぽう}だ]。~Prices just keep rising.~=いっぽうだ~{仕事|しごと}は{増|ふ}える{一方|いっぽう}だ。~The work only piles up.
+3~〜いっぽうで~while on the other hand~Two sides of one matter.~{彼|かれ}は{厳|きび}しい[{一方|いっぽう}で]、{優|やさ}しい。~He is strict, while also being kind.~=いっぽうで/{反面|はんめん}~{便利|べんり}になる{一方|いっぽう}で{問題|もんだい}もある。~It grows convenient, but has problems too.
+3~〜はんめん~on the flip side~A contrasting side of the same thing.~この{薬|くすり}はよく{効|き}く[{反面|はんめん}]、{副作用|ふくさよう}がある。~This medicine works well, but on the other hand has side effects.~=はんめん/{一方|いっぽう}で~{都会|とかい}は{便利|べんり}な{反面|はんめん}、うるさい。~The city is handy but noisy.
+3~〜くらいなら~rather than~The first option is so bad the second wins.~{彼|かれ}に{頼|たの}む[くらいなら]、{自分|じぶん}でやる。~I would sooner do it myself than ask him.~=ぐらいなら~{捨|す}てるくらいならください。~If you are going to throw it out, give it to me.
+3~〜ばかりか~not only, but even~Adds something stronger.~{彼|かれ}は{英語|えいご}[ばかりか]、{中国語|ちゅうごくご}も{話|はな}せる。~He speaks not only English but Chinese too.~=だけでなく~{熱|ねつ}ばかりか{咳|せき}も{出|で}る。~I have a cough as well as a fever.
+3~〜はもちろん~of course, and also~The first is obvious.~{平日|へいじつ}[はもちろん]、{週末|しゅうまつ}も{働|はたら}く。~I work weekends, never mind weekdays.~~{子供|こども}はもちろん{大人|おとな}も{楽|たの}しめる。~Adults can enjoy it, not just children.
+3~〜に かぎる~nothing beats~The speaker's view of what is best.~{疲|つか}れた{時|とき}は{寝|ね}る[に{限|かぎ}る]。~When tired, nothing beats sleep.~=にかぎる~{夏|なつ}はビールに{限|かぎ}る。~In summer, it has to be beer.
+3~〜に きまっている~surely~Firm conviction.~そんな{話|はなし}は{嘘|うそ}[に{決|き}まっている]。~A story like that has to be a lie.~=にきまっている/に{違|ちが}いない~{彼|かれ}が{勝|か}つに{決|き}まっている。~He is bound to win.
+3~〜おそれがある~there is a fear that~News style, for bad possibilities.~{台風|たいふう}が{上陸|じょうりく}する[おそれがある]。~The typhoon may make landfall.~~{津波|つなみ}のおそれはありません。~There is no danger of a tsunami.
+3~〜ということだ~I hear; in other words~Reports or concludes.~{明日|あした}は{雪|ゆき}になる[ということだ]。~I hear it will snow tomorrow.~=そうだ~つまり、{中止|ちゅうし}ということですね。~So in other words it is cancelled.
+3~〜というより~rather than~A better way to put it.~{彼|かれ}は{先生|せんせい}[というより]{友達|ともだち}だ。~He is more a friend than a teacher.~~{暖|あたた}かいというより{暑|あつ}い。~It is hot rather than warm.
+3~〜といっても~although I say~Limits what was just said.~{料理|りょうり}ができる[といっても]、{簡単|かんたん}なものだけだ。~I say I can cook, but only simple things.~=と{言|い}っても~{旅行|りょこう}といっても{日帰|ひがえ}りです。~A trip, though only a day one.
+3~〜からといって~just because~Followed by a negative.~{日本人|にほんじん}だ[からといって]、{敬語|けいご}が{上手|じょうず}なわけではない。~Being Japanese does not mean one is good at keigo.~~{安|やす}いからといって{買|か}いすぎないで。~Do not overbuy just because it is cheap.
+3~〜からこそ~precisely because~Stresses the reason.~{好|す}きだ[からこそ]、{続|つづ}けられる。~I can keep at it precisely because I like it.~~あなただからこそ{話|はな}すのです。~I tell you exactly because it is you.
+2~〜に さいして~on the occasion of~Formal, at a special moment.~{入会|にゅうかい}[に{際|さい}して]、{書類|しょるい}が{必要|ひつよう}です。~Documents are needed when joining.~=にさいして/にあたって~{出発|しゅっぱつ}に{際|さい}して{挨拶|あいさつ}をした。~I gave a greeting on departing.
+2~〜に あたって~when about to~Preparing for something important.~{開会|かいかい}[にあたって]、{一言|ひとこと}{申|もう}し{上|あ}げます。~On opening the meeting, allow me a word.~=に{際|さい}して~{留学|りゅうがく}するにあたって{準備|じゅんび}した。~I prepared before studying abroad.
+2~〜に さきだって~ahead of~Something done before an event.~{公開|こうかい}[に{先立|さきだ}って]、{試写会|ししゃかい}が{開|ひら}かれた。~A preview was held ahead of the release.~=にさきだって~{工事|こうじ}に{先立|さきだ}って{説明会|せつめいかい}を{行|おこな}う。~We hold a briefing before construction.
+2~〜を けいきに~taking as a turning point~Formal form of をきっかけに.~{結婚|けっこん}[を{契機|けいき}に]、たばこをやめた。~Marriage was the turning point where I quit smoking.~=をけいきに/をきっかけに/を{機|き}に~{事故|じこ}を{契機|けいき}に{制度|せいど}が{見直|みなお}された。~The accident led to the system being reviewed.
+2~〜に そって~along, in line with~Follows a line or a policy.~{方針|ほうしん}[に{沿|そ}って]{計画|けいかく}を{進|すす}める。~We advance the plan in line with policy.~=にそって~{川|かわ}に{沿|そ}って{歩|ある}く。~To walk along the river.
+2~〜に こたえて~in response to~Answers a wish or expectation.~{客|きゃく}の{要望|ようぼう}[に{応|こた}えて]、{営業|えいぎょう}{時間|じかん}を{延|の}ばした。~We extended hours in response to customer requests.~=にこたえて~{期待|きたい}に{応|こた}える。~To live up to expectations.
+2~〜に つき~owing to; per~Notices and prices.~{工事中|こうじちゅう}[につき]、{立|た}ち{入|い}り{禁止|きんし}。~No entry owing to construction.~~{一人|ひとり}につき{千円|せんえん}です。~It is a thousand yen per person.
+2~〜に ほかならない~nothing other than~Firm assertion.~{成功|せいこう}は{努力|どりょく}の{結果|けっか}[にほかならない]。~Success is nothing other than the result of effort.~~それは{差別|さべつ}にほかならない。~That is nothing short of discrimination.
+2~〜に そういない~without doubt~Written form of に{違|ちが}いない.~{犯人|はんにん}は{彼|かれ}[に{相違|そうい}ない]。~The culprit is without doubt him.~=にそういない/に{違|ちが}いない~{難|むずか}しい{仕事|しごと}に{相違|そうい}ない。~It is surely a hard job.
+2~〜うる / 〜えない~can / cannot happen~Verb stem + {得|え}る.~それは{十分|じゅうぶん}{起|お}こり[{得|う}る]ことだ。~That is something that could well happen.~=うる/える~そんなことはあり{得|え}ない。~Such a thing is impossible.
+2~〜ないことには~unless~Without the first, the second cannot happen.~{実物|じつぶつ}を{見|み}[ないことには]、{何|なん}とも{言|い}えない。~I cannot say anything unless I see the real thing.~=なければ~{食|た}べてみないことには{分|わ}からない。~You will not know unless you try it.
+2~〜ないことはない~it is not that ... not~A grudging yes.~{行|い}けない[ことはない]が、{少|すこ}し{遠|とお}い。~It is not that I cannot go, but it is a bit far.~=こともない~{読|よ}めないことはない。~I can read it, after a fashion.
+2~〜ないではいられない~cannot help doing~The urge wins.~その{話|はなし}を{聞|き}いて、{泣|な}か[ないではいられなかった]。~Hearing the story, I could not help crying.~=ずにはいられなかった~{一言|ひとこと}{言|い}わないではいられない。~I have to say something.
+2~〜ことなく~without ever~Formal, something expected does not happen.~{彼|かれ}は{休|やす}む[ことなく]{働|はたら}いた。~He worked without ever resting.~~{忘|わす}れることなく{覚|おぼ}えている。~I remember it and never forget.
+2~〜ことから~from the fact that~Gives the origin of a name or judgement.~{形|かたち}が{似|に}ている[ことから]、この{名前|なまえ}がついた。~It got this name from its similar shape.~~{足跡|あしあと}があることから{熊|くま}がいると{分|わ}かった。~The footprints told us there was a bear.
+2~〜ことに~to my (surprise)~Feeling word + ことに, before the news.~{驚|おどろ}いた[ことに]、{誰|だれ}も{知|し}らなかった。~To my surprise, nobody knew.~~{残念|ざんねん}なことに{中止|ちゅうし}になった。~Sadly, it was cancelled.
+2~〜ものの~although~The expected result does not follow.~{免許|めんきょ}は{取|と}った[ものの]、{運転|うんてん}していない。~Although I got a licence, I do not drive.~~{約束|やくそく}したものの{自信|じしん}がない。~I promised, but I am not confident.
+2~〜ものなら~if one could~Potential verb + ものなら, a near impossible wish.~{帰|かえ}れる[ものなら]、すぐに{帰|かえ}りたい。~If I could go home, I would go at once.~~できるものならやってみろ。~Try it, if you can.
+2~〜ものだから~because (excuse)~A personal excuse.~{電車|でんしゃ}が{遅|おく}れた[ものだから]、{遅刻|ちこく}しました。~I was late because the train was delayed.~=もので/ものですから~{初|はじ}めてなものだから{緊張|きんちょう}した。~It was my first time, so I was nervous.
+2~〜ものがある~there is something~A strong impression.~{彼|かれ}の{演奏|えんそう}には{心|こころ}を{打|う}つ[ものがある]。~There is something moving in his playing.~~この{値段|ねだん}は{厳|きび}しいものがある。~This price is rather hard to take.
+2~〜というものだ~that is what you call~A firm general judgement.~{困|こま}った{時|とき}に{助|たす}けるのが{友情|ゆうじょう}[というものだ]。~Helping in hard times is what friendship is.~~それは{無理|むり}というものだ。~That is simply impossible.
+2~〜というものではない~it is not necessarily so~Rejects a simple rule.~{高|たか}ければいい[というものではない]。~Expensive does not necessarily mean good.~=というものでもない~{勝|か}てばいいというものではない。~Winning is not everything.
+2~〜からして~even, judging from~Takes one detail as evidence.~{彼|かれ}は{話|はな}し{方|かた}[からして]{違|ちが}う。~Even the way he talks is different.~~{名前|なまえ}からして{難|むずか}しそうだ。~The very name sounds difficult.
+2~〜からすると~from the standpoint of~Judges from a viewpoint or clue.~{親|おや}の{立場|たちば}[からすると]、{心配|しんぱい}だ。~From a parent's point of view, it is worrying.~=からすれば/からいうと~{声|こえ}からすると{若|わか}い{人|ひと}だ。~From the voice, it is a young person.
+2~〜にしては~for, considering~Out of line with what you would expect.~{子供|こども}[にしては]{上手|じょうず}だ。~That is skilful for a child.~~{冬|ふゆ}にしては{暖|あたた}かい。~It is warm for winter.
+2~〜にしても~even if~Concedes, then objects.~{忙|いそが}しい[にしても]、{連絡|れんらく}ぐらいできるだろう。~Even if you are busy, you could at least get in touch.~=にせよ/にしろ~{冗談|じょうだん}にしてもひどい。~Even as a joke it is nasty.
+2~〜にせよ / 〜にしろ~whether, even if~Formal concession.~{賛成|さんせい}[にせよ]{反対|はんたい}にせよ、{意見|いけん}を{言|い}ってください。~Whether for or against, please say what you think.~=にしろ/にしても~いずれにせよ{行|い}くしかない。~Either way we have to go.
+2~〜としたら~supposing~Sets up an assumption.~{百万円|ひゃくまんえん}もらえた[としたら]、{何|なに}をしますか。~Supposing you got a million yen, what would you do?~=とすれば/とすると~{本当|ほんとう}だとしたら{大変|たいへん}だ。~If true, this is serious.
+2~〜となると~when it comes to~Once that is the case.~{海外|かいがい}{旅行|りょこう}[となると]、{費用|ひよう}がかかる。~When it comes to overseas travel, it costs money.~~{引|ひ}っ{越|こ}すとなると{大変|たいへん}だ。~If it means moving house, that is a lot of work.
+2~〜かぎり~as long as~The state holds while the condition holds.~{私|わたし}が{知|し}る[{限|かぎ}り]、そんな{事実|じじつ}はない。~As far as I know, there is no such fact.~=かぎり~{元気|げんき}な{限|かぎ}り{働|はたら}きたい。~I want to work as long as I am healthy.
+2~〜ないかぎり~unless~Nothing changes without it.~{謝|あやま}ら[ない{限|かぎ}り]、{許|ゆる}さない。~I will not forgive unless there is an apology.~=ないかぎり~{雨|あめ}が{降|ふ}らない{限|かぎ}り{行|おこな}います。~It goes ahead unless it rains.
+2~〜に かぎらず~not limited to~Widens the scope.~{子供|こども}[に{限|かぎ}らず]、{大人|おとな}にも{人気|にんき}がある。~It is popular not just with children but with adults.~=にかぎらず~{週末|しゅうまつ}に{限|かぎ}らず{混|こ}んでいる。~It is crowded, and not only at weekends.
+2~〜のみならず~not only~Formal だけでなく.~{国内|こくない}[のみならず]、{海外|かいがい}でも{売|う}れている。~It sells not only at home but abroad.~=だけでなく~{彼|かれ}は{学者|がくしゃ}であるのみならず{作家|さっか}でもある。~He is not only a scholar but a writer.
+2~〜はともかく~setting aside~Puts one point to the side.~{値段|ねだん}[はともかく]、デザインがいい。~Price aside, the design is good.~=はさておき~{結果|けっか}はともかくよく{頑張|がんば}った。~Whatever the result, you did your best.
+2~〜ぬきで~leaving out~Noun + {抜|ぬ}き.~{冗談|じょうだん}[{抜|ぬ}きで]{話|はな}しましょう。~Let us talk without the jokes.~=ぬきで~{朝食|ちょうしょく}{抜|ぬ}きで{出|で}かけた。~I went out skipping breakfast.
+2~〜を こめて~filled with~Feeling put into an act.~{心|こころ}[を{込|こ}めて]{作|つく}りました。~I made it with all my heart.~=をこめて~{感謝|かんしゃ}を{込|こ}めて{贈|おく}ります。~I give this with gratitude.
+2~〜かと おもうと~no sooner than~Two things in quick succession.~{泣|な}いていた[かと{思|おも}うと]、もう{笑|わら}っている。~No sooner crying than already laughing.~=かとおもうと/と{思|おも}ったら~{空|そら}が{光|ひか}ったかと{思|おも}うと{雷|かみなり}が{鳴|な}った。~The sky flashed and at once it thundered.
+2~〜て いらい~ever since~て form + {以来|いらい}.~{卒業|そつぎょう}して[{以来|いらい}]、{会|あ}っていない。~I have not seen them since graduating.~=いらい~{来日|らいにち}して{以来|いらい}ずっと{大阪|おおさか}にいる。~I have been in Osaka ever since arriving in Japan.
+2~〜げ~seeming~Adjective stem + げ, for how someone looks.~{彼女|かのじょ}は{寂|さび}し[げ]な{顔|かお}をしていた。~She had a lonely-looking face.~~{楽|たの}しげに{話|はな}している。~They are talking with evident enjoyment.
+2~〜ようがない~no way to~Verb stem + ようがない.~{住所|じゅうしょ}が{分|わ}からないので、{送|おく}り[ようがない]。~I do not know the address, so there is no way to send it.~~もう{直|なお}しようがない。~It cannot be fixed any more.
+2~〜しだいで~depending on~The result hangs on the noun.~{努力|どりょく}[{次第|しだい}で]{結果|けっか}は{変|か}わる。~Results change depending on effort.~=しだいで~{天気|てんき}{次第|しだい}で{決|き}めます。~We will decide depending on the weather.
+2~〜も かまわず~without minding~Ignores what others would mind.~{雨|あめ}に{濡|ぬ}れるの[もかまわず]{走|はし}った。~I ran, not caring that I got wet.~~{人目|ひとめ}もかまわず{泣|な}いた。~I cried regardless of who was looking.
+2~〜につけ~every time~Feelings that arise each time.~この{歌|うた}を{聞|き}く[につけ]、{故郷|こきょう}を{思|おも}い{出|だ}す。~Whenever I hear this song I remember home.~~{何事|なにごと}につけ{慎重|しんちょう}だ。~They are careful about everything.
+1~〜いかんによらず~regardless of~Formal.~{理由|りゆう}の[いかんによらず]、{返金|へんきん}はできません。~No refunds, whatever the reason.~=いかんにかかわらず~{結果|けっか}のいかんによらず{報告|ほうこく}する。~We will report whatever the outcome.
+1~〜なくして~without~If it were lacking, the result would be impossible.~{皆|みな}さんの{協力|きょうりょく}[なくして]、{成功|せいこう}はなかった。~There would have been no success without your help.~=なくしては/なしには~{愛|あい}なくして{教育|きょういく}はできない。~There is no education without love.
+1~〜ないまでも~even if not~Settles for a lower level.~{毎日|まいにち}とは{言|い}わ[ないまでも]、{週|しゅう}に{一度|いちど}は{掃除|そうじ}してほしい。~If not every day, I want it cleaned at least weekly.~~{完璧|かんぺき}ではないまでもよくできた。~Not perfect, but well done.
+1~〜に いたる~come to the point of~The end of a long process.~{話|はな}し{合|あ}いの{末|すえ}、{合意|ごうい}[に{至|いた}った]。~After talks, they reached agreement.~=にいたった~{倒産|とうさん}するに{至|いた}った。~It ended in bankruptcy.
+1~〜に いたっては~as for (the extreme)~Picks out the worst case.~{弟|おとうと}[に{至|いた}っては]、{部屋|へや}から{出|で}ようともしない。~As for my brother, he will not even leave his room.~=にいたっては~{数学|すうがく}に{至|いた}っては{零点|れいてん}だった。~As for maths, I scored zero.
+1~〜にして~only at, even for~A high level or a special point.~この{仕事|しごと}は{彼|かれ}[にして]はじめてできる。~Only someone like him can do this work.~~{四十歳|よんじゅっさい}にしてようやく{夢|ゆめ}がかなった。~Only at forty did the dream come true.
+1~〜に ひきかえ~in contrast to~Strong, often judging contrast.~{兄|あに}[にひきかえ]、{弟|おとうと}はよく{勉強|べんきょう}する。~Unlike the older brother, the younger studies hard.~~{昨日|きのう}にひきかえ{今日|きょう}は{静|しず}かだ。~In contrast to yesterday, today is quiet.
+1~〜にもまして~even more than~Exceeds what was already high.~{今年|ことし}は{去年|きょねん}[にもまして]{暑|あつ}い。~This year is even hotter than last.~~{以前|いぜん}にもまして{忙|いそが}しい。~I am busier than ever.
+1~〜は おろか~let alone~Not even the easier thing.~{漢字|かんじ}[はおろか]、ひらがなも{読|よ}めない。~They cannot even read hiragana, let alone kanji.~~{貯金|ちょきん}はおろか{食費|しょくひ}もない。~There is no money even for food, never mind savings.
+1~〜も さることながら~not to mention~The first is notable, the second more so.~{味|あじ}[もさることながら]、{見|み}た{目|め}も{美|うつく}しい。~The taste is fine, and the look is beautiful too.~~{実力|じつりょく}もさることながら{運|うん}もよかった。~Skill played its part, and so did luck.
+1~〜ともなく~without meaning to~The action is absent-minded.~{聞|き}く[ともなく]ラジオを{聞|き}いていた。~I was half listening to the radio.~~どこからともなく{音楽|おんがく}が{聞|き}こえる。~Music comes from somewhere.
+1~〜ながらに~while still, from~Fixed phrases for an unchanged state.~{彼女|かのじょ}は{涙|なみだ}[ながらに]{事情|じじょう}を{話|はな}した。~She explained the circumstances in tears.~~{生|う}まれながらの{才能|さいのう}。~An inborn talent.
+1~〜ならいざしらず~it is one thing if~Excuses one case, not this one.~{子供|こども}[ならいざしらず]、{大人|おとな}がそんなことをするなんて。~A child is one thing, but for an adult to do that!~=ならいざ{知|し}らず~{新人|しんじん}ならいざしらず、ベテランの{失敗|しっぱい}は{許|ゆる}されない。~A newcomer maybe, but a veteran cannot be excused.
+1~〜なり~as soon as~Followed by a surprising action.~{彼|かれ}は{帰|かえ}る[なり]、{寝|ね}てしまった。~He fell asleep the moment he got home.~=や/が{早|はや}いか/や{否|いな}や~{一口|ひとくち}{食|た}べるなり{吐|は}き{出|だ}した。~They spat it out after one bite.
+1~〜や いなや~the instant~Written style.~ドアが{開|あ}く[や{否|いな}や]、{客|きゃく}が{流|なが}れ{込|こ}んだ。~The instant the door opened, customers poured in.~=やいなや/が{早|はや}いか~{発売|はつばい}されるや{否|いな}や{売|う}り{切|き}れた。~It sold out the moment it went on sale.
+1~〜つ〜つ~back and forth~Two opposite actions repeated.~{抜|ぬ}き[つ]{抜|ぬ}かれつの{接戦|せっせん}だった。~It was a close race, passing and being passed.~~{持|も}ちつ{持|も}たれつの{関係|かんけい}。~A give and take relationship.
+1~〜ずくめ~nothing but~All one kind.~{今年|ことし}はいいこと[ずくめ]だった。~This year was one good thing after another.~~{黒|くろ}ずくめの{男|おとこ}。~A man dressed all in black.
+1~〜まみれ~covered in~Dirt, sweat or blood all over.~{彼|かれ}は{汗|あせ}[まみれ]になって{働|はたら}いた。~He worked until drenched in sweat.~~ほこりまみれの{本|ほん}。~A dust-covered book.
+1~〜めく~take on the air of~Noun + めく.~だいぶ{春|はる}[めいて]きた。~It has become quite spring-like.~~{謎|なぞ}めいた{言葉|ことば}。~Mysterious words.
+1~〜ぶり~manner of~Verb stem or noun + ぶり.~{彼|かれ}の{働|はたら}き[ぶり]は{見事|みごと}だ。~The way he works is splendid.~=っぷり~{生活|せいかつ}ぶりを{知|し}りたい。~I want to know how they live.
+1~〜たりとも~not even one~With a negative.~{一日|いちにち}[たりとも]{忘|わす}れたことはない。~I have not forgotten it for even a single day.~~{一円|いちえん}たりとも{無駄|むだ}にできない。~Not a single yen can be wasted.
+1~〜すら~even~Emphatic, formal さえ.~{自分|じぶん}の{名前|なまえ}[すら]{書|か}けなかった。~I could not even write my own name.~=さえ~{専門家|せんもんか}ですら{分|わ}からない。~Even experts do not know.
+1~〜だに~the mere (thought)~Literary.~{想像|そうぞう}する[だに]{恐|おそ}ろしい。~The mere thought is frightening.~~{夢|ゆめ}にだに{思|おも}わなかった。~I never dreamed of it.
+1~〜ごとき~the likes of~Belittles, often oneself.~{私|わたし}[ごとき]が{言|い}うことではありません。~It is not for the likes of me to say.~~{彼|かれ}ごときに{負|ま}けない。~I will not lose to someone like him.
+1~〜きわまる~extremely~After a な-adjective stem.~{彼|かれ}の{態度|たいど}は{失礼|しつれい}[{極|きわ}まる]。~His attitude is rude in the extreme.~=きわまりない/{極|きわ}まりない~{危険|きけん}{極|きわ}まる{行為|こうい}だ。~It is an extremely dangerous act.
+1~〜の きわみ~the height of~Highest degree.~こんな{賞|しょう}をいただき、{感激|かんげき}[の{極|きわ}み]です。~I am deeply moved to receive such a prize.~=のきわみ~{贅沢|ぜいたく}の{極|きわ}みだ。~It is the height of luxury.
+1~〜を きんじえない~cannot hold back~Formal, for emotions.~{事故|じこ}の{知|し}らせに{涙|なみだ}[を{禁|きん}じ{得|え}ない]。~I cannot hold back tears at news of the accident.~=をきんじえない~{怒|いか}りを{禁|きん}じ{得|え}ない。~I cannot contain my anger.
+1~〜に こしたことはない~it is best to~Nothing is better than.~{用心|ようじん}する[に{越|こ}したことはない]。~It pays to be careful.~=にこしたことはない~{安|やす}いに{越|こ}したことはない。~The cheaper the better.
+1~〜といったら ない~indescribably~Strong exclamation.~その{景色|けしき}の{美|うつく}しさ[といったらない]。~The beauty of that view was beyond words.~=といったらなかった~{恥|は}ずかしいといったらなかった。~I was embarrassed beyond words.
+1~〜しまつだ~end up (badly)~A sorry final state.~{借金|しゃっきん}を{重|かさ}ね、ついに{家|いえ}を{売|う}る[{始末|しまつ}だ]。~Debts piled up until in the end the house had to be sold.~=しまつだ~{最後|さいご}には{泣|な}き{出|だ}す{始末|しまつ}だ。~It ended with them bursting into tears.
+1~〜ようが / 〜ようと~no matter~Volitional + が or と.~{誰|だれ}が{何|なん}と{言|い}おう[と]、{私|わたし}はやる。~Whatever anyone says, I will do it.~=が~どんなに{反対|はんたい}されようが{行|い}く。~I will go however much they object.
+1~〜であれ~whatever, even~Makes no exception.~{相手|あいて}が{誰|だれ}[であれ]、{全力|ぜんりょく}で{戦|たたか}う。~Whoever the opponent, I fight with all my strength.~=であろうと~{理由|りゆう}が{何|なん}であれ{暴力|ぼうりょく}はいけない。~Violence is wrong whatever the reason.
+1~〜といい〜といい~both ... and~Two examples of one judgement.~{色|いろ}[といい]{形|かたち}といい、{申|もう}し{分|ぶん}ない。~Colour, shape, everything about it is faultless.~~{味|あじ}といい{量|りょう}といい{大満足|だいまんぞく}だ。~Taste and portion both fully satisfy.
+1~〜を もって~by means of; as of~Ceremonial.~{本日|ほんじつ}[をもって]、{閉店|へいてん}いたします。~We close our doors as of today.~~{身|み}をもって{経験|けいけん}した。~I learned it first hand.
+1~〜を ふまえて~taking into account~Builds on facts.~{調査|ちょうさ}{結果|けっか}[を{踏|ふ}まえて]、{対策|たいさく}を{決|き}める。~We will decide on measures in light of the survey.~=をふまえて~{反省|はんせい}を{踏|ふ}まえて{改|あらた}める。~We will change, taking the lessons on board.
+1~〜ずじまい~never got to~ない stem + ずじまい.~{結局|けっきょく}、{彼|かれ}には{会|あ}わ[ずじまい]だった。~In the end I never got to see him.~~{本|ほん}は{買|か}ったが{読|よ}まずじまいだ。~I bought the book and never read it.
+1~〜なしに~without first~An expected step is skipped.~{断|ことわ}り[なしに]{部屋|へや}に{入|はい}るな。~Do not enter the room without asking.~~{許可|きょか}なしに{撮影|さつえい}できない。~Filming is not allowed without permission.
+1~〜かたがた~while also (polite)~Formal errands combined.~お{礼|れい}[かたがた]、ご{挨拶|あいさつ}に{伺|うかが}いました。~I have come to thank you and pay my respects.~~お{見舞|みま}いかたがた{訪|たず}ねた。~I visited to ask after their health too.
+1~〜がてら~while at it~One outing, two aims.~{散歩|さんぽ}[がてら]、パンを{買|か}ってきた。~I picked up bread while out for a walk.~~{遊|あそ}びがてら{寄|よ}ってください。~Drop by when you are out and about.
+1~〜かたわら~alongside (main job)~A second long-term activity.~{彼|かれ}は{会社|かいしゃ}に{勤|つと}める[かたわら]、{小説|しょうせつ}を{書|か}いている。~He writes novels alongside his company job.~~{家事|かじ}のかたわら{勉強|べんきょう}した。~I studied while keeping house.
+1~〜こそすれ~if anything~Affirms the first, denies the second.~{感謝|かんしゃ}し[こそすれ]、{恨|うら}むことはない。~I am grateful, if anything, and hold no grudge.~~{増|ふ}えこそすれ{減|へ}ることはない。~It will only grow, never shrink.
 /* @arkzen:file:grammar:end */
 
 /* @arkzen:file:reading
@@ -14919,107 +15144,354 @@ path: public/data/reading.txt
 {水|みず}を{飲|の}んで、パンを{食|た}べます。~I drink water and eat bread.
 {七時|しちじ}に{電車|でんしゃ}で{学校|がっこう}へ{行|い}きます。~At seven I go to school by train.
 {夜|よる}は{日本語|にほんご}を{勉強|べんきょう}します。~At night I study Japanese.
-?What time does the writer get up?~Six~Seven~Eight
-?How does the writer get to school?~By train~By bus~On foot
+?What time does the writer get up?~six|6
+?How does the writer get to school?~train
 @5 わたしの かぞく
 {私|わたし}の{家族|かぞく}は{四人|よにん}です。~There are four people in my family.
 {父|ちち}は{会社員|かいしゃいん}で、{母|はは}は{先生|せんせい}です。~My father is an office worker and my mother is a teacher.
 {弟|おとうと}はサッカーが{好|す}きです。~My younger brother likes football.
 うちには{白|しろ}い{猫|ねこ}もいます。~We also have a white cat.
-?What is the mother's job?~Teacher~Office worker~Doctor
-?What colour is the cat?~White~Black~Brown
+?What is the mother's job?~teacher
+?What colour is the cat?~white
 @5 かいもの
 {昨日|きのう}、{友達|ともだち}とスーパーへ{行|い}きました。~Yesterday I went to the supermarket with a friend.
 りんごを{三|みっ}つと{牛乳|ぎゅうにゅう}を{買|か}いました。~I bought three apples and some milk.
 りんごは{一|ひと}つ{百円|ひゃくえん}でした。~The apples were 100 yen each.
 とても{安|やす}かったです。~It was very cheap.
-?How many apples were bought?~Three~Two~Four
-?How much did the apples cost altogether?~300 yen~100 yen~400 yen
+?How many apples were bought?~three|3
+?How much did the apples cost altogether?~300|three hundred
 @5 てんき
 {今日|きょう}は{朝|あさ}から{雨|あめ}です。~It has been raining since morning.
 だから、どこも{行|い}きません。~So I am not going anywhere.
 {家|いえ}で{本|ほん}を{読|よ}みます。~I will read a book at home.
 {明日|あした}はいい{天気|てんき}だといいですね。~I hope the weather is nice tomorrow.
-?Why is the writer staying home?~It is raining~It is too hot~They are ill
-?What will the writer do?~Read~Cook~Sleep
+?Why is the writer staying home?~rain|raining|rainy
+?What will the writer do?~read|reading|book
 @4 {週末|しゅうまつ}の{予定|よてい}
 {今度|こんど}の{土曜日|どようび}、{山|やま}に{登|のぼ}るつもりです。~I plan to climb a mountain this Saturday.
 まだ{一度|いちど}も{登|のぼ}ったことがないので、{少|すこ}し{心配|しんぱい}です。~I have never climbed it, so I am a little worried.
 {友達|ともだち}は、{水|みず}をたくさん{持|も}っていったほうがいいと{言|い}っていました。~My friend said I had better take plenty of water.
 もし{雨|あめ}が{降|ふ}ったら、{映画|えいが}を{見|み}ることにします。~If it rains, I will watch a film instead.
-?Why is the writer worried?~They have never climbed it~They have no friends to go with~It will rain for sure
-?What happens if it rains?~They watch a film~They climb anyway~They stay in bed
+?Why is the writer worried?~never climbed|not climbed|first time|never done
+?What happens if it rains?~film|movie
 @4 アルバイト
 {先月|せんげつ}から{喫茶店|きっさてん}で{働|はたら}いています。~I have been working at a cafe since last month.
 はじめは{注文|ちゅうもん}を{覚|おぼ}えるのが{大変|たいへん}でした。~At first remembering orders was hard.
 でも、{今|いま}は{一人|ひとり}でできるようになりました。~But now I can do it on my own.
 {店長|てんちょう}にほめられて、うれしかったです。~I was happy to be praised by the manager.
-?What was hard at first?~Remembering orders~Waking up early~Making coffee
-?Who praised the writer?~The manager~A customer~A friend
+?What was hard at first?~remembering orders|orders|memorizing orders
+?Who praised the writer?~manager|boss|store manager
 @4 {引|ひ}っ{越|こ}し
 {来週|らいしゅう}、{新|あたら}しいアパートに{引|ひ}っ{越|こ}します。~Next week I move to a new flat.
 {駅|えき}から{近|ちか}いのに、{家賃|やちん}はあまり{高|たか}くないです。~The rent is not very high although it is near the station.
 {引|ひ}っ{越|こ}しの{前|まえ}に、いらない{物|もの}を{捨|す}てておかなければなりません。~Before moving I must throw away what I do not need.
 {兄|あに}が{手伝|てつだ}ってくれるそうです。~I hear my brother will help me.
-?What must be done before moving?~Throw away unneeded things~Buy furniture~Pay a year of rent
-?Who will help?~An older brother~A neighbour~A parent
+?What must be done before moving?~throw away|get rid|discard|clean out
+?Who will help?~brother
 @4 {料理|りょうり}
 {母|はは}にカレーの{作|つく}り{方|かた}を{教|おし}えてもらいました。~My mother taught me to make curry.
 {野菜|やさい}を{切|き}りすぎて、{鍋|なべ}に{入|はい}りませんでした。~I cut too many vegetables and they did not fit in the pot.
 {味|あじ}はおいしかったですが、{少|すこ}し{辛|から}すぎました。~It tasted good but was a bit too spicy.
 {次|つぎ}は{一人|ひとり}で{作|つく}ってみます。~Next time I will try making it alone.
-?What went wrong with the vegetables?~There were too many~They were burnt~They were old
-?What will the writer try next?~Making it alone~Making bread~Eating out
+?What went wrong with the vegetables?~too many|too much
+?What will the writer try next?~alone|by themselves|by myself|on their own
 @3 {朝型|あさがた}の{生活|せいかつ}
 {以前|いぜん}は{夜遅|よるおそ}くまで{起|お}きていたが、{今年|ことし}から{早|はや}く{寝|ね}ることにした。~I used to stay up late, but from this year I decided to sleep early.
 {朝|あさ}の{静|しず}かなうちに{勉強|べんきょう}すると、{驚|おどろ}くほどよく{覚|おぼ}えられる。~Studying while the morning is still quiet, I remember surprisingly well.
 もちろん、{眠|ねむ}い{日|ひ}がないわけではない。~Of course it is not that I never feel sleepy.
 それでも{続|つづ}けられるのは、{結果|けっか}が{見|み}えるからだろう。~Still, I can keep going probably because I see results.
-?When does the writer study?~In the quiet morning~Late at night~At lunch
-?Why can the writer keep it up?~Results are visible~A teacher checks~It is never hard
+?When does the writer study?~morning
+?Why can the writer keep it up?~results|result|see results
 @3 {忘|わす}れ{物|もの}
 {会社|かいしゃ}に{着|つ}いたとたん、{財布|さいふ}を{忘|わす}れたことに{気|き}がついた。~The moment I got to work I noticed I had forgotten my wallet.
 {昼|ひる}ご{飯|はん}をどうしようかと{困|こま}っていると、{同僚|どうりょう}が{貸|か}してくれた。~While I was wondering about lunch, a colleague lent me money.
 おかげで{食|た}べないまま{働|はたら}かずに{済|す}んだ。~Thanks to that I did not have to work on an empty stomach.
 {次|つぎ}の{日|ひ}、お{礼|れい}にお{菓子|かし}を{持|も}っていった。~The next day I brought sweets as thanks.
-?When did the writer notice?~On arriving at work~At lunch~The next day
-?How did the writer say thanks?~Brought sweets~Bought lunch~Wrote a letter
+?When did the writer notice?~arrived at work|arriving at work|got to work|when arriving|at work
+?How did the writer say thanks?~sweets|snacks|candy
 @3 {図書館|としょかん}
 {町|まち}の{図書館|としょかん}が{新|あたら}しくなった。~The town library has been renewed.
 {本|ほん}を{借|か}りるだけでなく、{仕事|しごと}や{勉強|べんきょう}の{場所|ばしょ}としても{使|つか}われている。~It is used not only for borrowing books but also as a place to work and study.
 {利用者|りようしゃ}にとって{便利|べんり}になった{一方|いっぽう}で、{静|しず}けさが{失|うしな}われたという{声|こえ}もある。~While it has become handier for users, some say the quiet is gone.
 {使|つか}い{方|かた}によって{場所|ばしょ}を{分|わ}ける{必要|ひつよう}がありそうだ。~It seems areas need to be separated by use.
-?What do some people complain about?~The quiet is gone~There are fewer books~It costs money
-?What does the writer suggest?~Separating areas by use~Closing earlier~Banning laptops
+?What do some people complain about?~quiet|noise|noisy|loud
+?What does the writer suggest?~separate|separating|divide|areas|zones
 @2 {在宅勤務|ざいたくきんむ}
 {在宅勤務|ざいたくきんむ}が{広|ひろ}がるにつれて、{通勤時間|つうきんじかん}は{減|へ}りつつある。~As working from home spreads, commuting time is falling.
 しかしながら、{仕事|しごと}と{生活|せいかつ}の{境目|さかいめ}があいまいになりかねない。~However, the line between work and life may well blur.
 {自由|じゆう}を{得|え}た{以上|いじょう}、{自分|じぶん}で{時間|じかん}を{管理|かんり}せざるを{得|え}ない。~Having gained freedom, we have no choice but to manage our own time.
 {制度|せいど}を{整|ととの}えただけでは、{十分|じゅうぶん}とは{言|い}えないだろう。~Merely setting up the system can hardly be called enough.
-?What risk is mentioned?~Work and life blurring~Longer commutes~Lower pay
-?What must workers do?~Manage their own time~Return to the office~Work at night
+?What risk is mentioned?~work and life|blur|blurring|boundary|line between
+?What must workers do?~manage time|manage own time|time management|manage their time
 @2 {観光客|かんこうきゃく}
 ある{古|ふる}い{町|まち}では、{観光客|かんこうきゃく}の{急増|きゅうぞう}をめぐって{議論|ぎろん}が{続|つづ}いている。~In one old town, debate goes on over the sudden rise in tourists.
 {店|みせ}が{潤|うるお}う{反面|はんめん}、{住民|じゅうみん}はごみや{騒音|そうおん}に{悩|なや}まされている。~Shops profit, but residents suffer from litter and noise.
 {町|まち}は{調査|ちょうさ}をもとに、{入場|にゅうじょう}の{人数|にんずう}を{制限|せいげん}することにした。~Based on a survey, the town decided to limit visitor numbers.
 {賛否|さんぴ}はあるものの、{一歩前進|いっぽぜんしん}と{言|い}えよう。~There are opinions for and against, but it can be called a step forward.
-?What bothers residents?~Litter and noise~High rents~Closed shops
-?What did the town decide?~To limit numbers~To ban tourists~To build hotels
+?What bothers residents?~litter|noise|trash|garbage|rubbish
+?What did the town decide?~limit|restrict|fewer|cap
 @1 {言葉|ことば}の{変化|へんか}
 {言葉|ことば}の{乱|みだ}れを{嘆|なげ}く{声|こえ}は、いつの{時代|じだい}にも{絶|た}えることがない。~In every age there is no end to laments that language is falling apart.
 とはいえ、{変化|へんか}しない{言葉|ことば}があるとすれば、それはもはや{使|つか}われていない{言葉|ことば}にほかならない。~That said, if there is a language that does not change, it is nothing other than one no longer in use.
 {若者|わかもの}の{表現|ひょうげん}を{頭|あたま}ごなしに{否定|ひてい}するのではなく、その{背景|はいけい}に{目|め}を{向|む}けてこそ、{見|み}えてくるものがある。~Only by looking at the background of young people's expressions, instead of rejecting them outright, do things become visible.
 {正|ただ}しさを{守|まも}ることと、{変化|へんか}を{受|う}け{入|い}れることは、{必|かなら}ずしも{矛盾|むじゅん}しないのである。~Guarding correctness and accepting change are not necessarily at odds.
-?What does the writer say about a language that never changes?~It is no longer used~It is the most correct~It is loved by the young
-?What is the writer's position?~Both correctness and change can be held~Young speech must be banned~Rules do not matter
+?What does the writer say about a language that never changes?~not used|no longer used|dead|nobody uses|no one uses
+?What is the writer's position?~both|balance
 @1 {便利|べんり}さの{代償|だいしょう}
 {指先|ゆびさき}{一|ひと}つで{何|なん}でも{手|て}に{入|はい}る{今|いま}、{私|わたし}たちは{待|ま}つという{行為|こうい}を{忘|わす}れつつあるのではないか。~Now that anything can be had with a fingertip, are we not forgetting how to wait?
 {届|とど}くまでの{時間|じかん}を{楽|たの}しむなどということは、もはや{望|のぞ}むべくもない。~Enjoying the time until something arrives is now hardly to be hoped for.
 {便利|べんり}さを{手放|てばな}せと{言|い}うつもりは{毛頭|もうとう}ない。~I have not the slightest intention of saying we should give up convenience.
 ただ、{失|うしな}ったものに{気|き}づかずにいるのは、いささか{惜|お}しいと{言|い}わざるを{得|え}ない。~Only, not even noticing what we lost is, I must say, rather a pity.
-?What are we forgetting, according to the writer?~How to wait~How to pay~How to write
-?Does the writer want convenience abandoned?~Not at all~Yes, completely~Only for children
+?What are we forgetting, according to the writer?~wait|waiting|how to wait
+?Does the writer want convenience abandoned?~no|not at all
+@5 {週末|しゅうまつ}
+{土曜日|どようび}は{朝|あさ}{九時|くじ}に{起|お}きました。~On Saturday I got up at nine.
+{午前中|ごぜんちゅう}は{部屋|へや}を{掃除|そうじ}しました。~In the morning I cleaned my room.
+{午後|ごご}は{母|はは}と{公園|こうえん}を{歩|ある}きました。~In the afternoon I walked in the park with my mother.
+{夜|よる}は{早|はや}く{寝|ね}ました。~At night I went to bed early.
+?What did the writer do in the morning?~clean|cleaned|cleaning
+?Who did the writer walk with?~mother|mom|mum
+@5 {好|す}きな{食|た}べ{物|もの}
+{私|わたし}は{魚|さかな}が{好|す}きです。~I like fish.
+でも、{肉|にく}はあまり{食|た}べません。~But I do not eat much meat.
+{毎週|まいしゅう}{金曜日|きんようび}に{友達|ともだち}とすしを{食|た}べます。~Every Friday I eat sushi with a friend.
+?What does the writer rarely eat?~meat
+?On which day does the writer eat sushi?~friday
+@5 {誕生日|たんじょうび}
+{明日|あした}は{姉|あね}の{誕生日|たんじょうび}です。~Tomorrow is my older sister's birthday.
+{姉|あね}は{花|はな}が{好|す}きですから、{赤|あか}い{花|はな}を{買|か}いました。~My sister likes flowers, so I bought red flowers.
+{夜|よる}、{家族|かぞく}で{晩|ばん}ご{飯|はん}を{食|た}べます。~In the evening the family will have dinner.
+?Whose birthday is it tomorrow?~sister|older sister
+?What did the writer buy?~flowers|flower|red flowers
+@5 {新|あたら}しい{町|まち}
+{先月|せんげつ}、この{町|まち}に{来|き}ました。~I came to this town last month.
+{駅|えき}の{近|ちか}くに{大|おお}きい{図書館|としょかん}があります。~There is a big library near the station.
+{静|しず}かで、とてもいい{町|まち}です。~It is a quiet and very nice town.
+?When did the writer arrive?~last month
+?What is near the station?~library|big library
+@4 {日記|にっき}
+{今日|きょう}は{朝|あさ}から{頭|あたま}が{痛|いた}かったので、{会社|かいしゃ}を{休|やす}みました。~I had a headache from the morning, so I took the day off.
+{病院|びょういん}へ{行|い}くと、{風邪|かぜ}だと{言|い}われました。~When I went to the hospital I was told it was a cold.
+{薬|くすり}を{飲|の}んで{寝|ね}ていたら、{夕方|ゆうがた}には{少|すこ}しよくなりました。~After taking medicine and sleeping, I felt a bit better by evening.
+{明日|あした}は{行|い}けるといいです。~I hope I can go tomorrow.
+?What was wrong with the writer?~cold|headache
+?When did the writer start to feel better?~evening|in the evening
+@4 お{知|し}らせ
+{来週|らいしゅう}の{月曜日|げつようび}は、エレベーターの{工事|こうじ}があります。~Next Monday there is work on the lift.
+{午前|ごぜん}{九時|くじ}から{正午|しょうご}まで{使|つか}えませんので、{階段|かいだん}を{使|つか}ってください。~It cannot be used from nine until noon, so please use the stairs.
+?On which day is the work?~monday|next monday
+?What should people use instead?~stairs
+@4 {日本語|にほんご}の{勉強|べんきょう}
+{去年|きょねん}から{日本語|にほんご}を{習|なら}っています。~I have been learning Japanese since last year.
+{最初|さいしょ}はひらがなも{読|よ}めませんでしたが、{今|いま}は{簡単|かんたん}な{本|ほん}が{読|よ}めるようになりました。~At first I could not even read hiragana, but now I can read simple books.
+{話|はな}すのはまだ{苦手|にがて}なので、もっと{練習|れんしゅう}するつもりです。~I am still weak at speaking, so I intend to practise more.
+?What can the writer read now?~simple books|easy books|books
+?What is the writer still weak at?~speaking|talking
+@4 {忘|わす}れられない{旅行|りょこう}
+{三年前|さんねんまえ}、{一人|ひとり}で{北海道|ほっかいどう}へ{行|い}ったことがあります。~Three years ago I went to Hokkaido alone.
+{道|みち}に{迷|まよ}ってしまいましたが、{親切|しんせつ}なおじいさんが{駅|えき}まで{連|つ}れていってくれました。~I got lost, but a kind old man took me to the station.
+それで、また{行|い}きたいと{思|おも}っています。~So I want to go again.
+?What problem did the writer have?~lost|got lost|lost the way
+?Who helped?~old man|grandfather|elderly man
+@3 {早起|はやお}きの{効果|こうか}
+{毎朝|まいあさ}{同|おな}じ{時間|じかん}に{起|お}きるようにしてから、{夜|よる}もよく{眠|ねむ}れるようになった。~Since I began getting up at the same time every morning, I sleep better at night too.
+{以前|いぜん}は{休|やす}みの{日|ひ}に{昼|ひる}まで{寝|ね}ていたが、それがかえって{疲|つか}れの{原因|げんいん}だったらしい。~I used to sleep till noon on days off, and it seems that was actually making me tired.
+{大切|たいせつ}なのは、{長|なが}く{寝|ね}ることより、リズムを{守|まも}ることなのだ。~What matters is keeping a rhythm rather than sleeping long.
+?What did the writer do on days off before?~slept until noon|sleep till noon|slept late|sleeping in
+?What matters more than long sleep?~rhythm|routine|regularity
+@3 {電子|でんし}マネー
+{最近|さいきん}、{現金|げんきん}を{使|つか}わない{店|みせ}が{増|ふ}えている。~Lately there are more shops that do not use cash.
+{客|きゃく}にとっては{便利|べんり}だが、{高齢者|こうれいしゃ}の{中|なか}には{使|つか}い{方|かた}が{分|わ}からず{困|こま}る{人|ひと}もいる。~It is handy for customers, but some elderly people struggle because they do not know how to use it.
+{便利|べんり}さを{進|すす}めるのと{同時|どうじ}に、{誰|だれ}も{置|お}いていかれない{工夫|くふう}が{必要|ひつよう}だ。~Alongside convenience we need ways to make sure nobody is left behind.
+?Who has trouble?~elderly|old people|seniors
+?What is becoming less common in shops?~cash|money
+@3 {友人|ゆうじん}からの{手紙|てがみ}
+{久|ひさ}しぶりに{学生時代|がくせいじだい}の{友人|ゆうじん}から{手紙|てがみ}が{届|とど}いた。~A letter came from a friend from my student days, for the first time in ages.
+メールと{違|ちが}って、{字|じ}を{見|み}ただけで{相手|あいて}の{顔|かお}が{浮|う}かんでくる。~Unlike email, just seeing the handwriting brings their face to mind.
+{返事|へんじ}も{手書|てが}きにしようと{思|おも}う。~I think I will answer by hand too.
+?What brings the friend's face to mind?~handwriting|writing|letters written
+?How will the writer reply?~by hand|handwritten|handwriting|letter
+@2 {食品|しょくひん}の{廃棄|はいき}
+まだ{食|た}べられるのに{捨|す}てられる{食品|しょくひん}は、{毎年|まいとし}{大量|たいりょう}に{上|のぼ}る。~The food thrown away although still edible amounts to a huge quantity each year.
+{原因|げんいん}は{店|みせ}や{工場|こうじょう}だけではなく、{半分近|はんぶんちか}くは{家庭|かてい}から{出|で}ているという。~The cause is not just shops and factories; nearly half is said to come from homes.
+{必要|ひつよう}な{分|ぶん}だけ{買|か}うという{当|あ}たり{前|まえ}の{行動|こうどう}が、{最|もっと}も{効果的|こうかてき}な{対策|たいさく}かもしれない。~The obvious habit of buying only what is needed may be the most effective measure.
+?Where does nearly half the waste come from?~homes|households|home|house
+?What measure does the writer suggest?~buy only what needed|buy only what you need|buying only what is needed|buy less
+@2 {部下|ぶか}の{育|そだ}て{方|かた}
+{失敗|しっぱい}した{部下|ぶか}をすぐに{叱|しか}る{上司|じょうし}は{少|すく}なくない。~Quite a few managers scold a subordinate the moment they fail.
+しかし、{理由|りゆう}も{聞|き}かずに{責|せ}められれば、{人|ひと}は{次|つぎ}から{挑戦|ちょうせん}を{避|さ}けるようになる。~But if blamed without even being asked why, people start avoiding challenges.
+まず{話|はなし}を{聞|き}くことが、{結局|けっきょく}は{成長|せいちょう}への{近道|ちかみち}なのである。~Listening first is in the end the shortcut to growth.
+?What do people start to avoid if blamed?~challenges|challenge|new things|trying
+?What should a manager do first?~listen|hear|ask why|ask
+@2 {地方|ちほう}の{図書館|としょかん}
+{人口|じんこう}の{減少|げんしょう}に{伴|ともな}い、{閉鎖|へいさ}を{検討|けんとう}される{図書館|としょかん}がある。~As population falls, some libraries are being considered for closure.
+だが、{図書館|としょかん}は{本|ほん}を{貸|か}すだけの{場所|ばしょ}ではない。~But a library is not just a place that lends books.
+{住民|じゅうみん}が{集|あつ}まり、{情報|じょうほう}を{得|え}る{拠点|きょてん}としての{役割|やくわり}を{考|かんが}えれば、{数字|すうじ}だけで{判断|はんだん}するべきではないだろう。~Considering its role as a hub where residents gather and get information, the decision should not rest on numbers alone.
+?Why is closure being considered?~population|falling population|fewer people
+?What should not alone decide it?~numbers|figures|statistics
+@2 {睡眠|すいみん}と{記憶|きおく}
+{試験|しけん}の{前|まえ}の{晩|ばん}、{寝|ね}ずに{勉強|べんきょう}する{学生|がくせい}がいる。~Some students study all night before an exam.
+ところが{研究|けんきゅう}によると、{覚|おぼ}えたことは{睡眠中|すいみんちゅう}に{整理|せいり}されるという。~Yet research says that what is learned gets organised during sleep.
+つまり、{眠|ねむ}る{時間|じかん}を{削|けず}ることは、{自分|じぶん}の{努力|どりょく}を{無駄|むだ}にしかねないのだ。~In other words, cutting sleep risks wasting your own effort.
+?When are memories organised?~sleep|during sleep|while sleeping
+?What might cutting sleep waste?~effort|efforts|study|hard work
+@1 {情報|じょうほう}と{判断|はんだん}
+{情報|じょうほう}が{多|おお}ければ{正|ただ}しい{判断|はんだん}ができると、{我々|われわれ}は{信|しん}じがちである。~We tend to believe that with more information we can judge correctly.
+しかしながら、{過剰|かじょう}な{情報|じょうほう}はかえって{人|ひと}を{迷|まよ}わせ、{決断|けつだん}を{先延|さきの}ばしにさせる。~However, too much information confuses people and makes them put decisions off.
+{肝心|かんじん}なのは{量|りょう}ではなく、{何|なに}を{捨|す}てるかを{見極|みきわ}める{力|ちから}にほかならない。~What counts is not quantity but the ability to tell what to discard.
+?What does too much information make people do with decisions?~postpone|put off|delay
+?Which ability matters most?~discard|choose what to discard|what to throw away|filter|select
+@1 {伝統|でんとう}の{継承|けいしょう}
+{伝統|でんとう}を{守|まも}るとは、{昔|むかし}の{形|かたち}をそのまま{保存|ほぞん}することだと{思|おも}われがちだ。~Keeping a tradition is often thought to mean preserving the old form unchanged.
+だが、{長|なが}く{続|つづ}いてきた{技|わざ}ほど、{時代|じだい}の{要請|ようせい}に{応|おう}じて{姿|すがた}を{変|か}えてきた。~But the longer a craft has lasted, the more it has changed to meet the demands of its time.
+{変化|へんか}を{拒|こば}むことこそ、{伝統|でんとう}を{絶|た}やす{道|みち}だと{言|い}えよう。~Refusing change could be called the very road to ending a tradition.
+?What have long-lasting crafts done?~changed|adapted|change
+?According to the writer, what ends a tradition?~refusing change|not changing|rejecting change|refusal to change
+@1 {成功|せいこう}{体験|たいけん}の{罠|わな}
+{過去|かこ}の{成功|せいこう}は{自信|じしん}を{与|あた}える{一方|いっぽう}で、{思考|しこう}を{硬直|こうちょく}させる。~Past success gives confidence but also makes thinking rigid.
+{同|おな}じやり{方|かた}が{通用|つうよう}しなくなっていても、{人|ひと}はなかなかそれを{認|みと}めようとしない。~Even when the same method no longer works, people are reluctant to admit it.
+{勝|か}った{理由|りゆう}を{疑|うたが}える{者|もの}だけが、{次|つぎ}も{勝|か}てるのではあるまいか。~Perhaps only those who can doubt why they won will win again.
+?What does past success make rigid?~thinking|thought|mind
+?Who can win again?~those who doubt|who doubt|doubt why they won|question
+@1 {沈黙|ちんもく}の{価値|かち}
+{会議|かいぎ}で{黙|だま}っている{者|もの}は、{意見|いけん}がないと{見|み}なされやすい。~Someone silent in a meeting is easily thought to have no opinion.
+とはいえ、{即座|そくざ}に{発言|はつげん}できることと、{深|ふか}く{考|かんが}えていることは{別|べつ}の{話|はなし}だ。~Still, being quick to speak and thinking deeply are different matters.
+{考|かんが}える{間|ま}を{許|ゆる}さない{場|ば}からは、{浅|あさ}い{結論|けつろん}しか{生|う}まれまい。~A setting that allows no time to think will produce only shallow conclusions.
+?How are silent people often seen?~no opinion|have no opinion|without opinion|nothing to say
+?What kind of conclusions come without time to think?~shallow|superficial
 /* @arkzen:file:reading:end */
+
+/* @arkzen:file:listening
+path: public/data/listening.txt
+*/
+@5 A: {今|いま}、{何時|なんじ}ですか。~What time is it now?
+@5 B: {三時半|さんじはん}です。~It is half past three.
+?What time is it? (in English or digits)~3 30|330|half past three|three thirty|half past 3
+@5 A: この{傘|かさ}は{田中|たなか}さんのですか。~Is this umbrella yours, Tanaka?
+@5 B: いいえ、{私|わたし}のは{黒|くろ}いのです。~No, mine is the black one.
+?What colour is Tanaka's umbrella?~black
+@5 A: {日曜日|にちようび}は{何|なに}をしましたか。~What did you do on Sunday?
+@5 B: {友達|ともだち}とテニスをしました。~I played tennis with a friend.
+?What did B play?~tennis
+@5 A: コーヒーはいかがですか。~Would you like coffee?
+@5 B: ありがとうございます。でも、お{茶|ちゃ}をお{願|ねが}いします。~Thank you, but tea please.
+?What will B drink?~tea|green tea
+@5 A: {駅|えき}はどこですか。~Where is the station?
+@5 B: あの{銀行|ぎんこう}の{後|うし}ろです。~It is behind that bank.
+?Where is the station? (behind what)~bank|behind bank
+@5 A: {兄弟|きょうだい}がいますか。~Do you have brothers or sisters?
+@5 B: はい、{弟|おとうと}が{二人|ふたり}います。~Yes, I have two younger brothers.
+?How many younger brothers?~2|two
+@4 A: {明日|あした}の{会議|かいぎ}、{何時|なんじ}からになりましたか。~What time is tomorrow's meeting now?
+@4 B: {十時|じゅうじ}からでしたが、{十一時|じゅういちじ}に{変|か}わりました。~It was at ten, but it changed to eleven.
+?What time does the meeting start?~11|eleven
+@4 A: この{荷物|にもつ}、どこに{置|お}いたらいいですか。~Where should I put this package?
+@4 B: {机|つくえ}の{上|うえ}はいっぱいなので、{棚|たな}の{下|した}に{置|お}いてください。~The desk is full, so put it under the shelf.
+?Where should it go?~under shelf|below shelf
+@4 A: {週末|しゅうまつ}、{山|やま}に{行|い}かない？~Want to go to the mountains this weekend?
+@4 B: {行|い}きたいんだけど、アルバイトがあるんだ。~I would like to, but I have my part-time job.
+?Why can B not go?~job|work|part time job
+@4 A: どうして{遅|おく}れたんですか。~Why were you late?
+@4 B: バスが{事故|じこ}で{止|と}まってしまったんです。~The bus stopped because of an accident.
+?What made B late?~accident|bus accident|bus stopped
+@4 A: この{薬|くすり}はいつ{飲|の}みますか。~When do I take this medicine?
+@4 B: {食事|しょくじ}の{後|あと}で、{一日三回|いちにちさんかい}{飲|の}んでください。~Take it after meals, three times a day.
+?How many times a day?~3|three|three times
+@4 A: {窓|まど}を{開|あ}けてもいいですか。~May I open the window?
+@4 B: すみません、{少|すこ}し{寒|さむ}いので…。~Sorry, it is a little cold, so...
+?Does B want the window open? (yes or no)~no
+@3 A: {部長|ぶちょう}、{資料|しりょう}ができましたが、ご{覧|らん}になりますか。~Manager, the documents are ready. Would you like to see them?
+@3 B: {今|いま}から{会議|かいぎ}なので、{机|つくえ}の{上|うえ}に{置|お}いておいてくれる。~I have a meeting now, so leave them on my desk.
+?What should A do with the documents?~leave on desk|put on desk|on desk
+@3 A: {旅行|りょこう}、どうだった。~How was the trip?
+@3 B: {天気|てんき}はよくなかったけど、{料理|りょうり}は{期待以上|きたいいじょう}だったよ。~The weather was poor, but the food was better than expected.
+?What was better than expected?~food|meals|cooking
+@3 A: このパソコン、また{動|うご}かなくなったんですけど。~This computer has stopped working again.
+@3 B: {一度|いちど}{電源|でんげん}を{切|き}って、それでもだめなら{修理|しゅうり}に{出|だ}しましょう。~Switch it off once, and if that fails we will send it for repair.
+?What should be tried first?~turn off|switch off|restart|power off|turning off
+@3 A: {引|ひ}っ{越|こ}すことにしたんだって。~I hear you have decided to move.
+@3 B: うん、{今|いま}の{部屋|へや}は{駅|えき}から{遠|とお}くて、{通勤|つうきん}が{大変|たいへん}でね。~Yes, my room is far from the station and the commute is hard.
+?Why is B moving?~far from station|commute|long commute|far
+@3 A: {発表|はっぴょう}の{準備|じゅんび}は{順調|じゅんちょう}ですか。~Is the presentation going well?
+@3 B: {内容|ないよう}はまとまったんですが、まだグラフを{作|つく}っていません。~The content is settled, but I have not made the graphs yet.
+?What is not done yet?~graphs|graph|charts
+@3 A: すみません、{予約|よやく}を{七時|しちじ}から{八時|はちじ}に{変|か}えられますか。~Excuse me, can I move my booking from seven to eight?
+@3 B: {八時|はちじ}は{満席|まんせき}でして、{八時半|はちじはん}ならご{用意|ようい}できます。~Eight is full, but we can manage half past eight.
+?What time is offered?~8 30|830|half past eight|eight thirty|half past 8
+@2 A: {今回|こんかい}の{企画|きかく}、{予算|よさん}の{面|めん}で{見直|みなお}しが{必要|ひつよう}だそうです。~I hear this plan needs revising as far as the budget goes.
+@2 B: {内容|ないよう}を{削|けず}るより、まず{会場|かいじょう}を{変|か}えられないか{当|あ}たってみよう。~Before cutting content, let us first see whether we can change the venue.
+?What will they try to change first?~venue|place|location
+@2 A: {課長|かちょう}、{先方|せんぽう}から{納期|のうき}を{早|はや}めてほしいと{連絡|れんらく}がありました。~The client has asked us to bring the delivery date forward.
+@2 B: {工場|こうじょう}に{確認|かくにん}してからでないと、{返事|へんじ}のしようがないな。~I cannot answer until I have checked with the factory.
+?What must happen before replying?~check with factory|ask factory|confirm with factory|factory
+@2 A: この{店|みせ}、{評判|ひょうばん}のわりには{空|す}いてるね。~For all its reputation, this place is quiet.
+@2 B: {平日|へいじつ}の{昼間|ひるま}だからじゃない。{週末|しゅうまつ}は{並|なら}ばないと{入|はい}れないらしいよ。~Probably because it is a weekday afternoon. I hear you have to queue at weekends.
+?Why is it quiet, according to B?~weekday|afternoon|not weekend
+@2 A: {研修|けんしゅう}に{参加|さんか}するかどうか、{迷|まよ}っているんです。~I am torn about whether to join the training.
+@2 B: {行|い}っておいて{損|そん}はないと{思|おも}うよ。{後|あと}で{役|やく}に{立|た}つから。~I do not think you will lose by going. It comes in useful later.
+?Does B recommend going? (yes or no)~yes
+@2 A: {駅前|えきまえ}の{再開発|さいかいはつ}、いよいよ{始|はじ}まるみたいですね。~It seems the redevelopment by the station is finally starting.
+@2 B: {便利|べんり}になるのはいいけど、{昔|むかし}からの{商店街|しょうてんがい}がなくなるのは{寂|さび}しいな。~Convenience is good, but it is sad to lose the old shopping street.
+?What is B sad to lose?~shopping street|old shops|shops|arcade
+@2 A: {報告書|ほうこくしょ}、{金曜日|きんようび}までに{間|ま}に{合|あ}いそう。~Will the report be ready by Friday?
+@2 B: データさえ{揃|そろ}えば{何|なん}とかなるんだけど、{営業部|えいぎょうぶ}からまだ{来|こ}ないんだ。~If only I had the data it would be fine, but sales has not sent it.
+?What is B waiting for?~data|sales data
+@1 A: {先日|せんじつ}の{提案|ていあん}、{理事会|りじかい}で{通|とお}ったそうじゃないですか。~I hear your proposal passed the board.
+@1 B: {通|とお}ったといっても、{条件付|じょうけんつ}きでしてね。{手放|てばな}しでは{喜|よろこ}べませんよ。~Passed, yes, but with conditions. I cannot celebrate outright.
+?How was the proposal approved?~conditions|conditionally|with conditions
+@1 A: {例|れい}の{件|けん}、{彼|かれ}に{任|まか}せて{大丈夫|だいじょうぶ}でしょうか。~Is it safe to leave that matter to him?
+@1 B: {経験|けいけん}こそ{浅|あさ}いが、{粘|ねば}り{強|づよ}さにかけては{右|みぎ}に{出|で}る{者|もの}はいないよ。~His experience is shallow, but no one beats him for persistence.
+?What is his strength?~persistence|perseverance|tenacity|persistent
+@1 A: {新製品|しんせいひん}の{売|う}れ{行|ゆ}き、{思|おも}わしくないようですね。~The new product does not seem to be selling well.
+@1 B: {品質|ひんしつ}はさておき、{知名度|ちめいど}の{低|ひく}さがたたっているんでしょう。~Quality aside, its low profile is probably what is hurting.
+?What does B blame?~low awareness|not known|unknown|name recognition|low profile|awareness
+@1 A: {今年限|ことしかぎ}りで{引退|いんたい}なさると{伺|うかが}いましたが。~I understand you are retiring at the end of this year.
+@1 B: ええ、{惜|お}しまれるうちが{花|はな}だと{思|おも}いましてね。~Yes. I thought it best to go while I would still be missed.
+?What is B doing at the end of the year?~retiring|retire|retirement
+@1 A: この{方針|ほうしん}では、{現場|げんば}の{反発|はんぱつ}は{避|さ}けられないかと。~With this policy, pushback from the staff seems unavoidable.
+@1 B: {承知|しょうち}の{上|うえ}だ。だからといって、{手|て}をこまねいているわけにもいかない。~I know. Even so, we cannot just sit on our hands.
+?Will B drop the policy? (yes or no)~no
+@1 A: {調査|ちょうさ}の{結果|けっか}を{見|み}る{限|かぎ}り、{仮説|かせつ}は{覆|くつがえ}されたと{言|い}わざるを{得|え}ません。~From the survey results, I have to say the hypothesis was overturned.
+@1 B: {結論|けつろん}を{急|いそ}ぐのは{早計|そうけい}だろう。{標本|ひょうほん}が{偏|かたよ}っていた{可能性|かのうせい}もある。~It is too early to conclude. The sample may have been biased.
+?What might have been wrong, according to B?~sample|biased sample|sampling|bias
+/* @arkzen:file:listening:end */
+
+/* @arkzen:file:arrange
+path: public/data/arrange.txt
+*/
+4~{雨|あめ}が/{降|ふ}りそうだから/{傘|かさ}を/{持|も}っていきます~It looks like rain, so I will take an umbrella.
+4~{日本|にほん}へ/{行|い}った/ことが/あります~I have been to Japan.
+4~{宿題|しゅくだい}を/してから/テレビを/{見|み}ます~I watch television after doing my homework.
+4~{母|はは}に/{作|つく}ってもらった/{弁当|べんとう}は/おいしかったです~The lunch my mother made me was good.
+4~{漢字|かんじ}が/{少|すこ}しずつ/{読|よ}めるように/なりました~Little by little I have become able to read kanji.
+4~{明日|あした}までに/レポートを/{出|だ}さなければ/なりません~I must hand in the report by tomorrow.
+4~{音楽|おんがく}を/{聞|き}きながら/{部屋|へや}を/{掃除|そうじ}します~I clean my room while listening to music.
+4~この{店|みせ}の/パンは/{安|やす}いし/おいしいです~The bread at this shop is cheap and good.
+3~{忙|いそが}しい/{人|ひと}にとって/{時間|じかん}は/{何|なに}より{大切|たいせつ}だ~To busy people, time matters more than anything.
+3~{日本|にほん}の/{文化|ぶんか}に/ついて/{調|しら}べています~I am researching Japanese culture.
+3~{彼|かれ}は/{約束|やくそく}を/{忘|わす}れる/はずがない~He would never forget a promise.
+3~{練習|れんしゅう}すれば/するほど/{上手|じょうず}に/なります~The more you practise, the better you get.
+3~{子供|こども}の/{健康|けんこう}のために/{野菜|やさい}を/{育|そだ}てている~I grow vegetables for my children's health.
+3~{便利|べんり}な/ようで/{実|じつ}は/{不便|ふべん}な{点|てん}も{多|おお}い~It seems handy, but actually has many inconvenient points.
+3~{先生|せんせい}の/おかげで/{試験|しけん}に/{合格|ごうかく}できた~Thanks to my teacher I passed the exam.
+3~{寝|ね}ようと/した{時|とき}に/{電話|でんわ}が/かかってきた~The phone rang just as I was about to sleep.
+2~{値上|ねあ}げに/もかかわらず/{売|う}り{上|あ}げは/{伸|の}びている~Sales are rising despite the price increase.
+2~{一度|いちど}{引|ひ}き{受|う}けた/からには/{最後|さいご}まで/やり{通|とお}したい~Since I took it on, I want to see it through.
+2~{調査|ちょうさ}{結果|けっか}を/もとにして/{新|あたら}しい{制度|せいど}が/{作|つく}られた~A new system was made on the basis of survey results.
+2~{体調|たいちょう}を/{崩|くず}して/はじめて/{健康|けんこう}の{大切|たいせつ}さを{知|し}った~Only after falling ill did I learn the value of health.
+2~この{問題|もんだい}は/{専門家|せんもんか}でさえ/{解決|かいけつ}し/がたい~This problem is hard to solve even for experts.
+2~{年齢|ねんれい}や/{性別|せいべつ}を/{問|と}わず/{誰|だれ}でも{応募|おうぼ}できる~Anyone can apply, regardless of age or sex.
+2~{技術|ぎじゅつ}が/{進|すす}むに/つれて/{仕事|しごと}の{形|かたち}も{変|か}わりつつある~As technology advances, the shape of work is changing.
+2~{彼|かれ}の{説明|せつめい}は/{分|わ}かりやすい/どころか/かえって{混乱|こんらん}を{招|まね}いた~Far from clear, his explanation caused more confusion.
+1~{社長|しゃちょう}の/{辞任|じにん}を/{皮切|かわき}りに/{役員|やくいん}が{次々|つぎつぎ}と{退|しりぞ}いた~Starting with the president's resignation, executives stepped down one after another.
+1~{周囲|しゅうい}の/{心配|しんぱい}を/よそに/{彼|かれ}は{旅立|たびだ}った~Heedless of the worry around him, he set off.
+1~{悪天候|あくてんこう}を/ものともせず/{救助|きゅうじょ}{活動|かつどう}が/{続|つづ}けられた~Rescue work continued, undaunted by the bad weather.
+1~{理由|りゆう}の/いかんに/かかわらず/{遅刻|ちこく}は{認|みと}められない~Lateness is not accepted whatever the reason.
+1~{専門家|せんもんか}と/いえども/{将来|しょうらい}を/{正確|せいかく}に{予測|よそく}することはできない~Even experts cannot predict the future accurately.
+1~{経営|けいえい}の/{悪化|あっか}により/{工場|こうじょう}の{閉鎖|へいさ}を/{余儀|よぎ}なくされた~Worsening business forced the factory to close.
+1~{彼女|かのじょ}の/{勇気|ゆうき}ある{行動|こうどう}は/{称賛|しょうさん}に/{値|あたい}する~Her brave act deserves praise.
+1~{実際|じっさい}に/{経験|けいけん}した{者|もの}で/なければ/この{苦労|くろう}は{分|わ}かるまい~No one who has not been through it can understand this hardship.
+/* @arkzen:file:arrange:end */
 
 /* @arkzen:file:mnemonics
 path: public/data/mnemonics.txt
