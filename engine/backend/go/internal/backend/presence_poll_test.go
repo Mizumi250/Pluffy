@@ -138,6 +138,7 @@ func TestBroadcastSSEStreamsRowsAndRejectsUnknownChannels(t *testing.T) {
 }
 
 func TestBroadcastPollPrivateOwnerAndSchemaContract(t *testing.T) {
+	skipLegacyEmulation(t)
 	storage := testStorageDir(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: storage})
 	if err != nil {

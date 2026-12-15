@@ -2,18 +2,19 @@
 
 namespace Tests\Feature;
 
-// use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
     /**
-     * A basic test example.
+     * The app has no "/" route (web.php is empty). Its public entry point is the engine's health check, which the
+     * frontend bridge pings on startup.
      */
-    public function test_the_application_returns_a_successful_response(): void
+    public function test_the_engine_health_endpoint_responds(): void
     {
-        $response = $this->get('/');
+        $response = $this->getJson('/arkzen/health');
 
-        $response->assertStatus(200);
+        $response->assertOk();
+        $response->assertJsonPath('status', 'ok');
     }
 }

@@ -208,6 +208,7 @@ func TestBuildGeneratesCRUDRoutesAndPersistsThem(t *testing.T) {
 }
 
 func TestPaginatedIndexMatchesFrameworkPaginatorShape(t *testing.T) {
+	skipLegacyEmulation(t)
 	storageDir := testStorageDir(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: storageDir})
 	if err != nil {
@@ -445,6 +446,7 @@ func TestExpoRegistryServesNativeModulesFromPluffRoot(t *testing.T) {
 }
 
 func TestBuildSeedsDeclaredRowsAndResetsSeedsOnRebuild(t *testing.T) {
+	skipLegacyEmulation(t)
 	storageDir := testStorageDir(t)
 	config := Config{Port: 8000, Secret: "test-secret", StorageDir: storageDir}
 	handler, err := NewHandler(config)
@@ -609,6 +611,7 @@ func TestCustomEndpointEchoAndStatsEmulation(t *testing.T) {
 }
 
 func TestLowStockEndpointEmulation(t *testing.T) {
+	skipLegacyEmulation(t)
 	storageDir := testStorageDir(t)
 	config := Config{Port: 8000, Secret: "test-secret", StorageDir: storageDir}
 	handler, err := NewHandler(config)

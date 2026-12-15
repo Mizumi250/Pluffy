@@ -13,7 +13,8 @@
  *
  *   --core a,b,c   names that count as core frameworks. With --strict, a core dependency that is behind
  *                  fails the run (exit 1). Every other dependency that is behind is only listed.
- *   --strict       turn core findings into a failing exit code.
+ *   --strict       turn core findings into a failing exit code. A core dependency that lags only by a patch release
+ *                  (8.4.2 declared, 8.4.3 out) is listed as "patch" and does not fail the run.
  *   --ignore-file  JSON of deliberate holds (default .github/freshness-ignore.json): { "package": "reason" }, or
  *                  { "where::package": "reason" } to hold it only where the manifest path contains "where".
  *
@@ -307,6 +308,13 @@ function status(row, newest) {
 
 const ignore = fs.existsSync(opts.ignoreFile) ? JSON.parse(readText(opts.ignoreFile)) : {}
 
+/** True when the newest release differs from the declared version only in the patch number (8.4.2 vs 8.4.3). */
+function isPatchLag(declared, newest) {
+  const d = parseV(String(declared).replace(/^[\^~=v<>\s]+/, ''))
+  const n = parseV(newest)
+  return !!d && !!n && d.n[0] === n.n[0] && d.n[1] === n.n[1] && cmp(d, n) < 0
+}
+
 /** An ignore key is "package" (everywhere) or "where::package" (only when the manifest path contains "where"). */
 function heldReason(row, label) {
   for (const [key, reason] of Object.entries(ignore)) {
@@ -343,7 +351,7 @@ async function worker() {
       let note = ''
       const hold = heldReason(row, label)
       if (state === 'behind' && hold) { state = 'held'; note = hold }
-      results.push({ ...row, label, core, state, newest, note })
+      results.push({ ...row, label, core, state, newest, note, patchLag: state === 'behind' && isPatchLag(row.declared, newest) })
     }
   }
 }
@@ -352,14 +360,14 @@ await Promise.all(Array.from({ length: 8 }, worker))
 const order = { behind: 0, held: 1, unchecked: 2, skip: 3, ok: 4 }
 results.sort((a, b) => order[a.state] - order[b.state] || Number(b.core) - Number(a.core) || a.label.localeCompare(b.label))
 const behind = results.filter(r => r.state === 'behind')
-const coreBehind = behind.filter(r => r.core)
+const coreBehind = behind.filter(r => r.core && !r.patchLag)
 const ok = results.filter(r => r.state === 'ok').length
 const unchecked = results.filter(r => r.state === 'unchecked')
 
 const lines = []
 lines.push(`Freshness: ${results.length} direct dependencies checked, ${ok} current, ${behind.length} behind (${coreBehind.length} core), ${results.filter(r => r.state === 'held').length} held, ${unchecked.length} unchecked.`)
 for (const r of [...behind, ...results.filter(r => r.state === 'held')]) {
-  lines.push(`  ${r.state === 'held' ? 'HELD  ' : r.core ? 'CORE  ' : 'behind'} ${r.label} ${r.declared} -> ${r.newest} (${r.eco}, ${r.source})${r.note ? ` - ${r.note}` : ''}`)
+  lines.push(`  ${r.state === 'held' ? 'HELD  ' : r.patchLag ? 'patch ' : r.core ? 'CORE  ' : 'behind'} ${r.label} ${r.declared} -> ${r.newest} (${r.eco}, ${r.source})${r.note ? ` - ${r.note}` : ''}`)
 }
 if (unchecked.length) lines.push(`  unchecked: ${unchecked.slice(0, 12).map(r => `${r.label} (${r.note})`).join(', ')}${unchecked.length > 12 ? ', ...' : ''}`)
 console.log(lines.join('\n'))

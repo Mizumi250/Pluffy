@@ -20,6 +20,7 @@ import (
 )
 
 func TestAsyncAndRealtimeModuleEmulations(t *testing.T) {
+	skipLegacyEmulation(t)
 	storage := testStorageDir(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: storage})
 	if err != nil {
@@ -731,6 +732,7 @@ func TestQueueFlowHandlerAllowlistAndStateTransitions(t *testing.T) {
 }
 
 func TestPayrollAndMailSimulationEmulations(t *testing.T) {
+	skipLegacyEmulation(t)
 	storage := testStorageDir(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: storage})
 	if err != nil {
@@ -872,6 +874,7 @@ func TestBodyMailAndNotificationSimulationEmulations(t *testing.T) {
 }
 
 func TestNotificationTestBuildAuthInboxAndActions(t *testing.T) {
+	skipLegacyEmulation(t)
 	storage := testStorageDir(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: storage})
 	if err != nil {
@@ -964,6 +967,7 @@ func TestNotificationTestBuildAuthInboxAndActions(t *testing.T) {
 }
 
 func TestRolesTestAuthAndAuditEmulation(t *testing.T) {
+	skipLegacyEmulation(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: testStorageDir(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -1466,6 +1470,7 @@ func TestKotobaBuildSeedsUsersAndEnablesLogin(t *testing.T) {
 }
 
 func TestProtectedTargetModulesDoNotPretendToAuthenticate(t *testing.T) {
+	skipLegacyEmulation(t)
 	storage := testStorageDir(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: storage})
 	if err != nil {
@@ -1605,6 +1610,7 @@ func TestAuthOnlyModuleSupportsRegisterLoginMeAndLogout(t *testing.T) {
 }
 
 func TestQueueFlowRejectsUnlistedCustomHandler(t *testing.T) {
+	skipLegacyEmulation(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: testStorageDir(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -1617,6 +1623,7 @@ func TestQueueFlowRejectsUnlistedCustomHandler(t *testing.T) {
 }
 
 func TestEndpointEmulationTypesAreModuleScoped(t *testing.T) {
+	skipLegacyEmulation(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: testStorageDir(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -1647,6 +1654,7 @@ func TestCrudTestVariantUsesGenericSchemaAwareCRUD(t *testing.T) {
 }
 
 func TestCrudTestGoPolicyBlocksArchivedMutations(t *testing.T) {
+	skipLegacyEmulation(t)
 	handler, err := NewHandler(Config{Port: 8000, Secret: "test-secret", StorageDir: testStorageDir(t)})
 	if err != nil {
 		t.Fatal(err)

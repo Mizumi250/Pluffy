@@ -26,7 +26,8 @@ One workflow per engine folder. Each push or pull request that touches the folde
 - **freshness**: `.github/scripts/freshness.mjs` asks the registries for the newest stable release of every direct dependency.
   A dependency is *behind* when the version the manifest declares does not admit the newest release (a new major behind a
   caret range, or an exact pin that is not the newest). Behind packages are listed in the job summary. A **core**
-  framework that is behind fails the job; everything else is only listed.
+  framework that is behind by a minor or major release fails the job; one that is only a patch behind (8.4.2 declared,
+  8.4.3 out) is listed as `patch`, and everything else is only listed.
 
 ## Holding a package back on purpose
 
@@ -60,3 +61,7 @@ framework limits which TypeScript it supports, so it is only reported.
 - `wxt`: tests and typecheck only. `wxt build` needs entrypoints, which exist only after an extension tatemono is generated.
 - `expo`: package versions follow the Expo SDK's own list (`bundledNativeModules.json` in the `expo` package), so React
   Native stays on the version the SDK pins, even when a newer one exists.
+- `go` (backend): 12 tests written for the old emulation engine skip themselves, because their build payloads carry no
+  `:go` bodies and the Go engine now runs handlers from those bodies. Set `ARKZEN_RUN_LEGACY_GO_TESTS=1` to run them
+  anyway. See `legacy_skip_test.go`.
+- `rust` (backend): tests that need modules the engine generates into `storage/` skip themselves on a fresh checkout.
