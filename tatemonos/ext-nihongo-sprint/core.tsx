@@ -1,6 +1,6 @@
 /* @arkzen:meta
 name: ext-nihongo-sprint
-version: 3.0.0
+version: 4.0.0
 description: Japanese from zero toward JLPT N1, built into your browsing
 auth: false
 */
@@ -101,6 +101,14 @@ export function sameReading(typed: string, reading: string): boolean {
   }
   const want = reading.split(/[;、,／/]/).map(x => norm(x.trim())).filter(Boolean)
   return want.includes(norm(typed)) || want.includes(norm(romajiToHiragana(typed)))
+}
+
+const ALSO: Record<string, string[]> = { 'ぢ': ['ji', 'di'], 'づ': ['zu', 'du'], 'を': ['wo', 'o'], 'じゃ': ['ja', 'jya', 'zya'], 'じゅ': ['ju', 'jyu', 'zyu'], 'じょ': ['jo', 'jyo', 'zyo'], 'ん': ['n', 'nn'] }
+/** All the romaji spellings that count for one kana or kana pair. */
+export function spellings(kana: string): string[] {
+  const h = toHiragana(kana)
+  const found = [...TABLE].filter(([r, k]) => k === h && r !== '-').map(([r]) => r)
+  return [...new Set([...found, ...(ALSO[h] ?? [])])]
 }
 /* @arkzen:ext:script:kana:end */
 
@@ -406,6 +414,7 @@ export const PARTS: Record<string, string> = {
 // Nothing is configurable. Every number is in RULES.
 import { browser } from 'wxt/browser'
 import type { Deck, Item } from '@ext/deck'
+import { toHiragana } from '@ext/kana'
 import { SENTENCES, VERBS, VERB_FORMS, PARTICLES } from '@ext/sentences'
 
 export const MIN = 60_000
@@ -417,16 +426,23 @@ export const RULES = {
   quotaMin: 150, quotaMax: 400,      // correct answers a day
   immersion: 20,                     // minutes of Japanese only, once a day
   lookup: 30, translate: 5, peek: 1, // what help costs, in points
+  times: [60, 50, 40, 30],           // seconds allowed for a kana sheet, from first to last
+  passes: 2,                         // clean runs needed at each time
+  slips: 3,                          // most wrong characters for a run to still pass
+  kanaToll: 100,                     // typed kana that open the web without a pass
   yearDays: 365,
 }
 
 export interface Card { iv: number; due: number; ease: number; reps: number; lapses: number }
 export interface Day { correct: number; wrong: number; seconds: number; fresh: number; listen?: number; grammar?: number; reading?: number; bonus?: boolean; goal?: number }
+/** One thing to type. `accept` holds every answer that counts, `show` is what is revealed after a miss. */
+export interface Step { kind: 'kana' | 'english'; ask: string; accept: string[]; show: string }
 export interface Question {
-  id: string; label: string; prompt: string; answer: string; options: string[]; typed: boolean; speak: string
-  listen?: boolean; seconds: number; context?: string; tiles?: string[]
+  id: string; label: string; prompt: string; steps: Step[]; speak: string
+  listen?: boolean; seconds: number; context?: string
 }
-export interface Task { q: Question; isNew: boolean; part?: string; passage?: { id: string; at: number } }
+export interface Sheet { index: number; order: string[]; seconds: number }
+export interface Task { q: Question; sheet?: Sheet; isNew: boolean; part?: string; passage?: { id: string; at: number } }
 export interface Test { at: number; kind: 'weekly' | 'monthly'; level: number; score: number; total: number }
 export interface Running { kind: Test['kind']; level: number; list: { id: string; part: string; mode: Mode }[]; at: number; score: number }
 export interface State {
@@ -451,6 +467,11 @@ export interface State {
   count: number
   debt: number
   debtDay: string
+  sheet: number        // which kana sheet: 0 to 2 hiragana, 3 to 5 katakana, 6 when all are done
+  rung: number         // which of RULES.times
+  passed: number       // clean runs at this time so far
+  best: number
+  kanaTyped: number
 }
 
 export function dayKey(t = Date.now()): string {
@@ -461,6 +482,7 @@ export function fresh(now = Date.now()): State {
   return {
     v: 1, startedAt: now, cards: {}, days: {}, points: 0, pauseUntil: 0, openUntil: 0, toll: 0, immersionUntil: 0, immersionDay: '',
     lastBackup: now, emergencyAt: 0, mistakes: {}, read: {}, tests: [], test: null, task: null, recent: [], count: 0, debt: 0, debtDay: dayKey(now),
+    sheet: 0, rung: 0, passed: 0, best: 0, kanaTyped: 0,
   }
 }
 /** Keeps the progress of any earlier version and drops what no longer exists. */
@@ -472,7 +494,10 @@ export function repair(raw: unknown): State {
   for (const key of Object.keys(out)) if (s[key] !== undefined) out[key] = s[key]
   const state = out as unknown as State
   // the old mistake notebook held questions in another shape
-  for (const [k, m] of Object.entries(state.mistakes)) if (!m?.q?.seconds) delete state.mistakes[k]
+  for (const [k, m] of Object.entries(state.mistakes)) if (!m?.q?.steps) delete state.mistakes[k]
+  // a question saved by an earlier version may still carry choices
+  if (state.task && !state.task.q?.steps) state.task = null
+  if (state.test && !state.test.list) state.test = null
   return state
 }
 export async function load(): Promise<State> { return repair((await browser.storage.local.get('state')).state) }
@@ -533,30 +558,29 @@ const any = <T>(list: T[]): T | undefined => list[Math.floor(Math.random() * lis
 export type Stage = 'hira' | 'kata' | 'N5' | 'N4' | 'N3' | 'N2' | 'N1'
 export const isHira = (i: Item) => i.type === 'kana' && i.front.charCodeAt(0) < 0x30a0
 export const isKata = (i: Item) => i.type === 'kana' && i.front.charCodeAt(0) >= 0x30a0
-/** All of hiragana, then all of katakana, each answered right twice, before the first word. */
+/** The six kana sheets: basic, marked and combined, in hiragana and then katakana. */
+export const SHEETS = [
+  { kata: false, name: 'Hiragana', from: 0, to: 46 }, { kata: false, name: 'Hiragana marks', from: 46, to: 71 }, { kata: false, name: 'Hiragana pairs', from: 71, to: 104 },
+  { kata: true, name: 'Katakana', from: 0, to: 46 }, { kata: true, name: 'Katakana marks', from: 46, to: 71 }, { kata: true, name: 'Katakana pairs', from: 71, to: 104 },
+]
+export const sheetIds = (deck: Deck, index: number) => {
+  const one = SHEETS[index]!
+  return deck.order.filter(one.kata ? isKata : isHira).slice(one.from, one.to).map(i => i.id)
+}
+/** Kana sheets first, then the JLPT levels. */
 export function stage(s: State, deck: Deck): Stage {
-  if (deck.order.some(i => isHira(i) && (s.cards[i.id]?.reps ?? 0) < 2)) return 'hira'
-  if (deck.order.some(i => isKata(i) && (s.cards[i.id]?.reps ?? 0) < 2)) return 'kata'
+  if (s.sheet < SHEETS.length) return SHEETS[s.sheet]!.kata ? 'kata' : 'hira'
   const next = deck.order.find(i => i.type !== 'kana' && !s.cards[i.id])
   return `N${next?.level ?? 1}` as Stage
 }
 export const levelOf = (st: Stage) => (st === 'hira' || st === 'kata' ? 6 : Number(st[1]))
 
-/** The next card. Nothing is capped, and nothing comes back while there is something else to show. */
+/** The next word or kanji. Nothing comes back while there is something else to show. */
 export function nextItem(s: State, deck: Deck, now = Date.now()): Item {
-  const st = stage(s, deck)
   const lately = new Set(s.recent)
   const justNow = new Set(s.recent.slice(0, 6))
-  const known = Object.entries(s.cards).filter(([id]) => deck.byId.has(id) && !id.startsWith('g:'))
+  const known = Object.entries(s.cards).filter(([id]) => deck.byId.has(id) && !id.startsWith('g:') && !id.startsWith('k:'))
   const missed = known.filter(([id, c]) => c.lapses > 0 && c.iv === 0 && c.due <= now && !justNow.has(id)).map(([id]) => deck.byId.get(id)!)
-  if (st === 'hira' || st === 'kata') {
-    const set = deck.order.filter(st === 'hira' ? isHira : isKata)
-    const unseen = set.filter(i => !s.cards[i.id])
-    if (missed.length && (Math.random() < 0.3 || !unseen.length)) return any(missed)!
-    if (unseen.length) return any(unseen)!
-    const weak = set.filter(i => (s.cards[i.id]?.reps ?? 0) < 2)
-    return any(weak.filter(i => !lately.has(i.id))) ?? any(weak.filter(i => !justNow.has(i.id))) ?? any(weak)!
-  }
   const due = known.filter(([id, c]) => c.due <= now && !lately.has(id)).map(([id]) => deck.byId.get(id)!)
   const unseen: Item[] = []
   for (const i of deck.order) { if (!s.cards[i.id] && i.type !== 'kana') unseen.push(i); if (unseen.length === 40) break }
@@ -566,68 +590,57 @@ export function nextItem(s: State, deck: Deck, now = Date.now()): Item {
 }
 
 export const firstMeaning = (m: string) => m.split(/[;,]/)[0]!.trim()
-export type Mode = 'choose' | 'type' | 'listen'
+export type Mode = 'type' | 'listen'
+const read = (t: string) => t.replace(/\{[^|}]+\|([^}]+)\}/g, '$1')
 const unmark = (t: string) => t.replace(/\{([^|}]+)\|[^}]+\}/g, '$1')
+const tidy = (t: string) => t.replace(/[～〜]/g, '')
+
+/** English answers are compared without articles, "to", notes in brackets or punctuation. */
+export function plainEnglish(t: string): string {
+  return t.toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9 ]+/g, ' ').trim().replace(/^(to|a|an|the) /, '').replace(/\s+/g, ' ')
+}
+const meanings = (m: string) => [...new Set(m.split(/[;,]/).map(plainEnglish).filter(Boolean))]
+const readings = (item: Item) => {
+  if (item.type !== 'kanji') return [tidy(item.reading)]
+  const all = `${item.on ?? ''}、${item.kun ?? ''}`.split('、').map(r => r.replace(/-/g, '').trim()).filter(Boolean)
+  return [...new Set(all.flatMap(r => [r.replace('.', ''), r.split('.')[0]!]))]
+}
 
 export function grammarQuestion(deck: Deck, id: string): Question {
   const g = deck.grammar.find(x => x.id === id)!
-  const right = unmark(/\[(.*)\]/.exec(g.cloze)![1]!)
-  return { id, label: g.clozeEn, prompt: unmark(g.cloze.replace(/\[.*\]/, '＿＿')), answer: right,
-    options: shuffle([right, ...g.wrong.map(unmark)]), typed: false, speak: '', seconds: 30 }
+  const right = /\[(.*)\]/.exec(g.cloze)![1]!
+  return { id, label: g.clozeEn, prompt: unmark(g.cloze.replace(/\[.*\]/, '＿＿')), speak: '', seconds: 45,
+    steps: [{ kind: 'kana', ask: 'Type what fills the gap', accept: [read(right), unmark(right)], show: unmark(right) }] }
 }
 
-/** A question about one item. Nothing on it gives the answer away. */
+/** A question about one word or kanji: its reading, then its meaning. Nothing gives the answer away. */
 export function question(s: State, deck: Deck, item: Item, mode: Mode): Question {
   if (item.type === 'grammar') return grammarQuestion(deck, item.id)
-  // things that sound the same can never be offered against each other in a listening question
-  const sound = (i: Item) => (i.type === 'kana' ? i.reading.replace('wo', 'o') : i.reading)
-  const pool = deck.order.filter(i => i.type === item.type && i.level === item.level && i.id !== item.id
-    && (item.type !== 'kana' || isHira(i) === isHira(item)))
-  const pick = (get: (i: Item) => string, right: string) => {
-    const wrong = new Set<string>()
-    for (const i of shuffle(pool)) {
-      if (wrong.size === 3) break
-      if (mode === 'listen' && sound(i) === sound(item)) continue
-      const v = get(i)
-      if (v && v !== right) wrong.add(v)
-    }
-    return shuffle([right, ...wrong])
+  const speak = tidy(item.type === 'kana' ? item.front : item.reading)
+  const q: Question = { id: item.id, label: item.type === 'kanji' ? 'Kanji' : 'Word', prompt: item.front, steps: [], speak, seconds: 25 }
+  const sound: Step = { kind: 'kana', ask: 'Type the reading', accept: readings(item), show: item.type === 'kanji' ? readings(item).join('、') : tidy(item.reading) }
+  const sense: Step = { kind: 'english', ask: 'Type what it means', accept: meanings(item.meaning), show: item.meaning }
+  if (mode === 'listen') return { ...q, label: 'Listen', prompt: '', listen: true, steps: [{ ...sound, ask: 'Type what you hear', accept: [tidy(item.reading)] }] }
+  // from English back to Japanese, once a word is familiar
+  if (item.type === 'word' && (s.cards[item.id]?.reps ?? 0) >= 2 && Math.random() < 0.35) {
+    const same = deck.order.filter(i => i.type === 'word' && i.level === item.level && firstMeaning(i.meaning) === firstMeaning(item.meaning))
+    return { ...q, label: 'Say it in Japanese', prompt: firstMeaning(item.meaning), speak, steps: [{ ...sound, ask: 'Type the Japanese', accept: [...new Set([...same.map(i => tidy(i.reading)), ...same.map(i => i.front)])] }] }
   }
-  const speak = item.type === 'kana' ? item.front : item.reading.replace(/[～〜]/g, '')
-  const q: Question = { id: item.id, label: '', prompt: item.front, answer: '', options: [], typed: false, speak, seconds: 15 }
-  if (item.type === 'kana') {
-    if (mode === 'listen') return { ...q, label: 'Which one did you hear?', prompt: '', listen: true, answer: item.front, options: pick(i => i.front, item.front) }
-    if (mode === 'type') return { ...q, label: 'Type how it sounds', typed: true, answer: item.reading, seconds: 25 }
-    return { ...q, label: 'How is this read?', answer: item.reading, options: pick(i => i.reading, item.reading) }
-  }
-  const meaning = firstMeaning(item.meaning)
-  if (mode === 'listen') return { ...q, label: 'What did you hear?', prompt: '', listen: true, answer: meaning, options: pick(i => firstMeaning(i.meaning), meaning) }
-  if (mode === 'type' && item.reading) return { ...q, label: 'Type how it is read', answer: item.reading.replace(/[～〜]/g, ''), typed: true, seconds: 40 }
-  const roll = (s.cards[item.id]?.reps ?? 0) >= 2 ? Math.floor(Math.random() * 3) : 0
-  if (roll === 1 && item.type === 'word') return { ...q, label: 'Which one means this?', prompt: meaning, answer: item.front, options: pick(i => i.front, item.front), speak }
-  if (roll === 2 && item.reading && item.front !== item.reading && item.type === 'word') return { ...q, label: 'Which reading is right?', answer: item.reading, options: pick(i => i.reading, item.reading) }
-  return { ...q, label: item.type === 'kanji' ? 'What does this kanji mean?' : 'What does this mean?', answer: meaning, options: pick(i => firstMeaning(i.meaning), meaning) }
+  return { ...q, steps: [sound, sense] }
 }
 
-/** The answer style gets harder as the item gets better known. */
+/** Once a word has been answered a few times, some turns are by ear only. */
 function modeFor(s: State, id: string, voice: boolean): Mode {
-  const reps = s.cards[id]?.reps ?? 0
-  if (reps === 0) return 'choose'
-  const roll = Math.random()
-  if (voice && roll < 0.25) return 'listen'
-  return reps >= 3 && roll < 0.65 ? 'type' : 'choose'
+  return voice && (s.cards[id]?.reps ?? 0) >= 1 && id.startsWith('w:') && Math.random() < 0.25 ? 'listen' : 'type'
 }
 
 function buildTest(s: State, deck: Deck, kind: Test['kind'], voice: boolean): Running {
   const level = levelOf(stage(s, deck))
-  const seen = Object.keys(s.cards).filter(id => deck.byId.has(id))
+  const seen = Object.keys(s.cards).filter(id => deck.byId.has(id) && !id.startsWith('k:'))
   const of = (type: Item['type']) => seen.filter(id => deck.byId.get(id)!.type === type)
-  const take = (ids: string[], n: number, part: string, mode: Mode = 'choose') => shuffle(ids).slice(0, n).map(id => ({ id, part, mode }))
-  const heard: Mode = voice ? 'listen' : 'choose'
-  let list: Running['list']
-  if (kind === 'weekly') list = take(seen, 30, 'Review')
-  else if (level === 6) list = [...take(of('kana'), 30, 'Kana'), ...take(of('kana'), 10, 'Listening', heard)]
-  else list = [...take(of('word'), 20, 'Vocabulary'), ...take(of('kanji'), 10, 'Kanji'), ...take(of('grammar'), 10, 'Grammar'), ...take(of('word'), 10, 'Listening', heard)]
+  const take = (ids: string[], n: number, part: string, mode: Mode = 'type') => shuffle(ids).slice(0, n).map(id => ({ id, part, mode }))
+  const list = kind === 'weekly' ? take(seen, 30, 'Review')
+    : [...take(of('word'), 20, 'Vocabulary'), ...take(of('kanji'), 10, 'Kanji'), ...take(of('grammar'), 10, 'Grammar'), ...take(of('word'), 10, 'Listening', voice ? 'listen' : 'type')]
   return { kind, level, list, at: 0, score: 0 }
 }
 const testDue = (s: State, kind: Test['kind'], now: number) =>
@@ -642,71 +655,130 @@ export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): T
   const set = (t: Task) => (s.task = t)
   const st = stage(s, deck)
   const level = levelOf(st)
-  if (!s.test && Object.keys(s.cards).length >= 50) {
+  // kana come only as whole sheets against the clock
+  if (s.sheet < SHEETS.length) {
+    const seconds = RULES.times[s.rung]!
+    return set({ isNew: false, sheet: { index: s.sheet, order: shuffle(sheetIds(deck, s.sheet)), seconds },
+      q: { id: `x:sheet:${s.sheet}`, label: SHEETS[s.sheet]!.name, prompt: '', steps: [], speak: '', seconds } })
+  }
+  const studied = Object.keys(s.cards).filter(id => !id.startsWith('k:')).length
+  if (!s.test && studied >= 50) {
     if (testDue(s, 'monthly', now)) s.test = buildTest(s, deck, 'monthly', voice)
     else if (testDue(s, 'weekly', now)) s.test = buildTest(s, deck, 'weekly', voice)
   }
   if (s.test) {
     const t = s.test.list[s.test.at]!
-    const q = question(s, deck, deck.byId.get(t.id)!, voice ? t.mode : 'choose')
+    const q = question(s, deck, deck.byId.get(t.id)!, voice ? t.mode : 'type')
     return set({ q, isNew: false, part: `${s.test.kind === 'monthly' ? 'Monthly mock' : 'Weekly test'}: ${t.part}, ${s.test.at + 1} of ${s.test.list.length}` })
   }
   const n = s.count + 1
-  if (level <= 5) {
-    if (n % 40 === 0) {
-      const p = deck.passages.filter(x => x.level === level).sort((a, b) => (s.read[a.id] ?? 0) - (s.read[b.id] ?? 0))[0]
-      if (p) return set(passageTask(deck, p.id, 0))
-    }
-    if (n % 20 === 0) {
-      const g = deck.grammar.find(x => x.level === level && !s.cards[x.id])
-      if (g) return set({ q: grammarQuestion(deck, g.id), isNew: true, part: 'New grammar' })
-    }
-    if (n % 13 === 0 && level === 5) {
-      const one = any(SENTENCES)!
-      return set({ q: { id: 'x:sentence', label: 'Put it in Japanese', prompt: one.en, answer: one.tiles.join(''), options: [], tiles: shuffle(one.tiles), typed: false, speak: one.tiles.join(''), seconds: 60 }, isNew: false, part: 'Sentence' })
-    }
-    if (n % 9 === 0) return set({ q: n % 18 === 0 ? verbQuestion() : particleQuestion(), isNew: false })
-    const dueGrammar = Object.entries(s.cards).filter(([id, c]) => id.startsWith('g:') && c.due <= now && deck.byId.has(id) && !s.recent.includes(id))
-    if (n % 7 === 0 && dueGrammar.length) return set({ q: grammarQuestion(deck, any(dueGrammar)![0]), isNew: false })
+  if (n % 40 === 0) {
+    const p = deck.passages.filter(x => x.level === level).sort((a, b) => (s.read[a.id] ?? 0) - (s.read[b.id] ?? 0))[0]
+    if (p) return set(passageTask(deck, p.id, 0))
   }
+  if (n % 20 === 0) {
+    const g = deck.grammar.find(x => x.level === level && !s.cards[x.id])
+    if (g) return set({ q: grammarQuestion(deck, g.id), isNew: true, part: 'New grammar' })
+  }
+  if (n % 13 === 0 && level === 5) {
+    const one = any(SENTENCES)!
+    const text = one.tiles.join('')
+    return set({ isNew: false, part: 'Sentence', q: { id: 'x:sentence', label: 'Read the whole sentence', prompt: text, speak: text, seconds: 60,
+      steps: [{ kind: 'kana', ask: 'Type it in romaji', accept: [text, text.replace(/は/g, 'わ').replace(/を/g, 'お')], show: `${text} (${one.en})` }] } })
+  }
+  if (n % 9 === 0) return set({ q: n % 18 === 0 ? verbQuestion() : particleQuestion(), isNew: false })
+  const dueGrammar = Object.entries(s.cards).filter(([id, c]) => id.startsWith('g:') && c.due <= now && deck.byId.has(id) && !s.recent.includes(id))
+  if (n % 7 === 0 && dueGrammar.length) return set({ q: grammarQuestion(deck, any(dueGrammar)![0]), isNew: false })
   const misses = Object.entries(s.mistakes).filter(([k]) => k.startsWith('x:'))
-  if (n % 11 === 0 && misses.length) {
-    const m = any(misses)![1]
-    return set({ q: { ...m.q, options: shuffle(m.q.options), tiles: m.q.tiles && shuffle(m.q.tiles) }, isNew: false, part: 'You missed this before' })
-  }
+  if (n % 11 === 0 && misses.length) return set({ q: any(misses)![1].q, isNew: false, part: 'You missed this before' })
   const item = nextItem(s, deck, now)
   const isNew = !s.cards[item.id]
-  const q = question(s, deck, item, isNew ? 'choose' : modeFor(s, item.id, voice))
+  const q = question(s, deck, item, isNew ? 'type' : modeFor(s, item.id, voice))
   return set({ q: isNew ? { ...q, seconds: 0 } : q, isNew, part: isNew ? 'New' : undefined })
 }
 
+/** Reading is done line by line: type how the whole line is read. */
 function passageTask(deck: Deck, id: string, at: number): Task {
   const p = deck.passages.find(x => x.id === id)!
-  const one = p.questions[at]!
-  return { passage: { id, at }, isNew: false, part: 'Reading', q: {
-    id: `x:read:${id}:${at}`, label: 'Read it, then answer', prompt: one.q, answer: one.right, options: shuffle([one.right, ...one.wrong]),
-    typed: false, speak: '', seconds: 90, context: p.lines.map(l => unmark(l.jp)).join(''),
+  const line = p.lines[at]!
+  const bare = (t: string) => t.replace(/[。、！？「」・]/g, '')
+  const kana = bare(read(line.jp))
+  return { passage: { id, at }, isNew: false, part: `Reading, line ${at + 1} of ${p.lines.length}`, q: {
+    id: `x:read:${id}:${at}`, label: 'Read the line', prompt: unmark(line.jp), speak: read(line.jp), seconds: 90,
+    steps: [{ kind: 'kana', ask: 'Type the whole line in romaji', accept: [kana, kana.replace(/は/g, 'わ').replace(/を/g, 'お').replace(/へ/g, 'え'), kana.replace(/は/g, 'わ').replace(/へ/g, 'え')], show: `${kana} (${line.en})` }],
   } }
 }
 function particleQuestion(): Question {
   const one = any(SENTENCES.filter(s => s.tiles.some(t => PARTICLES.includes(t))))!
   const at = any(one.tiles.map((t, k) => (PARTICLES.includes(t) ? k : -1)).filter(k => k >= 0))!
   const right = one.tiles[at]!
-  return { id: 'x:particle', label: one.en, prompt: one.tiles.map((t, k) => (k === at ? '＿' : t)).join(' '), answer: right,
-    options: shuffle([right, ...shuffle(PARTICLES.filter(p => p !== right)).slice(0, 3)]), typed: false, speak: '', seconds: 20 }
+  const also = right === 'は' ? ['わ'] : right === 'を' ? ['お'] : right === 'へ' ? ['え'] : []
+  return { id: 'x:particle', label: one.en, prompt: one.tiles.map((t, k) => (k === at ? '＿' : t)).join(' '), speak: '', seconds: 20,
+    steps: [{ kind: 'kana', ask: 'Type the missing particle', accept: [right, ...also], show: right }] }
 }
 function verbQuestion(): Question {
   const v = any(VERBS)!
   const f = Math.floor(Math.random() * VERB_FORMS.length)
-  return { id: 'x:verb', label: `${v[1]}: type the ${VERB_FORMS[f]}`, prompt: v[0]!, answer: v[f + 2]!, options: [], typed: true, speak: v[0]!, seconds: 40 }
+  return { id: 'x:verb', label: `${v[1]}: ${VERB_FORMS[f]}`, prompt: v[0]!, speak: v[0]!, seconds: 30,
+    steps: [{ kind: 'kana', ask: 'Type that form', accept: [v[f + 2]!], show: v[f + 2]! }] }
 }
 
-export interface Result { ok: boolean; typed: boolean; ms: number }
+export interface Result { ok: boolean; typed: boolean; ms: number; sheet?: { right: string[]; wrong: string[]; done: boolean } }
+
+function open(s: State, deck: Deck, now: number): number {
+  const day = s.days[dayKey(now)]!
+  const met = day.correct >= (day.goal ?? 0)
+  const minutes = met ? RULES.windowDone : RULES.window
+  s.openUntil = Math.min(Math.max(s.openUntil, now) + minutes * MIN, now + RULES.bank * MIN)
+  // the day's Japanese only stretch begins with a window after half the quota
+  if (s.immersionDay !== dayKey(now) && day.correct >= (day.goal ?? 0) / 2 && levelOf(stage(s, deck)) <= 5) {
+    s.immersionDay = dayKey(now); s.immersionUntil = now + RULES.immersion * MIN
+  }
+  return minutes
+}
+
+/** A finished or timed out kana sheet. */
+function sheetAnswer(s: State, deck: Deck, r: Result, now: number): { opened: number; passed: boolean } {
+  const sheet = s.task!.sheet!
+  const { right, wrong, done: complete } = r.sheet!
+  const day = (s.days[dayKey(now)] ??= emptyDay())
+  day.seconds += Math.min(sheet.seconds, Math.max(1, Math.round(r.ms / 1000)))
+  for (const id of right) if (!s.cards[id]) day.fresh++
+  for (const id of [...right, ...wrong]) {
+    const c = (s.cards[id] ??= { iv: 0, due: now, ease: 2.3, reps: 0, lapses: 0 })
+    if (wrong.includes(id)) c.lapses++
+    else { c.reps++; c.iv = 1; c.due = now + DAY }
+  }
+  const good = right.filter(id => !wrong.includes(id)).length
+  day.correct += good
+  day.wrong += wrong.length
+  s.points += good
+  s.best = Math.max(s.best, right.length)
+  day.goal = quota(s, deck, now)
+  if (!day.bonus && day.correct >= day.goal) { day.bonus = true; s.points += 50 }
+
+  const passed = complete && wrong.length <= RULES.slips && r.ms <= sheet.seconds * 1000 + 500
+  if (passed && sheet.index === s.sheet) {
+    s.points += 20
+    if (++s.passed >= RULES.passes) {
+      s.passed = 0
+      s.best = 0
+      if (++s.rung >= RULES.times.length) { s.rung = 0; s.sheet++ }
+    }
+  }
+  s.count++
+  s.task = null
+  let opened = 0
+  s.kanaTyped += good
+  if (!paused(s, now) && (passed || s.kanaTyped >= RULES.kanaToll)) { s.kanaTyped = 0; opened = open(s, deck, now) }
+  return { opened, passed }
+}
 /** Records the answer to the current task, deals with tolls and tests, and clears the task. */
-export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { opened: number } {
+export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { opened: number; passed?: boolean } {
   const task = s.task
-  if (!task) return { opened: 0 }
+  if (!task || !!task.sheet !== !!r.sheet) return { opened: 0 }
   rollover(s, deck, now)
+  if (task.sheet) return sheetAnswer(s, deck, r, now)
   const { q } = task
   const day = (s.days[dayKey(now)] ??= emptyDay())
   day.seconds += Math.min(90, Math.max(1, Math.round(r.ms / 1000)))
@@ -748,22 +820,13 @@ export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { ope
     }
   } else if (task.passage) {
     const p = deck.passages.find(x => x.id === task.passage!.id)!
-    if (task.passage.at + 1 < p.questions.length) s.task = passageTask(deck, p.id, task.passage.at + 1)
+    if (task.passage.at + 1 < p.lines.length) s.task = passageTask(deck, p.id, task.passage.at + 1)
     else { day.reading = (day.reading ?? 0) + 1; s.read[p.id] = (s.read[p.id] ?? 0) + 1 }
   }
 
   let opened = 0
   if (r.ok && !paused(s, now)) {
-    const met = day.correct >= day.goal
-    if (++s.toll >= (met ? RULES.tollDone : RULES.toll)) {
-      s.toll = 0
-      opened = met ? RULES.windowDone : RULES.window
-      s.openUntil = Math.min(Math.max(s.openUntil, now) + opened * MIN, now + RULES.bank * MIN)
-      // the day's Japanese only stretch begins with a window after half the quota
-      if (s.immersionDay !== dayKey(now) && day.correct >= day.goal / 2 && levelOf(stage(s, deck)) <= 5) {
-        s.immersionDay = dayKey(now); s.immersionUntil = now + RULES.immersion * MIN
-      }
-    }
+    if (++s.toll >= (day.correct >= day.goal ? RULES.tollDone : RULES.toll)) { s.toll = 0; opened = open(s, deck, now) }
   }
   return { opened }
 }
@@ -852,6 +915,22 @@ p { margin:4px 0; }
 .opts button.right { background:rgba(60,200,130,.34); border-color:var(--leaf); opacity:1; }
 .opts button.wrong { background:rgba(255,90,100,.3); border-color:var(--bad); opacity:1; }
 input[type=text] { width:100%; font-size:24px; text-align:center; background:var(--glass2); border:1px solid var(--edge); border-radius:18px; padding:12px; margin-top:12px; }
+.strip { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:6px; margin:18px 0 6px; white-space:nowrap; min-height:128px; }
+.strip > div { display:flex; gap:6px; overflow:hidden; } .strip > div:first-child { justify-content:flex-end; }
+.limit.still i { animation:none; transform-origin:left; }
+.verdict { font-size:34px; font-weight:750; margin:22px 0 6px; }
+.missed { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:14px 0; } .missed span { background:var(--glass2); border-radius:12px; padding:6px 10px; } .missed b { font-size:22px; }
+.strip span { flex:none; width:44px; text-align:center; font-size:26px; color:var(--mute); }
+.strip span.now { width:136px; font-size:84px; font-weight:650; color:var(--ink); line-height:1.2; }
+.strip span.now.pair { font-size:62px; }
+.strip span.ok { color:var(--leaf); } .strip span.no { color:var(--bad); }
+.strip span.edge { opacity:.45; }
+.typed { font-size:26px; text-align:center; min-height:40px; letter-spacing:.08em; border-bottom:2px solid var(--edge); margin:0 auto; max-width:200px; }
+.typed.bad { color:var(--bad); border-color:var(--bad); }
+.count { font-size:30px; font-weight:750; font-variant-numeric:tabular-nums; }
+.count.low { color:var(--bad); }
+.rungs { display:flex; gap:6px; margin-top:10px; } .rungs i { flex:1; text-align:center; font-style:normal; font-size:12px; border-radius:10px; padding:5px 0; background:var(--glass2); color:var(--mute); }
+.rungs i.on { background:var(--ink); color:#161a26; font-weight:700; } .rungs i.past { background:rgba(60,200,130,.34); color:var(--ink); }
 .answerline { display:flex; flex-wrap:wrap; gap:8px; min-height:56px; border-bottom:1px solid var(--edge); padding:8px 0; }
 .lesson { margin-top:14px; background:var(--glass2); border-radius:20px; padding:14px; }
 .lesson b.jp { font-size:30px; }
@@ -986,7 +1065,7 @@ title: Nihongo Sprint
 import { useEffect, useRef, useState } from 'react'
 import { ext } from '@/arkzen/runtime/ext'
 import { CSS } from '@ext/theme'
-import { romajiToHiragana, sameReading } from '@ext/kana'
+import { romajiToHiragana, sameReading, spellings } from '@ext/kana'
 import { loadDeck, loadStrokes, plain, PARTS, type Deck, type Strokes } from '@ext/deck'
 import * as C from '@ext/core'
 
@@ -1031,14 +1110,15 @@ function useTranslator(): string {
     const missing: object[] = []
     void Promise.all(pairs.map(async p => { const a = await api.availability(p); if (a === 'downloadable' || a === 'downloading') missing.push(p) }))
     // Chrome only allows the download from a click, and each click can start one, so the answers do it
-    const onClick = () => {
+    const onGesture = () => {
       const pair = missing.shift()
       if (!pair) return
       setNote('Getting the Japanese translator ready.')
       api.create(pair).then(() => setNote(''), () => { missing.push(pair); setNote('') })
     }
-    window.addEventListener('click', onClick, true)
-    return () => window.removeEventListener('click', onClick, true)
+    window.addEventListener('click', onGesture, true)
+    window.addEventListener('keydown', onGesture, true)
+    return () => { window.removeEventListener('click', onGesture, true); window.removeEventListener('keydown', onGesture, true) }
   }, [])
   return note
 }
@@ -1056,13 +1136,10 @@ function Teach({ q, deck }: { q: C.Question; deck: Deck }) {
   const ch = item && item.front.length === 1 ? item.front : item?.type === 'word' ? [...item.front].find(c => deck.byId.has(`j:${c}`)) : undefined
   useEffect(() => { if (ch) void loadStrokes().then(m => setStrokes(m.get(ch) ?? null)) }, [ch])
   const g = deck.grammar.find(x => x.id === q.id)
-  const sentence = q.id === 'x:sentence'
   return (
     <div className="lesson">
       {g && <><p><b>{g.pattern}</b>: {g.meaning}. {g.note}</p><p lang="ja">{plain(g.example)}</p><p className="mute">{g.exampleEn}</p></>}
       {item && !g && <p style={{ textAlign: 'center' }} lang="ja"><b className="jp">{item.front}</b> {item.type === 'kana' ? item.reading : `${item.reading}: ${item.meaning}`}</p>}
-      {!item && !g && <p lang="ja" style={{ fontSize: 20, textAlign: 'center' }}>{q.answer}</p>}
-      {sentence && <p className="mute" style={{ textAlign: 'center' }}>{q.prompt}</p>}
       {strokes && (
         <svg className="stroke" viewBox="0 0 109 109" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" role="img" aria-label={`Stroke order of ${ch}`}>
           <path className="guide" d="M54.5 6V103M6 54.5H103" />
@@ -1075,80 +1152,179 @@ function Teach({ q, deck }: { q: C.Question; deck: Deck }) {
   )
 }
 
-// ── the one question ──────────────────────────
+// ── kana, as fast as you can type ─────────────
+function Sprint({ task, onNext }: { task: C.Task; onNext: () => void }) {
+  const sheet = task.sheet!
+  const kana = sheet.order.map(id => id.slice(2))
+  const [at, setAt] = useState(0)
+  const [typed, setTyped] = useState('')
+  const [reveal, setReveal] = useState(false)
+  const [left, setLeft] = useState(sheet.seconds)
+  const [end, setEnd] = useState<{ done: boolean; passed: boolean } | null>(null)
+  const [ready, setReady] = useState(false)
+  const [ime, setIme] = useState(false)
+  // key presses arrive faster than renders, so the run itself lives outside state
+  const run = useRef({ at: 0, typed: '', start: 0, over: false, ready: false, wrong: new Set<number>() })
+  const sent = useRef<Promise<unknown>>(Promise.resolve())
+
+  function finish(done: boolean) {
+    const r = run.current
+    if (r.over) return
+    r.over = true
+    const ms = r.start ? Date.now() - r.start : 0
+    const passed = done && r.wrong.size <= C.RULES.slips && ms <= sheet.seconds * 1000 + 500
+    setEnd({ done, passed })
+    sent.current = send('answer', { ok: passed, typed: true, ms, sheet: { done, right: sheet.order.slice(0, r.at), wrong: [...r.wrong].map(i => sheet.order[i]!) } })
+    // a short wait, so a key still being typed does not throw the result away
+    setTimeout(() => { r.ready = true; setReady(true) }, 1200)
+  }
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return
+      const r = run.current
+      if (e.key === 'Process') { setIme(true); return }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (r.over) { if (e.key === 'Enter') { e.preventDefault(); if (r.ready) { r.ready = false; void sent.current.then(onNext) } } return }
+      if (e.key === 'Backspace') { r.typed = r.typed.slice(0, -1); setTyped(r.typed); return }
+      const ch = e.key.toLowerCase()
+      if (!/^[a-z ]$/.test(ch)) return
+      e.preventDefault()
+      setIme(false)
+      if (!r.start) r.start = Date.now()
+      const ways = spellings(kana[r.at]!)
+      const next = r.typed + ch
+      // the second n of "nn" after ん belongs to nothing
+      const spare = ch === 'n' && kana[r.at - 1]?.match(/^[んン]$/) && (next === 'n' ? !ways.some(w => w.startsWith('n')) : next === 'nn')
+      if (spare) return
+      if (ways.includes(next)) {
+        r.at++; r.typed = ''
+        setAt(r.at); setTyped(''); setReveal(false)
+        if (r.at === kana.length) finish(true)
+      } else if (ch !== ' ' && ways.some(w => w.startsWith(next))) {
+        r.typed = next; setTyped(next)
+      } else {
+        r.wrong.add(r.at); r.typed = ''
+        setTyped(''); setReveal(true)
+      }
+    }
+    window.addEventListener('keydown', key)
+    const tick = setInterval(() => {
+      const r = run.current
+      if (!r.start || r.over) return
+      const rest = sheet.seconds - (Date.now() - r.start) / 1000
+      setLeft(Math.max(0, rest))
+      if (rest <= 0) finish(false)
+    }, 100)
+    return () => { window.removeEventListener('keydown', key); clearInterval(tick) }
+  }, [])
+
+  const cell = (i: number) => <span key={i} className={i < at ? (run.current.wrong.has(i) ? 'no' : 'ok') : 'edge'}>{kana[i]}</span>
+  const missed = end ? [...run.current.wrong] : []
+  return (
+    <section className="widget quiz" aria-label="Kana sprint">
+      <div className="split"><span className="mute">{C.SHEETS[sheet.index]!.name}, {kana.length} kana</span><span className={left <= 10 ? 'count low' : 'count'}>{Math.ceil(left)}s</span></div>
+      <div className="limit still" aria-hidden="true"><i style={{ transform: `scaleX(${left / sheet.seconds})` }} /></div>
+      {!end ? (
+        <>
+          <div className="strip" lang="ja">
+            <div>{[at - 2, at - 1].filter(i => i >= 0).map(cell)}</div>
+            <span className={[...kana[at]!].length > 1 ? 'now pair' : 'now'}>{kana[at]}</span>
+            <div>{[at + 1, at + 2, at + 3, at + 4].filter(i => i < kana.length).map(i => <span key={i} className={i > at + 1 ? 'edge' : ''}>{kana[i]}</span>)}</div>
+          </div>
+          <div className={reveal ? 'typed bad' : 'typed'}>{typed}</div>
+          <p className="mute" style={{ textAlign: 'center', minHeight: 20 }} aria-live="polite">
+            {ime ? 'Switch your keyboard to English to type romaji.' : reveal ? `Type: ${spellings(kana[at]!)[0]}` : run.current.start ? `${at} of ${kana.length}, ${run.current.wrong.size} missed` : 'Type the romaji. The clock starts on your first key.'}
+          </p>
+        </>
+      ) : (
+        <div style={{ textAlign: 'center' }} aria-live="assertive">
+          <p className="verdict" style={{ color: end.passed ? 'var(--leaf)' : 'var(--bad)' }}>{end.passed ? 'Passed' : end.done ? 'Too many misses' : 'Time is up'}</p>
+          <p className="mute">{at} of {kana.length} typed, {missed.length} missed. A run passes with every kana in time and {C.RULES.slips} misses or fewer.</p>
+          {missed.length > 0 && <div className="missed" lang="ja">{missed.map(i => <span key={i}><b>{kana[i]}</b> {spellings(kana[i]!)[0]}</span>)}</div>}
+          <p className="mute">{ready ? 'Press Enter for the next run.' : ' '}</p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+// ── everything else is typed too ──────────────
+const fits = (step: C.Step, typed: string) => step.kind === 'english'
+  ? step.accept.includes(C.plainEnglish(typed))
+  : step.accept.some(a => sameReading(typed.replace(/[.,!?。、！？"]/g, ''), a))
+
 function Quiz({ task, deck, onNext }: { task: C.Task; deck: Deck; onNext: () => void }) {
   const { q } = task
-  const [result, setResult] = useState<boolean | null>(null)
-  const [picked, setPicked] = useState('')
+  const [at, setAt] = useState(0)
   const [typed, setTyped] = useState('')
-  const [used, setUsed] = useState<number[]>([])
-  const [ready, setReady] = useState(false)
+  const [result, setResult] = useState<boolean | null>(null)
+  const [left, setLeft] = useState(q.seconds)
+  const [nudge, setNudge] = useState('')
+  const box = useRef<HTMLInputElement>(null)
   const started = useRef(Date.now())
   const answered = useRef(false)
   const sent = useRef<Promise<unknown>>(Promise.resolve())
-  const kanaReply = q.typed && !/^[\x00-\x7f]*$/.test(q.answer)
+  const step = q.steps[at]!
 
   function finish(ok: boolean) {
     if (answered.current) return
     answered.current = true
     setResult(ok)
+    setTyped('')
     if (q.speak) say(q.speak)
     // sent at once, so closing or reloading does not undo a miss
-    sent.current = send('answer', { ok, typed: q.typed || !!q.tiles, ms: Date.now() - started.current })
-    if (ok) setTimeout(() => void sent.current.then(onNext), 600)
-    else setTimeout(() => setReady(true), 2000)
+    sent.current = send('answer', { ok, typed: true, ms: Date.now() - started.current })
+    if (ok) setTimeout(() => void sent.current.then(onNext), 700)
   }
-  const next = () => void sent.current.then(onNext)
-  const check = () => {
-    if (!typed.trim()) return
-    finish(kanaReply ? sameReading(typed, q.answer) : typed.trim().toLowerCase() === q.answer)
+  function enter() {
+    const value = typed.trim()
+    if (result === true) return
+    // after a miss the right answer has to be typed before anything else happens
+    if (result === false) {
+      if (fits(step, value)) void sent.current.then(onNext)
+      else setNudge('Type the answer shown to go on.')
+      return
+    }
+    if (!value && q.listen) { say(q.speak); return }
+    if (!fits(step, value)) finish(false)
+    else if (at + 1 < q.steps.length) { setAt(at + 1); setTyped('') }
+    else finish(true)
   }
+  const giveUp = useRef(finish)
+  giveUp.current = finish
   useEffect(() => {
     if (q.listen) say(q.speak)
-    const limit = q.seconds ? setTimeout(() => finish(false), q.seconds * 1000) : undefined
-    return () => clearTimeout(limit)
-  }, [])
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const n = Number(e.key)
-      if (!q.typed && !q.tiles && n >= 1 && n <= q.options.length && !answered.current) { setPicked(q.options[n - 1]!); finish(q.options[n - 1] === q.answer) }
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    box.current?.focus()
+    const again = () => box.current?.focus()
+    window.addEventListener('focus', again)
+    const tick = setInterval(() => {
+      if (!q.seconds || answered.current) return
+      const rest = q.seconds - (Date.now() - started.current) / 1000
+      setLeft(Math.max(0, rest))
+      if (rest <= 0) giveUp.current(false)
+    }, 200)
+    return () => { window.removeEventListener('focus', again); clearInterval(tick) }
   }, [])
 
   return (
     <section className="widget quiz" aria-label="Question">
-      <div className="split"><span className="mute">{q.label}</span>{task.part && <span className="mute">{task.part}</span>}</div>
-      {q.seconds > 0 && result === null && <div className="limit" aria-hidden="true"><i style={{ animationDuration: `${q.seconds}s` }} /></div>}
+      <div className="split"><span className="mute">{q.label}{task.part ? `, ${task.part}` : ''}</span>{q.seconds > 0 && result === null && <span className={left <= 5 ? 'count low' : 'count'}>{Math.ceil(left)}s</span>}</div>
+      {q.seconds > 0 && result === null && <div className="limit still" aria-hidden="true"><i style={{ transform: `scaleX(${left / q.seconds})` }} /></div>}
       {q.context && <div className="context" lang="ja">{q.context}</div>}
       {q.listen
-        ? <div className="prompt"><button onClick={() => say(q.speak)}>Play it again</button></div>
+        ? <div className="prompt"><button onClick={() => { say(q.speak); box.current?.focus() }}>Play it again</button></div>
         : <div className={[...q.prompt].length > 6 ? 'prompt long' : 'prompt'} lang="ja">{q.prompt}</div>}
-      {q.tiles ? (
-        <>
-          <div className="answerline" lang="ja">{used.map(k => <button key={k} disabled={result !== null} onClick={() => setUsed(used.filter(x => x !== k))}>{q.tiles![k]}</button>)}</div>
-          <div className="row" lang="ja" style={{ marginTop: 12 }}>
-            {q.tiles.map((t, k) => used.includes(k) ? null : <button key={k} disabled={result !== null} onClick={() => { const now = [...used, k]; setUsed(now); if (now.length === q.tiles!.length) finish(now.map(i => q.tiles![i]).join('') === q.answer) }}>{t}</button>)}
-          </div>
-        </>
-      ) : q.typed ? (
-        <form onSubmit={e => { e.preventDefault(); check() }}>
-          <input type="text" autoFocus aria-label="Your answer" value={typed} readOnly={result !== null} onChange={e => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
-          <p className="mute" lang="ja" style={{ textAlign: 'center', minHeight: 20 }}>{kanaReply ? romajiToHiragana(typed) : ''}</p>
-        </form>
-      ) : (
-        <div className="opts">
-          {q.options.map(o => (
-            <button key={o} lang="ja" disabled={result !== null} className={result === null ? '' : o === q.answer ? 'right' : o === picked ? 'wrong' : ''}
-              onClick={() => { setPicked(o); finish(o === q.answer) }}>{o}</button>
-          ))}
-        </div>
-      )}
-      <p aria-live="assertive" style={{ textAlign: 'center', minHeight: 22, fontWeight: 700, color: result ? 'var(--leaf)' : 'var(--bad)' }}>
-        {result === null ? '' : result ? 'Correct' : `It was ${q.answer}`}
+      <form onSubmit={e => { e.preventDefault(); enter() }}>
+        <p className="mute" style={{ textAlign: 'center' }}>{result === false ? 'Type it to go on' : step.ask}</p>
+        <input ref={box} type="text" aria-label="Your answer" value={typed} onChange={e => { setTyped(e.target.value); setNudge('') }} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+        <p className="mute" lang="ja" style={{ textAlign: 'center', minHeight: 20 }}>{step.kind === 'kana' ? romajiToHiragana(typed) : ''}</p>
+      </form>
+      <p aria-live="assertive" style={{ textAlign: 'center', minHeight: 22, fontWeight: 700, color: result === false ? 'var(--bad)' : 'var(--leaf)' }}>
+        {result === true ? 'Correct' : result === false ? `It was ${q.steps.map(x => x.show).join(' / ')}` : at > 0 ? `${q.steps[at - 1]!.show} is right` : ''}
       </p>
-      {result === false && <><Teach q={q} deck={deck} /><div style={{ textAlign: 'center', marginTop: 12 }}><button className="main" autoFocus disabled={!ready} onClick={next}>Next</button></div></>}
+      <p className="mute" style={{ textAlign: 'center' }}>{nudge || (result === null && at === 0 ? 'Enter on an empty box if you do not know it.' : ' ')}</p>
+      {result === false && <Teach q={q} deck={deck} />}
     </section>
   )
 }
@@ -1198,16 +1374,19 @@ export default function Gate() {
   const goal = C.quota(state, deck, now)
   const met = day.correct >= goal
   const st = C.stage(state, deck)
+  const inKana = st === 'hira' || st === 'kata'
   const [needToll, minutes] = met ? [C.RULES.tollDone, C.RULES.windowDone] : [C.RULES.toll, C.RULES.window]
   const openFor = Math.max(state.openUntil, state.pauseUntil) - now
-  const inStage = st === 'hira' || st === 'kata' ? deck.order.filter(st === 'hira' ? C.isHira : C.isKata) : deck.order.filter(i => i.type !== 'kana' && i.level === C.levelOf(st))
-  const learned = inStage.filter(i => (state.cards[i.id]?.reps ?? 0) >= (i.type === 'kana' ? 2 : 1)).length
+  const inStage = inKana ? [] : deck.order.filter(i => i.type !== 'kana' && i.level === C.levelOf(st))
+  const learned = inStage.filter(i => (state.cards[i.id]?.reps ?? 0) >= 1).length
+  // the last run stays on screen after the sheet count has already moved on
+  const sheetNo = Math.min(state.sheet, C.SHEETS.length - 1)
   const lastTest = state.tests.at(-1)
   const act = async (type: string, payload?: unknown) => setMsg((await send<string>(type, payload)) || '')
   const close = () => (framed ? window.parent.postMessage('ns-close', '*') : window.close())
   const mission = [
     { ok: met, label: `${day.correct} of ${goal} correct` },
-    { ok: (day.listen ?? 0) >= 10, label: 'Listening, 10 answers' },
+    { ok: (day.listen ?? 0) >= 10, label: 'Listening, 10 answers', hide: inKana },
     { ok: (day.grammar ?? 0) >= 1, label: 'New grammar', hide: C.levelOf(st) > 5 },
     { ok: (day.reading ?? 0) >= 1, label: 'One reading', hide: C.levelOf(st) > 5 },
   ].filter(m => !m.hide && !(m.label.startsWith('Listening') && !voice))
@@ -1233,7 +1412,9 @@ export default function Gate() {
         </div>
 
         <div className="col mid">
-          <Quiz key={task.n} task={task.t} deck={deck} onNext={() => void next()} />
+          {task.t.sheet
+            ? <Sprint key={task.n} task={task.t} onNext={() => void next()} />
+            : <Quiz key={task.n} task={task.t} deck={deck} onNext={() => void next()} />}
           {voice === false && <p className="widget mute">No Japanese voice on this computer, so listening questions are off. Add Japanese speech in your computer's language settings, then restart Chrome.</p>}
           {translating && <p className="widget mute">{translating}</p>}
           <TranslatorSetup />
@@ -1247,6 +1428,12 @@ export default function Gate() {
                 <div className="big">{C.clock(openFor)}</div>
                 <div className="row" style={{ marginTop: 10 }}><button className="main" onClick={close}>Go</button>{C.paused(state, now) && <button onClick={() => act('resume')}>Lock again</button>}</div>
               </>
+            ) : inKana ? (
+              <>
+                <h2>Web locked</h2>
+                <div className="big">{Math.max(0, C.RULES.kanaToll - state.kanaTyped)}</div>
+                <p className="mute">more kana, or one passed run, opens every site for {minutes} minutes.</p>
+              </>
             ) : (
               <>
                 <h2>Web locked</h2>
@@ -1256,12 +1443,21 @@ export default function Gate() {
               </>
             )}
           </section>
-          <section className="widget">
-            <h2>{st === 'hira' ? 'All of hiragana' : st === 'kata' ? 'All of katakana' : `JLPT ${st}`}</h2>
-            <div className="big">{learned}<span className="mute"> / {inStage.length}</span></div>
-            <div className="bar"><i style={{ transform: `scaleX(${learned / inStage.length})` }} /></div>
-            <p className="mute">{st === 'hira' ? 'Katakana starts when every one has been right twice.' : st === 'kata' ? 'Words start when every one has been right twice.' : lastTest ? `Last ${lastTest.kind} test: ${lastTest.score}/${lastTest.total}.` : 'Tests arrive on their own.'}</p>
-          </section>
+          {inKana ? (
+            <section className="widget">
+              <h2>{C.SHEETS[sheetNo]!.name}</h2>
+              <p className="mute">Sheet {sheetNo + 1} of {C.SHEETS.length}. Pass {state.passed} of {C.RULES.passes} at this time.</p>
+              <div className="rungs">{C.RULES.times.map((t, i) => <i key={t} className={i === state.rung ? 'on' : i < state.rung ? 'past' : ''}>{t}s</i>)}</div>
+              <p className="mute">{sheetNo < 3 ? 'Three hiragana sheets, then three katakana.' : 'Words start after the last katakana sheet.'}</p>
+            </section>
+          ) : (
+            <section className="widget">
+              <h2>JLPT {st}</h2>
+              <div className="big">{learned}<span className="mute"> / {inStage.length}</span></div>
+              <div className="bar"><i style={{ transform: `scaleX(${learned / inStage.length})` }} /></div>
+              <p className="mute">{lastTest ? `Last ${lastTest.kind} test: ${lastTest.score}/${lastTest.total}.` : 'Tests arrive on their own.'}</p>
+            </section>
+          )}
           <section className="widget">
             <div className="split"><h2 style={{ margin: 0 }}>Points</h2><b>{state.points}</b></div>
             <div className="row" style={{ marginTop: 10 }}>
@@ -1387,6 +1583,13 @@ function gate() {
 }
 window.addEventListener('message', (e) => { if (e.origin === origin && e.data === 'ns-close') { asked = false; gate() } })
 // keys typed while locked must not drive the site behind the widgets
+// and the next one should land in the widgets
+function refocus() {
+  const frame = veil?.querySelector('iframe')
+  if (frame && document.hasFocus() && ui.activeElement !== frame) frame.focus()
+}
+window.addEventListener('keydown', refocus, true)
+setInterval(refocus, 1000)
 for (const type of ['keydown', 'keyup', 'keypress'] as const) {
   window.addEventListener(type, e => { if (veil && !e.composedPath().includes(veil)) { e.stopImmediatePropagation(); e.preventDefault() } }, true)
 }
