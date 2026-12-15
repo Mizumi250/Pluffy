@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseComponentDeclaration, parseComponentUse } from '../common/component-schema.js'
+import { parseProperties } from '../common/properties-schema.js'
 import { planGameFreeFiles } from '../free-files.js'
 import {
   assertOutputIsSeparate,
@@ -65,7 +66,7 @@ const NODE_KEYS = new Set([
   'name', 'type', 'position', 'rotation', 'scale', 'color', 'emission',
   'main', 'projection', 'field_of_view', 'orthographic_size',
   'light_type', 'intensity', 'range', 'spot_angle', 'shadows',
-  'components', 'children',
+  'components', 'children', 'properties',
 ])
 const COMPONENT_KEYS = new Set([
   'type', 'mass', 'use_gravity', 'speed', 'jump_height', 'gravity', 'camera_relative', 'keys',
@@ -103,6 +104,7 @@ function validateNode(node, context, state, depth = 0, topLevel = true) {
   assert(depth <= MAX_DEPTH, `${context} exceeds the ${MAX_DEPTH}-level hierarchy limit`)
   assert(node && typeof node === 'object' && !Array.isArray(node), `${context} must be a mapping`)
   for (const key of Object.keys(node)) assert(NODE_KEYS.has(key), `${context} has unsupported key "${key}"`)
+  node.properties = parseProperties(node.properties, `${context}.properties`, assert)
   assert(typeof node.name === 'string' && node.name.trim(), `${context}.name must be a non-empty string`)
   assert(!state.names.has(node.name), `${context} duplicates object name "${node.name}"`)
   state.names.add(node.name)
@@ -383,6 +385,7 @@ function convertNode(node, aspect) {
     // Unreal's cone angle is measured from the axis, the DSL value is the full cone.
     if (node.light_type === 'spot') out.spot_angle = clean(node.spot_angle / 2)
   }
+  if (node.properties !== undefined) out.properties = node.properties
   out.components = node.components.map(convertComponent)
   out.children = node.children.map(child => convertNode(child, aspect))
   return out

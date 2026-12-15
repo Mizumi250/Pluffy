@@ -648,3 +648,46 @@ test('a Unity scene without custom components still builds and uses no custom da
     assert.doesNotMatch(readUnityScenes(outputDir), /"custom"|config_json":\s*"\{/)
   })
 })
+
+// ---- properties ----
+const withGroundProperties = lines => source => source.replace('  - name: Ground\n    type: cube\n', `  - name: Ground\n    type: cube\n    properties:\n${lines}`)
+
+test('node properties reach the Unity scene data as one JSON string', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityStarter(tempDir, 'props-game', withGroundProperties('      Renderer: { shadowCastingMode: Off, receiveShadows: false }\n      GameObject: { tag: Untagged, layer: 2 }\n      Config: { table: { rows: [1, 2] }, tint: "#FFAA00", offset: [0, 1, 0] }\n'))
+    const ground = JSON.parse(readUnityScenes(outputDir)).nodes.find(node => node.name === 'Ground')
+    assert.equal(Object.hasOwn(ground, 'properties'), false, 'the object form is replaced by the JSON string')
+    assert.deepEqual(JSON.parse(ground.properties_json), {
+      Renderer: { shadowCastingMode: 'Off', receiveShadows: false },
+      GameObject: { tag: 'Untagged', layer: 2 },
+      Config: { table: { rows: [1, 2] }, tint: '#FFAA00', offset: [0, 1, 0] },
+    })
+  })
+})
+
+test('the Unity runtime applies properties by reflection after components exist', () => {
+  withTempDir(tempDir => {
+    const scripts = readUnityScripts(generateUnityStarter(tempDir, 'props-runtime', withGroundProperties('      Renderer: { receiveShadows: false }\n')))
+    assert.match(scripts, /public static class PluffProperties/)
+    assert.match(scripts, /public string name, type, color, emission, sprite, model, projection, light_type, properties_json;/)
+    assert.match(scripts, /propertyJobs\.Add\(new KeyValuePair<GameObject, string>\(gameObject, data\.properties_json\)\)/)
+    assert.match(scripts, /AttachCustom\(custom\.Key, custom\.Value\);\n\s+foreach \(KeyValuePair<GameObject, string> job in propertyJobs\) PluffProperties\.Apply\(job\.Key, job\.Value\);/)
+    assert.match(scripts, /type\.GetProperty\(name, flags\)/)
+    assert.match(scripts, /Enum\.Parse\(type, label, true\)/)
+    assert.match(scripts, /typeof\(UnityEngine\.Object\)\.IsAssignableFrom\(type\)/)
+  })
+})
+
+test('a Unity object without properties has no properties data', () => {
+  withTempDir(tempDir => {
+    const ground = JSON.parse(readUnityScenes(generateUnityStarter(tempDir, 'no-props', source => source))).nodes.find(node => node.name === 'Ground')
+    assert.equal(Object.hasOwn(ground, 'properties_json'), false)
+  })
+})
+
+test('rejects invalid node properties in Unity', () => {
+  withTempDir(tempDir => assert.throws(() => generateUnityStarter(tempDir, 'p-empty', withGroundProperties('      Light: {}\n')), /properties\.Light must be a non-empty mapping/))
+  withTempDir(tempDir => assert.throws(() => generateUnityStarter(tempDir, 'p-target', withGroundProperties('      "Light.range": { a: 1 }\n')), /invalid target name "Light\.range"/))
+  withTempDir(tempDir => assert.throws(() => generateUnityStarter(tempDir, 'p-name', withGroundProperties('      Light: { "a b": 1 }\n')), /invalid property name "a b"/))
+  withTempDir(tempDir => assert.throws(() => generateUnityStarter(tempDir, 'p-shape', source => source.replace('  - name: Ground\n    type: cube\n', '  - name: Ground\n    type: cube\n    properties: 5\n')), /properties must be a mapping of targets to property mappings/))
+})

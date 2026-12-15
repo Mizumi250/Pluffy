@@ -612,6 +612,14 @@ struct FPluffPendingFollow
     FString TargetName;
 };
 
+// The properties a Tatemono set on an object, applied once the whole scene exists.
+struct FPluffPendingProperties
+{
+    TWeakObjectPtr<AActor> Actor;
+    TSharedPtr<FJsonObject> Properties;
+    FString ObjectName;
+};
+
 // A component the Tatemono declared itself, attached once the whole scene exists.
 struct FPluffPendingCustom
 {
@@ -641,6 +649,7 @@ private:
     void ApplyColor(UStaticMeshComponent* Mesh, const FString& Hex);
     void ResolveFollowTargets();
     void ResolveCustomComponents();
+    void ApplyNodeProperties();
     void ShowError(const FString& Message) const;
 
     UPROPERTY()
@@ -664,6 +673,7 @@ private:
     TMap<FString, TWeakObjectPtr<AActor>> SpawnedByName;
     TArray<FPluffPendingFollow> PendingFollows;
     TArray<FPluffPendingCustom> PendingCustoms;
+    TArray<FPluffPendingProperties> PendingProperties;
     TWeakObjectPtr<AActor> MainCamera;
     TWeakObjectPtr<APluffCharacter> Player;
     TWeakObjectPtr<ASkyLight> SkyLightActor;
@@ -677,6 +687,8 @@ export function gameModeSource(moduleName, mainScene) {
 #include "PluffCharacter.h"
 #include "PluffComponents.h"
 
+#include "UObject/EnumProperty.h"
+#include "UObject/UnrealType.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -782,6 +794,182 @@ namespace
             Out = FQuat((*Array)[0]->AsNumber(), (*Array)[1]->AsNumber(), (*Array)[2]->AsNumber(), (*Array)[3]->AsNumber());
             Out.Normalize();
             return true;
+        }
+        return false;
+    }
+
+    // The engine object a property group applies to: the actor itself ("Actor") or one of its components,
+    // matched by class name (a parent class name such as MeshComponent matches too).
+    UObject* FindPropertyOwner(AActor* Actor, const FString& TypeName)
+    {
+        if (TypeName == TEXT("Actor"))
+        {
+            return Actor;
+        }
+        TArray<UActorComponent*> Components;
+        Actor->GetComponents(Components);
+        for (UActorComponent* Component : Components)
+        {
+            for (const UClass* Class = Component->GetClass(); Class; Class = Class->GetSuperClass())
+            {
+                if (Class->GetName() == TypeName)
+                {
+                    return Component;
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    bool ReadNumberArray(const TSharedPtr<FJsonValue>& Value, int32 Count, TArray<double>& Out)
+    {
+        const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+        if (!Value.IsValid() || !Value->TryGetArray(List) || !List || List->Num() != Count)
+        {
+            return false;
+        }
+        Out.Reset();
+        for (const TSharedPtr<FJsonValue>& Item : *List)
+        {
+            double Number = 0.0;
+            if (!Item.IsValid() || !Item->TryGetNumber(Number))
+            {
+                return false;
+            }
+            Out.Add(Number);
+        }
+        return true;
+    }
+
+    // Sets one engine property by name from a JSON value. Returns false when the property is missing or the value
+    // does not fit its type. Vectors and rotators are passed exactly as written, with no axis or unit conversion.
+    bool SetPropertyFromJson(UObject* Owner, const FString& Name, const TSharedPtr<FJsonValue>& Value)
+    {
+        FProperty* Property = Owner->GetClass()->FindPropertyByName(FName(*Name));
+        if (!Property || !Value.IsValid())
+        {
+            return false;
+        }
+        void* Address = Property->ContainerPtrToValuePtr<void>(Owner);
+
+        if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+        {
+            FString Label;
+            double Number = 0.0;
+            if (Value->TryGetString(Label))
+            {
+                const int64 Index = EnumProperty->GetEnum()->GetValueByNameString(Label);
+                if (Index == INDEX_NONE) { return false; }
+                EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(Address, Index);
+                return true;
+            }
+            if (Value->TryGetNumber(Number))
+            {
+                EnumProperty->GetUnderlyingProperty()->SetIntPropertyValue(Address, static_cast<int64>(Number));
+                return true;
+            }
+            return false;
+        }
+        if (FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+        {
+            FString Label;
+            double Number = 0.0;
+            if (ByteProperty->Enum && Value->TryGetString(Label))
+            {
+                const int64 Index = ByteProperty->Enum->GetValueByNameString(Label);
+                if (Index == INDEX_NONE) { return false; }
+                ByteProperty->SetIntPropertyValue(Address, Index);
+                return true;
+            }
+            if (Value->TryGetNumber(Number))
+            {
+                ByteProperty->SetIntPropertyValue(Address, static_cast<int64>(Number));
+                return true;
+            }
+            return false;
+        }
+        if (FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property))
+        {
+            bool Flag = false;
+            if (!Value->TryGetBool(Flag)) { return false; }
+            BoolProperty->SetPropertyValue(Address, Flag);
+            return true;
+        }
+        if (FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
+        {
+            double Number = 0.0;
+            if (!Value->TryGetNumber(Number)) { return false; }
+            if (NumericProperty->IsFloatingPoint())
+            {
+                NumericProperty->SetFloatingPointPropertyValue(Address, Number);
+            }
+            else
+            {
+                NumericProperty->SetIntPropertyValue(Address, static_cast<int64>(FMath::RoundToInt64(Number)));
+            }
+            return true;
+        }
+        if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
+        {
+            FString Text;
+            if (!Value->TryGetString(Text)) { return false; }
+            StringProperty->SetPropertyValue(Address, Text);
+            return true;
+        }
+        if (FNameProperty* NameProperty = CastField<FNameProperty>(Property))
+        {
+            FString Text;
+            if (!Value->TryGetString(Text)) { return false; }
+            NameProperty->SetPropertyValue(Address, FName(*Text));
+            return true;
+        }
+        if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+        {
+            TArray<double> Numbers;
+            FString Hex;
+            if (StructProperty->Struct == TBaseStructure<FVector>::Get())
+            {
+                if (!ReadNumberArray(Value, 3, Numbers)) { return false; }
+                *static_cast<FVector*>(Address) = FVector(Numbers[0], Numbers[1], Numbers[2]);
+                return true;
+            }
+            if (StructProperty->Struct == TBaseStructure<FVector2D>::Get())
+            {
+                if (!ReadNumberArray(Value, 2, Numbers)) { return false; }
+                *static_cast<FVector2D*>(Address) = FVector2D(Numbers[0], Numbers[1]);
+                return true;
+            }
+            if (StructProperty->Struct == TBaseStructure<FRotator>::Get())
+            {
+                if (!ReadNumberArray(Value, 3, Numbers)) { return false; }
+                *static_cast<FRotator*>(Address) = FRotator(Numbers[0], Numbers[1], Numbers[2]);
+                return true;
+            }
+            if (StructProperty->Struct == TBaseStructure<FLinearColor>::Get())
+            {
+                if (Value->TryGetString(Hex))
+                {
+                    *static_cast<FLinearColor*>(Address) = FLinearColor::FromSRGBColor(FColor::FromHex(Hex));
+                    return true;
+                }
+                if (ReadNumberArray(Value, 4, Numbers))
+                {
+                    *static_cast<FLinearColor*>(Address) = FLinearColor(Numbers[0], Numbers[1], Numbers[2], Numbers[3]);
+                    return true;
+                }
+                if (ReadNumberArray(Value, 3, Numbers))
+                {
+                    *static_cast<FLinearColor*>(Address) = FLinearColor(Numbers[0], Numbers[1], Numbers[2], 1.0);
+                    return true;
+                }
+                return false;
+            }
+            if (StructProperty->Struct == TBaseStructure<FColor>::Get())
+            {
+                if (!Value->TryGetString(Hex)) { return false; }
+                *static_cast<FColor*>(Address) = FColor::FromHex(Hex);
+                return true;
+            }
         }
         return false;
     }
@@ -931,6 +1119,7 @@ void APluffGameMode::BeginPlay()
 
     ResolveFollowTargets();
     ResolveCustomComponents();
+    ApplyNodeProperties();
 
     if (Player.IsValid())
     {
@@ -1249,6 +1438,16 @@ AActor* APluffGameMode::SpawnNode(const TSharedPtr<FJsonObject>& Node, AActor* P
         PendingFollows.Add(Pending);
     }
 
+    const TSharedPtr<FJsonObject> NodeProperties = ReadObject(Node, TEXT("properties"));
+    if (NodeProperties.IsValid())
+    {
+        FPluffPendingProperties PendingProps;
+        PendingProps.Actor = Actor;
+        PendingProps.Properties = NodeProperties;
+        PendingProps.ObjectName = ReadString(Node, TEXT("name"), FString());
+        PendingProperties.Add(PendingProps);
+    }
+
     const TArray<TSharedPtr<FJsonValue>>* ComponentList = nullptr;
     if (Node->TryGetArrayField(TEXT("components"), ComponentList) && ComponentList)
     {
@@ -1325,6 +1524,42 @@ void APluffGameMode::ResolveCustomComponents()
         Actor->AddInstanceComponent(Component);
     }
     PendingCustoms.Empty();
+}
+
+// Sets each property a Tatemono named on its object, after every component exists. A property that cannot be found
+// or does not fit its value is logged as a warning and skipped.
+void APluffGameMode::ApplyNodeProperties()
+{
+    for (const FPluffPendingProperties& Pending : PendingProperties)
+    {
+        AActor* Actor = Pending.Actor.Get();
+        if (!Actor || !Pending.Properties.IsValid())
+        {
+            continue;
+        }
+        for (const TPair<FString, TSharedPtr<FJsonValue>>& Group : Pending.Properties->Values)
+        {
+            const TSharedPtr<FJsonObject>* Members = nullptr;
+            if (!Group.Value.IsValid() || !Group.Value->TryGetObject(Members) || !Members || !Members->IsValid())
+            {
+                continue;
+            }
+            UObject* Owner = FindPropertyOwner(Actor, Group.Key);
+            if (!Owner)
+            {
+                UE_LOG(LogPluff, Warning, TEXT("Object %s has no %s to set properties on."), *Pending.ObjectName, *Group.Key);
+                continue;
+            }
+            for (const TPair<FString, TSharedPtr<FJsonValue>>& Member : (*Members)->Values)
+            {
+                if (!SetPropertyFromJson(Owner, Member.Key, Member.Value))
+                {
+                    UE_LOG(LogPluff, Warning, TEXT("Cannot set %s.%s on %s: the property is missing or the value does not fit it."), *Group.Key, *Member.Key, *Pending.ObjectName);
+                }
+            }
+        }
+    }
+    PendingProperties.Empty();
 }
 `
 }

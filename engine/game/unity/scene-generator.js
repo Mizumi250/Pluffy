@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseComponentDeclaration, parseComponentUse } from '../common/component-schema.js'
+import { parseProperties } from '../common/properties-schema.js'
 import { planGameFreeFiles } from '../free-files.js'
 import {
   createAssert,
@@ -84,9 +85,14 @@ function validateNode(node, context, assets, names, targets, depth = 0, input = 
   const allowed = [
     'name', 'type', 'position', 'rotation', 'scale', 'color', 'emission',
     'sprite', 'model', 'main', 'projection', 'field_of_view', 'orthographic_size',
-    'light_type', 'intensity', 'range', 'spot_angle', 'shadows', 'components', 'children',
+    'light_type', 'intensity', 'range', 'spot_angle', 'shadows', 'components', 'children', 'properties',
   ]
   for (const key of Object.keys(node)) assert(allowed.includes(key), `${context} has unsupported key "${key}"`)
+  if (node.properties !== undefined) {
+    // The runtime reads the properties as one JSON string, because the engine's own JSON reader cannot hold open data.
+    node.properties_json = JSON.stringify(parseProperties(node.properties, `${context}.properties`, assert))
+    delete node.properties
+  }
   assert(typeof node.name === 'string' && node.name.trim(), `${context}.name must be a non-empty string`)
   assert(!names.has(node.name), `${context} duplicates object name "${node.name}"`)
   names.add(node.name)
@@ -433,7 +439,7 @@ using UnityEngine;
 [Serializable] public sealed class PluffEnvironmentData { public string ambient_color; public float ambient_intensity; public bool fog_enabled; public string fog_color; public float fog_density; }
 [Serializable] public sealed class PluffNodeData
 {
-    public string name, type, color, emission, sprite, model, projection, light_type;
+    public string name, type, color, emission, sprite, model, projection, light_type, properties_json;
     public float[] position, rotation, scale;
     public bool main, shadows;
     public float field_of_view, orthographic_size, intensity, range, spot_angle;
@@ -460,6 +466,7 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
     readonly Dictionary<string, Transform> objects = new Dictionary<string, Transform>();
     readonly List<PluffCameraFollow> followers = new List<PluffCameraFollow>();
     readonly List<KeyValuePair<GameObject, PluffComponentData>> customs = new List<KeyValuePair<GameObject, PluffComponentData>>();
+    readonly List<KeyValuePair<GameObject, string>> propertyJobs = new List<KeyValuePair<GameObject, string>>();
 
     void Start()
     {
@@ -473,6 +480,7 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
         PluffScene.Objects.Clear();
         foreach (KeyValuePair<string, Transform> entry in objects) PluffScene.Objects[entry.Key] = entry.Value;
         foreach (KeyValuePair<GameObject, PluffComponentData> custom in customs) AttachCustom(custom.Key, custom.Value);
+        foreach (KeyValuePair<GameObject, string> job in propertyJobs) PluffProperties.Apply(job.Key, job.Value);
         foreach (PluffCameraFollow follow in followers)
         {
             if (!objects.TryGetValue(follow.targetName, out Transform target))
@@ -528,6 +536,7 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
         item.localEulerAngles = Vector3From(data.rotation, Vector3.zero);
         item.localScale = Vector3From(data.scale, Vector3.one);
         objects[data.name] = item;
+        if (!String.IsNullOrEmpty(data.properties_json)) propertyJobs.Add(new KeyValuePair<GameObject, string>(gameObject, data.properties_json));
 
         Renderer renderer = gameObject.GetComponent<Renderer>();
         if (renderer != null && !(renderer is SpriteRenderer))
@@ -774,6 +783,129 @@ public sealed class PluffRotate : MonoBehaviour
     public Vector3 axis = Vector3.up;
     public float speed = 45;
     void Update() { transform.Rotate(axis, speed * Time.deltaTime, Space.Self); }
+}
+
+// Applies the properties a Tatemono set on an object. Each target is "GameObject" or the class name of a
+// component on the object; each property is set by reflection, so any public property or field the engine
+// exposes can be set. Something that cannot be found or converted is logged as a warning and skipped.
+public static class PluffProperties
+{
+    public static void Apply(GameObject target, string json)
+    {
+        Dictionary<string, object> groups = null;
+        try { groups = PluffJson.Parse(json) as Dictionary<string, object>; }
+        catch (Exception error) { Debug.LogError("Invalid properties on " + target.name + ": " + error.Message); }
+        if (groups == null) return;
+        foreach (KeyValuePair<string, object> group in groups)
+        {
+            Dictionary<string, object> members = group.Value as Dictionary<string, object>;
+            if (members == null) continue;
+            object owner = FindOwner(target, group.Key);
+            if (owner == null)
+            {
+                Debug.LogWarning("Object " + target.name + " has no " + group.Key + " to set properties on");
+                continue;
+            }
+            foreach (KeyValuePair<string, object> member in members) SetMember(owner, member.Key, member.Value, target.name);
+        }
+    }
+
+    static object FindOwner(GameObject target, string typeName)
+    {
+        if (typeName == "GameObject") return target;
+        foreach (Component component in target.GetComponents<Component>())
+        {
+            if (component != null && component.GetType().Name == typeName) return component;
+        }
+        return null;
+    }
+
+    static void SetMember(object owner, string name, object raw, string objectName)
+    {
+        Type type = owner.GetType();
+        System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+        try
+        {
+            System.Reflection.PropertyInfo property = type.GetProperty(name, flags);
+            if (property != null && property.CanWrite && property.GetIndexParameters().Length == 0)
+            {
+                object converted;
+                if (TryConvert(raw, property.PropertyType, out converted)) property.SetValue(owner, converted, null);
+                else Debug.LogWarning("Cannot set " + type.Name + "." + name + " on " + objectName + " from this value");
+                return;
+            }
+            System.Reflection.FieldInfo field = type.GetField(name, flags);
+            if (field != null)
+            {
+                object converted;
+                if (TryConvert(raw, field.FieldType, out converted)) field.SetValue(owner, converted);
+                else Debug.LogWarning("Cannot set " + type.Name + "." + name + " on " + objectName + " from this value");
+                return;
+            }
+        }
+        catch (Exception error)
+        {
+            Debug.LogWarning("Setting " + type.Name + "." + name + " on " + objectName + " failed: " + error.Message);
+            return;
+        }
+        Debug.LogWarning("No settable property " + name + " on " + type.Name + " of " + objectName);
+    }
+
+    static bool IsNumbers(List<object> list, int count)
+    {
+        if (list == null || list.Count != count) return false;
+        foreach (object item in list) { if (!(item is double)) return false; }
+        return true;
+    }
+
+    static float F(List<object> list, int index) { return (float)(double)list[index]; }
+
+    static bool TryConvert(object raw, Type type, out object result)
+    {
+        result = null;
+        if (raw == null) return !type.IsValueType;
+        List<object> list = raw as List<object>;
+        if (type == typeof(string)) { result = raw as string; return result != null; }
+        if (type == typeof(bool)) { if (raw is bool) { result = raw; return true; } return false; }
+        if (type.IsEnum)
+        {
+            string label = raw as string;
+            if (label != null)
+            {
+                try { result = Enum.Parse(type, label, true); return true; }
+                catch (ArgumentException) { return false; }
+            }
+            if (raw is double) { result = Enum.ToObject(type, (int)Math.Round((double)raw)); return true; }
+            return false;
+        }
+        if (type == typeof(Color))
+        {
+            Color color;
+            string hex = raw as string;
+            if (hex != null && ColorUtility.TryParseHtmlString(hex, out color)) { result = color; return true; }
+            if (IsNumbers(list, 3)) { result = new Color(F(list, 0), F(list, 1), F(list, 2), 1f); return true; }
+            if (IsNumbers(list, 4)) { result = new Color(F(list, 0), F(list, 1), F(list, 2), F(list, 3)); return true; }
+            return false;
+        }
+        if (type == typeof(Vector2)) { if (!IsNumbers(list, 2)) return false; result = new Vector2(F(list, 0), F(list, 1)); return true; }
+        if (type == typeof(Vector3)) { if (!IsNumbers(list, 3)) return false; result = new Vector3(F(list, 0), F(list, 1), F(list, 2)); return true; }
+        if (type == typeof(Vector4)) { if (!IsNumbers(list, 4)) return false; result = new Vector4(F(list, 0), F(list, 1), F(list, 2), F(list, 3)); return true; }
+        if (type == typeof(Quaternion)) { if (!IsNumbers(list, 3)) return false; result = Quaternion.Euler(F(list, 0), F(list, 1), F(list, 2)); return true; }
+        if (type.IsPrimitive)
+        {
+            if (!(raw is double)) return false;
+            result = Convert.ChangeType((double)raw, type, System.Globalization.CultureInfo.InvariantCulture);
+            return true;
+        }
+        if (typeof(UnityEngine.Object).IsAssignableFrom(type))
+        {
+            string asset = raw as string;
+            if (asset == null) return false;
+            result = Resources.Load(asset, type);
+            return result != null;
+        }
+        return false;
+    }
 }
 
 public interface IPluffComponent

@@ -622,3 +622,53 @@ test('an Unreal scene without custom components has no custom data', () => {
     assert.doesNotMatch(JSON.stringify(readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json'))), /"custom"|component_path/)
   })
 })
+
+// ---- properties ----
+const withBeaconProperties = lines => readSource('unreal-scene-starter').replace('    emission: "#168a7d"\n', `    emission: "#168a7d"\n    properties:\n${lines}`)
+
+test('node properties reach the Unreal scene data unchanged', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generate(tempDir, 'props-game', withBeaconProperties('      Actor: { bHidden: false, InitialLifeSpan: 30 }\n      PointLightComponent: { AttenuationRadius: 900, bUseInverseSquaredFalloff: false }\n      Config: { table: { rows: [1, 2] }, tint: "#FFAA00" }\n'))
+    const beacon = readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json')).nodes.find(node => node.name === 'Beacon')
+    assert.deepEqual(beacon.properties, {
+      Actor: { bHidden: false, InitialLifeSpan: 30 },
+      PointLightComponent: { AttenuationRadius: 900, bUseInverseSquaredFalloff: false },
+      Config: { table: { rows: [1, 2] }, tint: '#FFAA00' },
+    })
+  })
+})
+
+test('the Unreal runtime applies properties by reflection after components exist', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generate(tempDir, 'props-runtime', withBeaconProperties('      Actor: { bHidden: false }\n'))
+    const gameMode = text(outputDir, 'Source', 'PropsRuntime', 'PluffGameMode.cpp')
+    assert.match(gameMode, /UObject\* FindPropertyOwner\(AActor\* Actor, const FString& TypeName\)/)
+    assert.match(gameMode, /bool SetPropertyFromJson\(UObject\* Owner, const FString& Name, const TSharedPtr<FJsonValue>& Value\)/)
+    assert.match(gameMode, /FindPropertyByName\(FName\(\*Name\)\)/)
+    for (const kind of ['FEnumProperty', 'FByteProperty', 'FBoolProperty', 'FNumericProperty', 'FStrProperty', 'FNameProperty', 'FStructProperty']) {
+      assert.match(gameMode, new RegExp(`CastField<${kind}>`))
+    }
+    for (const struct of ['FVector', 'FVector2D', 'FRotator', 'FLinearColor', 'FColor']) {
+      assert.match(gameMode, new RegExp(`TBaseStructure<${struct}>::Get\\(\\)`))
+    }
+    assert.match(gameMode, /void APluffGameMode::ApplyNodeProperties\(\)/)
+    assert.match(gameMode, /ResolveCustomComponents\(\);\n    ApplyNodeProperties\(\);/)
+    assert.match(gameMode, /PendingProperties\.Add\(PendingProps\)/)
+    assert.match(text(outputDir, 'Source', 'PropsRuntime', 'PluffGameMode.h'), /struct FPluffPendingProperties/)
+  })
+})
+
+test('an Unreal object without properties has no properties data', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generate(tempDir, 'no-props', readSource('unreal-scene-starter'))
+    const beacon = readJson(path.join(outputDir, 'Content', 'PluffScenes', 'main.json')).nodes.find(node => node.name === 'Beacon')
+    assert.equal(Object.hasOwn(beacon, 'properties'), false)
+  })
+})
+
+test('rejects invalid node properties in Unreal', () => {
+  withTempDir(tempDir => assert.throws(() => generate(tempDir, 'p-empty', withBeaconProperties('      Actor: {}\n')), /properties\.Actor must be a non-empty mapping/))
+  withTempDir(tempDir => assert.throws(() => generate(tempDir, 'p-target', withBeaconProperties('      "Point.Light": { a: 1 }\n')), /invalid target name "Point\.Light"/))
+  withTempDir(tempDir => assert.throws(() => generate(tempDir, 'p-name', withBeaconProperties('      Actor: { "a b": 1 }\n')), /invalid property name "a b"/))
+  withTempDir(tempDir => assert.throws(() => generate(tempDir, 'p-shape', readSource('unreal-scene-starter').replace('    emission: "#168a7d"\n', '    emission: "#168a7d"\n    properties: [1]\n')), /properties must be a mapping of targets to property mappings/))
+})

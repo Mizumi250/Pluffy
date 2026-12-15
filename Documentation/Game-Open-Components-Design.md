@@ -74,7 +74,7 @@ A fighting system then looks like this, all written by the Tatemono: a `health` 
 
 These are separate steps that build on this one.
 
-- **`properties` on every object in Unity and Unreal**, as Godot already has, so any engine setting can be set directly.
+- **`properties` on every object in Unity and Unreal (done)**, as Godot already has, so any engine setting can be set directly. It is a two-level mapping, target then property (`Light: { range: 25 }`), because those engines attach settings to components. The generator checks the shape (`common/properties-schema.js`); the runtime sets each value by reflection after all components exist and logs a warning for anything it cannot find or convert.
 - **Events:** the shared event and state contract from [`Game-NPC-Parity-Design.md`](./Game-NPC-Parity-Design.md), plus events a Tatemono declares itself, so components talk to each other without being hard-wired.
 - **`system:<name>`:** a game-wide script (a combat manager, a save system) started with the game.
 - **`prefab:<name>`:** a reusable object template with components and children.
