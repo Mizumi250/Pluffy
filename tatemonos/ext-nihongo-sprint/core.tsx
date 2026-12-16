@@ -1,6 +1,6 @@
 /* @arkzen:meta
 name: ext-nihongo-sprint
-version: 7.0.0
+version: 8.0.0
 description: Japanese from zero toward JLPT N1, built into your browsing
 auth: false
 */
@@ -530,7 +530,8 @@ const emptyDay = (): Day => ({ correct: 0, wrong: 0, seconds: 0, fresh: 0 })
 export const today = (s: State, now = Date.now()): Day => s.days[dayKey(now)] ?? emptyDay()
 export const paused = (s: State, now = Date.now()) => s.pauseUntil > now
 export const locked = (s: State, now = Date.now()) => !paused(s, now) && s.openUntil <= now
-export const immersed = (s: State, now = Date.now()) => s.immersionUntil > now && !paused(s, now)
+/** The whole web is Japanese for as long as the extension is on. */
+export const immersed = (s: State, now = Date.now()) => !paused(s, now)
 
 export const daysLeft = (s: State, now = Date.now()) => Math.max(1, RULES.yearDays - Math.floor((now - s.startedAt) / DAY))
 /** Today's number of correct answers, worked out from what is left of the year. */
@@ -595,6 +596,8 @@ export function frontier(s: State, deck: Deck): number {
 }
 /** The stage being studied: the newest, unless an earlier one was picked. */
 export const active = (s: State, deck: Deck) => Math.min(s.focus ?? Infinity, frontier(s, deck))
+/** Kana only up to N3; kanji, with readings over the new ones, from N2. */
+export const kanaOnly = (s: State, deck: Deck) => frontier(s, deck) <= SHEETS.length + 2
 export function stage(s: State, deck: Deck): Stage {
   const at = active(s, deck)
   if (at < SHEETS.length) return SHEETS[at]!.kata ? 'kata' : 'hira'
@@ -833,13 +836,15 @@ function sheetAnswer(s: State, deck: Deck, r: Result, now: number): { opened: nu
   const worth = sheet.index < s.sheet ? 0.5 : 1
   day.correct += good
   day.wrong += wrong.length
-  s.points += Math.round(good * worth)
+  // points only for a perfect run; a run with any shown answer earns none
+  const perfect = wrong.length === 0 && complete
+  if (perfect) s.points += Math.round(good * worth)
   s.best = Math.max(s.best, right.length)
   day.goal = quota(s, deck, now)
   if (!day.bonus && day.correct >= day.goal) { day.bonus = true; s.points += 50 }
 
   const passed = complete && wrong.length <= RULES.slips && r.ms <= sheet.seconds * 1000 + 500
-  if (passed) s.points += Math.round(20 * worth)
+  if (passed && perfect) s.points += Math.round(20 * worth)
   if (passed && sheet.index === s.sheet) {
     if (++s.passed >= RULES.passes) {
       s.passed = 0
@@ -964,7 +969,10 @@ button:hover:not(:disabled) { background:var(--hover); }
 button:active:not(:disabled) { transform:scale(.97); }
 button:focus-visible, input:focus-visible { outline:2px solid var(--sun); outline-offset:2px; }
 button:disabled { opacity:.45; cursor:default; }
-.stage { min-height:100vh; display:flex; flex-direction:column; gap:18px; padding:16vh 0 24px; }
+.stage { height:100vh; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto minmax(0,1fr); }
+.stage > .line { grid-row:2; transform:translateY(52px); }
+.stage > .teach, .stage > .below { grid-row:3; grid-column:1; align-self:start; margin-top:62px; }
+.below { display:flex; flex-direction:column; gap:18px; }
 .toggle { align-self:center; min-height:30px; padding:4px 14px; font-size:12px; border-radius:999px; background:rgba(75,84,101,.92); color:rgba(255,255,255,.75); }
 .cards { display:grid; grid-template-columns:repeat(4,240px); justify-content:center; align-items:stretch; gap:14px; padding:0 16px; }
 .cards .widget { display:flex; flex-direction:column; margin:0; padding:18px; border-radius:16px; background:rgba(75,84,101,.94); border-color:rgba(255,255,255,.1); box-shadow:0 10px 28px rgba(0,0,0,.24); --glass2:rgba(255,255,255,.12); --mute:rgba(255,255,255,.66); }
@@ -984,7 +992,7 @@ button:disabled { opacity:.45; cursor:default; }
 .teach .lesson { margin:0; background:none; padding:0; }
 .line { width:100%; box-shadow:0 18px 46px rgba(0,0,0,.3); }
 .lane { position:relative; height:148px; overflow:hidden; background:rgba(75,84,101,.96); }
-.under { position:relative; min-height:104px; background:rgba(107,114,128,.96); padding:12px 16px 10px; display:flex; flex-direction:column; align-items:center; }
+.under { position:relative; height:104px; background:rgba(107,114,128,.96); padding:12px 16px 10px; display:flex; flex-direction:column; align-items:center; }
 .note { min-height:20px; margin:6px 0 0; font-size:13px; color:rgba(255,255,255,.78); text-align:center; }
 .side { position:absolute; right:16px; bottom:10px; display:flex; gap:12px; align-items:baseline; font-size:12px; color:rgba(255,255,255,.55); }
 .count { font-size:14px; font-variant-numeric:tabular-nums; }
@@ -1547,6 +1555,7 @@ export default function Gate() {
         {task.t.sheet
           ? <Sprint key={task.n} task={task.t} onNext={() => void next()} onTyping={setTyping} />
           : <Quiz key={task.n} task={task.t} deck={deck} onNext={() => void next()} onTyping={setTyping} />}
+        <div className="below">
         <button className="toggle" onMouseDown={e => e.preventDefault()} onClick={toggle}>{shown ? 'Hide cards' : 'Show cards'}</button>
         {shown && <>
         <div className="cards">
@@ -1619,6 +1628,7 @@ export default function Gate() {
           )}
         </div>
         </>}
+        </div>
       </main>
     </>
   )
@@ -1868,10 +1878,10 @@ async function swapLong(mode: 'sentences' | 'paragraphs', max: number) {
 }
 
 // ── furigana on Japanese pages ────────────────
-let annotated: { span: HTMLElement; text: string }[] = []
+let annotated: { span: HTMLElement; node: Text }[] = []
 let annotating = false
 function unannotate() {
-  for (const a of annotated) a.span.replaceWith(document.createTextNode(a.text))
+  for (const a of annotated) a.span.replaceWith(a.node)
   annotated = []
 }
 async function annotate() {
@@ -1891,7 +1901,7 @@ async function annotate() {
         const span = el('span', {})
         span.dataset.ns = '1'
         for (const p of out[k]!) span.append(p.r ? el('ruby', {}, p.t, el('rt', {}, p.r)) : p.t)
-        annotated.push({ span, text: node.textContent ?? '' })
+        annotated.push({ span, node })
         node.replaceWith(span)
       })
     }
@@ -1901,10 +1911,16 @@ async function annotate() {
 // ── translation ───────────────────────────────
 async function translate(texts: string[], to: 'ja' | 'en'): Promise<string[]> {
   await send('translator')
-  return Promise.race([
-    send<string[]>('translate', { texts, to }),
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Translator timed out.')), 30000)),
-  ])
+  const ask = async () => {
+    // the hidden page may still be starting up when the first question arrives
+    for (let tries = 0; ; tries++) {
+      try { return await send<string[]>('translate', { texts, to }) } catch (e) {
+        if (tries >= 8 || !/Nobody answered/.test(String((e as Error)?.message))) throw e
+        await new Promise(r => setTimeout(r, 400))
+      }
+    }
+  }
+  return Promise.race([ask(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Translator timed out.')), 30000))])
 }
 
 function bubble(at: DOMRect, ...content: Array<Node | string>) {
@@ -1942,25 +1958,82 @@ document.addEventListener('mouseup', (e) => {
 })
 
 // ── Japanese only mode ────────────────────────
-let originals = new Map<Text, string>()
 let immersing = false
 let strip: HTMLElement | null = null
+
+const done = new Map<string, string>()   // English to what is shown
+let restore: Array<() => void> = []
+let dirty = true
+let watcher: MutationObserver | null = null
+const ATTRS = ['placeholder', 'title', 'aria-label', 'alt']
+interface Target { text: string; top: number; set(out: string): void }
+
+function gather(): Target[] {
+  const found: Target[] = []
+  const root = document.body
+  const visible = (e: Element) => (e as Element & { checkVisibility?: () => boolean }).checkVisibility?.() ?? true
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => !n.parentElement || n.parentElement.closest(SKIP) || !/[A-Za-z]{2}/.test(n.textContent ?? '') || isJapanese(n.textContent ?? '') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  })
+  while (found.length < 3000 && walker.nextNode()) {
+    const n = walker.currentNode as Text
+    const parent = n.parentElement!
+    if (!visible(parent)) continue
+    const before = n.textContent ?? ''
+    found.push({ text: before.trim(), top: parent.getBoundingClientRect().top, set: out => {
+      if (!n.isConnected || n.textContent !== before) return
+      restore.push(() => { n.textContent = before })
+      n.textContent = before.match(/^\s*/)![0] + out + before.match(/\s*$/)![0]
+    } })
+  }
+  for (const e of root.querySelectorAll(ATTRS.map(a => `[${a}]`).join(',') + ',input[type=submit],input[type=button]')) {
+    if (e.closest(SKIP.replace(',input', '').replace(',textarea', '')) || !visible(e)) continue
+    for (const a of [...ATTRS, 'value']) {
+      if (a === 'value' && !(e instanceof HTMLInputElement && /submit|button/.test(e.type))) continue
+      const was = e.getAttribute(a)
+      if (!was || !/[A-Za-z]{2}/.test(was) || isJapanese(was)) continue
+      found.push({ text: was.trim(), top: e.getBoundingClientRect().top, set: out => { restore.push(() => e.setAttribute(a, was)); e.setAttribute(a, out) } })
+    }
+  }
+  const height = window.innerHeight
+  // what is on screen first, then what is just below it
+  return found.sort((x, y) => Math.abs(x.top - height / 3) - Math.abs(y.top - height / 3))
+}
 
 async function immerse() {
   if (immersing || privatePage() || !document.body) return
   immersing = true
   unswap()
-  unannotate()
-  strip = el('div', { className: 'strip', lang: 'ja' }, 'にほんご の じかん')
+  strip = el('div', { className: 'strip', lang: 'ja' }, 'にほんご')
   ui.append(strip)
+  dirty = true
+  const mark = () => { dirty = true }
+  watcher = new MutationObserver(mark)
+  watcher.observe(document.body, { childList: true, subtree: true, characterData: true })
+  window.addEventListener('scroll', mark, { passive: true })
+  window.addEventListener('resize', mark)
   try {
     while (immersing) {
-      const nodes = textNodes(document.body, 4000).filter(n => !originals.has(n) && n.parentElement!.offsetParent !== null).slice(0, 25)
-      if (!nodes.length) { await new Promise(r => setTimeout(r, 2000)); continue }
-      const before = nodes.map(n => n.textContent ?? '')
-      const after = await translate(before.map(t => t.trim()), 'ja')
+      if (!dirty) { await new Promise(r => setTimeout(r, 400)); continue }
+      dirty = false
+      const todo = gather()
+      // text seen before is put straight back, the rest goes to the translator
+      for (const t of todo) if (done.has(t.text)) t.set(done.get(t.text)!)
+      const fresh = todo.filter(t => !done.has(t.text))
+      const unique = [...new Set(fresh.map(t => t.text))].slice(0, 40)
+      if (!unique.length) { watcher?.takeRecords(); continue }
+      const jp = await translate(unique, 'ja')
       if (!immersing) return
-      nodes.forEach((n, i) => { originals.set(n, before[i]!); n.textContent = before[i]!.match(/^\s*/)![0] + after[i]! + before[i]!.match(/\s*$/)![0] })
+      const { out } = await send<{ out: string[] }>('japanize', jp)
+      if (!immersing) return
+      unique.forEach((t, i) => done.set(t, out[i] || t))
+      if (done.size > 6000) for (const k of [...done.keys()].slice(0, 2000)) done.delete(k)
+      for (const t of fresh) if (done.has(t.text)) t.set(done.get(t.text)!)
+      watcher?.takeRecords()
+      dirty = true
+      // new kanji get a reading over them until they are learned
+      if (!state || !C.paused(state)) await annotate()
+      watcher?.takeRecords()
     }
   } catch {
     if (!immersing) return
@@ -1972,8 +2045,10 @@ function surface() {
   if (!immersing) return
   immersing = false
   strip?.remove(); strip = null
-  for (const [node, text] of originals) node.textContent = text
-  originals = new Map()
+  watcher?.disconnect(); watcher = null
+  unannotate()   // readings come off first, so the original text nodes are the ones put back
+  for (const undo of restore.reverse()) undo()
+  restore = []
   unswap()
 }
 
@@ -2120,6 +2195,13 @@ m.on<string[]>('furigana', async (texts) => {
   const s = await C.load()
   const known = (ch: string) => !/[一-鿿]/.test(ch) || (s.cards[`j:${ch}`]?.reps ?? 0) >= 3
   return texts.map(t => furigana(deck, t).map(p => (p.r && [...p.t].every(known) ? { t: p.t } : p)))
+})
+/** Translated text, written in kana while the learner is at N3 or below. */
+m.on<string[]>('japanize', async (texts) => {
+  const deck = await loadDeck()
+  const s = await C.load()
+  const kana = C.kanaOnly(s, deck)
+  return { kana, out: texts.map(t => (kana ? furigana(deck, t).map(p => p.r ?? p.t).join('') : t)) }
 })
 m.on('translator', offscreen)
 m.on('setup', async () => { await browser.tabs.create({ url: url('/gate.html') }) })
