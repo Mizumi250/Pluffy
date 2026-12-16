@@ -14,6 +14,7 @@ import { licenseText } from '../common/license.js'
 import { PANIC_RS, BUILD_RS, fill } from './templates.js'
 import { injectCrateRoot, tomlString, cargoToml, toolchainToml, configRs } from './shared.js'
 import { planBareMemory, planBareInterrupts, systemFiles } from './bare-system.js'
+import { PAGING } from './bare-paging.js'
 import { planScheduler, schedulerFile } from './scheduler.js'
 import { planFilesystem, fsRs } from './fs.js'
 import { planShell, shellRs } from './shell.js'
@@ -982,7 +983,11 @@ SECTIONS
         . = ALIGN(16);
         __bss_end = .;
     }
-    .stack (NOLOAD) : ALIGN(16) {
+${plan.memoryPlan.guard ? `    .stack_guard (NOLOAD) : ALIGN(4096) {
+        boot_stack_guard = .;
+        . += 4096;
+    }
+    .stack (NOLOAD) : ALIGN(4096) {` : '    .stack (NOLOAD) : ALIGN(16) {'}
         . += ${Number(plan.stackSize)};
         __stack_top = .;
     }
@@ -1036,7 +1041,6 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   if (p.kind !== 'kernel') E(`kind: ${p.kind} is not generated for ${arch} yet. For ${arch} this step builds kind: kernel (kind: os needs the scheduler, syscalls and userland, which are x86_64 only so far).`)
   if (p.language !== 'rs') E(`language: ${p.language} is not generated yet. This step builds language: rs kernels.`)
   if (target.triple !== undefined && !spec.triples.includes(target.triple)) E(`os:target:${arch} triple "${target.triple}" is not supported. Use ${spec.triples.join(' or ')} (or leave triple out).`)
-  if (target.page_size !== undefined || target.page_levels !== undefined) N(`os:target:${arch} page_size and page_levels are not used yet: no page tables are generated for ${arch}.`)
 
   const firmware = boot.firmware ?? 'direct'
   const loader = boot.loader ?? 'custom'
@@ -1044,7 +1048,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
     if (firmware === 'uefi') E(`os:boot firmware: uefi is not generated for ${arch} yet. Supported now: firmware: direct with loader: custom or none (QEMU -kernel).`)
     else E(`os:boot firmware: ${firmware} with loader: ${loader} is not supported for ${arch} yet. Supported now: direct + custom or none (QEMU -kernel).`)
   }
-  if (boot.higher_half === true) E(`os:boot higher_half: true is not generated for ${arch} yet (no page tables). Use higher_half: false.`)
+  if (boot.higher_half === true) E(`os:boot higher_half: true is not generated for ${arch} yet (the kernel is identity mapped). Use higher_half: false.`)
   const stackSize = boot.stack_size !== undefined ? osNumber(boot.stack_size) : 64n * KIB
 
   // the load address: a code region, else the default. The first 1 MiB of RAM (device tree) stays free.
@@ -1058,6 +1062,10 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   // what is not generated for this architecture yet
   const later = (what, why = '') => E(`${what} is not generated for ${arch} yet${why}. For ${arch} this step builds boot, the serial port, memory, interrupts and the timer, the panic handler and your kernel_main.`)
   const memoryPlan = planBareMemory(os, arch, errors, notes)
+  if (memoryPlan.paging) {
+    if (target.page_size !== undefined && osNumber(target.page_size) !== 4096n) E(`os:target:${arch} page_size ${target.page_size} is not supported. The page tables use 4 KiB pages.`)
+    if (target.page_levels !== undefined && target.page_levels !== 3) E(`os:target:${arch} page_levels ${target.page_levels} is not supported for ${arch}. It uses 3 level paging.`)
+  } else if (target.page_size !== undefined || target.page_levels !== undefined) N(`os:target:${arch} page_size and page_levels are not used: no page tables are generated unless os:memory declares paging or guard_pages.`)
   const interrupts = planBareInterrupts(os, arch, errors, notes, spec)
   const scheduler = planScheduler(os)
   errors.push(...scheduler.errors)
@@ -1080,6 +1088,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   } else {
     N(`no os:driver of class serial is declared, so the ${spec.uart.name} at ${hex(spec.uart.base)} is used. Boot tests read the serial port.`)
   }
+  if (memoryPlan.paging && serialBase >= PAGING[arch].devices) E(`os:driver:${serial?.name ?? 'serial'} mmio base ${hex(serialBase)} is outside the device window (below ${hex(PAGING[arch].devices)}) that the ${arch} page tables map as device memory.`)
   for (const d of os.drivers) if (d !== serial) later(`os:driver:${d.name} (class ${d.data?.class})`)
 
   const sources = os.sources
@@ -1092,7 +1101,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   if (entry && !/\bfn\s+kernel_main\b/.test(entry.raw)) E(`the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
   if (RESERVED_CRATES.includes(p.name)) E(`the project name "${p.name}" is reserved by Rust or Cargo. Choose another.`)
 
-  const generated = [...GENERATED_MODULES, ...(memoryPlan.enabled ? ['memory'] : []), ...(memoryPlan.heap ? ['heap'] : []), ...(interrupts.enabled ? ['interrupts'] : []), ...(interrupts.hz ? ['time'] : []), ...(scheduler.enabled ? ['scheduler'] : []), ...(fsPlan.enabled ? ['fs'] : []), ...(os.shell ? ['shell'] : []), 'dtb']
+  const generated = [...GENERATED_MODULES, ...(memoryPlan.enabled ? ['memory'] : []), ...(memoryPlan.heap ? ['heap'] : []), ...(memoryPlan.paging ? ['paging'] : []), ...(interrupts.enabled ? ['interrupts'] : []), ...(interrupts.hz ? ['time'] : []), ...(scheduler.enabled ? ['scheduler'] : []), ...(fsPlan.enabled ? ['fs'] : []), ...(os.shell ? ['shell'] : []), 'dtb']
   const needsDtb = memoryPlan.enabled || (arch === 'riscv64' && !!interrupts.hz)
   if (needsDtb === false) generated.splice(generated.indexOf('dtb'), 1)
   const modules = []
@@ -1243,6 +1252,7 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
   const failing = (call, label) => `    if let Err(message) = ${call} {\n        kprintln!("${label}: {}", message);\n        crate::platform::halt()\n    }\n`
   const init = (mem.enabled ? failing('crate::memory::init()', 'memory') : '')
     + (mem.heap ? failing('crate::heap::init()', 'heap') : '')
+    + (mem.paging ? failing('crate::paging::init()', 'paging') : '')
     + (plan.fs.enabled ? failing('crate::fs::init()', 'fs') : '')
     + (ir.enabled ? '    crate::interrupts::init();\n' : '')
     + (ir.hz ? '    crate::time::init();\n' : '')
@@ -1274,6 +1284,7 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
   if (plan.needsDtb) mods.push({ name: 'dtb' })
   if (mem.enabled) mods.push({ name: 'memory' })
   if (mem.heap) mods.push({ name: 'heap' })
+  if (mem.paging) mods.push({ name: 'paging' })
   if (ir.enabled) mods.push({ name: 'interrupts' })
   if (ir.hz) mods.push({ name: 'time' })
   if (plan.scheduler.enabled) mods.push({ name: 'scheduler' })

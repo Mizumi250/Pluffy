@@ -5,11 +5,12 @@
 //   interrupts.rs  the interrupt controller (GICv2 on aarch64, the PLIC on riscv64) and the dispatch of your irqs
 //   time.rs        the timer: a tick counter at timer.hz (the ARM generic timer, or the SBI timer on riscv64)
 //
-// There are no page tables: aarch64 runs with the MMU off and riscv64 in bare mode, so every address is a
-// physical address and all of RAM is usable. Not generated yet (refused): physical: buddy, heap.allocator: slab,
-// guard pages, paging, exception handlers declared in os:interrupts.
+// Page tables are generated only when os:memory declares paging or guard_pages (bare-paging.js). Without them
+// aarch64 runs with the MMU off and riscv64 in bare mode, so every address is a physical address. Not generated
+// yet (refused): physical: buddy, heap.allocator: slab, exception handlers declared in os:interrupts.
 import { osNumber, MIB } from '../common/units.js'
 import { fill } from './templates.js'
+import { planBarePaging, pagingFile } from './bare-paging.js'
 import { FRAMES_FREELIST, HEAP_COMMON_RS, HEAP_LINKED_LIST, HEAP_BUMP } from './memory.js'
 
 const DEFAULT_SOURCE = { aarch64: 'generic', riscv64: 'sbi' }
@@ -36,10 +37,9 @@ export function planBareMemory(os, arch, errors, notes) {
     if (max > 1024n * MIB) errors.push('os:memory heap max_size above 1 GiB is not supported.')
     heap = { allocator, start, initial, max, startDeclared: h.start !== undefined }
   }
-  if (d.guard_pages) errors.push(`os:memory guard_pages is not generated for ${arch} yet (no page tables).`)
-  if (d.paging) errors.push(`os:memory paging is not generated for ${arch} yet (no page tables).`)
-  if (Array.isArray(d.regions) && d.regions.some(r => Array.isArray(r.flags))) notes.push('os:memory region flags (read, write, exec) are validated but not enforced: there are no page tables.')
-  return { enabled: true, physical, heap }
+  const paging = planBarePaging(d, arch, errors, notes)
+  if (Array.isArray(d.regions) && d.regions.some(r => Array.isArray(r.flags))) notes.push('os:memory region flags (read, write, exec) are validated but not enforced: all of RAM is one read, write and execute mapping' + (paging.enabled ? '.' : ' (and there are no page tables unless os:memory declares paging or guard_pages).'))
+  return { enabled: true, physical, heap, paging: paging.enabled, guard: paging.guard }
 }
 
 export function planBareInterrupts(os, arch, errors, notes, spec) {
@@ -68,7 +68,7 @@ export function planBareInterrupts(os, arch, errors, notes, spec) {
 
 // ---- dtb.rs ----
 export const DTB_RS = String.raw`//! A small flattened device tree reader (generated). The QEMU virt machine describes its RAM and clocks in
-//! a device tree; this finds them. Addresses are physical (there are no page tables).
+//! a device tree; this finds them. Addresses are physical (read before any page tables exist).
 
 #![allow(dead_code)]
 
@@ -226,7 +226,7 @@ use crate::boot;
 use core::ptr::addr_of;
 
 pub const FRAME_SIZE: u64 = 4096;
-/// There are no page tables, so every physical address can be used.
+/// Every physical address can be used: the page tables, when there are any, map RAM one to one.
 pub const MAPPED_LIMIT: u64 = u64::MAX;
 /// The most frames the allocator tracks: 1 Mi frames, 4 GiB of RAM. More RAM than that is left unused.
 const MAX_FRAMES: usize = 1 << 20;
@@ -673,7 +673,7 @@ export function systemFiles(plan) {
   const ir = plan.interrupts
   if (plan.needsDtb) files.set('src/dtb.rs', DTB_RS)
   if (mem.enabled) {
-    const reserveExtra = mem.heap ? '    let (heap_start, heap_end) = crate::heap::planned_range();\n    reserved.add(heap_start, heap_end);\n' : ''
+    const reserveExtra = mem.heap ? `    let (heap_start, heap_end) = crate::heap::planned_range();\n    reserved.add(heap_start, heap_end${mem.guard ? ' + FRAME_SIZE' : ''});\n` : ''
     files.set('src/memory.rs', fill(MEMORY_RS, {
       KIND: mem.physical === 'freelist' ? 'free list' : 'bitmap',
       RAM_BASE: `0x${plan.spec.ramBase.toString(16)}`,
@@ -693,6 +693,7 @@ export function systemFiles(plan) {
       }))
     }
   }
+  if (mem.paging) files.set('src/paging.rs', pagingFile(arch, mem))
   if (ir.enabled) {
     const arms = ir.irqs.map(i => `        ${i.line} => ${handlerPath(i.handler)}(),\n`).join('')
     if (arch === 'aarch64') {

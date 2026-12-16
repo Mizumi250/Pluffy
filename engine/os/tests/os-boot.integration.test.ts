@@ -1282,14 +1282,15 @@ for (const arch of ['aarch64', 'riscv64']) {
 
   // The shell reads the serial port: this types into the terminal the way a person would, with escape
   // sequences for the arrow keys, and ends with the shutdown command.
-  test(`${arch}: typing in the terminal works (line editing, history, Ctrl-C, Ctrl-U, files, shutdown)`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+  for (const paging of [false, true]) test(`${arch}: typing in the terminal works${paging ? ' with the MMU on and guard pages' : ''} (line editing, history, Ctrl-C, Ctrl-U, files, shutdown)`, { skip: skipArch(arch), timeout: 900000 }, async () => {
     const src = fs.readFileSync(path.join(fixture(`os-${arch}-shell`), 'core.tsx'), 'utf-8')
+      .replace('/* @arkzen:os:memory\nphysical: bitmap\n', paging ? '/* @arkzen:os:memory\nphysical: bitmap\nguard_pages: true\npaging:\n  kernel_mapping: identity\n' : '/* @arkzen:os:memory\nphysical: bitmap\n')
       .replace('    exit_qemu(QemuExit::Success);\n    halt()\n}', '    shell::run()\n}')
       .replace(/\/\* @arkzen:os:test:shell[\s\S]*$/, '/* @arkzen:os:test:shell\nkind: boot\ntimeout: 60\nexpect: ["^shell fixture ready$"]\nexit: serial\n*/\n')
-    assert.ok(src.includes('shell::run()'))
+    assert.ok(src.includes('shell::run()') && src.includes('guard_pages') === paging)
     const w = writeTatemono(src)
     fs.cpSync(path.join(fixture(`os-${arch}-shell`), 'assets'), path.join(w.dir, 'assets'), { recursive: true })
-    const p = only(await exportOs(w.dir, opts(arch + 'shellrx', { test: false })))
+    const p = only(await exportOs(w.dir, opts(arch + 'shellrx' + (paging ? 'mmu' : ''), { test: false })))
     assert.equal(p.status, 'BUILT', JSON.stringify(p.errors))
     const child = spawn('sh', [path.join(p.dir, 'run.sh')], { stdio: ['pipe', 'pipe', 'pipe'] })
     let output = ''
@@ -1328,5 +1329,65 @@ for (const arch of ['aarch64', 'riscv64']) {
     } finally {
       child.kill('SIGKILL')
     }
+  })
+}
+
+// ── Step 5, part 5: page tables on aarch64 and riscv64 ─────────────────────────────
+
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`os-${arch}-paging: MMU on, identity map, a page seen at two addresses, a split page, guard pages`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const p = only(await exportOs(fixture(`os-${arch}-paging`), opts(arch + 'paging')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  // Touching a guard page is a page fault: the handler prints what it was and the address, and the kernel stops.
+  // aarch64: a data abort from the current level, translation fault at level 3, caused by a write (esr 0x96000047).
+  // riscv64: a store page fault (scause 0xf).
+  const fault = arch === 'aarch64'
+    ? '"^exception: .*esr 0x96000047, elr 0x[0-9a-f]+, far 0x[0-9a-f]+000\\\\)$"'
+    : '"^exception: .*scause 0xf, sepc 0x[0-9a-f]+, stval 0x[0-9a-f]+000\\\\)$"'
+  for (const which of ['stack', 'heap']) {
+    test(`${arch}: writing to the ${which} guard page is a page fault and the kernel stops`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+      const src = fs.readFileSync(path.join(fixture(`os-${arch}-paging`), 'core.tsx'), 'utf-8')
+      const a = src.indexOf('    kprintln!("boot ok");')
+      const b = src.indexOf('/* @arkzen:os:source:rs:main:end */')
+      const guard = which === 'stack' ? 'paging::stack_guard()' : 'heap::end_guard()'
+      const body = `    kprintln!("boot ok");\n    let guard = ${guard};\n    kprintln!("guard {}", guard & 0xFFF);\n    unsafe { core::ptr::write_volatile(guard as *mut u8, 1) };\n    kprintln!("after the guard");\n    halt()\n}\n`
+      const t = src.indexOf('/* @arkzen:os:test:boot')
+      const test = `/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^boot ok$", "^guard 0$", ${fault}]\nforbid: ["^after the guard"]\nexit: serial\n*/\n`
+      const out = src.slice(0, a) + body + src.slice(b, t) + test
+      const p = only(await exportOs(writeTatemono(out).dir, opts(`${arch}${which}guard`)))
+      assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+    })
+  }
+}
+
+// The same kernels with the MMU on: the scheduler, the filesystem and the shell (typed input is tested with the
+// shell tests above) do not care, and neither does a free list, a RAM size that is not a multiple of 2 MiB (the last block is mapped by pages)
+// or paging without guard pages.
+for (const arch of ['aarch64', 'riscv64']) {
+  const withPaging = (name: string, memory = 'guard_pages: true\npaging:\n  kernel_mapping: identity\n') =>
+    fs.readFileSync(path.join(fixture(name), 'core.tsx'), 'utf-8').replace('/* @arkzen:os:memory\nphysical: bitmap\n', `/* @arkzen:os:memory\nphysical: bitmap\n${memory}`)
+  for (const kind of ['scheduler', 'shell']) {
+    test(`os-${arch}-${kind} with the MMU on and guard pages`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+      const src = withPaging(`os-${arch}-${kind}`)
+      assert.ok(src.includes('guard_pages: true'))
+      const w = writeTatemono(src)
+      if (fs.existsSync(path.join(fixture(`os-${arch}-${kind}`), 'assets'))) fs.cpSync(path.join(fixture(`os-${arch}-${kind}`), 'assets'), path.join(w.dir, 'assets'), { recursive: true })
+      const p = only(await exportOs(w.dir, opts(`${arch}${kind}paging`)))
+      assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+    })
+  }
+  test(`${arch}: paging without guard pages, with a free list, a bump heap and a RAM size that is not a multiple of 2 MiB`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    let src = fs.readFileSync(path.join(fixture(`os-${arch}-paging`), 'core.tsx'), 'utf-8')
+    src = src.replace('guard_pages: true\n', '').replace('physical: bitmap', 'physical: freelist').replace('allocator: linked_list', 'allocator: bump').replace('ram: 128M', 'ram: 129M')
+    const a = src.indexOf('    kprintln!("boot ok");')
+    const b = src.indexOf('/* @arkzen:os:source:rs:main:end */')
+    const body = `    kprintln!("boot ok");\n    kprintln!("paging on {}", paging::enabled());\n    let ram = memory::regions()[0];\n    let end = ram.base + ram.length;\n    kprintln!("ram is {} MiB", ram.length >> 20);\n    kprintln!("last page mapped {}", paging::translate(end - 4096) == Some(end - 4096));\n    kprintln!("past the end unmapped {}", paging::translate(end).is_none());\n    let v: alloc::vec::Vec<u32> = (0..1000).collect();\n    kprintln!("heap {}", v.iter().map(|x| *x as u64).sum::<u64>());\n    exit_qemu(QemuExit::Success);\n    halt()\n}\n`
+    const t = src.indexOf('/* @arkzen:os:test:boot')
+    const test = '/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^boot ok$", "^paging on true$", "^ram is 129 MiB$", "^last page mapped true$", "^past the end unmapped true$", "^heap 499500$"]\nforbid: ["exception:", "panic", "paging:", "memory:", "heap:"]\nexit: poweroff\n*/\n'
+    const out = src.slice(0, a) + body + src.slice(b, t) + test
+    const p = only(await exportOs(writeTatemono(out).dir, opts(`${arch}paging2`)))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
   })
 }

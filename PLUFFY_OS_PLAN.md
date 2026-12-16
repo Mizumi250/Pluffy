@@ -1034,7 +1034,27 @@ Limits:
 - No keyboard input on these machines except the serial port.
 - `run` (user programs) stays refused: syscalls and userland need a user mode and page tables, which are next.
 
-Next: step 5 part 5 (page tables for aarch64 and riscv64: the MMU on, kernel and RAM mapped, guard pages), which syscalls and userland build on.
+Next: step 5 part 5 (below) (below).
+
+### Step 5, part 5 (done): page tables on aarch64 and riscv64
+
+`os:memory` with `paging` or `guard_pages: true` now generates `src/paging.rs` (new generator file `engine/os/rs/bare-paging.js`) and turns the MMU on after the heap is set up.
+
+- aarch64: 4 KiB granule, 39 bit addresses, three levels. The first GiB is a device block, RAM is normal cacheable memory in 2 MiB blocks (four static tables cover `0x4000_0000` to `0x1_4000_0000`). MAIR, TCR, TTBR0 and SCTLR (M, C, I) are set.
+- riscv64: Sv39. Two device gigapages cover the first two GiB, RAM is 2 MiB megapages (four static tables cover `0x8000_0000` to `0x1_8000_0000`). `satp` mode 8 plus `sfence.vma`; the accessed and dirty bits are preset.
+- Same API as x86_64: `init`, `translate`, `map_page`, `unmap_page`, `stack_guard`, `enabled`; flags `WRITABLE`, `EXECUTABLE`, `DEVICE`. A 2 MiB page is split into 4 KiB pages on demand, with frames from the frame allocator.
+- `guard_pages: true`: a `.stack_guard` page below the 4 KiB aligned boot stack, and the page after the heap, are unmapped. Touching them faults with the address shown (aarch64 `esr 0x96000047`, riscv64 `scause 0xf`).
+- Refused with a message: `kernel_mapping` other than identity (`higher_half` is not generated yet), `paging.levels` other than 3, a target page size other than 4096, a serial port outside the device window.
+
+Verification (real QEMU): new fixtures `os-aarch64-paging` and `os-riscv64-paging` boot and check identity mapping, an alias mapping with read, write and unmap, split-page neighbours, remap, both guards and timer ticks. Guard-touch tests expect the exact fault registers. The scheduler and shell fixtures also boot with the MMU and guards on, and a test covers paging without guards with the freelist and bump heaps and 129M of RAM. Generator tests: 192 passed.
+
+Known limits:
+- Tables are written with the MMU off; real hardware would need cache maintenance (QEMU does not model caches).
+- No W^X: all RAM is one read, write and execute mapping; region flags are still not enforced.
+- RAM is mapped only inside the four GiB windows above.
+- Syscalls, userland and `run` are still refused on these architectures.
+
+Next: step 5 part 6 (a user mode and syscalls on aarch64 and riscv64, built on these page tables).
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.

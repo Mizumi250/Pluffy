@@ -11,7 +11,7 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 2. `engine/os/common/` and the Rust `x86_64` bare kernel: boot, serial driver, image, headless QEMU boot test | done |
 | 3. Memory, interrupts, core drivers | done: interrupts, timer, memory, keyboard, VGA text console |
 | 4. Scheduler, syscalls, userland, filesystem, shell | implemented: scheduler, syscalls, ring 3 userland with an ELF loader, filesystem and kernel shell |
-| 5. `aarch64` and `riscv64` | parts 1 to 4 done: bare kernels with boot, serial, panic handler, memory (frames and a heap), interrupts (GICv2 or PLIC), a timer, device interrupts, the scheduler, the filesystem and the shell, on the QEMU virt machine. Syscalls and userland are x86_64 only so far (they need a user mode and page tables) |
+| 5. `aarch64` and `riscv64` | parts 1 to 5 done: bare kernels with boot, serial, panic handler, memory (frames and a heap), interrupts (GICv2 or PLIC), a timer, device interrupts, the scheduler, the filesystem, the shell, and page tables with guard pages, on the QEMU virt machine. Syscalls and userland are x86_64 only so far (they need a user mode, which builds on the page tables) |
 | 6 to 10. Bootloader kinds, firmware, distro, host drivers, tooling | not started |
 
 ## What builds today
@@ -60,7 +60,9 @@ An irq handler is `module::function`, called as `fn()` with the line enabled, th
 
 Tests use `exit: poweroff` (the boot test passes when QEMU exits with status 0 and every expected line appeared) or `exit: serial`. `exit: isa-debug-exit` is x86 only and is refused for these architectures.
 
-Declared but not generated for these architectures yet, each refused with its own message: `kind: os`, paging and guard pages, `os:syscall`, `os:userland`, drivers other than the serial port, and UEFI.
+`paging` or `guard_pages: true` in `os:memory` generates `paging.rs` and turns the MMU on (after the heap, before the filesystem and the interrupts). The kernel is identity mapped (virtual address = physical address): on aarch64 a 4 KiB granule with 39 bit addresses and three levels (the first GiB is device memory, RAM is normal cacheable memory in 2 MiB blocks), on riscv64 Sv39 (the first two GiB are device memory in 1 GiB pages, RAM is read, write and execute in 2 MiB pages). The API matches x86_64: `init`, `translate`, `map_page`, `unmap_page`, `stack_guard`, `enabled` (the flags of `map_page` are `WRITABLE`, `EXECUTABLE` and `DEVICE` on every architecture, a mapped page is always readable). A 2 MiB page is split into 4 KiB pages the first time one page in it changes. `guard_pages: true` unmaps the page below the boot stack and the page after the heap: touching either is a page fault that the exception handler prints with the faulting address (aarch64: `esr 0x96000047`, a write to an unmapped page; riscv64: `scause 0xf`, a store page fault). `map_page` can map addresses in the four GiB after the first GiB of RAM addresses (aarch64 `0x4000_0000` to `0x1_4000_0000`, riscv64 `0x8000_0000` to `0x1_8000_0000`). The serial port must be in the device window (below `0x4000_0000` on aarch64, below `0x8000_0000` on riscv64). Not generated yet: `kernel_mapping: higher_half`, region flags that are enforced (all of RAM is one read, write and execute mapping), and user pages.
+
+Declared but not generated for these architectures yet, each refused with its own message: `kind: os`, `os:syscall`, `os:userland`, drivers other than the serial port, and UEFI.
 
 On top of that, these blocks generate real code. The test suite includes boot coverage when the required Rust, QEMU and shell tools are installed:
 

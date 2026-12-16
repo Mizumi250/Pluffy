@@ -1500,7 +1500,7 @@ for (const arch of ['aarch64', 'riscv64']) {
     ]
     for (const [, needle, changes] of cases) assert.ok(bplan(arch, '', changes).errors.some((e: string) => e.includes(needle)), needle)
     const guard = parseOs(bare(arch).replace('physical: bitmap\n', 'physical: bitmap\nguard_pages: true\n'))
-    assert.ok(planRustKernel({ os: guard.os, meta: guard.meta, project: guard.os.projects[0], arch }).errors.some((e: string) => e.includes('os:memory guard_pages is not generated')))
+    assert.deepEqual(planRustKernel({ os: guard.os, meta: guard.meta, project: guard.os.projects[0], arch }).errors, [], 'guard pages are generated now')
     const blocks: [string, string][] = [
       ['os:syscall', '/* @arkzen:os:syscall:write\nnumber: 1\nargs:\n  - name: fd\n    type: u64\nreturns: i64\nhandler: handlers::on_uart\n*/\n'],
       ['os:userland', '/* @arkzen:os:userland:hello\nlanguage: rs\nentry: main\nlibc: none\n*/\n'],
@@ -1655,8 +1655,8 @@ for (const arch of ['aarch64', 'riscv64']) {
       ['physical: buddy\n', '', 'physical: buddy is not generated yet'],
       ['physical: bitmap\nheap:\n  allocator: slab\n', '', 'allocator: slab is not generated yet'],
       ['physical: bitmap\nheap:\n  start: 0x40200123\n', '', 'heap start must be page aligned'],
-      ['physical: bitmap\nguard_pages: true\n', '', 'guard_pages is not generated'],
-      ['physical: bitmap\npaging:\n  kernel_mapping: identity\n', '', 'paging is not generated'],
+      ['physical: bitmap\npaging:\n  kernel_mapping: higher_half\n', '', 'kernel_mapping: higher_half is not generated yet'],
+      ['physical: bitmap\npaging:\n  levels: 4\n', '', 'paging.levels 4 is not supported'],
       [undefined, 'controller: pic\n', 'controller: pic is not for'],
       [undefined, `controller: ${arch === 'aarch64' ? 'gic' : 'plic'}\nexceptions: [page_fault]\n`, 'exceptions is not generated'],
       [undefined, `controller: ${arch === 'aarch64' ? 'gic' : 'plic'}\ntimer:\n  source: pit\n  hz: 100\n`, 'timer source: pit is not generated'],
@@ -1839,3 +1839,83 @@ test('x86_64: the shell wait is still sti and hlt', () => {
   const rs = text(generate(shellKernel('', { interrupts: IRQ })), 'src/shell.rs')
   assert.match(rs, /"sti", "hlt"/)
 })
+
+// ── Step 5, part 5: page tables on aarch64 and riscv64 ─────────────────────────────
+
+for (const arch of ['aarch64', 'riscv64']) {
+  const PAGED = 'physical: bitmap\nguard_pages: true\nheap:\n  initial_size: 64K\n'
+  test(`${arch}: guard_pages generates paging.rs, the guard page in the linker script and the boot step`, () => {
+    const g = sysGen(arch, PAGED, '')
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    assert.ok(g.files.includes('src/paging.rs'))
+    const paging = text(g, 'src/paging.rs')
+    for (const fn of ['pub fn init', 'pub fn translate', 'pub fn map_page', 'pub fn unmap_page', 'pub fn stack_guard', 'pub fn enabled']) assert.ok(paging.includes(fn), fn)
+    assert.match(paging, /unmap_page\(addr_of!\(boot_stack_guard\) as u64\)\?;/)
+    assert.match(paging, /unmap_page\(crate::heap::end_guard\(\)\)\?;/)
+    assert.match(text(g, 'linker.ld'), /\.stack_guard \(NOLOAD\) : ALIGN\(4096\) \{\n {8}boot_stack_guard = \.;\n {8}\. \+= 4096;/)
+    assert.match(text(g, 'linker.ld'), /\.stack \(NOLOAD\) : ALIGN\(4096\)/)
+    assert.match(text(g, 'src/main.rs'), /mod heap;\nmod paging;/)
+    const boot = text(g, 'src/boot.rs')
+    assert.ok(boot.indexOf('crate::heap::init()') < boot.indexOf('crate::paging::init()'), 'paging starts after the heap')
+    assert.match(boot, /paging: \{\}/)
+    // the heap guard frame is kept away from the frame allocator
+    assert.match(text(g, 'src/memory.rs'), /reserved\.add\(heap_start, heap_end \+ FRAME_SIZE\);/)
+    assert.ok(!/pluffy|arkzen|mizumi/i.test(paging))
+  })
+
+  test(`${arch}: paging without guard pages turns the MMU on and generates no guard code`, () => {
+    const g = sysGen(arch, 'physical: bitmap\npaging:\n  kernel_mapping: identity\nheap:\n  initial_size: 64K\n', '')
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    const paging = text(g, 'src/paging.rs')
+    assert.ok(!/boot_stack_guard|stack_guard|end_guard/.test(paging))
+    assert.ok(!/stack_guard/.test(text(g, 'linker.ld')))
+    assert.match(text(g, 'linker.ld'), /\.stack \(NOLOAD\) : ALIGN\(16\)/)
+    assert.match(text(g, 'src/memory.rs'), /reserved\.add\(heap_start, heap_end\);/)
+  })
+
+  test(`${arch}: without paging or guard pages nothing about page tables is generated`, () => {
+    const g = sysGen(arch, undefined, '')
+    assert.ok(!g.files.includes('src/paging.rs'))
+    assert.ok(!/paging/.test(text(g, 'src/main.rs')) && !/paging/.test(text(g, 'src/boot.rs')) && !/stack_guard/.test(text(g, 'linker.ld')))
+  })
+
+  test(`${arch}: a kernel without a heap still gets a stack guard, and no heap guard`, () => {
+    const g = sysGen(arch, 'physical: bitmap\nguard_pages: true\n', '')
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    assert.ok(!/end_guard/.test(text(g, 'src/paging.rs')))
+    assert.match(text(g, 'src/paging.rs'), /unmap_page\(addr_of!\(boot_stack_guard\) as u64\)/)
+  })
+
+  test(`${arch}: the paging module is a reserved name, and what paging cannot do yet is refused with the reason`, () => {
+    const named = (n: string) => `/* @arkzen:os:source:rs:${n}\npart: kernel\nmodule: ${n}\n*/\npub fn x() {}\n/* @arkzen:os:source:rs:${n}:end */\n`
+    assert.ok(sysPlan(arch, PAGED, '', named('paging')).errors.some((e: string) => e.includes('the module "paging"')), JSON.stringify(sysPlan(arch, PAGED, '', named('paging')).errors))
+    assert.deepEqual(sysPlan(arch, 'physical: bitmap\n', '', named('paging')).errors, [], 'the name is free without paging')
+    const bad: [string, string][] = [
+      ['physical: bitmap\npaging:\n  kernel_mapping: higher_half\n', 'kernel_mapping: higher_half is not generated yet'],
+      ['physical: bitmap\npaging:\n  levels: 5\n', 'paging.levels 5 is not supported'],
+      ['physical: bitmap\npaging:\n  levels: 4\n', arch === 'aarch64' ? '39 bit' : 'Sv39'],
+    ]
+    for (const [memory, needle] of bad) assert.ok(sysPlan(arch, memory, '').errors.some((e: string) => e.includes(needle)), needle)
+    const note = sysPlan(arch, 'physical: bitmap\npaging:\n  huge_pages: false\n', '').notes
+    assert.ok(note.some((n: string) => n.includes('huge_pages: false is not applied')), JSON.stringify(note))
+  })
+
+  test(`${arch}: the serial port must sit in the device window the page tables map`, () => {
+    const serial = (base: string) => `/* @arkzen:os:driver:serial\nclass: serial\nbus: platform\nmmio:\n  base: ${base}\n  size: 0x100\nmodel: polling\nexposes: serial\n*/\n`
+    const inside = arch === 'aarch64' ? '0x09000000' : '0x10000000'
+    const outside = arch === 'aarch64' ? '0x40001000' : '0x90000000'
+    assert.deepEqual(sysPlan(arch, PAGED, '', serial(inside)).errors, [])
+    const errors = sysPlan(arch, PAGED, '', serial(outside)).errors
+    assert.ok(errors.some((e: string) => e.includes('is outside the device window')), JSON.stringify(errors))
+    // without page tables the same address is not this module's business
+    assert.ok(!sysPlan(arch, 'physical: bitmap\n', '', serial(outside)).errors.some((e: string) => e.includes('device window')))
+  })
+
+  test(`${arch}: the generated page tables name only what they need (the architecture's own registers)`, () => {
+    const paging = text(sysGen(arch, PAGED, ''), 'src/paging.rs')
+    const regs = arch === 'aarch64' ? ['ttbr0_el1', 'tcr_el1', 'mair_el1', 'sctlr_el1'] : ['satp', 'sfence.vma']
+    for (const r of regs) assert.ok(paging.includes(r), r)
+    if (arch === 'aarch64') assert.match(paging, /25 \| 1 << 8/)
+    else assert.match(paging, /8u64 << 60/)
+  })
+}
