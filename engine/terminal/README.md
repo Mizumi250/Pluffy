@@ -8,9 +8,12 @@ Plan: `PLUFFY_TERMINAL_PLAN.md`.
 - Step 1: the `term` block family is registered in the shared parser and validator and in every stack's types.
 - Step 2: command line programs in TypeScript (commander). Builds, runs `--help`, `--version`, every command's examples and your tests.
 - Step 3: prompts (`term:prompt`), scaffolders (a prompt plus `term:assets` templates), bundled assets, and a pseudo-terminal harness that drives the program like a person.
-- Step 4 (first half): terminal UIs on Ink (`mode: tui`): screens with the `table`, `list`, `form`, `text` and `status` widgets, `term:data` (json and jsonl), keymaps, themes, and `term:config` (json, yaml, toml) for command line programs.
-- Step 4 (second half): games (`term:loop` with a `term:view` of `kind: loop`) and `mode: hybrid` (commands and a terminal UI in one program).
-- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input (the next phase); other languages (step 5); completions, man pages and packaging (step 6).
+- Step 4: terminal UIs on Ink (`mode: tui`: the `table`, `list`, `form`, `text` and `status` widgets, `term:data`, keymaps, themes, `term:config`), games (`term:loop` with a `term:view` of `kind: loop`) and `mode: hybrid`.
+- Step 5, `py`: the same features in Python (Click for commands, Textual for terminal UIs and games), including prompts, data, config, scaffolders, games and release files. See `py/`.
+- Step 5, `rs` (first part): command line programs in Rust (clap): commands, subcommands, aliases, arguments, flags, built-ins (`help`, `version`, `completion`), completions, a man page, and your tests. See `rs/` and "Rust programs" below.
+- Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`.
+- Step 7: terminal integration in the starter and the editor support.
+- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `rs`: prompts, data, config, assets, terminal UIs, games and release files; the languages `go`, `java`, `cs` and `php`.
 
 ## Use
 
@@ -21,11 +24,11 @@ node engine/terminal/cli.js verify <tatemono>       run the checks again on what
 node engine/terminal/cli.js check <tatemono>        parse and validate only
 ```
 
-Output goes to `projects/terminal/<tatemono>/<lang>/`. Options: `--lang=ts`, `--out=<dir>`, `--no-install`, `--no-verify`.
+Output goes to `projects/terminal/<tatemono>/<lang>/`. Options: `--lang=ts|py|rs`, `--out=<dir>`, `--no-install`, `--no-verify`.
 
-`build` needs Node 22.12 or newer and the npm registry (the generated project installs commander and TypeScript).
+`build` needs Node 22.12 or newer. The generated project is built with its own toolchain: npm for `ts`, a virtual environment and pip for `py`, cargo and the crates registry for `rs`.
 
-Fixtures to try: `term-todo-cli`, `term-cli-features` (every command feature), `term-cli-prompts` (every question type), `term-create-site` (a scaffolder), `term-cli-data` (data and a yaml config in a command line program), `term-shelf` (a record manager on Ink), `term-tui-notes` (lists, text, two screens, ASCII borders, no alternate screen, soft delete), `term-snake` (a game), `term-hybrid-shelf` (commands and a terminal UI over one data file).
+Fixtures to try: `term-todo-cli`, `term-cli-features` (every command feature), `term-cli-prompts` (every question type), `term-create-site` (a scaffolder), `term-cli-data` (data and a yaml config in a command line program), `term-shelf` (a record manager on Ink), `term-tui-notes` (lists, text, two screens, ASCII borders, no alternate screen, soft delete), `term-snake` (a game), `term-hybrid-shelf` (commands and a terminal UI over one data file). Python has `term-py-*` fixtures of the same kinds, and `term-rs-features` covers every command feature in Rust.
 
 ## What the generated program looks like
 
@@ -166,3 +169,36 @@ npm test             sync the shared parser, then run every test
 `ts/e2e.test.js` does a real `npm install` and `tsc` build in a temp folder. It skips, with the reason, when the registry cannot be reached.
 
 `common/core/` and `common/types/` are generated copies of the shared engine files (gitignored). Edit the originals in `engine/shared`.
+
+## Rust programs
+
+`runtimes: [rs]` with `mode: cli` generates a cargo project that depends on clap and the standard library only. Needs Rust 1.74 or newer. clap is held below 4.5.50, because clap 4.5.50 and newer pull in a crate written in Rust edition 2024 (Rust 1.85).
+
+```
+Cargo.toml  README.md  .gitignore
+src/main.rs      calls cli::main
+src/lib.rs       the modules, so tests can use them
+src/cli.rs       clap wiring (generated)
+src/runtime.rs   ctx, values, JSON, output helpers (generated)
+src/commands/    one file per term:handler:rs block, kept verbatim
+src/scripts/     one file per term:script:rs block
+tests/           your term:test:rs blocks, plus examples.rs built from the command examples
+```
+
+A handler is `pub fn handler(ctx: &mut Ctx) -> Result<i32>` in a `term:handler:rs` block. `use crate::runtime::*;` is added for you. `Result` is `std::result::Result<T, Box<dyn Error>>`, so `?` works and `Err("message".into())` prints `error: message` and exits 1.
+
+```rust
+pub fn handler(ctx: &mut Ctx) -> Result<i32> {
+    let name = ctx.arg("name").str();
+    for _ in 0..ctx.flag("times").i64() { ctx.out.line(format!("hello, {name}")); }
+    Ok(0)
+}
+```
+
+- `ctx.arg(name)` and `ctx.flag(name)` return a `Value`, by the name as declared (`dry-run`). Read it with `.str()`, `.i64()`, `.f64()`, `.bool()`, `.strs()`, `.i64s()`, `.f64s()`, `.opt_str()` and `.is_set()`. A variadic argument, a repeatable flag and a `tags` value are lists. A switch that was not given is `false`.
+- `ctx.out.line`, `write`, `json`, `table` and `data` (in the command's declared `output` kind; a command with an `output` also gets `--json`). Build JSON with `Json::object(vec![("name", "Ada".into()), ("age", 36.into())])`.
+- `ctx.err.line`, `ctx.stdin.read()`, `ctx.stdin.is_tty`, `ctx.env("NAME")`, `ctx.command`.
+- `return ctx.exit(4);` stops with an exit code. A panic prints `error: message` and exits 1 (set `DEBUG` to see the usual panic report).
+- Usage errors print `error: ...` and exit 1, like the other runtimes.
+- In your tests, use the library crate: `use my_tool::scripts::text::shout;` (the binary name with `-` as `_`).
+- Not generated (and refused, never silently left out): prompts, scaffolders and `term:assets`, `term:data`, `term:config`, `mode: tui` and `mode: hybrid`, games, `export` release files. `edition` and `features` on `term:runtime:rs` are not read yet.

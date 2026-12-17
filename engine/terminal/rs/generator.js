@@ -1,0 +1,466 @@
+// Generates a standalone Rust command line program (clap) from a terminal model.
+//
+// The output depends on clap and the standard library only. Nothing in it refers to Pluffy (rule 1).
+// Behavior and messages match the TypeScript and Python programs.
+// Layout of the generated project:
+//   Cargo.toml  .gitignore  README.md
+//   src/main.rs       calls cli::main
+//   src/lib.rs        the modules, so tests can use them
+//   src/cli.rs        the clap wiring (generated)
+//   src/runtime.rs    ctx, values, JSON, output helpers and errors (generated)
+//   src/commands/     one module per term:handler:rs block, kept verbatim
+//   src/scripts/      one module per term:script:rs block
+//   tests/            term:test:rs blocks, plus examples.rs (generated from the command examples)
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { splitArgs } from '../common/shell.js'
+import { COMPLETION_EXTENSION, commandArgs, shellsFor } from '../ts/options.js'
+import { completionScript } from '../common/completions.js'
+import { buildManPage } from '../common/man.js'
+import { GenerateError } from '../ts/generator.js'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const TEMPLATES = path.join(HERE, 'templates')
+
+// clap 4.5.50 and newer need clap_lex 1.x, which is written in Rust edition 2024 (Rust 1.85). Staying below
+// that keeps the program building on every Rust from 1.74 on.
+export const CLAP_REQUIREMENT = '>=4.5.0, <4.5.50'
+export const CLAP_FEATURES = ['std', 'help', 'usage', 'error-context', 'suggestions', 'env']
+export const REGEX_REQUIREMENT = '>=1.10, <1.12'
+export const MIN_RUST = '1.74'
+
+const RS_KEYWORDS = new Set(['as', 'async', 'await', 'break', 'const', 'continue', 'crate', 'dyn', 'else', 'enum', 'extern', 'false', 'fn', 'for', 'if', 'impl', 'in', 'let', 'loop', 'match', 'mod', 'move', 'mut', 'pub', 'ref', 'return', 'self', 'Self', 'static', 'struct', 'super', 'trait', 'true', 'type', 'unsafe', 'use', 'where', 'while', 'abstract', 'become', 'box', 'do', 'final', 'macro', 'override', 'priv', 'try', 'typeof', 'unsized', 'virtual', 'yield'])
+const RESERVED_CRATES = new Set(['std', 'core', 'alloc', 'test', 'proc_macro', 'clap', 'regex', 'runtime', 'cli', 'commands', 'scripts', 'completions'])
+
+// A Rust string literal. JSON escapes are almost Rust's, except \u0000 style ones.
+export function rs(value) {
+  let out = '"'
+  for (const ch of String(value)) {
+    const code = ch.codePointAt(0)
+    if (ch === '"') out += '\\"'
+    else if (ch === '\\') out += '\\\\'
+    else if (ch === '\n') out += '\\n'
+    else if (ch === '\r') out += '\\r'
+    else if (ch === '\t') out += '\\t'
+    else if (code < 0x20 || code === 0x7f) out += `\\u{${code.toString(16)}}`
+    else out += ch
+  }
+  return out + '"'
+}
+
+// A raw string literal that can hold any text.
+function rawString(text) {
+  let hashes = 1
+  for (const m of text.matchAll(/"(#*)/g)) hashes = Math.max(hashes, m[1].length + 1)
+  const h = '#'.repeat(hashes)
+  return `r${h}"${text}"${h}`
+}
+
+const snake = name => name.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^(\d)/, '_$1')
+
+// "my-tool" -> "my_tool": the name the library crate is used by in tests.
+export function crateNameFor(model) {
+  let name = String(model.project.binary).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '')
+  if (!name || /^\d/.test(name)) name = `cli_${name}`
+  if (RS_KEYWORDS.has(name) || RESERVED_CRATES.has(name)) name = `${name}_cli`
+  return name
+}
+
+// The name cargo calls the package: lowercase letters, digits, - and _.
+export function packageNameFor(model) {
+  const raw = model.runtimes.rs?.packageName ?? model.project.binary
+  let name = String(raw).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '')
+  if (!name || !/^[a-z]/.test(name)) name = `cli-${name}`.replace(/-$/, '')
+  return name
+}
+
+const hasHandlerFn = raw => /\bpub\s+fn\s+handler\s*[(<]/.test(raw)
+const hasCompletionCommand = model => model.commands.some(c => c.builtin === 'completion')
+const needsRegex = model => model.commands.some(c => c.examples.some(e => [e.expectStdout, e.expectStderr].some(x => x && x.length > 2 && x.startsWith('/') && x.endsWith('/'))))
+
+// Returns { errors, warnings }. An error means the program would be missing something it declares, so nothing is generated.
+export function checkSupportedRs(model) {
+  const errors = [], warnings = []
+  const runtime = model.runtimes.rs
+  const later = what => errors.push(`${what} is not generated for rs yet. The rs runtime makes command line programs (mode: cli) with commands, arguments, flags, subcommands, built-ins and examples.`)
+  if (model.project.mode !== 'cli') later(`mode: ${model.project.mode} (terminal UIs and games)`)
+  if (model.views.some(v => v.lang === 'rs')) errors.push('term:view blocks are for games and custom screens, which are not generated for rs yet.')
+  if (model.commands.some(c => c.prompt && !c.builtin)) later('prompts (term:prompt)')
+  if (model.assets) later('term:assets (bundled files and scaffolders)')
+  if (model.data.length) later('term:data')
+  if (model.config) later('term:config')
+  if (runtime && runtime.framework && runtime.framework !== 'clap') errors.push(`rs framework "${runtime.framework}" is not supported. Use clap.`)
+  if (runtime && runtime.minVersion && !/^\d+(\.\d+){0,2}$/.test(runtime.minVersion)) errors.push(`rs min_version "${runtime.minVersion}" must be a Rust version like 1.74.`)
+  const unused = []
+  if (model.declared.theme) unused.push('theme')
+  if (model.declared.keymaps) unused.push('keymaps')
+  if (model.declared.screens) unused.push('screens')
+  if (model.declared.loops) unused.push('loops')
+  if (unused.length) warnings.push(`not used by a command line program: ${unused.join(', ')}.`)
+  for (const c of model.commands) {
+    if (c.builtin) continue
+    const handler = model.handlers.rs?.[c.name]
+    if (!handler) errors.push(`command "${c.name}" has no @arkzen:term:handler:rs block`)
+    else if (!hasHandlerFn(handler.raw)) errors.push(`@arkzen:term:handler:rs:${handler.file} must define "pub fn handler(ctx: &mut Ctx) -> Result<i32>".`)
+  }
+  for (const [name, dep] of Object.entries(runtime?.dependencies ?? {})) if (name === 'clap') warnings.push(`rs dependency "clap" is already declared by the generator (${CLAP_REQUIREMENT}); yours is ignored.`)
+  return { errors, warnings }
+}
+
+// ── cli.rs ───────────────────────────────────────────────
+
+const TYPE_OF = { string: 'Str', path: 'Str', text: 'Str', date: 'Str', choice: 'Str', int: 'Int', float: 'Float', bool: 'Bool', tags: 'Tags' }
+const tyOf = type => TYPE_OF[type] ?? 'Str'
+const valueName = name => name.toUpperCase().replace(/-/g, '_')
+const defaultText = value => (value === true ? 'true' : value === false ? 'false' : String(value))
+
+// The clap value parser for a type, or nothing when text is fine.
+function parserCode(type, choices) {
+  if (choices?.length) return `.value_parser(PossibleValuesParser::new([${choices.map(c => rs(c)).join(', ')}]))`
+  if (type === 'int') return '.value_parser(parse_int)'
+  if (type === 'float') return '.value_parser(parse_float)'
+  if (type === 'bool') return '.value_parser(parse_bool)'
+  return ''
+}
+
+function argumentCode(arg) {
+  const parts = [`Arg::new(${rs(arg.name)})`, `.value_name(${rs(valueName(arg.name))})`]
+  if (arg.description) parts.push(`.help(${rs(arg.description)})`)
+  if (arg.variadic) parts.push(`.num_args(${arg.required ? '1..' : '0..'})`, '.action(ArgAction::Append)')
+  if (arg.required) parts.push('.required(true)')
+  if (arg.type === 'int' || arg.type === 'float') parts.push('.allow_negative_numbers(true)')
+  const parser = parserCode(arg.type, arg.choices)
+  if (parser) parts.push(parser)
+  if (arg.type === 'tags') parts.push('.value_delimiter(\',\')')
+  if (arg.default !== undefined && arg.default !== null) parts.push(`.default_value(${rs(defaultText(arg.default))})`)
+  return parts.join('')
+}
+
+// A switch is one clap argument. One that is on by default also gets --no-<name>.
+function flagCodes(flag) {
+  const base = [`Arg::new(${rs(flag.name)})`, `.long(${rs(flag.name)})`]
+  if (flag.short) base.push(`.short(${rs(flag.short).replace(/^"|"$/g, "'")})`)
+  if (flag.type === 'bool') {
+    base.push('.action(ArgAction::SetTrue)')
+    if (flag.description) base.push(`.help(${rs(flag.description)})`)
+    if (flag.env) base.push(`.env(${rs(flag.env)})`)
+    const codes = [base.join('')]
+    if (flag.default === true) {
+      codes.push(`Arg::new(${rs(`no-${flag.name}`)}).long(${rs(`no-${flag.name}`)}).action(ArgAction::SetTrue).overrides_with(${rs(flag.name)}).help(${rs(`Turn off --${flag.name}`)})`)
+    }
+    return codes
+  }
+  base.push(`.value_name(${rs(valueName(flag.name))})`)
+  if (flag.description) base.push(`.help(${rs(flag.description)})`)
+  if (flag.repeatable || flag.type === 'tags') base.push('.action(ArgAction::Append)')
+  if (flag.type === 'tags') base.push(".value_delimiter(',')")
+  if (flag.required) base.push('.required(true)')
+  const parser = parserCode(flag.type, flag.choices)
+  if (parser) base.push(parser)
+  if (flag.env) base.push(`.env(${rs(flag.env)})`)
+  if (flag.default !== undefined && flag.default !== null) base.push(`.default_value(${rs(defaultText(flag.default))})`)
+  return [base.join('')]
+}
+
+function helpAfter(model, cmd) {
+  const parts = []
+  if (cmd.stdin) parts.push('Reads standard input.')
+  const codes = Object.entries(cmd.exitCodes)
+  if (codes.length) parts.push('Exit codes:\n' + codes.map(([code, meaning]) => `  ${code}  ${meaning}`).join('\n'))
+  if (cmd.examples.length) parts.push('Examples:\n' + cmd.examples.map(e => `  $ ${model.project.binary} ${e.cmd}`).join('\n'))
+  return parts.join('\n\n')
+}
+
+// "db.migrate" -> "db_migrate": a module name Rust can use. Two names that map to one get a number.
+function moduleNames(names) {
+  const used = new Set()
+  const out = new Map()
+  for (const name of names) {
+    let base = snake(name).toLowerCase()
+    if (RS_KEYWORDS.has(base) || base === 'mod') base = `${base}_`
+    let candidate = base
+    for (let i = 2; used.has(candidate); i++) candidate = `${base}_${i}`
+    used.add(candidate)
+    out.set(name, candidate)
+  }
+  return out
+}
+
+function buildCli(model, handlerModules) {
+  const specs = []
+  const clap = cmd => {
+    const isGroup = cmd.children.length > 0
+    const args = commandArgs(model, cmd)
+    const params = [
+      ...args.map(argumentCode),
+      ...cmd.flags.flatMap(flagCodes),
+    ]
+    if (cmd.output && !cmd.flags.some(f => f.name === 'json')) params.push('Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print machine readable JSON")')
+    const after = helpAfter(model, cmd)
+    const chain = [
+      `Command::new(${rs(cmd.leaf)})`,
+      `.about(${rs(cmd.description + (cmd.deprecated ? ' (deprecated)' : ''))})`,
+      ...cmd.aliases.map(a => `.visible_alias(${rs(a)})`),
+      ...(cmd.hidden ? ['.hide(true)'] : []),
+      ...(after ? [`.after_help(${rs(after)})`] : []),
+      ...(isGroup ? ['.disable_help_subcommand(true)'] : []),
+      ...params.map(p => `.arg(${p})`),
+      ...cmd.children.map(child => `.subcommand(${clap(child)})`),
+    ]
+    let handler = 'None'
+    if (cmd.builtin === 'version') handler = 'Some(builtin_version)'
+    else if (cmd.builtin === 'completion') handler = 'Some(builtin_completion)'
+    else if (cmd.builtin === 'help') handler = 'None'
+    else if (handlerModules.has(cmd.name)) handler = `Some(commands::${handlerModules.get(cmd.name)}::handler)`
+    const deprecated = cmd.deprecated === null ? 'None' : `Some(${rs(cmd.deprecated === true ? '' : cmd.deprecated)})`
+    const argSpecs = args.map(a => `ArgSpec { name: ${rs(a.name)}, ty: Ty::${tyOf(a.type)}, variadic: ${a.variadic} }`)
+    const flagSpecs = cmd.flags.map(f => `FlagSpec { name: ${rs(f.name)}, ty: Ty::${tyOf(f.type)}, repeatable: ${f.repeatable}, negate: ${f.type === 'bool' && f.default === true ? `Some(${rs(`no-${f.name}`)})` : 'None'} }`)
+    specs.push(`    CommandSpec { name: ${rs(cmd.name)}, args: &[${argSpecs.join(', ')}], flags: &[${flagSpecs.join(', ')}], output: ${cmd.output ? `Some(${rs(cmd.output)})` : 'None'}, deprecated: ${deprecated}, handler: ${handler} },`)
+    return chain.join('\n        ')
+  }
+  const subcommands = model.commandTree.map(c => `        .subcommand(${clap(c)})`)
+  const usesCommands = handlerModules.size > 0
+  const completion = hasCompletionCommand(model)
+  return [
+    '// Generated from the terminal blocks of your tatemono. Edit the handlers in src/commands.',
+    'use clap::builder::PossibleValuesParser;',
+    'use clap::{Arg, ArgAction, Command};',
+    '',
+    ...(usesCommands ? ['use crate::commands;'] : []),
+    ...(completion ? ['use crate::completions;'] : []),
+    'use crate::runtime::*;',
+    '',
+    `pub const BINARY: &str = ${rs(model.project.binary)};`,
+    `pub const VERSION: &str = ${rs(model.project.version)};`,
+    '',
+    'static SPECS: &[CommandSpec] = &[',
+    ...specs,
+    '];',
+    '',
+    ...(model.commands.some(c => c.builtin === 'version') ? [
+      'fn builtin_version(ctx: &mut Ctx) -> Result<i32> {',
+      '    ctx.out.line(VERSION);',
+      '    Ok(0)',
+      '}',
+      '',
+    ] : []),
+    ...(completion ? [
+      'fn builtin_completion(ctx: &mut Ctx) -> Result<i32> {',
+      '    match completions::script(&ctx.arg("shell").str()) {',
+      '        Some(script) => {',
+      '            ctx.out.write(script);',
+      '            Ok(0)',
+      '        }',
+      '        None => Err("unknown shell".into()),',
+      '    }',
+      '}',
+      '',
+    ] : []),
+    'pub fn build() -> Command {',
+    `    Command::new(BINARY)`,
+    `        .about(${rs(model.project.description)})`,
+    '        .disable_version_flag(true)',
+    '        .disable_help_subcommand(true)',
+    '        .arg(Arg::new("version").short(\'V\').long("version").action(ArgAction::SetTrue).help("Print the version"))',
+    ...subcommands,
+    '}',
+    '',
+    'pub fn main() -> i32 {',
+    '    run(&App {',
+    '        binary: BINARY,',
+    '        version: VERSION,',
+    '        build,',
+    '        specs: SPECS,',
+    `        default_command: ${model.project.defaultCommand ? `Some(${rs(model.project.defaultCommand)})` : 'None'},`,
+    '    })',
+    '}',
+    '',
+  ].join('\n')
+}
+
+// ── the rest of the project ──────────────────────────────
+
+function cargoToml(model, runtime, crate) {
+  const pkg = packageNameFor(model)
+  const min = runtime.minVersion ?? MIN_RUST
+  const extra = Object.entries(runtime.dependencies).filter(([n]) => n !== 'clap')
+  const extraDev = Object.entries(runtime.devDependencies).filter(([n]) => n !== 'regex')
+  const dep = ([name, version]) => `${name} = ${version === '*' ? '"*"' : rs(version)}`
+  return [
+    '[package]',
+    `name = ${rs(pkg)}`,
+    `version = ${rs(model.project.version)}`,
+    'edition = "2021"',
+    `rust-version = ${rs(min)}`,
+    ...(model.project.description ? [`description = ${rs(model.project.description)}`] : []),
+    ...(model.project.license ? [`license = ${rs(model.project.license)}`] : []),
+    ...(model.project.homepage ? [`homepage = ${rs(model.project.homepage)}`] : []),
+    ...(model.project.author ? [`authors = [${rs(model.project.author)}]`] : []),
+    'readme = "README.md"',
+    '',
+    '[lib]',
+    `name = ${rs(crate)}`,
+    'path = "src/lib.rs"',
+    '',
+    '[[bin]]',
+    `name = ${rs(model.project.binary)}`,
+    'path = "src/main.rs"',
+    '',
+    '[dependencies]',
+    `clap = { version = ${rs(CLAP_REQUIREMENT)}, default-features = false, features = [${CLAP_FEATURES.map(f => rs(f)).join(', ')}] }`,
+    ...extra.map(dep),
+    '',
+    '[dev-dependencies]',
+    ...(needsRegex(model) ? [`regex = ${rs(REGEX_REQUIREMENT)}`] : []),
+    ...extraDev.map(dep),
+    '',
+    '[profile.release]',
+    'opt-level = "z"',
+    'lto = true',
+    'strip = true',
+    '',
+  ].join('\n')
+}
+
+function readmeFor(model, crate) {
+  if (model.readme) return model.readme.replace(/^\/\*\s*@arkzen:term:readme\s*\n?/, '').replace(/\n?\/\*\s*@arkzen:term:readme:end\s*\*\/\s*$/, '').trim() + '\n'
+  const b = model.project.binary
+  return [
+    `# ${model.project.name}`,
+    '',
+    model.project.description,
+    '',
+    '```',
+    `cargo build --release     the program is target/release/${b}`,
+    'cargo test                your tests and the generated example tests',
+    '```',
+    '',
+    `Handlers are in \`src/commands\`. The library crate is \`${crate}\`.`,
+    '',
+    `clap is held below 4.5.50 so the program builds on Rust ${MIN_RUST} and newer.`,
+    '',
+  ].join('\n')
+}
+
+function examplesTest(model) {
+  const rows = []
+  for (const c of model.commands) {
+    for (const e of c.examples) {
+      rows.push(`    Example { label: ${rs(`${model.project.binary} ${e.cmd}`)}, args: &[${splitArgs(e.cmd).map(a => rs(a)).join(', ')}], expect_exit: ${e.expectExit}, expect_stdout: ${e.expectStdout === null ? 'None' : `Some(${rs(e.expectStdout)})`}, expect_stderr: ${e.expectStderr === null ? 'None' : `Some(${rs(e.expectStderr)})`} },`)
+    }
+  }
+  let text = fs.readFileSync(path.join(TEMPLATES, 'examples_test.rs'), 'utf8')
+    .replace('__EXE__', `CARGO_BIN_EXE_${model.project.binary}`)
+    .replace('"__BINARY__"', rs(model.project.binary))
+    .replace('"__VERSION__"', rs(model.project.version))
+    .replace('__EXAMPLES__', rows.join('\n'))
+  // without a regular expression in any example, the test needs no regex crate
+  if (!needsRegex(model)) {
+    text = text.replace(/\/\/\/ An expectation written as[\s\S]*?\n}\n/, '/// An expectation is a substring.\nfn matches(text: &str, expectation: &str) -> bool {\n    text.contains(expectation)\n}\n')
+  }
+  return text
+}
+
+function completionsModule(model) {
+  const arms = shellsFor(model).map(s => `        ${rs(s)} => Some(${rawString(completionScript(model, s))}),`)
+  return ['// Generated: the shell completion scripts, printed by the completion command.', 'pub fn script(shell: &str) -> Option<&\'static str> {', '    match shell {', ...arms, '        _ => None,', '    }', '}', ''].join('\n')
+}
+
+function modFile(names) {
+  return names.map(n => `pub mod ${n};`).join('\n') + (names.length ? '\n' : '')
+}
+
+function assertSafeOutDir(outDir, sourceDir) {
+  const out = path.resolve(outDir)
+  if (sourceDir) {
+    const src = path.resolve(sourceDir)
+    const rel = path.relative(src, out)
+    const inside = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+    const contains = !path.relative(out, src).startsWith('..') && !path.isAbsolute(path.relative(out, src))
+    if (inside || contains) throw new GenerateError(`the output folder ${out} overlaps the tatemono folder ${src}. Choose another --out.`)
+  }
+  if (!fs.existsSync(out) || fs.readdirSync(out).length === 0) return
+  const cli = path.join(out, 'src', 'cli.rs')
+  const ours = fs.existsSync(path.join(out, 'Cargo.toml')) && fs.existsSync(cli) && /^\/\/ Generated/.test(fs.readFileSync(cli, 'utf8'))
+  if (!ours) throw new GenerateError(`the output folder ${out} is not empty and was not made by this generator, so it was left alone. Choose an empty folder.`)
+}
+
+// Removes the previous output but keeps the build folder and the lock file, so a rebuild stays quick.
+function clean(outDir) {
+  if (!fs.existsSync(outDir)) return
+  for (const entry of fs.readdirSync(outDir)) {
+    if (entry === 'target' || entry === 'Cargo.lock') continue
+    fs.rmSync(path.join(outDir, entry), { recursive: true, force: true })
+  }
+}
+
+function write(outDir, rel, text, files) {
+  const target = path.join(outDir, rel)
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.writeFileSync(target, text)
+  files.push(rel)
+}
+
+export const builtBinary = (outDir, binary) => path.join(outDir, 'target', 'debug', process.platform === 'win32' ? `${binary}.exe` : binary)
+
+// What running and checking a built project needs, without generating it again (used by `verify`).
+export function verifyContextRs(model, outDir) {
+  return {
+    outDir, files: [], warnings: [], crate: crateNameFor(model),
+    declared: ['clap', ...Object.keys(model.runtimes.rs?.dependencies ?? {}), ...Object.keys(model.runtimes.rs?.devDependencies ?? {}), ...(needsRegex(model) ? ['regex'] : [])],
+    launch: { cmd: builtBinary(outDir, model.project.binary), prefix: [] },
+  }
+}
+
+// Returns { outDir, files, warnings, launch, crate, declared } or throws GenerateError.
+export function generateRs(model, outDir) {
+  const runtime = model.runtimes.rs
+  if (!runtime) throw new GenerateError('this tatemono does not list rs in @arkzen:term:project runtimes')
+  const { errors, warnings } = checkSupportedRs(model)
+  if (errors.length) throw new GenerateError(errors.join('\n'))
+  const crate = crateNameFor(model)
+
+  const commandModules = moduleNames(model.commands.filter(c => !c.builtin).map(c => c.name))
+  const handlerModules = new Map()
+  for (const c of model.commands) if (!c.builtin) handlerModules.set(c.name, commandModules.get(c.name))
+  const scriptModules = moduleNames((model.scripts.rs ?? []).map(s => s.name))
+  const testModules = moduleNames((model.tests.rs ?? []).map(t => t.name))
+
+  assertSafeOutDir(outDir, model.sourceDir)
+  clean(outDir)
+  fs.mkdirSync(outDir, { recursive: true })
+  const files = []
+  const hasCommands = handlerModules.size > 0
+
+  write(outDir, 'Cargo.toml', cargoToml(model, runtime, crate), files)
+  write(outDir, '.gitignore', 'target/\nrelease/\n', files)
+  write(outDir, 'README.md', readmeFor(model, crate), files)
+  write(outDir, 'src/main.rs', `fn main() {\n    std::process::exit(${crate}::cli::main());\n}\n`, files)
+  write(outDir, 'src/lib.rs', [
+    ...(hasCommands ? ['pub mod commands;'] : []),
+    ...(hasCompletionCommand(model) ? ['pub mod completions;'] : []),
+    'pub mod cli;',
+    'pub mod runtime;',
+    'pub mod scripts;',
+    '',
+  ].join('\n'), files)
+  write(outDir, 'src/runtime.rs', fs.readFileSync(path.join(TEMPLATES, 'runtime.rs'), 'utf8'), files)
+  write(outDir, 'src/cli.rs', buildCli(model, handlerModules), files)
+  if (hasCommands) write(outDir, 'src/commands/mod.rs', modFile([...handlerModules.values()]), files)
+  write(outDir, 'src/scripts/mod.rs', modFile((model.scripts.rs ?? []).map(s => scriptModules.get(s.name))), files)
+  if (hasCompletionCommand(model)) write(outDir, 'src/completions.rs', completionsModule(model), files)
+  for (const shell of shellsFor(model)) {
+    if (model.export?.completions?.length || hasCompletionCommand(model)) write(outDir, `completions/${model.project.binary}.${COMPLETION_EXTENSION[shell]}`, completionScript(model, shell), files)
+  }
+  if (model.export?.manPage && model.commands.length) write(outDir, `man/${model.project.binary}.1`, buildManPage(model), files)
+  for (const [name, module] of handlerModules) {
+    const handler = model.handlers.rs[name]
+    write(outDir, `src/commands/${module}.rs`, `#![allow(unused_imports)]\nuse crate::runtime::*;\n\n${handler.raw}\n`, files)
+  }
+  for (const s of model.scripts.rs ?? []) write(outDir, `src/scripts/${scriptModules.get(s.name)}.rs`, s.raw + '\n', files)
+  for (const t of model.tests.rs ?? []) write(outDir, `tests/${testModules.get(t.name).replace(/^test_/, '')}.rs`, t.raw + '\n', files)
+  write(outDir, 'tests/examples.rs', examplesTest(model), files)
+
+  return { ...verifyContextRs(model, outDir), files, warnings }
+}

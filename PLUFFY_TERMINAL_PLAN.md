@@ -1,6 +1,6 @@
 # Pluffy CLI / TUI Development Plan
 
-Status: design and implementation log. The TypeScript CLI/TUI runtime, Python CLI runtime, and integrations recorded in Section 16 are implemented; other language runtimes and listed limits remain planned. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the full DSL catalog and `FUTURE_PLANS.md`, and checked current framework status on npm, PyPI and crates.io.
+Status: design and implementation log. The TypeScript CLI/TUI runtime, the Python runtime (CLI, TUI, games, release files), the Rust CLI runtime, and integrations recorded in Section 16 are implemented; the remaining language runtimes and listed limits remain planned. Written 2026-11-25 from a session that read the Pluffy repo (github.com/Mizumi250/Pluffy), the full DSL catalog and `FUTURE_PLANS.md`, and checked current framework status on npm, PyPI and crates.io.
 
 This is Phase 5 of `FUTURE_PLANS.md`. That file only lists four bullets: "Introduce standalone CLI generation", "Introduce interactive Terminal User Interface (TUI) generation", "Allow generated terminal applications to operate independently", "Enable optional integration with Pluffy's existing ecosystem". This document is the design.
 
@@ -875,3 +875,25 @@ Findings:
 Verified here (Linux, Python 3.12): 127 registration, 252 unit, py end-to-end 8 (cli), 11 (prompts, data, scaffolder), 12 (UI), 8 (export), 11 (games), plus the ts export suite (20) after the shared-code change, and one tatemono listing both `ts` and `py` built and exported in a single command. Not verified: Windows, zsh, fish and PowerShell completions, a real terminal emulator.
 
 Left for py: `sqlite` storage (also missing for ts), mouse input, custom screens and widgets. Not started: `rs`, `go`, `java`, `cs`, `php`.
+
+### Step 5 (rs, first part): command line programs in Rust
+
+Built on commit `368922b`, in a sandbox with Rust 1.75 (`apt install cargo`) and crates.io reachable. Not present: go, dotnet, php (java is a JRE only), so those stay unstarted.
+
+New: `engine/terminal/rs/` (`generator.js`, `build.js`, `checks.js`, `templates/runtime.rs`, `templates/examples_test.rs`, 12 unit and 10 end to end tests), fixture `tatemonos/term-rs-features` (the same commands as `term-py-features`, with Rust handlers), `--lang=rs` in `cli.js`.
+
+What it makes: a cargo project with a library crate and a binary, clap for parsing, nothing else at run time. Commands, subcommands, aliases, hidden and deprecated commands, positional and variadic arguments, flags (string, int, float, bool, choice, tags, repeatable, required, env, default, `--no-<name>` for a switch that defaults on), `output` kinds with `--json`, `default_command`, the `help`, `version` and `completion` built-ins, completion scripts for four shells, a man page, `term:script:rs` and `term:test:rs` blocks, and a generated `tests/examples.rs` that runs the built binary on every command example. A handler is `pub fn handler(ctx: &mut Ctx) -> Result<i32>`; see `engine/terminal/README.md`.
+
+Refused with a reason, never silently left out: `mode: tui` and `hybrid`, games and views, prompts, `term:assets`, `term:data`, `term:config`. `export` has no release files for rs yet. `edition` and `features` on `term:runtime:rs` are not read by the model yet.
+
+Findings:
+- clap 4.6.x, and 4.5.50 and newer, depend on `clap_lex` 1.x, which is Rust edition 2024 and needs Rust 1.85. The generated `Cargo.toml` holds clap at `>=4.5.0, <4.5.50` (verified: 4.5.49 and `clap_lex` 0.7.7), so the program builds on Rust 1.74 through current. The plan's table names clap 4.6.10; that is what a fresh resolve gives and it does not build on Rust older than 1.85.
+- clap's own version output is `<name> <version>`; the program prints the bare version, like the ts and py programs, from a root `-V/--version` switch it declares itself.
+- clap reports a missing option as "the following required arguments were not provided"; the runtime rewrites it to `required option not specified: --env <ENV>` so the three runtimes agree on the words the examples look for. Usage errors exit 1, as in ts and py.
+- A subcommand's help only shows its parent in the usage line after `Command::build()`, so the runtime builds the tree before printing help for a group.
+- With clap's default features off there is no color at all, so `NO_COLOR` and `TERM=dumb` need no special handling.
+- A panic in a handler is caught, printed as `error: message` and ends with exit code 1 (set `DEBUG` for the normal report).
+
+Verified here (Linux, Rust 1.75, Python 3.12, Node 22.23): 12 rs unit tests and 10 rs end to end tests pass; building `term-rs-features` passes 44 checks (help, version, every command, every example, a non-interactive run, completion output, bash syntax, `cargo test`) with no compiler warning, and 3 unverified (zsh, fish and PowerShell are not installed). The full existing suite still passes: 127 registration, 252 unit, py end to end 50, ts end to end 89. `cargo build --release` (with `lto` and `strip`) also works: the fixture's binary is 752 KB and runs. Not verified: Windows, zsh/fish/PowerShell completion syntax, and a Rust older than 1.75.
+
+Left for rs: prompts (`inquire` or `dialoguer`), data and config, scaffolders and assets, Ratatui terminal UIs and games, release files (`cargo_install`, `archive`, `single_binary`). Not started: `go`, `java`, `cs`, `php`.

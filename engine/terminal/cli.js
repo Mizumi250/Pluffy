@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Pluffy terminal engine: builds, checks and verifies command line programs from @arkzen:term blocks.
 //
-//   node engine/terminal/cli.js build <tatemono> [--lang=ts|py] [--out=<dir>] [--no-install] [--no-verify]
-//   node engine/terminal/cli.js verify <tatemono> [--lang=ts|py] [--out=<dir>]
+//   node engine/terminal/cli.js build <tatemono> [--lang=ts|py|rs] [--out=<dir>] [--no-install] [--no-verify]
+//   node engine/terminal/cli.js verify <tatemono> [--lang=ts|py|rs] [--out=<dir>]
 //   node engine/terminal/cli.js check <tatemono>
 //   node engine/terminal/cli.js deps
 import path from 'node:path'
@@ -17,6 +17,9 @@ import { checkTsImports } from './ts/checks.js'
 import { generatePy, verifyContextPy } from './py/generator.js'
 import { installAndBuildPy, testPy } from './py/build.js'
 import { checkPyImports } from './py/checks.js'
+import { generateRs, verifyContextRs } from './rs/generator.js'
+import { installAndBuildRs, testRs } from './rs/build.js'
+import { checkRsImports } from './rs/checks.js'
 import { EXPORT_FORMATS, exportTs, verifyExports } from './ts/export.js'
 import { EXPORT_FORMATS_PY, exportPy, verifyExportsPy } from './py/export.js'
 
@@ -39,6 +42,14 @@ const GENERATORS = {
     isBuilt: outDir => fs.existsSync(path.join(outDir, '.venv')),
     verifyContext: verifyContextPy,
     test: testPy,
+  },
+  rs: {
+    generate: generateRs, build: installAndBuildRs,
+    imports: (outDir, result) => checkRsImports(outDir, { crateName: result.crate, declared: result.declared }),
+    marker: 'Cargo.toml',
+    isBuilt: (outDir, result) => (result?.launch ? fs.existsSync(result.launch.cmd) : fs.existsSync(path.join(outDir, 'target'))),
+    verifyContext: verifyContextRs,
+    test: testRs,
   },
 }
 
@@ -134,7 +145,7 @@ async function cmdBuild(target, flags, { verifyOnly = false } = {}) {
 
     const steps = []
     if (!verifyOnly) steps.push(...await gen.build(outDir, { install: !flags['no-install'] }))
-    const built = steps.every(s => s.status === 'PASS') && gen.isBuilt(outDir)
+    const built = steps.every(s => s.status === 'PASS') && gen.isBuilt(outDir, result)
     const problems = gen.imports(outDir, result)
     steps.push(problems.length
       ? { name: 'imports stay inside the project (no Pluffy)', status: 'FAIL', detail: problems.join('\n') }
@@ -172,7 +183,7 @@ async function cmdExport(target, flags) {
   const langs = (flags.lang ? [String(flags.lang)] : model.project.runtimes).filter(l => model.project.runtimes.includes(l))
   console.log(`Exporting ${paint(1, model.project.binary)} ${model.project.version}: ${formats.join(', ')}`)
   const exportable = langs.filter(l => EXPORTERS[l])
-  for (const lang of langs.filter(l => !EXPORTERS[l])) console.log(`  ${paint(33, '~')} ${lang}: no generator for ${lang} yet ${paint(33, '(UNVERIFIED)')}`)
+  for (const lang of langs.filter(l => !EXPORTERS[l])) console.log(`  ${paint(33, '~')} ${lang}: ${GENERATORS[lang] ? `no release files for ${lang} yet` : `no generator for ${lang} yet`} ${paint(33, '(UNVERIFIED)')}`)
   if (!exportable.length) { console.log(paint(31, `✗ none of the runtimes (${langs.join(', ')}) can be exported yet. Export supports: ${Object.keys(EXPORTERS).join(', ')}`)); process.exitCode = 1; return }
   for (const lang of exportable) {
     if (!await exportOne(model, target, lang, formats, flags, exportable.length > 1)) return
@@ -234,7 +245,7 @@ const HELP = `Pluffy terminal engine
   check <tatemono>    parse and validate only
   deps                install this engine's own dependencies
 
-  --lang=ts|py        build one runtime (default: every runtime the project lists)
+  --lang=ts|py|rs     build one runtime (default: every runtime the project lists)
   --out=<dir>         write somewhere else (default: projects/terminal/<tatemono>/<lang>)
   --no-install        reuse node_modules (ts) or .venv (py) in the output folder
   --no-verify         build only
