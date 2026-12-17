@@ -970,8 +970,8 @@ SECTIONS
     __kernel_start = .;
     PROVIDE(__global_pointer$ = __kernel_start + 0x800);
 
-    .text : ALIGN(4096) { KEEP(*(.text.boot)) *(.text .text.*) KEEP(*(.text.vectors)) }
-    .rodata : ALIGN(4096) { *(.rodata .rodata.*) *(.srodata .srodata.*) }
+    .text : ALIGN(4096) { __text_start = .; KEEP(*(.text.boot)) *(.text .text.*) KEEP(*(.text.vectors)) __text_end = .; }
+    .rodata : ALIGN(4096) { __rodata_start = .; *(.rodata .rodata.*) *(.srodata .srodata.*) __rodata_end = .; }
     .data : ALIGN(4096) { *(.data .data.*) *(.sdata .sdata.*) }
     .bss : ALIGN(4096) {
         __bss_start = .;

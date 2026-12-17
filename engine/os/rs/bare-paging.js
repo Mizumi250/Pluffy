@@ -4,14 +4,18 @@
 //               init()          builds identity page tables, turns the MMU on, then unmaps the guard pages
 //               translate()     virtual address -> physical address, or None
 //               map_page()      maps one 4 KiB page          unmap_page()   removes one
+//               protect()       changes the permissions of one mapped page
 //               stack_guard()   the page below the boot stack (guard_pages: true)
 //               enabled()       true once init() has run
 //
 // What is mapped (identity, virtual address = physical address):
 //   aarch64   4 KiB granule, 39 bit addresses, three levels. The first GiB is device memory (the GIC, the
 //             UART and the other virt machine devices). RAM is normal cacheable memory in 2 MiB blocks.
-//   riscv64   Sv39. The first two GiB are device memory (1 GiB pages). RAM is read, write and execute in
+//   riscv64   Sv39. The first two GiB are device memory (1 GiB pages). RAM is readable and writable in
 //             2 MiB pages.
+// The kernel image is mapped page by page with W^X: .text is read and execute, .rodata is read only, and every
+// other page of RAM (data, bss, the stack, the heap, the frames) is read and write and never executed.
+// protect() changes the permissions of one page.
 // A 2 MiB page is split into 512 pages of 4 KiB the first time a single page in it is changed.
 //
 // guard_pages: the page below the boot stack, and the page after the heap, are unmapped. Touching either one
@@ -71,7 +75,9 @@ pub fn enabled() -> bool {
 // ---------------------------------------------------------------- aarch64
 const AARCH64_PAGING_RS = String.raw`//! Page tables for aarch64 (generated from os:memory). Identity mapped, 4 KiB granule, 39 bit addresses, three
 //! levels (the first level has 512 entries of 1 GiB). The first GiB is device memory. RAM is normal cacheable
-//! memory in 2 MiB blocks, and a block is split into 4 KiB pages when a single page is changed.
+//! memory in 2 MiB blocks, and a block is split into 4 KiB pages when a single page is changed. The kernel image
+//! is protected page by page (W^X): .text is read only and executable, .rodata is read only, and the rest of RAM
+//! is writable and never executed by the kernel.
 //! init() turns the MMU and the caches on@@GUARD_NOTE@@.
 
 ${COMMON_HEAD}
@@ -95,8 +101,10 @@ const ADDRESS: u64 = 0x0000_FFFF_FFFF_F000;
 const BLOCK_ADDRESS: u64 = 0x0000_FFFF_FFE0_0000;
 const GIB_ADDRESS: u64 = 0x0000_FFFF_C000_0000;
 
-/// Normal memory, readable and writable and executable by the kernel.
+/// Normal memory, readable, writable and executable by the kernel.
 const NORMAL: u64 = ATTR_NORMAL | SH_INNER | ACCESS | NO_EXEC_USER;
+/// Normal memory as RAM is mapped: writable, never executed by the kernel (the kernel text is made executable page by page).
+const RAM: u64 = NORMAL | NO_EXEC_KERNEL;
 const DEVICE_MEMORY: u64 = ATTR_DEVICE | SH_OUTER | ACCESS | NO_EXEC_KERNEL | NO_EXEC_USER;
 
 fn attributes(flags: u64) -> u64 {
@@ -214,6 +222,53 @@ pub fn map_page(virt: u64, phys: u64, flags: u64) -> Result<(), &'static str> {
     Ok(())
 }
 
+extern "C" {
+    static __text_start: u8;
+    static __text_end: u8;
+    static __rodata_start: u8;
+    static __rodata_end: u8;
+}
+
+/// Gives the kernel image its permissions page by page: .text read and execute, .rodata read only. The linker
+/// script starts every section on a page, so no page is shared. Runs while the MMU is still off.
+unsafe fn protect_kernel() -> Result<(), &'static str> {
+    set_range(addr_of!(__text_start) as u64, addr_of!(__text_end) as u64, EXECUTABLE)?;
+    set_range(addr_of!(__rodata_start) as u64, addr_of!(__rodata_end) as u64, 0)
+}
+
+unsafe fn set_range(start: u64, end: u64, flags: u64) -> Result<(), &'static str> {
+    let mut page = start & !(FRAME_SIZE - 1);
+    let end = (end + FRAME_SIZE - 1) & !(FRAME_SIZE - 1);
+    while page < end {
+        let table = pages(page, true)?;
+        let slot = table.add(((page >> 12) & 0x1FF) as usize);
+        slot.write((slot.read() & ADDRESS) | 3 | attributes(flags));
+        page += FRAME_SIZE;
+    }
+    flush();
+    Ok(())
+}
+
+/// Changes the permissions of one mapped 4 KiB page, keeping its frame. flags: WRITABLE, EXECUTABLE, USER. A 2 MiB
+/// page is split first. Use it for what the kernel image does not give a page by default, for example to make a page
+/// that holds freshly written code executable (and no longer writable).
+pub fn protect(virt: u64, flags: u64) -> Result<(), &'static str> {
+    if virt % FRAME_SIZE != 0 {
+        return Err("addresses must be page aligned");
+    }
+    unsafe {
+        let table = pages(virt, false)?;
+        let slot = table.add(((virt >> 12) & 0x1FF) as usize);
+        let current = slot.read();
+        if current & 3 != 3 {
+            return Err("that page is not mapped");
+        }
+        slot.write((current & ADDRESS) | 3 | attributes(flags));
+    }
+    flush();
+    Ok(())
+}
+
 /// Makes the 2 MiB aligned range [start, end) of RAM reachable from user mode: readable, writable and executable
 /// by user programs, never executable by the kernel. Every other page stays kernel only.
 pub fn allow_user(start: u64, end: u64) -> Result<(), &'static str> {
@@ -259,7 +314,7 @@ pub fn init() -> Result<(), &'static str> {
         }
         let mut address = start;
         while address + BLOCK <= end {
-            level2(((address >> 30) - 1) as usize).add(((address >> 21) & 0x1FF) as usize).write(address | BLOCK_DESC | NORMAL);
+            level2(((address >> 30) - 1) as usize).add(((address >> 21) & 0x1FF) as usize).write(address | BLOCK_DESC | RAM);
             address += BLOCK;
         }
         if address < end {
@@ -267,12 +322,13 @@ pub fn init() -> Result<(), &'static str> {
             let mut page = address;
             let mut i = 0usize;
             while page + FRAME_SIZE <= end {
-                tail.add(i).write(page | 3 | NORMAL);
+                tail.add(i).write(page | 3 | RAM);
                 page += FRAME_SIZE;
                 i += 1;
             }
             level2(((address >> 30) - 1) as usize).add(((address >> 21) & 0x1FF) as usize).write(tail as u64 | TABLE_DESC);
         }
+        protect_kernel()?;
         // 0xFF in the second byte: attribute 1 is normal memory (write back), attribute 0 (zero) is device memory.
         let mair: u64 = 0xFF << 8;
         let mmfr0: u64;
@@ -295,8 +351,9 @@ pub fn init() -> Result<(), &'static str> {
 
 // ---------------------------------------------------------------- riscv64
 const RISCV64_PAGING_RS = String.raw`//! Page tables for riscv64 (generated from os:memory). Sv39, identity mapped. The first two GiB are device
-//! memory in 1 GiB pages. RAM is readable, writable and executable in 2 MiB pages, and a page is split into
-//! 4 KiB pages when a single page is changed.
+//! memory in 1 GiB pages. RAM is readable and writable in 2 MiB pages, and a page is split into 4 KiB pages when
+//! a single page is changed. The kernel image is protected page by page (W^X): .text is read only and executable,
+//! .rodata is read only, and the rest of RAM is writable and never executed.
 //! init() turns paging on@@GUARD_NOTE@@.
 
 ${COMMON_HEAD}
@@ -312,7 +369,8 @@ const X: u64 = 1 << 3;
 const U: u64 = 1 << 4;
 const A: u64 = 1 << 6;
 const D: u64 = 1 << 7;
-const RAM_LEAF: u64 = V | R | W | X | A | D;
+/// RAM as it is mapped: readable and writable, never executed (the kernel text is made executable page by page).
+const RAM_LEAF: u64 = V | R | W | A | D;
 const DEVICE_LEAF: u64 = V | R | W | A | D;
 
 fn entry(phys: u64, flags: u64) -> u64 {
@@ -409,12 +467,8 @@ pub fn unmap_page(virt: u64) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Maps one 4 KiB page to a physical frame. flags: WRITABLE, EXECUTABLE (a page is always readable; DEVICE has
-/// no effect here, the machine decides how a device address behaves).
-pub fn map_page(virt: u64, phys: u64, flags: u64) -> Result<(), &'static str> {
-    if virt % FRAME_SIZE != 0 || phys % FRAME_SIZE != 0 {
-        return Err("addresses must be page aligned");
-    }
+/// The leaf bits of a page with these flags.
+fn leaf(flags: u64) -> u64 {
     let mut bits = V | R | A | D;
     if flags & WRITABLE != 0 {
         bits |= W;
@@ -425,9 +479,65 @@ pub fn map_page(virt: u64, phys: u64, flags: u64) -> Result<(), &'static str> {
     if flags & USER != 0 {
         bits |= U;
     }
+    bits
+}
+
+/// Maps one 4 KiB page to a physical frame. flags: WRITABLE, EXECUTABLE (a page is always readable; DEVICE has
+/// no effect here, the machine decides how a device address behaves).
+pub fn map_page(virt: u64, phys: u64, flags: u64) -> Result<(), &'static str> {
+    if virt % FRAME_SIZE != 0 || phys % FRAME_SIZE != 0 {
+        return Err("addresses must be page aligned");
+    }
     unsafe {
         let table = pages(virt, true)?;
-        table.add(((virt >> 12) & 0x1FF) as usize).write(entry(phys, bits));
+        table.add(((virt >> 12) & 0x1FF) as usize).write(entry(phys, leaf(flags)));
+    }
+    flush();
+    Ok(())
+}
+
+extern "C" {
+    static __text_start: u8;
+    static __text_end: u8;
+    static __rodata_start: u8;
+    static __rodata_end: u8;
+}
+
+/// Gives the kernel image its permissions page by page: .text read and execute, .rodata read only. The linker
+/// script starts every section on a page, so no page is shared. Runs while the MMU is still off.
+unsafe fn protect_kernel() -> Result<(), &'static str> {
+    set_range(addr_of!(__text_start) as u64, addr_of!(__text_end) as u64, EXECUTABLE)?;
+    set_range(addr_of!(__rodata_start) as u64, addr_of!(__rodata_end) as u64, 0)
+}
+
+unsafe fn set_range(start: u64, end: u64, flags: u64) -> Result<(), &'static str> {
+    let mut page = start & !(FRAME_SIZE - 1);
+    let end = (end + FRAME_SIZE - 1) & !(FRAME_SIZE - 1);
+    while page < end {
+        let table = pages(page, true)?;
+        let slot = table.add(((page >> 12) & 0x1FF) as usize);
+        slot.write(entry(address(slot.read()), leaf(flags)));
+        page += FRAME_SIZE;
+    }
+    flush();
+    Ok(())
+}
+
+/// Changes the permissions of one mapped 4 KiB page, keeping its frame. flags: WRITABLE, EXECUTABLE, USER. A 2 MiB
+/// page is split first. Use it for what the kernel image does not give a page by default, for example to make a page
+/// that holds freshly written code executable (and no longer writable).
+pub fn protect(virt: u64, flags: u64) -> Result<(), &'static str> {
+    if virt % FRAME_SIZE != 0 {
+        return Err("addresses must be page aligned");
+    }
+    unsafe {
+        let table = pages(virt, false)?;
+        let slot = table.add(((virt >> 12) & 0x1FF) as usize);
+        let current = slot.read();
+        if current & V == 0 {
+            return Err("that page is not mapped");
+        }
+        slot.write(entry(address(current), leaf(flags)));
     }
     flush();
     Ok(())
@@ -451,7 +561,7 @@ pub fn allow_user(start: u64, end: u64) -> Result<(), &'static str> {
             if e & V == 0 || e & (R | W | X) == 0 {
                 return Err("the user region is not mapped as 2 MiB pages of RAM");
             }
-            slot.write(e | U);
+            slot.write(e | U | X);
             at += BLOCK;
         }
         asm!("csrs sstatus, {}", in(reg) 1usize << 18, options(nomem, nostack));
@@ -495,6 +605,7 @@ pub fn init() -> Result<(), &'static str> {
             }
             level1(((at >> 30) - 2) as usize).add(((at >> 21) & 0x1FF) as usize).write(entry(tail as u64, V));
         }
+        protect_kernel()?;
         // mode 8 is Sv39
         let satp: u64 = (8u64 << 60) | (addr_of!(ROOT) as u64 >> 12);
         asm!("fence rw, rw", "sfence.vma zero, zero", "csrw satp, {}", "sfence.vma zero, zero", in(reg) satp, options(nostack));

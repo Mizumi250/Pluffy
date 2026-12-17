@@ -1070,11 +1070,30 @@ Verification (real QEMU, both architectures): new fixtures `os-aarch64-userland`
 Known limits:
 - One user program at a time, one kernel stack: a program cannot be preempted in favour of another user program (the timer tick still runs and the scheduler hook is called).
 - Floating point registers are not saved across a trap, so the kernel must not use them while a user program runs.
-- No W^X: the whole user region is one read, write and execute mapping; the kernel image is still one RWX mapping.
+- No W^X in the user region (one read, write and execute mapping). The kernel image gets W^X in part 7.
 - The user region is fixed (4 MiB, 64 MiB above the RAM base): no per-program address space, no `mmap`-like syscall.
 - The faulting address is printed for aborts only on aarch64 (FAR is stale for other classes).
 
-Next: step 5 part 7 (higher half kernel mapping and per-section permissions on aarch64 and riscv64), then step 6 (`bootloader`, `bootapp` and `unikernel` kinds).
+Next: step 5 part 7 (below).
+
+### Step 5, part 7 (done): W^X for the kernel image on aarch64 and riscv64
+
+With `paging` or `guard_pages` the kernel is now mapped with the permissions its sections need, not as one read, write and execute block.
+
+- The linker script marks `__text_start`, `__text_end`, `__rodata_start` and `__rodata_end` (every section already starts on a 4 KiB boundary).
+- RAM is mapped read and write and never executed by the kernel (aarch64 PXN set on the 2 MiB blocks, riscv64 leaves without X). Before the MMU is turned on, `protect_kernel()` splits the blocks that hold the kernel image and gives `.text` read and execute and `.rodata` read only, page by page, with frames from the frame allocator.
+- New `paging::protect(virt, flags)` (WRITABLE, EXECUTABLE, USER) changes one mapped page and keeps its frame. The user region keeps its own permissions (aarch64 UXN clear and PXN set, riscv64 U and X on the leaves), so userland is unchanged.
+- Region `flags` that a tatemono declares are still validated but not applied; the W^X rules above are fixed, not configurable.
+
+Verification (real QEMU, both architectures): the paging fixtures now also write code to a fresh page, call `protect(page, EXECUTABLE)`, and run it (`protected page ran 42`). Four fault tests, per architecture, expect the exact fault: writing to the kernel code (aarch64 `esr 0x9600004f`, riscv64 `scause 0xf`), writing to read only data (same), running code from a data page (aarch64 `esr 0x8600000f`, riscv64 `scause 0xc`), and writing to a page that `protect()` made executable (`esr 0x9600004f`, `scause 0xf`). The scheduler, shell, userland and shell-with-`run` kernels all boot with W^X. Generator tests: 208 passed; registration and scaffold: 102 passed.
+
+Known limits:
+- The tables are written with the MMU off, so real hardware would need cache maintenance (QEMU does not model caches).
+- Kernel pages are not told apart from each other beyond text, rodata and the rest: the stack, the heap and the frames share one read and write, no execute mapping.
+- A section the linker adds on its own (an orphan section) lands in the read and write, no execute part.
+- The user region is still one read, write and execute mapping.
+
+Next: step 5 part 8 (higher half kernel mapping on aarch64 and riscv64; `kernel_mapping: higher_half` is still refused), then step 6 (`bootloader`, `bootapp` and `unikernel` kinds).
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.

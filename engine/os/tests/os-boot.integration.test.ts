@@ -1443,3 +1443,31 @@ for (const arch of ['aarch64', 'riscv64']) {
     assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
   })
 }
+
+// ── Step 5, part 7: W^X for the kernel image on aarch64 and riscv64 ──────────────────
+// With paging on, .text is read and execute only, .rodata is read only, and every other page of RAM is read and
+// write and never executed. Each of these must stop the kernel with a page fault (the fixture itself proves that
+// a page runs after protect() makes it executable).
+for (const arch of ['aarch64', 'riscv64']) {
+  const write = arch === 'aarch64' ? '"^exception: .*esr 0x9600004f, elr 0x[0-9a-f]+, far 0x[0-9a-f]+\\\\)$"' : '"^exception: .*scause 0xf, sepc 0x[0-9a-f]+, stval 0x[0-9a-f]+\\\\)$"'
+  const exec = arch === 'aarch64' ? '"^exception: .*esr 0x8600000f, elr 0x[0-9a-f]+, far 0x[0-9a-f]+\\\\)$"' : '"^exception: .*scause 0xc, sepc 0x[0-9a-f]+, stval 0x[0-9a-f]+\\\\)$"'
+  const cases: [string, string, string][] = [
+    ['writing to the kernel code', 'unsafe { core::ptr::write_volatile(kernel_main as usize as *mut u8, 0) };', write],
+    ['writing to read only data', 'static MESSAGE: [u8; 16] = *b"read only data!\0";\n    unsafe { core::ptr::write_volatile(core::hint::black_box(MESSAGE.as_ptr()) as *mut u8, 0) };', write],
+    ['running code from a data page', 'let page = memory::alloc_frame().unwrap();\n    let run: extern "C" fn() = unsafe { core::mem::transmute(page as usize) };\n    run();', exec],
+    ['writing to a page that protect() made executable', 'let page = memory::alloc_frame().unwrap();\n    paging::protect(page, paging::EXECUTABLE).unwrap();\n    unsafe { core::ptr::write_volatile(page as *mut u8, 1) };', write],
+  ]
+  for (const [what, code, expect] of cases) {
+    test(`${arch}: W^X: ${what} is a page fault`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+      const src = fs.readFileSync(path.join(fixture(`os-${arch}-paging`), 'core.tsx'), 'utf-8')
+      const a = src.indexOf('    kprintln!("boot ok");')
+      const b = src.indexOf('/* @arkzen:os:source:rs:main:end */')
+      const body = `    kprintln!("boot ok");\n    ${code}\n    kprintln!("after the fault");\n    halt()\n}\n`
+      const t = src.indexOf('/* @arkzen:os:test:boot')
+      const test = `/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^boot ok$", ${expect}]\nforbid: ["^after the fault"]\nexit: serial\n*/\n`
+      const out = src.slice(0, a) + body + src.slice(b, t) + test
+      const p = only(await exportOs(writeTatemono(out).dir, opts(`${arch}wx${what.length}`)))
+      assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+    })
+  }
+}

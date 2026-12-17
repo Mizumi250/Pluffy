@@ -2011,3 +2011,35 @@ for (const arch of ['aarch64', 'riscv64']) {
     assert.ok(!text(g, '.gitignore').includes('userland'))
   })
 }
+
+// ── Step 5, part 7: W^X for the kernel image on aarch64 and riscv64 ─────────────────────────────────
+for (const arch of ['aarch64', 'riscv64']) {
+  const paged = 'physical: bitmap\npaging:\n  kernel_mapping: identity\n'
+  test(`${arch}: with paging the linker script marks .text and .rodata and paging.rs protects them page by page`, () => {
+    const g = sysGen(arch, paged, '')
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    const ld = text(g, 'linker.ld')
+    for (const sym of ['__text_start', '__text_end', '__rodata_start', '__rodata_end']) assert.ok(ld.includes(sym), sym)
+    const paging = text(g, 'src/paging.rs')
+    assert.match(paging, /unsafe fn protect_kernel\(\)/)
+    assert.match(paging, /set_range\(addr_of!\(__text_start\) as u64, addr_of!\(__text_end\) as u64, EXECUTABLE\)/)
+    assert.match(paging, /set_range\(addr_of!\(__rodata_start\) as u64, addr_of!\(__rodata_end\) as u64, 0\)/)
+    assert.match(paging, /pub fn protect\(virt: u64, flags: u64\)/)
+    assert.ok(paging.indexOf('protect_kernel()?;') < paging.indexOf(arch === 'aarch64' ? 'msr ttbr0_el1' : 'csrw satp'), 'the permissions are set before the MMU is turned on')
+    if (arch === 'aarch64') assert.match(paging, /const RAM: u64 = NORMAL \| NO_EXEC_KERNEL;/)
+    else {
+      assert.match(paging, /const RAM_LEAF: u64 = V \| R \| W \| A \| D;/)
+      assert.match(paging, /slot\.write\(e \| U \| X\);/)
+    }
+  })
+
+  test(`${arch}: protect() is generated for every paging kernel and the docs no longer say RAM is executable`, () => {
+    for (const memory of [paged, paged + 'heap:\n  initial_size: 64K\n', 'physical: freelist\nguard_pages: true\n']) {
+      const g = sysGen(arch, memory, '')
+      assert.equal(g.ok, true, JSON.stringify(g.errors))
+      const paging = text(g, 'src/paging.rs')
+      assert.ok(paging.includes('pub fn protect('))
+      assert.ok(!/RAM is readable, writable and executable/.test(paging))
+    }
+  })
+}

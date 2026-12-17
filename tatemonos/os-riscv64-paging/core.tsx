@@ -131,6 +131,19 @@ pub extern "C" fn kernel_main() -> ! {
     kprintln!("heap guard unmapped {}", paging::translate(end).is_none());
     kprintln!("heap last page mapped {}", paging::translate(end - 4096).is_some());
 
+    // W^X: RAM is never executed except the kernel text. Code written to a page runs only after protect() makes
+    // the page executable (and read only).
+    let code = memory::alloc_frame().unwrap();
+    let program: [u8; 8] = [0x13, 0x05, 0xA0, 0x02, 0x67, 0x80, 0x00, 0x00];
+    unsafe {
+        core::ptr::copy_nonoverlapping(program.as_ptr(), code as *mut u8, program.len());
+        core::arch::asm!("fence rw, rw", "fence.i", options(nostack));
+    }
+    paging::protect(code, paging::EXECUTABLE).unwrap();
+    let run: extern "C" fn() -> u64 = unsafe { core::mem::transmute(code as usize) };
+    kprintln!("protected page ran {}", run());
+    memory::free_frame(code);
+
     // interrupts and the timer, with the MMU on
     let start = time::ticks();
     time::wait_ticks(10);
@@ -171,7 +184,7 @@ serial: stdio
 /* @arkzen:os:test:boot
 kind: boot
 timeout: 40
-expect: ["^rv64paging kernel 0\\.1\\.0$", "^boot ok$", "^paging on true$", "^code identity true$", "^stack identity true$", "^device identity true$", "^hole unmapped true$", "^heap 999000$", "^alias translates true$", "^alias reads true$", "^alias writes true$", "^alias gone true$", "^next mapped true$", "^page unmapped true$", "^neighbours kept true$", "^page back true$", "^stack guard unmapped true$", "^stack below the top mapped true$", "^heap guard unmapped true$", "^heap last page mapped true$", "^timer after paging true$"]
+expect: ["^rv64paging kernel 0\\.1\\.0$", "^boot ok$", "^paging on true$", "^code identity true$", "^stack identity true$", "^device identity true$", "^hole unmapped true$", "^heap 999000$", "^alias translates true$", "^alias reads true$", "^alias writes true$", "^alias gone true$", "^next mapped true$", "^page unmapped true$", "^neighbours kept true$", "^page back true$", "^stack guard unmapped true$", "^stack below the top mapped true$", "^heap guard unmapped true$", "^heap last page mapped true$", "^protected page ran 42$", "^timer after paging true$"]
 forbid: ["exception:", "panic", "memory:", "heap:", "paging:"]
 exit: poweroff
 */
