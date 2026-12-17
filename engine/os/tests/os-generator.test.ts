@@ -1494,7 +1494,7 @@ for (const arch of ['aarch64', 'riscv64']) {
 
   test(`${arch}: what is not generated yet is refused with a message, never ignored`, () => {
     const cases: [string, string, Record<string, string>][] = [
-      ['kind: os', 'kind: os is not generated for', { project: `/* @arkzen:os:project\nname: k\nkind: os\narch: [${arch}]\nlanguage: rs\nlicense: MIT\n*/\n` }],
+      ['kind: unikernel', 'kind: unikernel is not generated for', { project: `/* @arkzen:os:project\nname: k\nkind: unikernel\narch: [${arch}]\nlanguage: rs\nlicense: MIT\n*/\n` }],
       ['uefi', 'firmware: uefi is not generated for', { boot: '/* @arkzen:os:boot\nfirmware: uefi\nloader: custom\n*/\n' }],
       ['higher half', 'higher_half: true is not generated for', { boot: '/* @arkzen:os:boot\nfirmware: direct\nloader: custom\nhigher_half: true\n*/\n' }],
     ]
@@ -1502,8 +1502,6 @@ for (const arch of ['aarch64', 'riscv64']) {
     const guard = parseOs(bare(arch).replace('physical: bitmap\n', 'physical: bitmap\nguard_pages: true\n'))
     assert.deepEqual(planRustKernel({ os: guard.os, meta: guard.meta, project: guard.os.projects[0], arch }).errors, [], 'guard pages are generated now')
     const blocks: [string, string][] = [
-      ['os:syscall', '/* @arkzen:os:syscall:write\nnumber: 1\nargs:\n  - name: fd\n    type: u64\nreturns: i64\nhandler: handlers::on_uart\n*/\n'],
-      ['os:userland', '/* @arkzen:os:userland:hello\nlanguage: rs\nentry: main\nlibc: none\n*/\n'],
       ['os:driver:keyboard', '/* @arkzen:os:driver:keyboard\nclass: keyboard\nbus: platform\nmodel: polling\nexposes: keyboard\n*/\n'],
     ]
     for (const [name, block] of blocks) {
@@ -1917,5 +1915,99 @@ for (const arch of ['aarch64', 'riscv64']) {
     for (const r of regs) assert.ok(paging.includes(r), r)
     if (arch === 'aarch64') assert.match(paging, /25 \| 1 << 8/)
     else assert.match(paging, /8u64 << 60/)
+  })
+}
+
+
+// ── Step 5, part 6: os:syscall and os:userland on aarch64 and riscv64 ────────────────────────────────
+const USER_BLOCKS = (extra = '') => `/* @arkzen:os:scheduler\npolicy: round_robin\npreemptive: true\ntick_hz: 250\nmax_tasks: 8\n*/\n`
+  + `/* @arkzen:os:syscall:exit\nnumber: 2\nargs:\n  - name: code\n    type: i64\nreturns: never\nhandler: syscalls::sys_exit\n*/\n`
+  + `/* @arkzen:os:syscall:write\nnumber: 1\nargs:\n  - name: fd\n    type: u64\n  - name: buf\n    type: ptr\n  - name: len\n    type: u64\nreturns: i64\nerrors: [EFAULT]\nhandler: syscalls::sys_write\n*/\n`
+  + `/* @arkzen:os:userland:hello\nlanguage: rs\nentry: main\nlibc: none\n*/\n`
+  + sourceBlock('rs', 'syscalls', 'part: kernel\n', 'pub fn sys_exit(code: i64) -> ! { crate::userland::finish(code) }\npub fn sys_write(fd: u64, buf: usize, len: u64) -> i64 { 0 }')
+  + sourceBlock('rs', 'hello', 'part: user\n', '#[no_mangle]\npub extern "C" fn main() -> i64 { sys::write(1, core::ptr::null(), 0); 0 }')
+  + extra
+const userSrc = (arch: string, memory = 'physical: bitmap\npaging:\n  kernel_mapping: identity\n', extra = '') =>
+  sysKernel(arch, memory, undefined, USER_BLOCKS(extra)).src.replace('kind: kernel\n', 'kind: os\n')
+const userPlan = (arch: string, memory?: string, extra = '', edit: (src: string) => string = x => x) => { const { os, meta } = parseOs(edit(userSrc(arch, memory, extra))); return planRustKernel({ os, meta, project: os.projects[0], arch }) }
+const userGen = (arch: string, memory?: string, extra = '', edit: (src: string) => string = x => x) => { const { os, meta } = parseOs(edit(userSrc(arch, memory, extra))); return generateRustKernel({ os, meta, project: os.projects[0], arch, year: 2026 }) }
+
+for (const arch of ['aarch64', 'riscv64']) {
+  const base = arch === 'aarch64' ? '0x4400_0000' : '0x8400_0000'
+  test(`${arch}: os:userland generates the syscall entry, the loader, one crate per program and the build order`, () => {
+    const g = userGen(arch)
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    for (const f of ['src/syscall.rs', 'src/userland.rs', 'userland/hello/Cargo.toml', 'userland/hello/linker.ld', 'userland/hello/build.rs', 'userland/hello/src/main.rs', 'userland/hello/src/sys.rs', 'userland/hello/src/rt.rs', 'userland/hello/.cargo/config.toml', 'userland/hello/rust-toolchain.toml']) assert.ok(g.files.includes(f), f)
+    const main = text(g, 'src/main.rs')
+    assert.match(main, /mod paging;\nmod syscall;\nmod userland;/)
+    assert.match(text(g, 'src/boot.rs'), /crate::paging::init\(\)[\s\S]*crate::userland::init\(\)/)
+    assert.match(text(g, 'src/userland.rs'), new RegExp(`pub const USER_BASE: u64 = ${base};`))
+    assert.match(text(g, 'src/userland.rs'), /include_bytes!\("\.\.\/userland\/hello\.elf"\)/)
+    assert.match(text(g, 'userland/hello/linker.ld'), new RegExp(`\\. = 0x${base.replace('0x', '').replace('_', '')} \\+ SIZEOF_HEADERS`))
+    const build = text(g, 'build.sh')
+    assert.ok(build.indexOf('cd userland/hello') < build.indexOf('cargo build --release\nKERNEL'), 'the programs are built before the kernel')
+    assert.match(text(g, '.gitignore'), /userland\/\*\/target\//)
+    // the heap-free kernel still reserves the user region from the frame allocator
+    assert.match(text(g, 'src/memory.rs'), /reserved\.add\(crate::userland::USER_BASE, crate::userland::USER_END\);/)
+    assert.match(text(g, 'src/paging.rs'), /pub fn allow_user\(start: u64, end: u64\)/)
+    assert.match(text(g, 'src/paging.rs'), /pub const USER: u64 = 8;/)
+  })
+
+  test(`${arch}: the trap code routes user mode (${arch === 'aarch64' ? 'vector 8 and 9' : 'sscratch, the stack switch and the user trap hook'}) only when there is userland`, () => {
+    const boot = text(userGen(arch), 'src/boot.rs')
+    const plain = text(sysGen(arch, 'physical: bitmap\npaging:\n  kernel_mapping: identity\n', ''), 'src/boot.rs')
+    if (arch === 'aarch64') {
+      assert.match(boot, /b {7}sync_lower_entry/)
+      assert.ok(!plain.includes('sync_lower_entry'))
+    } else {
+      for (const needle of ['csrrw   sp, sscratch, sp', 'csrw    sscratch, zero', 'user_trap(frame', 'ld      sp, 256(sp)']) assert.ok(boot.includes(needle), needle)
+      for (const needle of ['sscratch', 'user_trap']) assert.ok(!plain.includes(needle), `${needle} is not in a kernel without userland`)
+    }
+  })
+
+  test(`${arch}: the ABI of the syscall entry and the user side follow the architecture`, () => {
+    const g = userGen(arch)
+    const sys = text(g, 'userland/hello/src/sys.rs')
+    const rt = text(g, 'userland/hello/src/rt.rs')
+    if (arch === 'aarch64') {
+      assert.ok(text(g, 'src/syscall.rs').includes('number in x8, arguments in x0 to x5, result in x0'))
+      assert.ok(sys.includes('"svc #0"') && sys.includes('in("x8")') && sys.includes('inlateout("x0")'))
+      assert.ok(rt.includes('svc #0') && rt.includes('mov x8, 2'))
+      assert.ok(text(g, 'src/userland.rs').includes('0xB7'))
+    } else {
+      assert.ok(text(g, 'src/syscall.rs').includes('number in a7, arguments in a0 to a5, result in a0'))
+      assert.ok(sys.includes('"ecall"') && sys.includes('in("a7")') && sys.includes('inlateout("a0")'))
+      assert.ok(rt.includes('ecall') && rt.includes('li a7, 2'))
+      assert.ok(text(g, 'src/userland.rs').includes('0xF3'))
+      assert.ok(text(g, 'userland/hello/build.rs').includes('--no-relax'))
+    }
+    assert.ok(!/syscall\b.*rax|rdi|iretq|sysret/.test(text(g, 'src/userland.rs') + sys + rt), 'nothing from x86')
+  })
+
+  test(`${arch}: os:userland is refused with a message when the page tables, the RAM or the blocks are missing`, () => {
+    const noPaging = userPlan(arch, 'physical: bitmap\n').errors
+    assert.ok(noPaging.some((e: string) => e.includes('os:userland needs page tables')), JSON.stringify(noPaging))
+    const small = userPlan(arch, undefined, '', src => src + '/* @arkzen:os:run\nemulator: qemu\nmachine: virt\nram: 64M\n*/\n').errors
+    assert.ok(small.some((e: string) => e.includes('needs at least 72 MiB')), JSON.stringify(small))
+    const noExit = userPlan(arch, undefined, '', src => src.replace(/\/\* @arkzen:os:syscall:exit[\s\S]*?\*\/\n/, '')).errors
+    assert.ok(noExit.some((e: string) => e.includes('exit')), JSON.stringify(noExit))
+    assert.deepEqual(userPlan(arch).errors, [])
+  })
+
+  test(`${arch}: the names syscall and userland are reserved, and the heap may not overlap the user region`, () => {
+    const named = (name: string) => (src: string) => src.replace("sourceBlock", 'x').replace('/* @arkzen:os:source:rs:syscalls\n', `/* @arkzen:os:source:rs:${name}\n`).replace('/* @arkzen:os:source:rs:syscalls:end */', `/* @arkzen:os:source:rs:${name}:end */`)
+    const e = userPlan(arch, undefined, '', named('userland')).errors
+    assert.ok(e.some((x: string) => x.includes('"userland"')), JSON.stringify(e))
+    const g = userGen(arch, 'physical: bitmap\npaging:\n  kernel_mapping: identity\nheap:\n  initial_size: 64K\n')
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    assert.match(text(g, 'src/heap.rs'), /start < crate::userland::USER_END && end > crate::userland::USER_BASE/)
+    assert.match(text(g, 'src/memory.rs'), /reserved\.add\(crate::userland::USER_BASE, crate::userland::USER_END\);/)
+  })
+
+  test(`${arch}: a kernel without os:userland is generated exactly as before (no user mode code, no syscall module)`, () => {
+    const g = sysGen(arch, 'physical: bitmap\npaging:\n  kernel_mapping: identity\n', '')
+    assert.ok(!g.files.some((f: string) => f.startsWith('userland/') || f === 'src/userland.rs' || f === 'src/syscall.rs'))
+    assert.ok(!text(g, 'build.sh').includes('userland'))
+    assert.ok(!text(g, '.gitignore').includes('userland'))
   })
 }

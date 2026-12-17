@@ -16,12 +16,12 @@ export const USER_BASE = 0x400_0000
 export const USER_REGION = 0x40_0000           // 4 MiB
 export const USER_MIN_RAM = USER_BASE + USER_REGION
 
-const ERRNO = {
+export const ERRNO = {
   EPERM: 1, ENOENT: 2, ESRCH: 3, EINTR: 4, EIO: 5, ENXIO: 6, E2BIG: 7, ENOEXEC: 8, EBADF: 9, ECHILD: 10, EAGAIN: 11,
   ENOMEM: 12, EACCES: 13, EFAULT: 14, EBUSY: 16, EEXIST: 17, ENODEV: 19, ENOTDIR: 20, EISDIR: 21, EINVAL: 22,
   EMFILE: 24, ENOSPC: 28, ESPIPE: 29, EPIPE: 32, ERANGE: 34, ENOSYS: 38, ENOTEMPTY: 39,
 }
-const INT_TYPES = ['u8', 'u16', 'u32', 'u64', 'i8', 'i16', 'i32', 'i64', 'usize', 'isize']
+export const INT_TYPES = ['u8', 'u16', 'u32', 'u64', 'i8', 'i16', 'i32', 'i64', 'usize', 'isize']
 
 export function planUserland(os, { interruptsEnabled }) {
   const errors = [], notes = []
@@ -83,10 +83,10 @@ export function planUserland(os, { interruptsEnabled }) {
   return out
 }
 
-const rustType = (t, side) => (t === 'ptr' ? (side === 'user' ? '*const u8' : 'usize') : t === 'void' ? '()' : t === 'never' ? '!' : t)
+export const rustType = (t, side) => (t === 'ptr' ? (side === 'user' ? '*const u8' : 'usize') : t === 'void' ? '()' : t === 'never' ? '!' : t)
 
 // ---------- kernel side: syscall.rs ----------
-export function syscallRs(u) {
+export function syscallRs(u, abi = 'number in rax, arguments in rdi rsi rdx r10 r8 r9, result in rax') {
   const arms = u.syscalls.map(s => {
     const call = `crate::${s.handler.replace('::', '::')}(${s.args.map((a, i) => {
       const reg = `f[${i + 1}]`
@@ -97,8 +97,8 @@ export function syscallRs(u) {
   }).join('')
   const names = [...new Set([...u.errnos, 'ENOSYS'])]
   const errs = names.map(e => `    pub const ${e}: i64 = -${ERRNO[e]};\n`).join('')
-  return `//! System call dispatch (generated from os:syscall). The kernel side of the ABI: number in rax, arguments
-//! in rdi rsi rdx r10 r8 r9, result in rax. Your handlers are called with the arguments converted to their types
+  return `//! System call dispatch (generated from os:syscall). The kernel side of the ABI: ${abi}.
+//! Your handlers are called with the arguments converted to their types
 //! (a ptr argument arrives as usize: check it with userland::user_slice before using it).
 
 #![allow(unused, dead_code)]

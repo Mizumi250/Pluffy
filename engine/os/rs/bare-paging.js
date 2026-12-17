@@ -47,6 +47,9 @@ use core::ptr::{addr_of, addr_of_mut};
 pub const WRITABLE: u64 = 1;
 pub const EXECUTABLE: u64 = 2;
 pub const DEVICE: u64 = 4;
+/// Reachable from user mode (EL0 or U-mode). The kernel never executes a user page. The other flags still say what
+/// a user program may do: WRITABLE and EXECUTABLE.
+pub const USER: u64 = 8;
 
 const BLOCK: u64 = 2 * 1024 * 1024;
 /// The addresses map_page can map: four GiB starting at the first GiB of RAM addresses.
@@ -85,6 +88,7 @@ const SH_OUTER: u64 = 2 << 8;
 const SH_INNER: u64 = 3 << 8;
 const ACCESS: u64 = 1 << 10;
 const READ_ONLY: u64 = 1 << 7;
+const USER_ACCESS: u64 = 1 << 6;
 const NO_EXEC_KERNEL: u64 = 1 << 53;
 const NO_EXEC_USER: u64 = 1 << 54;
 const ADDRESS: u64 = 0x0000_FFFF_FFFF_F000;
@@ -100,7 +104,12 @@ fn attributes(flags: u64) -> u64 {
     if flags & WRITABLE == 0 {
         a |= READ_ONLY;
     }
-    if flags & EXECUTABLE == 0 {
+    if flags & USER != 0 {
+        a |= USER_ACCESS | NO_EXEC_KERNEL;
+        if flags & EXECUTABLE != 0 {
+            a &= !NO_EXEC_USER;
+        }
+    } else if flags & EXECUTABLE == 0 {
         a |= NO_EXEC_KERNEL;
     }
     a
@@ -204,6 +213,31 @@ pub fn map_page(virt: u64, phys: u64, flags: u64) -> Result<(), &'static str> {
     flush();
     Ok(())
 }
+
+/// Makes the 2 MiB aligned range [start, end) of RAM reachable from user mode: readable, writable and executable
+/// by user programs, never executable by the kernel. Every other page stays kernel only.
+pub fn allow_user(start: u64, end: u64) -> Result<(), &'static str> {
+    if start % BLOCK != 0 || end % BLOCK != 0 || end <= start {
+        return Err("the user region must be 2 MiB aligned");
+    }
+    if start < WINDOW_START || end > WINDOW_END {
+        return Err("the user region is outside the RAM the page tables map");
+    }
+    unsafe {
+        let mut at = start;
+        while at < end {
+            let slot = level2(((at >> 30) - 1) as usize).add(((at >> 21) & 0x1FF) as usize);
+            let e = slot.read();
+            if e & 3 != BLOCK_DESC {
+                return Err("the user region is not mapped as 2 MiB blocks of RAM");
+            }
+            slot.write((e | USER_ACCESS | NO_EXEC_KERNEL) & !NO_EXEC_USER);
+            at += BLOCK;
+        }
+    }
+    flush();
+    Ok(())
+}
 @@STACK_GUARD_FN@@
 /// Builds the tables, turns the MMU and the caches on@@GUARD_NOTE@@.
 pub fn init() -> Result<(), &'static str> {
@@ -275,6 +309,7 @@ const V: u64 = 1;
 const R: u64 = 1 << 1;
 const W: u64 = 1 << 2;
 const X: u64 = 1 << 3;
+const U: u64 = 1 << 4;
 const A: u64 = 1 << 6;
 const D: u64 = 1 << 7;
 const RAM_LEAF: u64 = V | R | W | X | A | D;
@@ -387,9 +422,39 @@ pub fn map_page(virt: u64, phys: u64, flags: u64) -> Result<(), &'static str> {
     if flags & EXECUTABLE != 0 {
         bits |= X;
     }
+    if flags & USER != 0 {
+        bits |= U;
+    }
     unsafe {
         let table = pages(virt, true)?;
         table.add(((virt >> 12) & 0x1FF) as usize).write(entry(phys, bits));
+    }
+    flush();
+    Ok(())
+}
+
+/// Makes the 2 MiB aligned range [start, end) of RAM reachable from user mode: readable, writable and executable
+/// by user programs (the kernel can read and write it too, but never executes it). Every other page stays kernel
+/// only. This also sets sstatus.SUM, so the kernel may touch user pages.
+pub fn allow_user(start: u64, end: u64) -> Result<(), &'static str> {
+    if start % BLOCK != 0 || end % BLOCK != 0 || end <= start {
+        return Err("the user region must be 2 MiB aligned");
+    }
+    if start < WINDOW_START || end > WINDOW_END {
+        return Err("the user region is outside the RAM the page tables map");
+    }
+    unsafe {
+        let mut at = start;
+        while at < end {
+            let slot = level1(((at >> 30) - 2) as usize).add(((at >> 21) & 0x1FF) as usize);
+            let e = slot.read();
+            if e & V == 0 || e & (R | W | X) == 0 {
+                return Err("the user region is not mapped as 2 MiB pages of RAM");
+            }
+            slot.write(e | U);
+            at += BLOCK;
+        }
+        asm!("csrs sstatus, {}", in(reg) 1usize << 18, options(nomem, nostack));
     }
     flush();
     Ok(())

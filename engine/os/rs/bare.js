@@ -18,6 +18,8 @@ import { PAGING } from './bare-paging.js'
 import { planScheduler, schedulerFile } from './scheduler.js'
 import { planFilesystem, fsRs } from './fs.js'
 import { planShell, shellRs } from './shell.js'
+import { planBareUserland, bareUserlandRs, bareBootParts, bareUserSysRs, bareUserRtRs, bareUserLd, bareUserBuildRs, BARE_USER, USER_MIN_RAM_MIB } from './bare-userland.js'
+import { syscallRs } from './userland.js'
 
 const RESERVED_CRATES = ['test', 'core', 'std', 'alloc', 'proc_macro', 'self', 'super', 'crate']
 const GENERATED_MODULES = ['boot', 'serial', 'platform', 'panic_handler', 'config']
@@ -104,9 +106,7 @@ vectors:
     b       irq_entry
     vector 6
     vector 7
-    vector 8
-    vector 9
-    vector 10
+@@VECTOR_SYNC_LOWER@@@@VECTOR_IRQ_LOWER@@    vector 10
     vector 11
     vector 12
     vector 13
@@ -455,7 +455,7 @@ _start:
     la      sp, __stack_top
     li      t0, (1 << 13)
     csrs    sstatus, t0
-    la      t0, __bss_start
+@@SSCRATCH@@    la      t0, __bss_start
     la      t1, __bss_end
 1:
     bgeu    t0, t1, 2f
@@ -477,7 +477,7 @@ _start:
     .balign 4
     .global trap_entry
 trap_entry:
-    addi    sp, sp, -272
+@@TRAP_ENTER@@    addi    sp, sp, -272
     sd      ra, 0(sp)
     sd      gp, 8(sp)
     sd      tp, 16(sp)
@@ -512,12 +512,12 @@ trap_entry:
     sd      t0, 240(sp)
     csrr    t0, sstatus
     sd      t0, 248(sp)
-    call    trap_handler
+@@TRAP_SAVED@@    call    trap_handler
     ld      t0, 240(sp)
     csrw    sepc, t0
     ld      t0, 248(sp)
     csrw    sstatus, t0
-    ld      ra, 0(sp)
+@@TRAP_RESTORE@@    ld      ra, 0(sp)
     ld      gp, 8(sp)
     ld      tp, 16(sp)
     ld      t0, 24(sp)
@@ -546,10 +546,7 @@ trap_entry:
     ld      t3, 208(sp)
     ld      t4, 216(sp)
     ld      t5, 224(sp)
-    ld      t6, 232(sp)
-    addi    sp, sp, 272
-    sret
-"#);
+@@TRAP_TAIL@@"#);
 
 static mut HART: usize = 0;
 static mut DTB: usize = 0;
@@ -611,14 +608,14 @@ fn cause_name(cause: usize) -> &'static str {
 }
 
 #[no_mangle]
-extern "C" fn trap_handler() {
+extern "C" fn trap_handler(@@TRAP_PARAM@@) {
     let (cause, epc, tval): (usize, usize, usize);
     unsafe {
         asm!("csrr {}, scause", out(reg) cause, options(nomem, nostack));
         asm!("csrr {}, sepc", out(reg) epc, options(nomem, nostack));
         asm!("csrr {}, stval", out(reg) tval, options(nomem, nostack));
     }
-@@TRAP_INTERRUPT@@    kprintln!("exception: {} (scause {:#x}, sepc {:#x}, stval {:#x})", cause_name(cause), cause, epc, tval);
+@@TRAP_USER@@@@TRAP_INTERRUPT@@    kprintln!("exception: {} (scause {:#x}, sepc {:#x}, stval {:#x})", cause_name(cause), cause, epc, tval);
     crate::platform::halt()
 }
 `
@@ -1038,7 +1035,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   const memory = os.memory?.data ?? {}
   const config = os.config?.data ?? {}
 
-  if (p.kind !== 'kernel') E(`kind: ${p.kind} is not generated for ${arch} yet. For ${arch} this step builds kind: kernel (kind: os needs the scheduler, syscalls and userland, which are x86_64 only so far).`)
+  if (p.kind !== 'kernel' && p.kind !== 'os') E(`kind: ${p.kind} is not generated for ${arch} yet. For ${arch} this step builds kind: kernel and kind: os (kind: os adds os:userland, which needs os:syscall, os:scheduler and os:interrupts).`)
   if (p.language !== 'rs') E(`language: ${p.language} is not generated yet. This step builds language: rs kernels.`)
   if (target.triple !== undefined && !spec.triples.includes(target.triple)) E(`os:target:${arch} triple "${target.triple}" is not supported. Use ${spec.triples.join(' or ')} (or leave triple out).`)
 
@@ -1070,8 +1067,12 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   const scheduler = planScheduler(os)
   errors.push(...scheduler.errors)
   notes.push(...scheduler.notes)
-  if (os.syscalls?.length) later('os:syscall')
-  if (os.userland?.length) later('os:userland')
+  const user = planBareUserland(os, arch, { paging: !!memoryPlan.paging })
+  errors.push(...user.errors)
+  notes.push(...user.notes)
+  memoryPlan.userland = user.enabled
+  const ramBytes = os.run?.data?.ram !== undefined ? osNumber(os.run.data.ram) : 128n * MIB
+  if (user.enabled && ramBytes !== undefined && ramBytes < BigInt(USER_MIN_RAM_MIB) * MIB) E(`os:run ram is ${Number(ramBytes / MIB)} MiB. os:userland needs at least ${USER_MIN_RAM_MIB} MiB: the user region is 4 MiB at 64 MiB above the start of RAM.`)
   const fsPlan = planFilesystem(os, { assetsDir, heap: !!memoryPlan.heap })
   errors.push(...fsPlan.errors)
   notes.push(...fsPlan.notes)
@@ -1101,7 +1102,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   if (entry && !/\bfn\s+kernel_main\b/.test(entry.raw)) E(`the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
   if (RESERVED_CRATES.includes(p.name)) E(`the project name "${p.name}" is reserved by Rust or Cargo. Choose another.`)
 
-  const generated = [...GENERATED_MODULES, ...(memoryPlan.enabled ? ['memory'] : []), ...(memoryPlan.heap ? ['heap'] : []), ...(memoryPlan.paging ? ['paging'] : []), ...(interrupts.enabled ? ['interrupts'] : []), ...(interrupts.hz ? ['time'] : []), ...(scheduler.enabled ? ['scheduler'] : []), ...(fsPlan.enabled ? ['fs'] : []), ...(os.shell ? ['shell'] : []), 'dtb']
+  const generated = [...GENERATED_MODULES, ...(memoryPlan.enabled ? ['memory'] : []), ...(memoryPlan.heap ? ['heap'] : []), ...(memoryPlan.paging ? ['paging'] : []), ...(user.enabled ? ['syscall', 'userland'] : []), ...(interrupts.enabled ? ['interrupts'] : []), ...(interrupts.hz ? ['time'] : []), ...(scheduler.enabled ? ['scheduler'] : []), ...(fsPlan.enabled ? ['fs'] : []), ...(os.shell ? ['shell'] : []), 'dtb']
   const needsDtb = memoryPlan.enabled || (arch === 'riscv64' && !!interrupts.hz)
   if (needsDtb === false) generated.splice(generated.indexOf('dtb'), 1)
   const modules = []
@@ -1119,7 +1120,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
     modules.push({ mod, rel, source: s })
   }
 
-  const shell = planShell(os, { arch, drivers: {}, interrupts, scheduler, memory: memoryPlan, fs: fsPlan, userland: { enabled: false }, entry, modules })
+  const shell = planShell(os, { arch, drivers: {}, interrupts, scheduler, memory: memoryPlan, fs: fsPlan, userland: user, entry, modules })
   errors.push(...shell.errors)
   notes.push(...shell.notes)
 
@@ -1136,7 +1137,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
     license: p.license, author: p.author, arch, triple, spec,
     firmware, loader, direct: true, grub: false,
     loadAddress, loadSource, stackSize,
-    interrupts, memoryPlan, needsDtb, scheduler: { ...scheduler, tickFromTimer: scheduler.enabled && scheduler.hasTimer }, ramSize: os.run?.data?.ram !== undefined ? osNumber(os.run.data.ram) : 128n * MIB, drivers: {}, shell, userland: { enabled: false }, fs: fsPlan,
+    interrupts, memoryPlan, needsDtb, scheduler: { ...scheduler, tickFromTimer: scheduler.enabled && scheduler.hasTimer }, ramSize: os.run?.data?.ram !== undefined ? osNumber(os.run.data.ram) : 128n * MIB, drivers: {}, shell, userland: user, fs: fsPlan,
     serialBase, serialDriver: serial?.name ?? 'default',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
     panicMode: config.panic ?? 'halt', hasPanicHandler,
@@ -1211,6 +1212,7 @@ function buildScript(plan, formats) {
     `# Builds the kernel and its images. Needs a nightly Rust toolchain with rust-src${formats.includes('bin') ? `, and an objcopy that reads ${plan.arch} ELF files` : ''}.`,
     'set -eu',
     'cd "$(dirname "$0")"',
+    ...(plan.userland.enabled ? ['# The user programs are built first: the kernel embeds their ELF files.', ...plan.userland.programs.flatMap(p => [`(cd userland/${p.name} && cargo build --release)`, `cp "userland/${p.name}/target/${plan.triple}/release/${p.name}" "userland/${p.name}.elf"`])] : []),
     'cargo build --release',
     `KERNEL="target/${plan.triple}/release/${plan.crate}"`,
     'mkdir -p images',
@@ -1239,7 +1241,7 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
   put('rust-toolchain.toml', toolchainToml(plan))
   put('build.rs', BUILD_RS)
   put('linker.ld', spec.linker(spec, plan))
-  put('.gitignore', 'target/\nimages/\n')
+  put('.gitignore', plan.userland.enabled ? 'target/\nimages/\nuserland/*/target/\nuserland/*.elf\n' : 'target/\nimages/\n')
   put('README.md', readme(plan, os, imageNames))
 
   const lic = plan.license ? licenseText(plan.license, { year, holder: plan.author ?? plan.name }) : null
@@ -1253,11 +1255,13 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
   const init = (mem.enabled ? failing('crate::memory::init()', 'memory') : '')
     + (mem.heap ? failing('crate::heap::init()', 'heap') : '')
     + (mem.paging ? failing('crate::paging::init()', 'paging') : '')
+    + (plan.userland.enabled ? failing('crate::userland::init()', 'userland') : '')
     + (plan.fs.enabled ? failing('crate::fs::init()', 'fs') : '')
     + (ir.enabled ? '    crate::interrupts::init();\n' : '')
     + (ir.hz ? '    crate::time::init();\n' : '')
     + (plan.scheduler.enabled ? '    crate::scheduler::init();\n' : '')
   put('src/boot.rs', fill(spec.boot, {
+    ...bareBootParts(plan.arch, plan.userland.enabled),
     BANNER: plan.banner ? '    kprintln!("{}", crate::config::BANNER);\n' : '',
     INIT: init,
     ENABLE: ir.enabled && ir.enableAtBoot ? '    crate::platform::enable_interrupts();\n' : '',
@@ -1279,12 +1283,30 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
     putBinary('initrd.tar', plan.fs.tar)
   }
   if (plan.shell.enabled) put('src/shell.rs', shellRs(plan.shell))
+  if (plan.userland.enabled) {
+    const u = plan.userland
+    put('src/syscall.rs', syscallRs(u, BARE_USER[plan.arch].abi))
+    put('src/userland.rs', bareUserlandRs(plan.arch, u, { fdApi: plan.fs.enabled && plan.fs.heap }))
+    for (const program of u.programs) {
+      const dir = `userland/${program.name}`
+      const userPanic = /#\s*\[\s*panic_handler\s*\]/.test(program.source.raw)
+      put(`${dir}/Cargo.toml`, ['[package]', `name = ${tomlString(program.name)}`, 'version = "0.1.0"', 'edition = "2021"', '', '# An empty workspace keeps Cargo from joining the kernel project.', '[workspace]', '', '[profile.dev]', 'panic = "abort"', '', '[profile.release]', 'panic = "abort"', ''].join('\n'))
+      put(`${dir}/.cargo/config.toml`, cargoConfig({ ...plan, memoryPlan: {} }))
+      put(`${dir}/rust-toolchain.toml`, toolchainToml(plan))
+      put(`${dir}/build.rs`, bareUserBuildRs(plan.arch))
+      put(`${dir}/linker.ld`, bareUserLd(plan.arch))
+      put(`${dir}/src/sys.rs`, bareUserSysRs(plan.arch, u))
+      put(`${dir}/src/rt.rs`, bareUserRtRs(plan.arch, u.exitNumber, program.entry, userPanic))
+      put(`${dir}/src/main.rs`, injectCrateRoot(program.source.raw, { mods: [{ name: 'sys' }, { name: 'rt' }], attrs: ['no_std', 'no_main'] }) + '\n')
+    }
+  }
   const mods = [{ name: 'serial', macroUse: true }, { name: 'platform' }, { name: 'boot' }]
   if (os.config) mods.push({ name: 'config' })
   if (plan.needsDtb) mods.push({ name: 'dtb' })
   if (mem.enabled) mods.push({ name: 'memory' })
   if (mem.heap) mods.push({ name: 'heap' })
   if (mem.paging) mods.push({ name: 'paging' })
+  if (plan.userland.enabled) mods.push({ name: 'syscall' }, { name: 'userland' })
   if (ir.enabled) mods.push({ name: 'interrupts' })
   if (ir.hz) mods.push({ name: 'time' })
   if (plan.scheduler.enabled) mods.push({ name: 'scheduler' })

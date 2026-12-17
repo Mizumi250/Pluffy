@@ -1052,9 +1052,29 @@ Known limits:
 - Tables are written with the MMU off; real hardware would need cache maintenance (QEMU does not model caches).
 - No W^X: all RAM is one read, write and execute mapping; region flags are still not enforced.
 - RAM is mapped only inside the four GiB windows above.
-- Syscalls, userland and `run` are still refused on these architectures.
+- Userland and syscalls were still refused on these architectures at this point (part 6 adds them).
 
-Next: step 5 part 6 (a user mode and syscalls on aarch64 and riscv64, built on these page tables).
+Next: step 5 part 6 (below).
+
+### Step 5, part 6 (done): user mode, syscalls and userland on aarch64 and riscv64
+
+`kind: os` (with `os:scheduler`, `os:interrupts`, `os:syscall` and `os:userland`, as the block matrix requires) is now generated on aarch64 and riscv64. New generator file `engine/os/rs/bare-userland.js`; the x86_64 planning code (`planUserland`, the syscall dispatch, the user linker script) is reused.
+
+- aarch64 (EL0): vector slot 8 (synchronous, lower EL) branches to `sync_lower_entry`, slot 9 (IRQ, lower EL) to the existing `irq_entry`. `svc` is exception class 0x15: number in x8, arguments x0 to x5, result x0. `enter_user` saves the callee saved registers and DAIF, sets SP_EL0, ELR_EL1, SPSR_EL1 = 0 and does `eret` with every register cleared; `leave_user` restores them from the saved stack pointer. After loading, `dc cvau` and `ic ialluis` make the new code visible to instruction fetch. User pages: AP[1] set, PXN set (the kernel never executes a user page), UXN clear.
+- riscv64 (U-mode): sscratch is 0 while the kernel runs and the kernel stack while a program runs; `trap_entry` swaps it with sp on entry, reloads gp, and a trap from user mode ends in `user_trap` (ecall = scause 8, a syscall; anything else is a fault). The return path puts the kernel stack back into sscratch and `sret`s on the user sp. User pages: U bit on the 2 MiB leaves, `sstatus.SUM` set so the kernel can read them, `fence.i` after loading.
+- Both: `paging::allow_user(start, end)` and the `paging::USER` flag of `map_page`; the user region is 4 MiB at RAM base + 64 MiB (`0x4400_0000` aarch64, `0x8400_0000` riscv64), reserved from the frame allocator and refused for the heap; a program that faults gets a negative exit code (-1000 minus the exception class or scause); the exit syscall ends the program with `userland::finish`; a RAM size under 72 MiB, or userland without paging, is refused with a message.
+- The shell's `run` command works with it (`run`, `run hello`).
+
+Verification (real QEMU, both architectures): new fixtures `os-aarch64-userland` and `os-riscv64-userland` run seven programs: output and a six argument syscall, a kernel pointer refused by `write`, a direct read and a direct write of kernel memory (faults), an illegal instruction, a privileged instruction, a loop that waits for timer ticks taken in user mode, then run `hello` again (the region is cleared for every run) and a missing program, and the kernel is still intact afterwards. Variants: the same with a heap and guard pages, on the smallest RAM (72 MiB), and the shell's `run` with the filesystem and the MMU. Generator tests: 204 passed; registration, scaffold: 102 passed.
+
+Known limits:
+- One user program at a time, one kernel stack: a program cannot be preempted in favour of another user program (the timer tick still runs and the scheduler hook is called).
+- Floating point registers are not saved across a trap, so the kernel must not use them while a user program runs.
+- No W^X: the whole user region is one read, write and execute mapping; the kernel image is still one RWX mapping.
+- The user region is fixed (4 MiB, 64 MiB above the RAM base): no per-program address space, no `mmap`-like syscall.
+- The faulting address is printed for aborts only on aarch64 (FAR is stale for other classes).
+
+Next: step 5 part 7 (higher half kernel mapping and per-section permissions on aarch64 and riscv64), then step 6 (`bootloader`, `bootapp` and `unikernel` kinds).
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.

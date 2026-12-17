@@ -674,12 +674,13 @@ export function systemFiles(plan) {
   if (plan.needsDtb) files.set('src/dtb.rs', DTB_RS)
   if (mem.enabled) {
     const reserveExtra = mem.heap ? `    let (heap_start, heap_end) = crate::heap::planned_range();\n    reserved.add(heap_start, heap_end${mem.guard ? ' + FRAME_SIZE' : ''});\n` : ''
+    const userReserve = mem.userland ? '    reserved.add(crate::userland::USER_BASE, crate::userland::USER_END);\n' : ''
     files.set('src/memory.rs', fill(MEMORY_RS, {
       KIND: mem.physical === 'freelist' ? 'free list' : 'bitmap',
       RAM_BASE: `0x${plan.spec.ramBase.toString(16)}`,
       RAM_SIZE: String(plan.ramSize),
       FALLBACK_NOTE: `${Number(plan.ramSize / MIB)} MiB here`,
-      RESERVE_EXTRA: reserveExtra,
+      RESERVE_EXTRA: reserveExtra + userReserve,
       FRAMES: mem.physical === 'freelist' ? FRAMES_FREELIST : FRAMES_BITMAP_BARE,
     }))
     if (mem.heap) {
@@ -687,7 +688,7 @@ export function systemFiles(plan) {
       const size = n => (n % MIB === 0n ? `${n / MIB} MiB` : `${n / 1024n} KiB`)
       files.set('src/heap.rs', fill(HEAP_COMMON_RS, {
         KIND: h.allocator, INITIAL: Number(h.initial), MAX: Number(h.max), START: h.startDeclared ? `0x${h.start.toString(16)}` : '0',
-        USER_CHECK: '',
+        USER_CHECK: mem.userland ? '    if start < crate::userland::USER_END && end > crate::userland::USER_BASE {\n        return Err("the heap region overlaps the user program region (64 MiB to 68 MiB above the start of RAM)");\n    }\n' : '',
         SIZES: `${size(h.initial)} at boot, growing to at most ${size(h.max)}.`,
         ALLOCATOR: h.allocator === 'bump' ? HEAP_BUMP : HEAP_LINKED_LIST,
       }))

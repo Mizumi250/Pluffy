@@ -1391,3 +1391,55 @@ for (const arch of ['aarch64', 'riscv64']) {
     assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
   })
 }
+
+// ── Step 5, part 6: user mode and syscalls on aarch64 and riscv64 ─────────────────
+// Programs run at EL0 (aarch64, svc) or in U-mode (riscv64, ecall). The fixture checks the ELF loader, six syscall
+// arguments, the isolation of the kernel (a read and a write of kernel memory fault, a kernel pointer is refused by
+// a syscall), an illegal and a privileged instruction, timer interrupts taken in user mode, and running again.
+
+for (const arch of ['aarch64', 'riscv64']) {
+  const userland = () => fs.readFileSync(path.join(fixture(`os-${arch}-userland`), 'core.tsx'), 'utf-8')
+  test(`os-${arch}-userland: programs run in user mode, make syscalls and cannot touch the kernel`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const p = only(await exportOs(fixture(`os-${arch}-userland`), opts(arch + 'userland')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  test(`${arch}: user mode with a heap and guard pages (the heap stays out of the user region)`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const src = userland().replace('physical: bitmap\n', 'physical: bitmap\nguard_pages: true\nheap:\n  allocator: linked_list\n  initial_size: 1M\n  max_size: 4M\n').replace('features: [serial_log, scheduler]', 'features: [serial_log, scheduler, heap]')
+    assert.ok(src.includes('guard_pages: true'))
+    const p = only(await exportOs(writeTatemono(src).dir, opts(`${arch}userheap`)))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  test(`${arch}: user mode on the smallest RAM it accepts (72 MiB)`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const p = only(await exportOs(writeTatemono(userland().replace('ram: 128M', 'ram: 72M')).dir, opts(`${arch}user72`)))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+}
+
+// The shell's run command, with the filesystem, the shell, the MMU and user mode in one kernel.
+for (const arch of ['aarch64', 'riscv64']) {
+  test(`${arch}: the shell's run command starts a user program (shell, filesystem, MMU and user mode together)`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const mode = arch === 'aarch64' ? 'EL0' : 'U-mode'
+    const u = fs.readFileSync(path.join(fixture(`os-${arch}-userland`), 'core.tsx'), 'utf-8')
+    const block = (name: string) => { const a = u.indexOf(`/* @arkzen:os:${name}`); return u.slice(a, u.indexOf('*/', a) + 3) }
+    const between = (from: string, to: string) => { const a = u.indexOf(from); return u.slice(a, u.indexOf(to, a) + to.length) }
+    const syscalls = ['syscall:write', 'syscall:exit', 'syscall:getticks', 'syscall:add'].map(block).join('\n')
+    const hello = between('/* @arkzen:os:source:rs:hello\n', '/* @arkzen:os:source:rs:hello:end */')
+    const kernelSys = between('/* @arkzen:os:source:rs:syscalls\n', '/* @arkzen:os:source:rs:syscalls:end */')
+    const src = fs.readFileSync(path.join(fixture(`os-${arch}-shell`), 'core.tsx'), 'utf-8')
+      .replace('kind: kernel\n', 'kind: os\n')
+      .replace('features: [serial_log, heap]', 'features: [serial_log, heap, scheduler]')
+      .replace('/* @arkzen:os:memory\nphysical: bitmap\n', '/* @arkzen:os:memory\nphysical: bitmap\nguard_pages: true\npaging:\n  kernel_mapping: identity\n')
+      .replace('/* @arkzen:os:fs\n', `/* @arkzen:os:scheduler\npolicy: round_robin\npreemptive: true\ntick_hz: 100\nmax_tasks: 8\n*/\n\n${syscalls}\n/* @arkzen:os:userland:hello\nlanguage: rs\nentry: main\nlibc: none\n*/\n\n/* @arkzen:os:fs\n`)
+      .replace('builtins: [help,', 'builtins: [run, help,')
+      .replace('    check("nosuch");\n\n    // The test ends here.', '    check("run");\n    check("run hello");\n    check("run nosuch");\n    check("nosuch");\n\n    // The test ends here.')
+      .replace('/* @arkzen:os:image', `${kernelSys}\n\n${hello}\n\n/* @arkzen:os:image`)
+      .replace(/\/\* @arkzen:os:test:shell[\s\S]*$/, `/* @arkzen:os:test:shell\nkind: boot\ntimeout: 60\nexpect: ["^shell fixture ready$", "^programs: hello$", "^hello from ${mode}$", "^six arguments ok$", "^hello exited with 7$", "^\\\\[run hello\\\\] -> 7$", "^run: nosuch: no program with that name$", "^\\\\[run nosuch\\\\] -> 1$"]\nforbid: ["exception:", "panic", "^memory: ", "^heap: [^0-9]", "^userland:"]\nexit: poweroff\n*/\n`)
+    assert.ok(src.includes('kind: os') && src.includes('check("run hello")') && src.includes('os:userland:hello'))
+    const w = writeTatemono(src)
+    fs.cpSync(path.join(fixture(`os-${arch}-shell`), 'assets'), path.join(w.dir, 'assets'), { recursive: true })
+    const p = only(await exportOs(w.dir, opts(`${arch}shellrun`)))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+}
