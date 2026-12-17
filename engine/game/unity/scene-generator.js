@@ -2,7 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseComponentDeclaration, parseComponentUse } from '../common/component-schema.js'
 import { parseProperties } from '../common/properties-schema.js'
-import { eventConstantName, parseEvents } from '../common/events-schema.js'
+import { BUILTIN_EVENTS, eventConstantName, parseEvents } from '../common/events-schema.js'
+import { parseNpc, parseUi } from '../common/game-schema.js'
+import { npcRuntimeCs } from './npc-runtime.js'
 import { planGameFreeFiles } from '../free-files.js'
 import {
   createAssert,
@@ -23,7 +25,7 @@ const SCENE_TYPES = new Set([
 ])
 const COMPONENT_TYPES = new Set([
   'box_collider', 'sphere_collider', 'capsule_collider', 'rigidbody',
-  'character_controller', 'rotate', 'camera_follow', 'audio_source',
+  'character_controller', 'rotate', 'camera_follow', 'audio_source', 'npc',
   'box_collider_2d', 'circle_collider_2d', 'rigidbody_2d',
   'top_down_controller_2d', 'platform_controller_2d',
 ])
@@ -143,6 +145,15 @@ function validateNode(node, context, assets, names, targets, depth = 0, input = 
       continue
     }
     assert(COMPONENT_TYPES.has(component.type), `${context} has unsupported component "${component.type}"; declare your own with @arkzen:unity:component:<name>`)
+    if (component.type === 'npc') {
+      // The NPC component has its own fields, checked by the shared schema, and reaches the runtime as one JSON string.
+      assert(!node.components.some((other, otherIndex) => otherIndex !== componentIndex && other?.type === 'npc'), `${context} declares component "npc" more than once`)
+      const npc = parseNpc(component, `${context} component "npc"`, assert, { inputActions: input })
+      assert(!npc.names || npc.names.length === 1, `${context} component "npc".name must be one name; a list of names is for spawn rules`)
+      if (!npc.custom) npc.interact_keys = input[npc.interact_action] ?? ['E']
+      node.components[componentIndex] = { type: 'npc', config_json: JSON.stringify(npc) }
+      continue
+    }
     const componentKeys = new Set([
       'type', 'size', 'center', 'radius', 'height', 'mass', 'use_gravity',
       'is_kinematic', 'speed', 'jump_height', 'gravity', 'keys', 'axis',
@@ -274,7 +285,7 @@ function parseSceneTatemono(source, tatemonoPath) {
   assert(meta.name === path.basename(path.dirname(tatemonoPath)), `@arkzen:meta name "${meta.name}" must match its Tatemono folder`)
   assert(/^[a-z0-9][a-z0-9-]*$/.test(meta.name), '@arkzen:meta name must use lowercase letters, digits, or hyphens')
   const project = yamlBlock(source, 'unity:project', true)
-  const projectKeys = new Set(['mode', 'unity_version', 'name', 'main_scene', 'width', 'height', 'input'])
+  const projectKeys = new Set(['mode', 'unity_version', 'name', 'main_scene', 'width', 'height', 'input', 'ui'])
   for (const key of Object.keys(project)) assert(projectKeys.has(key), `@arkzen:unity:project has unsupported key "${key}"`)
   assert(project.mode === 'scene', 'General Unity scene projects must set mode: scene in @arkzen:unity:project')
   assert(typeof project.name === 'string' && project.name.trim(), '@arkzen:unity:project name must be non-empty')
@@ -300,7 +311,8 @@ function parseSceneTatemono(source, tatemonoPath) {
 
   const assetKinds = new Map([...assets].map(([name, file]) => [name, ASSET_KIND_BY_EXTENSION[path.posix.extname(file).toLowerCase()]]))
   const events = parseEvents(yamlBlock(source, 'unity:events'), '@arkzen:unity:events', assert)
-  const eventNames = new Set(events.map(event => event.name))
+  const eventNames = new Set([...events.map(event => event.name), ...BUILTIN_EVENTS])
+  const ui = parseUi(project.ui, '@arkzen:unity:project.ui', assert, { hasAsset: (name, kind) => kind === 'image' && assetKinds.get(name) === 'image' })
   const custom = { declarations: new Map(), pending: [] }
   const providedFiles = planGameFreeFiles(source).plan.map(file => file.rel)
   for (const block of readNamedYamlBlocks(source, 'unity:component', { assert })) {
@@ -368,7 +380,7 @@ function parseSceneTatemono(source, tatemonoPath) {
   for (const target of exportConfig.targets) assert(Object.hasOwn(EXPORT_TARGETS, target), `Unsupported Unity build target "${target}"`)
 
   const mainScene = scenes.find(scene => scene.path === project.main_scene)
-  return { meta, project, assets, scenes, environment, exportConfig, mainScene, events, mode: 'scene' }
+  return { meta, project, assets, scenes, environment, exportConfig, mainScene, events, ui, mode: 'scene' }
 }
 
 function hashGuid(value) {
@@ -440,12 +452,19 @@ function eventConstantsCs(events) {
   return `public static class PluffEvents\n{\n${lines.join('\n')}\n}\n\n`
 }
 
+// A scene needs the NPC system when it has an NPC with built-in behavior or when the minimap is on.
+function sceneNeedsNpcSystem(nodes, ui) {
+  if (ui.renderer === 'builtin' && ui.minimap.enabled) return true
+  const hasBuiltInNpc = list => (list ?? []).some(node => (node.components ?? []).some(component => component.type === 'npc' && !JSON.parse(component.config_json).custom) || hasBuiltInNpc(node.children))
+  return hasBuiltInNpc(nodes)
+}
+
 function runtimeScript(events = []) {
   return `using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-[Serializable] public sealed class PluffSceneData { public int width, height; public PluffNodeData[] nodes; public PluffEnvironmentData environment; }
+[Serializable] public sealed class PluffSceneData { public int width, height; public PluffNodeData[] nodes; public PluffEnvironmentData environment; public string ui_json; }
 [Serializable] public sealed class PluffEnvironmentData { public string ambient_color; public float ambient_intensity; public bool fog_enabled; public string fog_color; public float fog_density; }
 [Serializable] public sealed class PluffNodeData
 {
@@ -481,6 +500,8 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
     void Start()
     {
         PluffGame.Clear();
+        PluffPlayer.Reset();
+        PluffNpc.All.Clear();
         TextAsset json = Resources.Load<TextAsset>("pluff_scenes/" + sceneKey);
         if (json == null) { Debug.LogError("Missing Unity scene DSL data: " + sceneKey); return; }
         PluffSceneData scene = JsonUtility.FromJson<PluffSceneData>(json.text);
@@ -492,6 +513,12 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
         foreach (KeyValuePair<string, Transform> entry in objects) PluffScene.Objects[entry.Key] = entry.Value;
         foreach (KeyValuePair<GameObject, PluffComponentData> custom in customs) AttachCustom(custom.Key, custom.Value);
         foreach (KeyValuePair<GameObject, string> job in propertyJobs) PluffProperties.Apply(job.Key, job.Value);
+        if (!String.IsNullOrEmpty(scene.ui_json))
+        {
+            GameObject systemObject = new GameObject("PluffNpcSystem");
+            systemObject.transform.SetParent(transform, false);
+            systemObject.AddComponent<PluffNpcSystem>().Configure(scene.ui_json);
+        }
         foreach (PluffCameraFollow follow in followers)
         {
             if (!objects.TryGetValue(follow.targetName, out Transform target))
@@ -535,8 +562,8 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
     void BuildNode(PluffNodeData data, Transform parent)
     {
         GameObject gameObject = CreateObject(data);
-        bool declaredCollider = data.components != null && Array.Exists(data.components, item =>
-            item.type == "box_collider" || item.type == "sphere_collider" || item.type == "capsule_collider");
+        bool declaredCollider = data.components != null && Array.Exists(data.components, candidate =>
+            candidate.type == "box_collider" || candidate.type == "sphere_collider" || candidate.type == "capsule_collider");
         Collider primitiveCollider = gameObject.GetComponent<Collider>();
         if (primitiveCollider != null && (!declaredCollider || !ColliderMatches(primitiveCollider, data.components)))
             Destroy(primitiveCollider);
@@ -640,6 +667,12 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
         {
             switch (data.type)
             {
+                case "npc":
+                {
+                    PluffNpc npc = gameObject.AddComponent<PluffNpc>();
+                    npc.Configure(data.config_json);
+                    break;
+                }
                 case "custom":
                     customs.Add(new KeyValuePair<GameObject, PluffComponentData>(gameObject, data));
                     break;
@@ -678,6 +711,7 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
                     CharacterController controller = gameObject.AddComponent<CharacterController>();
                     PluffCharacterController movement = gameObject.AddComponent<PluffCharacterController>();
                     movement.controller = controller;
+                    PluffPlayer.Register(movement);
                     movement.speed = data.speed;
                     movement.jumpHeight = data.jump_height;
                     movement.gravity = data.gravity;
@@ -756,6 +790,7 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
                 {
                     PluffTopDownController2D movement = gameObject.AddComponent<PluffTopDownController2D>();
                     movement.body = gameObject.GetComponent<Rigidbody2D>();
+                    PluffPlayer.Register(movement);
                     movement.speed = data.speed;
                     movement.upKey = PluffKeys.Parse(data.up);
                     movement.downKey = PluffKeys.Parse(data.down);
@@ -767,6 +802,7 @@ public sealed class PluffSceneBootstrap : MonoBehaviour
                 {
                     PluffPlatformController2D movement = gameObject.AddComponent<PluffPlatformController2D>();
                     movement.body = gameObject.GetComponent<Rigidbody2D>();
+                    PluffPlayer.Register(movement);
                     movement.speed = data.speed;
                     movement.jumpVelocity = data.jump_velocity;
                     movement.leftKey = PluffKeys.Parse(data.left);
@@ -1131,7 +1167,7 @@ public static class PluffJson
     }
 }
 
-${eventConstantsCs(events)}public static class PluffKeys
+${npcRuntimeCs()}${eventConstantsCs(events)}public static class PluffKeys
 {
     public static KeyCode[] Parse(string list)
     {
@@ -1381,6 +1417,7 @@ export function writeUnitySceneProject(model, tatemonoDir, outputDir) {
       height: model.project.height,
       nodes: scene.nodes,
       environment: model.environment,
+      ...(sceneNeedsNpcSystem(scene.nodes, model.ui) ? { ui_json: JSON.stringify(model.ui) } : {}),
     }, null, 2) + '\n', 'utf8')
     const outputScene = path.join(outputDir, ...scene.path.split('/'))
     fs.mkdirSync(path.dirname(outputScene), { recursive: true })

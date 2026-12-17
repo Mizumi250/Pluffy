@@ -2,7 +2,7 @@
 
 This replaces the first proposal. The rule is simple: **the Tatemono decides everything. The built-in features are only convenient defaults.** The same DSL works in Godot, Unity and Unreal, and each engine implements it its own way.
 
-Status: the shared schema (`engine/game/common/game-schema.js`) and its tests exist. Nothing is exposed to Tatemonos yet; the engine runtimes come next (see "Plan").
+Status: the shared schema (`engine/game/common/game-schema.js`) is done and **Unity now implements it** (explicit `npc` components, the `ui` settings, the minimap and the built-in events). Unreal and Godot are next (see "Plan"). `spawn` rules are not implemented in any engine yet.
 
 ## 1. The three layers
 
@@ -48,7 +48,7 @@ ui:
   prompt:
     text: "[{key}] speak to {name}"      # {key} and {name} are filled in
     style: { background: "#00000099", text_color: "#FFEEAA", font_size: 22,
-             font: pixel_font, anchor: bottom, offset: [0, -40] }
+             font: pixel_font, anchor: bottom, offset: [0, 40] }
   dialogue:
     show_name: true
     style: { texture: panel, width: 640, height: 160, padding: 16, opacity: 0.9 }
@@ -66,6 +66,7 @@ ui:
       npc:    { texture: icon, size: 10 }
 ```
 
+- **Positions:** `anchor` picks one of nine places on the screen and `offset` is the margin in pixels from the anchored edge. From the left and top edges right and down are positive; from the right and bottom edges it pushes inward. On a centered axis `offset` is a plain shift. (The first draft of this document used a negative offset for "above the bottom edge"; the margin rule above is the one implemented.)
 - **Style properties:** `background`, `text_color`, `border_color` (all `#RRGGBB` or `#RRGGBBAA`), `border_width`, `padding`, `font_size`, `opacity`, `width`, `height`, `anchor` (nine positions), `offset`, `font` and `texture` (names of declared assets). Only what you set is used.
 - **Switch any part off:** `enabled: false` on the prompt, the dialogue or the minimap.
 - **Draw it yourself:** `renderer: custom` stops the engine drawing anything. Setting `prompt`, `dialogue` or `minimap` together with it is an error, so nothing is silently ignored.
@@ -89,7 +90,8 @@ The built-in look is deliberately simple so it needs no packages and no binary a
 ## 5. Plan
 
 1. **Done:** the shared schema and tests (`game-schema.js`): NPC, spawn rule, UI and style validation, used by all three engines.
-2. **Next, Unity:** wire the schema into scene validation, add the `PluffNpc` and dialogue runtime with the built-in IMGUI renderer, and the `PluffGame` events and state.
+2. **Unity (done):** the schema is wired into scene validation (`npc` component, `ui` in `unity:project`), and the generated C# has `PluffNpc` (wandering, with a forward check), `PluffNpcSystem` (nearest npc, dialogue, prompt, minimap, drawn with IMGUI) and `PluffPlayer`, and sends `npc_in_range`, `npc_out_of_range`, `dialogue_open`, `dialogue_line`, `dialogue_close` and each npc's `on_interact` through the shared event bus. Unity has no font assets, so `font` is rejected there. The generated C# is compiled and its logic is run by `engine/game/unity/csharp.test.js` when Mono is installed.
+   Note: the five built-in event names are reserved in every engine because they share the schema, but only Unity sends them so far. In Unreal and Godot a Tatemono cannot declare them, and a component `event` field cannot name them, until those runtimes exist.
 3. **Then, Unreal:** the same, with a component, an `AHUD` renderer and a game subsystem.
 4. **Then, Godot:** accept the same `npc`, `spawn` and `ui` fields on scene nodes, mapped onto the existing world NPC code, with signals.
 5. After each step the docs and the parity table are updated.

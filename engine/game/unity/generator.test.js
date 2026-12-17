@@ -559,7 +559,7 @@ function tinyWavBytes() {
   return header
 }
 
-function generateUnityCustom(tempDir, name, { declaration = HEALTH_DECLARATION, use = '      - type: health\n        max: 40\n        team: player\n        target: Player\n        extra:\n          skills: [slash, dash]\n', withAudio = true } = {}) {
+function generateUnityCustom(tempDir, name, { projectExtra = '', declaration = HEALTH_DECLARATION, use = '      - type: health\n        max: 40\n        team: player\n        target: Player\n        extra:\n          skills: [slash, dash]\n', withAudio = true } = {}) {
   const tatemonoDir = path.join(tempDir, name)
   fs.mkdirSync(path.join(tatemonoDir, 'assets'), { recursive: true })
   fs.writeFileSync(path.join(tatemonoDir, 'assets', 'hit.wav'), tinyWavBytes())
@@ -567,6 +567,7 @@ function generateUnityCustom(tempDir, name, { declaration = HEALTH_DECLARATION, 
   const assetsBlock = withAudio ? '/* @arkzen:unity:assets\nhit:\n  source: assets/hit.wav\nicon:\n  source: assets/icon.png\n*/\n\n' : ''
   const source = fs.readFileSync(path.join(ROOT_DIR, 'tatemonos', 'unity-scene-starter', 'core.tsx'), 'utf8')
     .replace('name: unity-scene-starter', `name: ${name}`)
+    .replace('height: 720\n', `height: 720\n${projectExtra}`)
     .replace('/* @arkzen:unity:environment', `${declaration}\n${assetsBlock}/* @arkzen:unity:environment`)
     .replace('  - name: Ground\n    type: cube\n    position: [0, -0.5, 0]\n    scale: [20, 1, 20]\n    color: "#456b46"\n    components:\n', `  - name: Ground\n    type: cube\n    position: [0, -0.5, 0]\n    scale: [20, 1, 20]\n    color: "#456b46"\n    components:\n${use}`)
   const tatemonoPath = path.join(tatemonoDir, 'core.tsx')
@@ -717,7 +718,7 @@ test('the Unity runtime has an event bus that survives a failing listener and is
       assert.ok(scripts.includes(`public static void ${method}`), `missing ${method}`)
     }
     assert.match(scripts, /foreach \(Action<Dictionary<string, object>> handler in list\.ToArray\(\)\)\n\s+\{\n\s+try \{ handler\(payload\); \}\n\s+catch \(Exception error\) \{ Debug\.LogException\(error\); \}/)
-    assert.match(scripts, /PluffGame\.Clear\(\);\n\s+TextAsset json = Resources\.Load<TextAsset>/)
+    assert.match(scripts, /PluffGame\.Clear\(\);\n\s+PluffPlayer\.Reset\(\);\n\s+PluffNpc\.All\.Clear\(\);\n\s+TextAsset json = Resources\.Load<TextAsset>/)
   })
 })
 
@@ -746,4 +747,129 @@ test('rejects invalid Unity event declarations', () => {
   attempt('ev-name', 'EnemyDied: {}', /event name "EnemyDied" must use lowercase/)
   attempt('ev-key', 'enemy_died:\n  payload: {}', /has unsupported key "payload"/)
   attempt('ev-shape', 'enemy_died: 5', /enemy_died must be a mapping/)
+})
+
+// ---- npc, dialogue ui and minimap ----
+const NPC_USE = '      - type: npc\n        id: elder_1\n        name: Maren\n        dialogue:\n          - "Hello, traveler."\n          - "Welcome."\n        wander: { radius: 5 }\n        on_interact: met_elder\n'
+const generateUnityNpc = (tempDir, name, options = {}) => generateUnityCustom(tempDir, name, { declaration: '', use: NPC_USE, ...options })
+const groundComponents = outputDir => JSON.parse(readUnityScenes(outputDir)).nodes.find(node => node.name === 'Ground').components
+const npcOf = outputDir => JSON.parse(groundComponents(outputDir).find(component => component.type === 'npc').config_json)
+
+test('an npc component reaches the Unity scene data with the Godot defaults filled in', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityNpc(tempDir, 'npc-game')
+    assert.deepEqual(npcOf(outputDir), {
+      custom: false, id: 'elder_1', names: ['Maren'], on_interact: 'met_elder',
+      dialogue: [['Hello, traveler.', 'Welcome.']], interact_radius: 1.2, interact_action: 'interact',
+      wander: { radius: 5, speed: 1.5, wait_min: 1, wait_max: 4, idle_chance: 0.25 },
+      interact_keys: ['E'],
+    })
+    assert.ok(groundComponents(outputDir).some(component => component.type === 'box_collider'), 'built-in components still work next to an npc')
+  })
+})
+
+test('the npc talk keys come from the project interact input action', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityNpc(tempDir, 'npc-keys', { projectExtra: 'input:\n  actions:\n    interact:\n      keys: [F, ENTER]\n' })
+    assert.deepEqual(npcOf(outputDir).interact_keys, ['F', 'Return'])
+  })
+  withTempDir(tempDir => {
+    const use = NPC_USE.replace('        on_interact: met_elder\n', '        interact_action: talk\n')
+    const outputDir = generateUnityNpc(tempDir, 'npc-action', { use, projectExtra: 'input:\n  actions:\n    talk:\n      keys: [T]\n' })
+    assert.deepEqual([npcOf(outputDir).interact_action, npcOf(outputDir).interact_keys], ['talk', ['T']])
+  })
+})
+
+test('a scene with an npc gets the ui data, and a scene without npcs does not', () => {
+  withTempDir(tempDir => {
+    const scene = JSON.parse(readUnityScenes(generateUnityNpc(tempDir, 'npc-ui')))
+    const ui = JSON.parse(scene.ui_json)
+    assert.equal(ui.renderer, 'builtin')
+    assert.equal(ui.prompt.text, 'Press {key} to talk')
+    assert.equal(ui.minimap.enabled, false)
+  })
+  withTempDir(tempDir => assert.equal(Object.hasOwn(JSON.parse(readUnityScenes(generateUnityStarter(tempDir, 'npc-none', source => source))), 'ui_json'), false))
+})
+
+test('every part of the ui can be restyled from the Unity project block', () => {
+  withTempDir(tempDir => {
+    const projectExtra = `ui:
+  prompt: { text: "[{key}] speak to {name}", style: { background: "#00000099", text_color: "#FFEEAA", font_size: 22, anchor: bottom, offset: [0, 40] } }
+  dialogue: { show_name: false, style: { texture: icon, width: 640, height: 160, padding: 16, opacity: 0.9 } }
+  minimap: { shape: circle, size: [140, 140], anchor: bottom-left, offset: [20, 20], range: 30, rotate_with_player: true, markers: { player: { color: "#00FF88", size: 8, shape: triangle }, npc: { texture: icon, size: 10 } } }
+`
+    const ui = JSON.parse(JSON.parse(readUnityScenes(generateUnityNpc(tempDir, 'npc-restyle', { projectExtra }))).ui_json)
+    assert.equal(ui.prompt.text, '[{key}] speak to {name}')
+    assert.equal(ui.prompt.style.font_size, 22)
+    assert.equal(ui.dialogue.show_name, false)
+    assert.equal(ui.dialogue.style.texture, 'icon')
+    assert.equal(ui.minimap.enabled, true)
+    assert.equal(ui.minimap.shape, 'circle')
+    assert.equal(ui.minimap.range, 30)
+    assert.deepEqual(ui.minimap.markers.player, { color: '#00FF88', size: 8, shape: 'triangle' })
+    assert.deepEqual(ui.minimap.markers.npc, { color: '#FFD166', size: 10, shape: 'dot', texture: 'icon' })
+  })
+})
+
+test('a minimap alone starts the ui system, and renderer custom keeps the logic but draws nothing', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityCustom(tempDir, 'minimap-only', { declaration: '', use: '      - type: rotate\n', projectExtra: 'ui:\n  minimap: {}\n' })
+    assert.equal(JSON.parse(JSON.parse(readUnityScenes(outputDir)).ui_json).minimap.enabled, true)
+  })
+  withTempDir(tempDir => {
+    const ui = JSON.parse(JSON.parse(readUnityScenes(generateUnityNpc(tempDir, 'npc-custom-ui', { projectExtra: 'ui:\n  renderer: custom\n' }))).ui_json)
+    assert.deepEqual(ui, { renderer: 'custom' })
+  })
+})
+
+test('a custom npc is only registered and needs no ui system', () => {
+  withTempDir(tempDir => {
+    const outputDir = generateUnityNpc(tempDir, 'npc-registered', { use: '      - type: npc\n        custom: true\n        id: guard\n        name: Guard\n' })
+    assert.deepEqual(npcOf(outputDir), { custom: true, id: 'guard', names: ['Guard'] })
+    assert.equal(Object.hasOwn(JSON.parse(readUnityScenes(outputDir)), 'ui_json'), false)
+  })
+})
+
+test('the Unity runtime wanders npcs, runs dialogue, draws the ui and sends the built-in events', () => {
+  withTempDir(tempDir => {
+    const scripts = readUnityScripts(generateUnityNpc(tempDir, 'npc-runtime'))
+    for (const type of ['public sealed class PluffNpc : MonoBehaviour', 'public sealed class PluffNpcSystem : MonoBehaviour', 'public static class PluffPlayer', 'public sealed class PluffStyle', 'public sealed class PluffMarker', 'public static class PluffData']) {
+      assert.ok(scripts.includes(type), `missing ${type}`)
+    }
+    for (const event of ['npc_in_range', 'npc_out_of_range', 'dialogue_open', 'dialogue_line', 'dialogue_close']) {
+      assert.match(scripts, new RegExp(`PluffGame\\.Emit\\("${event}"`))
+    }
+    assert.match(scripts, /void OnGUI\(\)/)
+    assert.match(scripts, /Physics\.SphereCast\(origin, 0\.25f, direction, out hit, distance \+ 0\.3f\)/)
+    assert.match(scripts, /PluffPlayer\.SetControllersEnabled\(false\)/)
+    assert.match(scripts, /case "npc":\n\s+\{\n\s+PluffNpc npc = gameObject\.AddComponent<PluffNpc>\(\);\n\s+npc\.Configure\(data\.config_json\);/)
+    assert.match(scripts, /systemObject\.AddComponent<PluffNpcSystem>\(\)\.Configure\(scene\.ui_json\)/)
+    assert.equal((scripts.match(/PluffPlayer\.Register\(movement\);/g) ?? []).length, 3, 'all three movement controllers register the player')
+    assert.match(scripts, /public string name, type, color, emission, sprite, model, projection, light_type, properties_json;/)
+    assert.match(scripts, /public string ui_json;/)
+  })
+})
+
+test('npc events can be listened to from a component event field, and cannot be declared again', () => {
+  withTempDir(tempDir => {
+    const declaration = HEALTH_DECLARATION.replace('  extra: { type: any }\n', '  extra: { type: any }\n  trigger: { type: event }\n')
+    const outputDir = generateUnityCustom(tempDir, 'npc-event-field', { declaration, use: '      - type: health\n        trigger: dialogue_open\n' })
+    const custom = groundComponents(outputDir).find(component => component.type === 'custom')
+    assert.equal(JSON.parse(custom.config_json).trigger, 'dialogue_open')
+  })
+  withTempDir(tempDir => assert.throws(() => generateUnityCustom(tempDir, 'npc-event-redeclare', { declaration: `/* @arkzen:unity:events\nnpc_in_range: {}\n*/\n${HEALTH_DECLARATION}`, use: '      - type: health\n' }), /event "npc_in_range" is built in and cannot be declared/))
+})
+
+test('rejects invalid npc and ui settings in Unity', () => {
+  const use = lines => ({ use: `      - type: npc\n${lines}` })
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'n-nodialogue', use('        name: Maren\n')), /component "npc"\.dialogue must be a non-empty list/))
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'n-key', use('        dialogue: ["Hi"]\n        mood: sad\n')), /has unsupported key "mood"/))
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'n-names', use('        dialogue: ["Hi"]\n        name: [Maren, Tobin]\n')), /name must be one name; a list of names is for spawn rules/))
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'n-action', use('        dialogue: ["Hi"]\n        interact_action: chat\n')), /interact_action must name a declared input action/))
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'n-twice', { use: `${NPC_USE}${NPC_USE}` }), /declares component "npc" more than once/))
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'u-key', { projectExtra: 'ui:\n  theme: dark\n' }), /project\.ui has unsupported key "theme"/))
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'u-color', { projectExtra: 'ui:\n  prompt: { style: { background: red } }\n' }), /background must be a #RRGGBB or #RRGGBBAA color/))
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'u-texture', { projectExtra: 'ui:\n  dialogue: { style: { texture: hit } }\n' }), /texture must name a declared image asset/))
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'u-font', { projectExtra: 'ui:\n  prompt: { style: { font: icon } }\n' }), /font must name a declared font asset/))
+  withTempDir(tempDir => assert.throws(() => generateUnityNpc(tempDir, 'u-custom', { projectExtra: 'ui:\n  renderer: custom\n  minimap: {}\n' }), /ui\.minimap cannot be set when renderer is custom/))
 })

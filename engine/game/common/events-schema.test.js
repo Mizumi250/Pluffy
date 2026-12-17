@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { eventConstantName, parseEvents } from './events-schema.js'
+import { BUILTIN_EVENTS, eventConstantName, parseEvents } from './events-schema.js'
 import { parseComponentDeclaration, parseComponentUse } from './component-schema.js'
 
 const check = (ok, message) => { if (!ok) throw new Error(message) }
@@ -44,4 +44,9 @@ test('an event field only accepts declared event names', () => {
 
 test('an event field cannot have a default, because the name cannot be checked at declaration time', () => {
   assert.throws(() => parseComponentDeclaration('health', { script: 'Assets/Scripts/Health.cs', fields: { on_death: { type: 'event', default: 'enemy_died' } } }, 'component health', check, { scriptExtensions: ['.cs'] }), /default is not allowed for event fields/)
+})
+
+test('built-in event names are reserved and cannot be declared again', () => {
+  assert.deepEqual(BUILTIN_EVENTS, ['npc_in_range', 'npc_out_of_range', 'dialogue_open', 'dialogue_line', 'dialogue_close'])
+  assert.throws(() => parseEvents({ dialogue_open: {} }, 'events', check), /event "dialogue_open" is built in and cannot be declared/)
 })

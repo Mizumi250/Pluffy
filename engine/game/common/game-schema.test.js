@@ -3,7 +3,8 @@ import test from 'node:test'
 import { parseNpc, parseSpawn, parseStyle, parseUi } from './game-schema.js'
 
 const check = (ok, message) => { if (!ok) throw new Error(message) }
-const hasAsset = name => ['panel', 'pixel_font', 'ring', 'icon'].includes(name)
+const ASSETS = { panel: 'image', ring: 'image', icon: 'image', pixel_font: 'font' }
+const hasAsset = (name, kind) => ASSETS[name] === kind
 
 test('an npc gets the Godot world defaults when only a dialogue is given', () => {
   const npc = parseNpc({ type: 'npc', dialogue: ['Hello.', 'Bye.'], wander: true }, 'npc', check)
@@ -106,7 +107,7 @@ test('rejects invalid ui settings', () => {
   assert.throws(() => parseUi({ prompt: { text: 'Press {button}' } }, 'ui', check), /unknown placeholder "\{button\}"; use \{key\} or \{name\}/)
   assert.throws(() => parseUi({ prompt: { style: { background: 'red' } } }, 'ui', check), /background must be a #RRGGBB or #RRGGBBAA color/)
   assert.throws(() => parseUi({ prompt: { style: { anchor: 'middle' } } }, 'ui', check), /anchor must be one of top-left/)
-  assert.throws(() => parseUi({ dialogue: { style: { texture: 'nope' } } }, 'ui', check, { hasAsset }), /texture must name a declared asset/)
+  assert.throws(() => parseUi({ dialogue: { style: { texture: 'nope' } } }, 'ui', check, { hasAsset }), /texture must name a declared image asset/)
   assert.throws(() => parseUi({ minimap: { shape: 'star' } }, 'ui', check), /shape must be one of rect, circle/)
   assert.throws(() => parseUi({ minimap: { size: [0, 100] } }, 'ui', check), /size must be two positive numbers/)
   assert.throws(() => parseUi({ minimap: { range: -5 } }, 'ui', check), /range must be a number greater than 0/)
@@ -145,4 +146,10 @@ test('rejects invalid spawn rules', () => {
   assert.throws(() => parseSpawn({ template, count: 2, area: { shape: 'rect', size: [4, 4], radius: 3 } }, 'spawn', check), /radius and min_radius are only for a circle/)
   assert.throws(() => parseSpawn({ template, count: 2, area: { radius: 5 }, assign: 'shuffle' }, 'spawn', check), /assign must be round_robin or random/)
   assert.throws(() => parseSpawn({ template: {}, count: 2, area: { radius: 5 } }, 'spawn', check), /template\.dialogue must be a non-empty list/)
+})
+
+test('a texture must be an image asset and a font must be a font asset', () => {
+  assert.throws(() => parseUi({ prompt: { style: { texture: 'pixel_font' } } }, 'ui', check, { hasAsset }), /texture must name a declared image asset/)
+  assert.throws(() => parseUi({ prompt: { style: { font: 'panel' } } }, 'ui', check, { hasAsset }), /font must name a declared font asset/)
+  assert.throws(() => parseUi({ minimap: { markers: { npc: { texture: 'pixel_font' } } } }, 'ui', check, { hasAsset }), /markers\.npc\.texture must name a declared image asset/)
 })

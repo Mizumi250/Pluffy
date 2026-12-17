@@ -42,6 +42,8 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | Several keys per action (`[W, Up]`) | ✅ `keys: [A, LEFT]` | ➕ | ➕ |
 | Imported assets (images, audio, models) | ✅ images, audio, fonts, models, videos, data | ✅ images/SVG, models, audio | ❌ no `assets` block |
 | Procedural world (grid, props, seed) | ✅ | ❌ | ❌ |
+| Explicit NPCs, dialogue, talk prompt (`npc` component, `ui`) | ❌ Godot has only the procedural world NPCs | ➕ | ❌ |
+| Minimap | ✅ part of the world block | ➕ restylable, rect or circle | ❌ |
 | NPCs, dialogue, minimap, interact prompt | ✅ | ❌ | ❌ |
 | Sky, fog, ambient | ✅ shader sky, volumetric fog | 🟡 ambient and fog | 🟡 ambient (sky light) and fog |
 | Post-processing | ✅ tonemap, glow, SSAO, SSIL, SSR | ❌ | ❌ |
@@ -97,7 +99,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 | ID | Gap | Engine | Status |
 |---|---|---|---|
 | C1 | Procedural world, props and seed | Unity, Unreal | open |
-| C2 | NPCs, dialogue, minimap and interact prompt, fully customizable | all three | open design in [`Game-NPC-Parity-Design.md`](./Game-NPC-Parity-Design.md); ➕ shared schema done (`common/game-schema.js`), engine runtimes next |
+| C2 | NPCs, dialogue, minimap and interact prompt, fully customizable | all three | design in [`Game-NPC-Parity-Design.md`](./Game-NPC-Parity-Design.md); ➕ shared schema done (`common/game-schema.js`), ➕ Unity done (explicit `npc`, `ui`, minimap, events), Unreal and Godot next, `spawn` rules not implemented anywhere |
 | C3 | Sky, volumetric fog and post-processing | Unity, Unreal | open |
 | C4 | Sprite sheet animation | Unity, Unreal | open |
 

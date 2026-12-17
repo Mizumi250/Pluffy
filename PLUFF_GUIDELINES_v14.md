@@ -4399,6 +4399,44 @@ These take the fields inside their own blocks:
 
   - `box_collider` (`size`, `center`), `sphere_collider` (`radius`, `center`), and `capsule_collider` (`radius`, `height`, `center`) configure 3D collision shapes; `rigidbody` sets `mass`, `use_gravity`, and `is_kinematic`.
   - `character_controller` provides configurable WASD/arrow movement and jumping using Unity's `CharacterController`; `speed`, `jump_height`, `gravity`, `keys`, and `camera_relative` customize it. Optional sprint and ramping, like the Godot player behavior: `run_multiplier` (a number of at least 1) turns on running, so holding the run key multiplies `speed`; the run key is `keys.run`, else the project `run` input action, else `LeftShift`. `acceleration` and `deceleration` (m/s², positive) ramp the horizontal speed up and down. With neither rate set, movement starts and stops immediately as before. Key names may be written in the engine-neutral spelling (`Space`, `SPACE`, `Up`, `Shift`, `Enter`); the generator maps them to Unity's `KeyCode` names (`Space`, `UpArrow`, `LeftShift`, `Return`), and the Unity names keep working. Each `keys` action may also list up to four distinct keys, for example `forward: [W, Up]` or `jump: [Space, Enter]`, and any one of them triggers the action (the same idea as Godot's `keys: [A, LEFT]`). This applies to `character_controller`, `top_down_controller_2d` and `platform_controller_2d`. Letters A-Z are accepted for every controller slot. The project block also accepts an optional `input` mapping with the same shape as the Godot `godot:input` block, for example `input: { actions: { move_up: { keys: [W, UP] }, jump: { keys: [SPACE] } } }` (action names are lowercase letters, digits and underscores). Controllers that do not set their own `keys` take their keys from the conventional actions `move_up` (forward / up), `move_down` (backward / down), `move_left`, `move_right` and `jump`; a controller's own `keys` still win, and anything not set anywhere keeps the WASD and Space defaults. Keys may be letters A-Z or `Space`, the four arrows, `LeftShift` and `Return` (2D controllers accept fewer named keys), and other action names such as `interact` or `run` are validated but not used by any controller yet.
+  - **NPCs, dialogue and minimap.** An `npc` component turns any scene object into a character the player can walk up to and talk to:
+
+    ```yaml
+    components:
+      - type: npc
+        id: elder_1                 # optional lowercase id, for your own code
+        name: Maren                 # shown in the dialogue box (one name for an explicit npc)
+        dialogue:                   # one conversation, or a list of conversations (the next one opens on each talk)
+          - "Hello, traveler."
+          - "Welcome."
+        interact_radius: 1.2        # meters, default 1.2
+        interact_action: interact   # a name from the project input actions, default interact (E when none is declared)
+        wander:                     # leave out for a stationary npc; true uses all defaults
+          radius: 4                 # meters from where it starts
+          speed: 1.5                # m/s
+          wait_min: 1               # seconds between moves
+          wait_max: 4
+          idle_chance: 0.25         # chance to stand still instead of walking
+        on_interact: met_elder      # an event sent when the player starts talking
+        custom: false               # true = only register it for your own code; no dialogue, wander or interact settings allowed
+    ```
+
+    The talk keys come from the project `input.actions` entry named by `interact_action`. Walking into range shows a prompt, pressing the key opens the dialogue, pressing it again advances, and the last line closes it. While a dialogue is open the player's movement is switched off and that npc stands still. Wandering is a random walk inside `radius` with a forward check, so npcs avoid what they would walk into but do not path around large structures. A scene gets the UI system when it has an npc with built-in behavior or the minimap is on.
+
+    The look of the prompt, dialogue box and minimap is set in an optional `ui` mapping inside `@arkzen:unity:project`. Everything has a built-in default and everything can be changed:
+
+    ```yaml
+    ui:
+      prompt:   { text: "[{key}] speak to {name}", style: { background: "#00000099", text_color: "#FFEEAA", font_size: 22, anchor: bottom, offset: [0, 40] } }
+      dialogue: { show_name: true, style: { texture: panel, width: 640, height: 160, padding: 16, opacity: 0.9 }, name_style: { text_color: "#88CCFF" } }
+      minimap:  { shape: circle, size: [140, 140], anchor: bottom-left, offset: [20, 20], range: 30, rotate_with_player: true,
+                  style: { texture: ring }, markers: { player: { color: "#00FF88", size: 8, shape: triangle }, npc: { texture: icon, size: 10 } } }
+    ```
+
+    Style properties are `background`, `text_color` and `border_color` (`#RRGGBB` or `#RRGGBBAA`), `border_width`, `padding`, `font_size`, `opacity`, `width`, `height`, `anchor` (`top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom`, `bottom-right`), `offset`, `texture` and `font`; only what you set is used. `offset` is the margin in pixels from the anchored edge (on a centered axis it is a plain shift, right and down positive), and `texture` must name a declared image asset. The prompt text may use `{key}` and `{name}`. The minimap is off unless a `minimap` section is present (`enabled: false` turns it off again); `range` is the half-width in meters around the player or `auto` to fit every npc, `shape` is `rect` or `circle`, and markers can be `dot`, `square` or `triangle` or an image (a marker image is drawn as is, `color` applies only to the built-in shapes). Switch a part off with `enabled: false`, or draw everything yourself with `renderer: custom`, which keeps the npc logic and events running and cannot be combined with `prompt`, `dialogue` or `minimap`. Unity has no font assets yet, so `font` is rejected here.
+
+    The system sends these events, which any listener can use (a component `event` field accepts them, and a Tatemono cannot declare them again): `npc_in_range`, `npc_out_of_range`, `dialogue_open`, `dialogue_line` (with `text` and `index`) and `dialogue_close`, all with `npc` (the id, or the object name) and `name`, plus each npc's own `on_interact` event.
+
   - **Events.** Game logic talks through named events, so components never need to know about each other. Optionally declare the names in `@arkzen:unity:events` (a plain block that closes with `*/`):
 
     ```yaml

@@ -5,6 +5,10 @@
 //   - `ui.renderer: custom` switches the built-in drawing off so the Tatemono can draw its own UI
 //   - `npc.custom: true` registers an NPC without any built-in behavior so the Tatemono's own code drives it
 // Nothing is silently ignored: a field that is accepted is a field every engine implements.
+//
+// Positions: `anchor` picks one of nine places on the screen and `offset` is the margin in pixels from the anchored
+// edge (from the left and top edges right and down are positive, from the right and bottom edges it pushes inward).
+// On an axis where the anchor is centered, `offset` is a plain shift (right and down are positive).
 
 export const UI_ANCHORS = [
   'top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right',
@@ -46,8 +50,9 @@ function bool(value, label, assert) {
   return value
 }
 
-function assetName(value, label, assert, hasAsset) {
-  assert(typeof value === 'string' && hasAsset(value), `${label} must name a declared asset`)
+// `hasAsset(name, kind)` tells whether the engine has a declared asset of that kind ('image' or 'font').
+function assetName(value, label, assert, hasAsset, kind) {
+  assert(typeof value === 'string' && hasAsset(value, kind), `${label} must name a declared ${kind} asset`)
   return value
 }
 
@@ -80,8 +85,8 @@ export function parseStyle(style, label, assert, { hasAsset = () => false } = {}
     result.anchor = style.anchor
   }
   if (style.offset !== undefined) result.offset = pair(style.offset, `${label}.offset`, assert)
-  if (style.font !== undefined) result.font = assetName(style.font, `${label}.font`, assert, hasAsset)
-  if (style.texture !== undefined) result.texture = assetName(style.texture, `${label}.texture`, assert, hasAsset)
+  if (style.font !== undefined) result.font = assetName(style.font, `${label}.font`, assert, hasAsset, 'font')
+  if (style.texture !== undefined) result.texture = assetName(style.texture, `${label}.texture`, assert, hasAsset, 'image')
   return result
 }
 
@@ -96,7 +101,7 @@ function parseMarker(marker, label, assert, defaults, hasAsset) {
     assert(MARKER_SHAPES.includes(marker.shape), `${label}.shape must be one of ${MARKER_SHAPES.join(', ')}`)
     result.shape = marker.shape
   }
-  if (marker.texture !== undefined) result.texture = assetName(marker.texture, `${label}.texture`, assert, hasAsset)
+  if (marker.texture !== undefined) result.texture = assetName(marker.texture, `${label}.texture`, assert, hasAsset, 'image')
   return result
 }
 

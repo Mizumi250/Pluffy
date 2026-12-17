@@ -9,6 +9,10 @@
 
 import { pascalCase } from './component-schema.js'
 
+// Events the built-in features send themselves. Tatemono code can listen to them and component `event` fields accept
+// them, but a Tatemono cannot declare them again.
+export const BUILTIN_EVENTS = ['npc_in_range', 'npc_out_of_range', 'dialogue_open', 'dialogue_line', 'dialogue_close']
+
 const IDENTIFIER = /^[a-z][a-z0-9_]*$/
 const isMapping = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -19,6 +23,7 @@ export function parseEvents(body, label, assert) {
   const events = []
   for (const [name, settings] of Object.entries(body)) {
     assert(IDENTIFIER.test(name), `${label} event name "${name}" must use lowercase letters, digits and underscores`)
+    assert(!BUILTIN_EVENTS.includes(name), `${label} event "${name}" is built in and cannot be declared`)
     const entry = settings === null ? {} : settings
     assert(isMapping(entry), `${label}.${name} must be a mapping (use {} for no settings)`)
     for (const key of Object.keys(entry)) assert(key === 'description', `${label}.${name} has unsupported key "${key}"`)
