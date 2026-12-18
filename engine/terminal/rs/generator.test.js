@@ -117,7 +117,7 @@ test('what the rs runtime cannot do yet is refused with the reason, not left out
   }
   await refuse(META + PROJECT('', 'tui') + '/* @arkzen:term:screen:main\ntitle: Main\npanes:\n  - widget: status\n*/\n', /mode: tui/)
   await refuse(META + PROJECT('', 'hybrid') + CMD + HANDLER + '/* @arkzen:term:screen:main\ntitle: Main\npanes:\n  - widget: status\n*/\n', /mode: hybrid/)
-  await refuse(META + PROJECT() + '/* @arkzen:term:prompt:ask\nsteps:\n  - id: a\n    type: text\n    message: A\n*/\n/* @arkzen:term:command:run\ndescription: Run\nprompt: ask\n*/\n' + HANDLER, /prompts/)
+  await refuse(MINIMAL + '/* @arkzen:term:assets\nfiles:\n  - path: a.txt\n    content: hi\n*/\n', /term:assets/)
   await refuse(MINIMAL + '/* @arkzen:term:config\nfile: c.json\nformat: json\n*/\n', /term:config/)
   await refuse(MINIMAL + '/* @arkzen:term:data:items\nstorage: json\nfields:\n  - name: title\n    type: string\n*/\n', /term:data/)
   await refuse(META + PROJECT() + CMD + '/* @arkzen:term:handler:rs:run */\nfn run() {}\n/* @arkzen:term:handler:rs:run:end */\n', /pub fn handler\(ctx: &mut Ctx\)/)
@@ -174,4 +174,66 @@ test('import checks: Pluffy, undeclared crates and missing modules are found', (
   assert.equal(problems.length, 2, problems.join('\n'))
   assert.ok(problems.some(p => /serde/.test(p)))
   assert.ok(problems.some(p => /pluffy_engine.*points at Pluffy/.test(p)))
+})
+
+const ASK = META + PROJECT() + '/* @arkzen:term:prompt:ask\nsteps:\n  - id: a\n    type: text\n    message: A\n    default: x\nfallback:\n  a:\n    flag: --a\n*/\n/* @arkzen:term:command:run\ndescription: Run\nprompt: ask\n*/\n' + HANDLER
+
+test('prompts are generated: runtime, definitions, flags, a wrapper that asks before the handler', async () => {
+  const model = await modelOf('term-rs-prompts')
+  assert.deepEqual(checkSupportedRs(model).errors, [])
+  const out = dir()
+  const result = generateRs(model, out)
+  for (const f of ['src/prompts.rs', 'src/prompt_defs.rs']) assert.ok(result.files.includes(f), f)
+  assert.match(fs.readFileSync(path.join(out, 'src/lib.rs'), 'utf8'), /pub mod prompt_defs;\npub mod prompts;/)
+  const cli = fs.readFileSync(path.join(out, 'src/cli.rs'), 'utf8')
+  assert.match(cli, /fn prompted_survey\(ctx: &mut Ctx\) -> Result<i32> \{\n    ctx\.answers = prompts::run_prompt\(&prompt_defs::survey\(\), ctx\)\?;/)
+  assert.match(cli, /handler: Some\(prompted_survey\)/)
+  assert.match(cli, /Arg::new\("no-input"\)\.long\("no-input"\)/)
+  assert.match(cli, /negate: Some\("no-ok"\), tristate: true/)
+  assert.match(cli, /Arg::new\("age"\)\.long\("age"\)[^\n]*parse_float/)
+  assert.match(cli, /Arg::new\("tags"\)\.long\("tags"\)[^\n]*value_delimiter/)
+  assert.match(cli, /\.env\("RSSURVEY_NAME"\)/)
+  assert.match(cli, /PossibleValuesParser::new\(\["red", "green", "blue"\]\)/)
+  const defs = fs.readFileSync(path.join(out, 'src/prompt_defs.rs'), 'utf8')
+  assert.match(defs, /pub fn survey\(\) -> PromptDef/)
+  assert.match(defs, /default: Value::Int\(30\)/)
+  assert.match(defs, /regex: Some\("\^\[a-z\]\+\$"\)/)
+  assert.match(defs, /when: vec!\[\("color", Value::Str\("red"\.to_string\(\)\)\)\]/)
+  assert.match(defs, /Fallback \{ id: "secret", flag: None, env: Some\("RSSURVEY_SECRET"\) \}/)
+  assert.deepEqual(checkRsImports(out, { crateName: result.crate, declared: result.declared }), [])
+})
+
+test('only the crates a prompt needs are added: ctrlc always, rpassword for a password, regex for a regex rule', async () => {
+  const toml = dir => fs.readFileSync(path.join(dir, 'Cargo.toml'), 'utf8')
+  const full = dir(); generateRs(await modelOf('term-rs-prompts'), full)
+  assert.match(toml(full), /ctrlc = ">=3\.4\.0, <3\.4\.6"/)
+  assert.match(toml(full), /rpassword = ">=7\.3\.0, <7\.5\.0"/)
+  assert.match(toml(full), /\[dependencies\][\s\S]*regex = /)
+  assert.doesNotMatch(toml(full).split('[dev-dependencies]')[1], /regex/, 'a runtime regex is not also a dev-dependency')
+  assert.match(fs.readFileSync(path.join(full, 'src/prompts.rs'), 'utf8'), /rpassword::read_password/)
+
+  const lean = dir(); generateRs(await modelFromSource(ASK), lean)
+  assert.match(toml(lean), /ctrlc = /)
+  assert.doesNotMatch(toml(lean), /rpassword|regex/)
+  const prompts = fs.readFileSync(path.join(lean, 'src/prompts.rs'), 'utf8')
+  assert.doesNotMatch(prompts, /rpassword::|regex::|HIDDEN|\/\/#/)
+
+  const none = dir(); generateRs(await modelFromSource(MINIMAL), none)
+  assert.doesNotMatch(toml(none), /ctrlc|rpassword/)
+  assert.ok(!fs.existsSync(path.join(none, 'src/prompts.rs')))
+  assert.doesNotMatch(fs.readFileSync(path.join(none, 'src/lib.rs'), 'utf8'), /prompts/)
+})
+
+test('a prompt flag that collides with a declared flag or argument is left out instead of breaking clap', async () => {
+  const model = await modelFromSource(META + PROJECT() + '/* @arkzen:term:prompt:ask\nsteps:\n  - id: a\n    type: text\n    message: A\n    default: x\nfallback:\n  a:\n    flag: --taken\n*/\n/* @arkzen:term:command:run\ndescription: Run\nprompt: ask\nflags:\n  - name: taken\n    type: string\n*/\n' + HANDLER)
+  const out = dir(); generateRs(model, out)
+  const cli = fs.readFileSync(path.join(out, 'src/cli.rs'), 'utf8')
+  assert.equal((cli.match(/Arg::new\("taken"\)/g) ?? []).length, 1)
+})
+
+test('the PossibleValuesParser import is only written when a choice list uses it', async () => {
+  const withChoices = dir(); generateRs(await modelOf('term-rs-features'), withChoices)
+  assert.match(fs.readFileSync(path.join(withChoices, 'src/cli.rs'), 'utf8'), /use clap::builder::PossibleValuesParser;/)
+  const without = dir(); generateRs(await modelFromSource(MINIMAL), without)
+  assert.doesNotMatch(fs.readFileSync(path.join(without, 'src/cli.rs'), 'utf8'), /PossibleValuesParser/)
 })

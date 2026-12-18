@@ -10,10 +10,10 @@ Plan: `PLUFFY_TERMINAL_PLAN.md`.
 - Step 3: prompts (`term:prompt`), scaffolders (a prompt plus `term:assets` templates), bundled assets, and a pseudo-terminal harness that drives the program like a person.
 - Step 4: terminal UIs on Ink (`mode: tui`: the `table`, `list`, `form`, `text` and `status` widgets, `term:data`, keymaps, themes, `term:config`), games (`term:loop` with a `term:view` of `kind: loop`) and `mode: hybrid`.
 - Step 5, `py`: the same features in Python (Click for commands, Textual for terminal UIs and games), including prompts, data, config, scaffolders, games and release files. See `py/`.
-- Step 5, `rs` (first part): command line programs in Rust (clap): commands, subcommands, aliases, arguments, flags, built-ins (`help`, `version`, `completion`), completions, a man page, and your tests. See `rs/` and "Rust programs" below.
+- Step 5, `rs` (so far): command line programs in Rust (clap): commands, subcommands, aliases, arguments, flags, prompts (`term:prompt`), built-ins (`help`, `version`, `completion`), completions, a man page, and your tests. See `rs/` and "Rust programs" below.
 - Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`.
 - Step 7: terminal integration in the starter and the editor support.
-- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `rs`: prompts, data, config, assets, terminal UIs, games and release files; the languages `go`, `java`, `cs` and `php`.
+- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `rs`: data, config, assets and scaffolders, terminal UIs, games and release files; the languages `go`, `java`, `cs` and `php`.
 
 ## Use
 
@@ -200,5 +200,6 @@ pub fn handler(ctx: &mut Ctx) -> Result<i32> {
 - `ctx.err.line`, `ctx.stdin.read()`, `ctx.stdin.is_tty`, `ctx.env("NAME")`, `ctx.command`.
 - `return ctx.exit(4);` stops with an exit code. A panic prints `error: message` and exits 1 (set `DEBUG` to see the usual panic report).
 - Usage errors print `error: ...` and exit 1, like the other runtimes.
+- A command with a `prompt` asks its questions before the handler runs, and the answers are on `ctx.answers` (`ctx.answers.get("age").i64()`, or `ctx.answers.to_json()`); the prompt's `result` name is not used. Each step can also be answered with the flag and environment variable its `fallback` names (`--ok/--no-ok` for a confirm), and every prompting command gets `--no-input`. Without a terminal, or with `--no-input`, a step with no answer takes its default, or stops with `error: missing value for "id": pass --name or set NAME`. Questions are plain lines (numbered choices, Enter for the default), Ctrl+C or a closed input exits 130, and a `password` answer is not echoed. A `validate.regex` uses the Rust `regex` crate, so it has no look-around. The crates are added only when needed: `ctrlc` for any prompt, `rpassword` for a password step, `regex` for a regex rule (all held to versions that build on Rust 1.74).
 - In your tests, use the library crate: `use my_tool::scripts::text::shout;` (the binary name with `-` as `_`).
-- Not generated (and refused, never silently left out): prompts, scaffolders and `term:assets`, `term:data`, `term:config`, `mode: tui` and `mode: hybrid`, games, `export` release files. `edition` and `features` on `term:runtime:rs` are not read yet.
+- Not generated (and refused, never silently left out): scaffolders and `term:assets`, `term:data`, `term:config`, `mode: tui` and `mode: hybrid`, games, `export` release files. `edition` and `features` on `term:runtime:rs` are not read yet.

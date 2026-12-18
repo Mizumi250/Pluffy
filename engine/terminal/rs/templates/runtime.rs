@@ -115,6 +115,8 @@ pub struct FlagSpec {
     pub repeatable: bool,
     /// For a switch that is on unless `--no-<name>` is given: the id of that second switch.
     pub negate: Option<&'static str>,
+    /// With `negate`: neither switch given means "not answered" (`Value::None`), so a question can still be asked.
+    pub tristate: bool,
 }
 
 pub struct CommandSpec {
@@ -160,6 +162,29 @@ pub fn parse_bool(value: &str) -> std::result::Result<String, String> {
         "true" | "yes" | "1" | "on" => Ok("true".to_string()),
         "false" | "no" | "0" | "off" => Ok("false".to_string()),
         _ => Err("Expected true or false.".to_string()),
+    }
+}
+
+/// The answers to a command's questions, in the order they were asked.
+#[derive(Clone, Debug, Default)]
+pub struct Answers(Vec<(String, Value)>);
+
+impl Answers {
+    pub fn push(&mut self, id: &str, value: Value) {
+        match self.0.iter_mut().find(|(k, _)| k == id) {
+            Some(slot) => slot.1 = value,
+            None => self.0.push((id.to_string(), value)),
+        }
+    }
+    /// An answer by step id. A question that was not asked (or not answered) is `Value::None`.
+    pub fn get(&self, id: &str) -> &Value {
+        self.0.iter().find(|(k, _)| k == id).map(|(_, v)| v).unwrap_or(&NONE)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &Value)> {
+        self.0.iter().map(|(k, v)| (k, v))
+    }
+    pub fn to_json(&self) -> Json {
+        Json::Object(self.0.iter().map(|(k, v)| (k.clone(), Json::from(v))).collect())
     }
 }
 
@@ -270,6 +295,18 @@ fn quote(text: &str, out: &mut String) {
     out.push('"');
 }
 
+impl From<&Value> for Json {
+    fn from(v: &Value) -> Json {
+        match v {
+            Value::None => Json::Null,
+            Value::Str(s) => Json::Str(s.clone()),
+            Value::Int(i) => Json::Int(*i),
+            Value::Float(f) => Json::Float(*f),
+            Value::Bool(b) => Json::Bool(*b),
+            Value::List(items) => Json::Array(items.iter().map(Json::from).collect()),
+        }
+    }
+}
 impl From<&str> for Json {
     fn from(v: &str) -> Json { Json::Str(v.to_string()) }
 }
@@ -437,6 +474,8 @@ pub struct Ctx {
     pub command: String,
     args: Vec<(&'static str, Value)>,
     flags: Vec<(&'static str, Value)>,
+    /// What the command's `prompt` collected. Empty for a command without one.
+    pub answers: Answers,
     pub out: Out,
     pub err: ErrOut,
     pub stdin: Stdin,
@@ -490,10 +529,19 @@ fn build_ctx(spec: &CommandSpec, m: &ArgMatches) -> Ctx {
     let mut flags = Vec::new();
     for f in spec.flags {
         let value = if matches!(f.ty, Ty::Bool) {
-            let on = m.try_get_one::<bool>(f.name).ok().flatten().copied().unwrap_or(false);
-            match f.negate {
-                Some(no) => Value::Bool(!m.try_get_one::<bool>(no).ok().flatten().copied().unwrap_or(false)),
-                None => Value::Bool(on),
+            let given = |id: &str| m.try_get_one::<bool>(id).ok().flatten().copied().unwrap_or(false);
+            match (f.negate, f.tristate) {
+                (Some(no), true) => {
+                    if given(no) {
+                        Value::Bool(false)
+                    } else if given(f.name) {
+                        Value::Bool(true)
+                    } else {
+                        Value::None
+                    }
+                }
+                (Some(no), false) => Value::Bool(!given(no)),
+                (None, _) => Value::Bool(given(f.name)),
             }
         } else if f.repeatable || matches!(f.ty, Ty::Tags) {
             match m.try_get_many::<String>(f.name) {
@@ -519,6 +567,7 @@ fn build_ctx(spec: &CommandSpec, m: &ArgMatches) -> Ctx {
         command: spec.name.to_string(),
         args,
         flags,
+        answers: Answers::default(),
         out: Out { kind: spec.output, force_json },
         err: ErrOut,
         stdin: Stdin { is_tty: io::stdin().is_terminal() },

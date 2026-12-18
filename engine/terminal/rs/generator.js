@@ -28,6 +28,9 @@ const TEMPLATES = path.join(HERE, 'templates')
 export const CLAP_REQUIREMENT = '>=4.5.0, <4.5.50'
 export const CLAP_FEATURES = ['std', 'help', 'usage', 'error-context', 'suggestions', 'env']
 export const REGEX_REQUIREMENT = '>=1.10, <1.12'
+// Like clap, the newest releases of these need Rust 1.85. These ranges build on Rust 1.74 and newer.
+export const CTRLC_REQUIREMENT = '>=3.4.0, <3.4.6'
+export const RPASSWORD_REQUIREMENT = '>=7.3.0, <7.5.0'
 export const MIN_RUST = '1.74'
 
 const RS_KEYWORDS = new Set(['as', 'async', 'await', 'break', 'const', 'continue', 'crate', 'dyn', 'else', 'enum', 'extern', 'false', 'fn', 'for', 'if', 'impl', 'in', 'let', 'loop', 'match', 'mod', 'move', 'mut', 'pub', 'ref', 'return', 'self', 'Self', 'static', 'struct', 'super', 'trait', 'true', 'type', 'unsafe', 'use', 'where', 'while', 'abstract', 'become', 'box', 'do', 'final', 'macro', 'override', 'priv', 'try', 'typeof', 'unsized', 'virtual', 'yield'])
@@ -75,6 +78,20 @@ export function packageNameFor(model) {
   return name
 }
 
+// The prompts commands use, and what they need at run time: ctrlc to leave cleanly on Ctrl+C, rpassword for a hidden
+// answer, regex for a validate.regex rule.
+const promptOf = (model, cmd) => (cmd.prompt && !cmd.builtin ? model.prompts.find(p => p.name === cmd.prompt) : null)
+const usedPrompts = model => [...new Set(model.commands.map(c => promptOf(model, c)).filter(Boolean))]
+export function runtimeCrates(model) {
+  const prompts = usedPrompts(model)
+  const steps = prompts.flatMap(p => p.steps)
+  return {
+    ctrlc: prompts.length > 0,
+    rpassword: steps.some(st => st.type === 'password'),
+    regex: steps.some(st => st.validate?.regex != null),
+  }
+}
+
 const hasHandlerFn = raw => /\bpub\s+fn\s+handler\s*[(<]/.test(raw)
 const hasCompletionCommand = model => model.commands.some(c => c.builtin === 'completion')
 const needsRegex = model => model.commands.some(c => c.examples.some(e => [e.expectStdout, e.expectStderr].some(x => x && x.length > 2 && x.startsWith('/') && x.endsWith('/'))))
@@ -83,10 +100,9 @@ const needsRegex = model => model.commands.some(c => c.examples.some(e => [e.exp
 export function checkSupportedRs(model) {
   const errors = [], warnings = []
   const runtime = model.runtimes.rs
-  const later = what => errors.push(`${what} is not generated for rs yet. The rs runtime makes command line programs (mode: cli) with commands, arguments, flags, subcommands, built-ins and examples.`)
+  const later = what => errors.push(`${what} is not generated for rs yet. The rs runtime makes command line programs (mode: cli) with commands, arguments, flags, subcommands, prompts, built-ins and examples.`)
   if (model.project.mode !== 'cli') later(`mode: ${model.project.mode} (terminal UIs and games)`)
   if (model.views.some(v => v.lang === 'rs')) errors.push('term:view blocks are for games and custom screens, which are not generated for rs yet.')
-  if (model.commands.some(c => c.prompt && !c.builtin)) later('prompts (term:prompt)')
   if (model.assets) later('term:assets (bundled files and scaffolders)')
   if (model.data.length) later('term:data')
   if (model.config) later('term:config')
@@ -163,6 +179,37 @@ function flagCodes(flag) {
   return [base.join('')]
 }
 
+// The flags a prompt's fallback names, so each answer can also be given without a terminal.
+// Returns { codes, specs } for clap and for the runtime table.
+function promptFlags(cmd, prompt) {
+  const taken = new Set([...cmd.flags.map(f => f.name), ...cmd.args.map(a => a.name), 'json', 'no-input'])
+  const codes = []
+  const specs = []
+  for (const step of prompt.steps) {
+    const fb = prompt.fallback[step.id]
+    if (!fb?.flag) continue
+    const name = fb.flag.replace(/^--/, '')
+    if (taken.has(name)) continue
+    taken.add(name)
+    const env = fb.env ? `.env(${rs(fb.env)})` : ''
+    const help = `.help(${rs(step.message)})`
+    if (step.type === 'confirm') {
+      codes.push(`Arg::new(${rs(name)}).long(${rs(name)}).action(ArgAction::SetTrue)${help}${env}`)
+      codes.push(`Arg::new(${rs(`no-${name}`)}).long(${rs(`no-${name}`)}).action(ArgAction::SetTrue).overrides_with(${rs(name)}).help(${rs(`Turn off --${name}`)})`)
+      specs.push(`FlagSpec { name: ${rs(name)}, ty: Ty::Bool, repeatable: false, negate: Some(${rs(`no-${name}`)}), tristate: true }`)
+      continue
+    }
+    const ty = step.type === 'number' ? 'Float' : step.type === 'multiselect' ? 'Tags' : 'Str'
+    const parser = step.type === 'number' ? parserCode('float') : step.type === 'select' && step.choices ? parserCode('choice', step.choices) : ''
+    const tags = step.type === 'multiselect' ? ".action(ArgAction::Append).value_delimiter(',')" : ''
+    codes.push(`Arg::new(${rs(name)}).long(${rs(name)}).value_name(${rs(valueName(name))})${tags}${parser}${help}${env}`)
+    specs.push(`FlagSpec { name: ${rs(name)}, ty: Ty::${ty}, repeatable: false, negate: None, tristate: false }`)
+  }
+  codes.push(`Arg::new("no-input").long("no-input").action(ArgAction::SetTrue).help("Never ask questions: use flags, environment variables and defaults")`)
+  specs.push('FlagSpec { name: "no-input", ty: Ty::Bool, repeatable: false, negate: None, tristate: false }')
+  return { codes, specs }
+}
+
 function helpAfter(model, cmd) {
   const parts = []
   if (cmd.stdin) parts.push('Reads standard input.')
@@ -189,6 +236,7 @@ function moduleNames(names) {
 
 function buildCli(model, handlerModules) {
   const specs = []
+  const wrappers = []
   const clap = cmd => {
     const isGroup = cmd.children.length > 0
     const args = commandArgs(model, cmd)
@@ -197,6 +245,9 @@ function buildCli(model, handlerModules) {
       ...cmd.flags.flatMap(flagCodes),
     ]
     if (cmd.output && !cmd.flags.some(f => f.name === 'json')) params.push('Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print machine readable JSON")')
+    const prompt = promptOf(model, cmd)
+    const asked = prompt ? promptFlags(cmd, prompt) : { codes: [], specs: [] }
+    params.push(...asked.codes)
     const after = helpAfter(model, cmd)
     const chain = [
       `Command::new(${rs(cmd.leaf)})`,
@@ -212,22 +263,30 @@ function buildCli(model, handlerModules) {
     if (cmd.builtin === 'version') handler = 'Some(builtin_version)'
     else if (cmd.builtin === 'completion') handler = 'Some(builtin_completion)'
     else if (cmd.builtin === 'help') handler = 'None'
-    else if (handlerModules.has(cmd.name)) handler = `Some(commands::${handlerModules.get(cmd.name)}::handler)`
+    else if (handlerModules.has(cmd.name)) {
+      handler = `Some(commands::${handlerModules.get(cmd.name)}::handler)`
+      if (prompt) {
+        const wrapper = `prompted_${handlerModules.get(cmd.name)}`
+        wrappers.push(`fn ${wrapper}(ctx: &mut Ctx) -> Result<i32> {\n    ctx.answers = prompts::run_prompt(&prompt_defs::${snake(prompt.name).toLowerCase()}(), ctx)?;\n    commands::${handlerModules.get(cmd.name)}::handler(ctx)\n}\n`)
+        handler = `Some(${wrapper})`
+      }
+    }
     const deprecated = cmd.deprecated === null ? 'None' : `Some(${rs(cmd.deprecated === true ? '' : cmd.deprecated)})`
     const argSpecs = args.map(a => `ArgSpec { name: ${rs(a.name)}, ty: Ty::${tyOf(a.type)}, variadic: ${a.variadic} }`)
-    const flagSpecs = cmd.flags.map(f => `FlagSpec { name: ${rs(f.name)}, ty: Ty::${tyOf(f.type)}, repeatable: ${f.repeatable}, negate: ${f.type === 'bool' && f.default === true ? `Some(${rs(`no-${f.name}`)})` : 'None'} }`)
+    const flagSpecs = [...cmd.flags.map(f => `FlagSpec { name: ${rs(f.name)}, ty: Ty::${tyOf(f.type)}, repeatable: ${f.repeatable}, negate: ${f.type === 'bool' && f.default === true ? `Some(${rs(`no-${f.name}`)})` : 'None'}, tristate: false }`), ...asked.specs]
     specs.push(`    CommandSpec { name: ${rs(cmd.name)}, args: &[${argSpecs.join(', ')}], flags: &[${flagSpecs.join(', ')}], output: ${cmd.output ? `Some(${rs(cmd.output)})` : 'None'}, deprecated: ${deprecated}, handler: ${handler} },`)
     return chain.join('\n        ')
   }
   const subcommands = model.commandTree.map(c => `        .subcommand(${clap(c)})`)
   const usesCommands = handlerModules.size > 0
   const completion = hasCompletionCommand(model)
-  return [
+  const code = [
     '// Generated from the terminal blocks of your tatemono. Edit the handlers in src/commands.',
     'use clap::builder::PossibleValuesParser;',
     'use clap::{Arg, ArgAction, Command};',
     '',
     ...(usesCommands ? ['use crate::commands;'] : []),
+    ...(usedPrompts(model).length ? ['use crate::prompt_defs;', 'use crate::prompts;'] : []),
     ...(completion ? ['use crate::completions;'] : []),
     'use crate::runtime::*;',
     '',
@@ -238,6 +297,7 @@ function buildCli(model, handlerModules) {
     ...specs,
     '];',
     '',
+    ...wrappers.flatMap(w => [w]),
     ...(model.commands.some(c => c.builtin === 'version') ? [
       'fn builtin_version(ctx: &mut Ctx) -> Result<i32> {',
       '    ctx.out.line(VERSION);',
@@ -277,15 +337,49 @@ function buildCli(model, handlerModules) {
     '}',
     '',
   ].join('\n')
+  // the import is only there when a choice list uses it, so the program builds without a warning
+  return /PossibleValuesParser::new\(/.test(code) ? code : code.replace('use clap::builder::PossibleValuesParser;\n', '')
 }
 
 // ── the rest of the project ──────────────────────────────
 
+// Value::... code for a literal from a tatemono (a default, or the value a `when` waits for).
+function valueCode(v) {
+  if (v === undefined || v === null) return 'Value::None'
+  if (typeof v === 'string') return `Value::Str(${rs(v)}.to_string())`
+  if (typeof v === 'boolean') return `Value::Bool(${v})`
+  if (typeof v === 'number') return Number.isInteger(v) ? `Value::Int(${v})` : `Value::Float(${v})`
+  if (Array.isArray(v)) return `Value::List(vec![${v.map(valueCode).join(', ')}])`
+  return 'Value::None'
+}
+
+const KIND = { text: 'Text', path: 'Path', password: 'Password', number: 'Number', confirm: 'Confirm', select: 'Select', multiselect: 'Multiselect', autocomplete: 'Autocomplete', editor: 'Editor' }
+const optNum = n => (n === undefined || n === null ? 'None' : `Some(${Number.isInteger(n) ? `${n}.0` : n})`)
+
+function promptDefsModule(model) {
+  const fns = usedPrompts(model).map(prompt => {
+    const steps = prompt.steps.map(st => {
+      const rules = st.validate ?? {}
+      const when = st.when ? Object.entries(st.when).map(([id, expected]) => `(${rs(id)}, ${valueCode(expected)})`).join(', ') : ''
+      return `            Step { id: ${rs(st.id)}, kind: Kind::${KIND[st.type] ?? 'Text'}, message: ${rs(st.message)}, default: ${valueCode(st.default)}, choices: &[${(st.choices ?? []).map(c => rs(c)).join(', ')}], required: ${st.required === true}, min: ${optNum(rules.min)}, max: ${optNum(rules.max)}, length: ${rules.length == null ? 'None' : `Some(${rules.length})`}, regex: ${rules.regex == null ? 'None' : `Some(${rs(rules.regex)})`}, when: vec![${when}] },`
+    })
+    const fallback = Object.entries(prompt.fallback).map(([id, fb]) => `            Fallback { id: ${rs(id)}, flag: ${fb.flag ? `Some(${rs(fb.flag.replace(/^--/, ''))})` : 'None'}, env: ${fb.env ? `Some(${rs(fb.env)})` : 'None'} },`)
+    return [`pub fn ${snake(prompt.name).toLowerCase()}() -> PromptDef {`, '    PromptDef {', '        steps: vec![', ...steps, '        ],', '        fallback: vec![', ...fallback, '        ],', '    }', '}', ''].join('\n')
+  })
+  return ['// Generated from the prompt blocks of your tatemono.', 'use crate::prompts::*;', 'use crate::runtime::*;', '', ...fns].join('\n')
+}
+
+// Keeps or drops the //#name ... //#end sections of a template.
+function sections(text, keep) {
+  return text.replace(/^[ \t]*\/\/#(\w+)\n([\s\S]*?)^[ \t]*\/\/#end\n/gm, (_m, name, body) => (keep[name] ? body : ''))
+}
+
 function cargoToml(model, runtime, crate) {
   const pkg = packageNameFor(model)
   const min = runtime.minVersion ?? MIN_RUST
-  const extra = Object.entries(runtime.dependencies).filter(([n]) => n !== 'clap')
+  const extra = Object.entries(runtime.dependencies).filter(([n]) => !['clap', 'ctrlc', 'rpassword', 'regex'].includes(n))
   const extraDev = Object.entries(runtime.devDependencies).filter(([n]) => n !== 'regex')
+  const need = runtimeCrates(model)
   const dep = ([name, version]) => `${name} = ${version === '*' ? '"*"' : rs(version)}`
   return [
     '[package]',
@@ -309,10 +403,13 @@ function cargoToml(model, runtime, crate) {
     '',
     '[dependencies]',
     `clap = { version = ${rs(CLAP_REQUIREMENT)}, default-features = false, features = [${CLAP_FEATURES.map(f => rs(f)).join(', ')}] }`,
+    ...(need.ctrlc ? [`ctrlc = ${rs(CTRLC_REQUIREMENT)}`] : []),
+    ...(need.rpassword ? [`rpassword = ${rs(RPASSWORD_REQUIREMENT)}`] : []),
+    ...(need.regex ? [`regex = ${rs(REGEX_REQUIREMENT)}`] : []),
     ...extra.map(dep),
     '',
     '[dev-dependencies]',
-    ...(needsRegex(model) ? [`regex = ${rs(REGEX_REQUIREMENT)}`] : []),
+    ...(needsRegex(model) && !need.regex ? [`regex = ${rs(REGEX_REQUIREMENT)}`] : []),
     ...extraDev.map(dep),
     '',
     '[profile.release]',
@@ -408,7 +505,7 @@ export const builtBinary = (outDir, binary) => path.join(outDir, 'target', 'debu
 export function verifyContextRs(model, outDir) {
   return {
     outDir, files: [], warnings: [], crate: crateNameFor(model),
-    declared: ['clap', ...Object.keys(model.runtimes.rs?.dependencies ?? {}), ...Object.keys(model.runtimes.rs?.devDependencies ?? {}), ...(needsRegex(model) ? ['regex'] : [])],
+    declared: ['clap', ...Object.entries(runtimeCrates(model)).filter(([, on]) => on).map(([name]) => name), ...Object.keys(model.runtimes.rs?.dependencies ?? {}), ...Object.keys(model.runtimes.rs?.devDependencies ?? {}), ...(needsRegex(model) ? ['regex'] : [])],
     launch: { cmd: builtBinary(outDir, model.project.binary), prefix: [] },
   }
 }
@@ -441,12 +538,18 @@ export function generateRs(model, outDir) {
     ...(hasCommands ? ['pub mod commands;'] : []),
     ...(hasCompletionCommand(model) ? ['pub mod completions;'] : []),
     'pub mod cli;',
+    ...(usedPrompts(model).length ? ['pub mod prompt_defs;', 'pub mod prompts;'] : []),
     'pub mod runtime;',
     'pub mod scripts;',
     '',
   ].join('\n'), files)
   write(outDir, 'src/runtime.rs', fs.readFileSync(path.join(TEMPLATES, 'runtime.rs'), 'utf8'), files)
   write(outDir, 'src/cli.rs', buildCli(model, handlerModules), files)
+  if (usedPrompts(model).length) {
+    const need = runtimeCrates(model)
+    write(outDir, 'src/prompts.rs', sections(fs.readFileSync(path.join(TEMPLATES, 'prompts.rs'), 'utf8'), { hidden: need.rpassword, regex: need.regex }), files)
+    write(outDir, 'src/prompt_defs.rs', promptDefsModule(model), files)
+  }
   if (hasCommands) write(outDir, 'src/commands/mod.rs', modFile([...handlerModules.values()]), files)
   write(outDir, 'src/scripts/mod.rs', modFile((model.scripts.rs ?? []).map(s => scriptModules.get(s.name))), files)
   if (hasCompletionCommand(model)) write(outDir, 'src/completions.rs', completionsModule(model), files)

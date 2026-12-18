@@ -896,4 +896,21 @@ Findings:
 
 Verified here (Linux, Rust 1.75, Python 3.12, Node 22.23): 12 rs unit tests and 10 rs end to end tests pass; building `term-rs-features` passes 44 checks (help, version, every command, every example, a non-interactive run, completion output, bash syntax, `cargo test`) with no compiler warning, and 3 unverified (zsh, fish and PowerShell are not installed). The full existing suite still passes: 127 registration, 252 unit, py end to end 50, ts end to end 89. `cargo build --release` (with `lto` and `strip`) also works: the fixture's binary is 752 KB and runs. Not verified: Windows, zsh/fish/PowerShell completion syntax, and a Rust older than 1.75.
 
-Left for rs: prompts (`inquire` or `dialoguer`), data and config, scaffolders and assets, Ratatui terminal UIs and games, release files (`cargo_install`, `archive`, `single_binary`). Not started: `go`, `java`, `cs`, `php`.
+Left for rs: data and config, scaffolders and assets, Ratatui terminal UIs and games, release files (`cargo_install`, `archive`, `single_binary`). Not started: `go`, `java`, `cs`, `php`.
+
+### Step 5 (rs), part 2: prompts
+
+New: `rs/templates/prompts.rs` (the questions, validation and presets; 6 unit tests inside it that run with the program's own `cargo test`), `src/prompt_defs.rs` generated per tatemono, fixture `tatemonos/term-rs-prompts` (the same questions as `term-py-prompts`), `rs/e2e-prompts.test.js` (7 tests), 4 more unit tests in `rs/generator.test.js`. The runtime gained `Ctx.answers`, `Answers`, a tri-state switch (`--ok/--no-ok` where neither means "not answered") and `Json::from(&Value)`.
+
+Design: the questions are plain lines like the Python runtime (numbered choices, Enter for the default), not a widget library, so there is no `inquire` or `dialoguer` and nothing to keep in step with a terminal-mode crate. The answers are on `ctx.answers` whatever the prompt's `result` is called, because Rust cannot name a field at run time. Crates are added only when a prompt needs them: `ctrlc` (any prompt), `rpassword` (a password step), `regex` (a `validate.regex`, which is therefore the Rust regex dialect with no look-around).
+
+Findings:
+- A signal death is not exit code 130. Under the verifier's pseudo-terminal a plain Rust program killed by Ctrl+C reports no exit code at all, so a `ctrlc` handler prints a newline and exits 130. The same handler is used when input closes (end of file).
+- `ctrlc` 3.5.x (`nix` 0.32) and `rpassword` 7.5.x need Rust 1.85, like clap. Pinned: `ctrlc >=3.4.0, <3.4.6` (3.4.5 with `nix` 0.29) and `rpassword >=7.3.0, <7.5.0` (7.4.0); both build on 1.75.
+- A hidden answer must have echo switched off before the label is shown. With `rpassword::read_password` alone the label is printed first and a fast typist (or the test harness) is echoed. The runtime runs `stty -echo` first on Unix and uses `rpassword` only where `stty` fails, and Ctrl+C at that moment runs `stty echo` first. Verified: echo is off during the prompt, the exit code is 130, and the terminal's echo flag is back on after.
+- clap checks a number or choice flag before the prompt logic runs, so `--age x` says clap's `Expected a number.` and `--color purple` says `possible values: ...`; the prompt's own messages (`must be at most 120`, `does not match ...`, `missing value for "name"`) cover everything that gets past clap.
+- A bug found by the warnings test: `PossibleValuesParser` was imported by every program, so a program with no choice list had an unused import. Now only written when used.
+
+Verified here (Linux, Rust 1.75): `term-rs-prompts` builds and passes 17 checks (examples, the no-terminal message, the first question and Ctrl+C, 1 unverified because its required name has no default, same as the Python fixture); a second program whose every question has a default passes "accepting every default completes". A typed session in a pseudo-terminal exercises bad input then good input for text, hidden password, number, confirm, select (by number and by the start of a name), multiselect (with a duplicate), path, autocomplete and editor (with `EDITOR` set to a script). Unit 16, rs end to end 10 + 7, both variants of `prompts.rs` (with and without the hidden-input and regex sections) build with no compiler warning. Not verified: Windows (the `rpassword` fallback is compiled but never run), and a real editor other than a script.
+
+Left for rs: data and config, scaffolders and assets, Ratatui terminal UIs and games, release files.
