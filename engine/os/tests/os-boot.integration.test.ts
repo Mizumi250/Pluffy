@@ -1418,8 +1418,8 @@ for (const arch of ['aarch64', 'riscv64']) {
 }
 
 // The shell's run command, with the filesystem, the shell, the MMU and user mode in one kernel.
-for (const arch of ['aarch64', 'riscv64']) {
-  test(`${arch}: the shell's run command starts a user program (shell, filesystem, MMU and user mode together)`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+for (const [arch, mapping] of [['aarch64', 'identity'], ['riscv64', 'identity'], ['aarch64', 'higher_half'], ['riscv64', 'higher_half']]) {
+  test(`${arch}: the shell's run command starts a user program (shell, filesystem, MMU and user mode together, ${mapping} kernel)`, { skip: skipArch(arch), timeout: 900000 }, async () => {
     const mode = arch === 'aarch64' ? 'EL0' : 'U-mode'
     const u = fs.readFileSync(path.join(fixture(`os-${arch}-userland`), 'core.tsx'), 'utf-8')
     const block = (name: string) => { const a = u.indexOf(`/* @arkzen:os:${name}`); return u.slice(a, u.indexOf('*/', a) + 3) }
@@ -1430,7 +1430,7 @@ for (const arch of ['aarch64', 'riscv64']) {
     const src = fs.readFileSync(path.join(fixture(`os-${arch}-shell`), 'core.tsx'), 'utf-8')
       .replace('kind: kernel\n', 'kind: os\n')
       .replace('features: [serial_log, heap]', 'features: [serial_log, heap, scheduler]')
-      .replace('/* @arkzen:os:memory\nphysical: bitmap\n', '/* @arkzen:os:memory\nphysical: bitmap\nguard_pages: true\npaging:\n  kernel_mapping: identity\n')
+      .replace('/* @arkzen:os:memory\nphysical: bitmap\n', `/* @arkzen:os:memory\nphysical: bitmap\nguard_pages: true\npaging:\n  kernel_mapping: ${mapping}\n`)
       .replace('/* @arkzen:os:fs\n', `/* @arkzen:os:scheduler\npolicy: round_robin\npreemptive: true\ntick_hz: 100\nmax_tasks: 8\n*/\n\n${syscalls}\n/* @arkzen:os:userland:hello\nlanguage: rs\nentry: main\nlibc: none\n*/\n\n/* @arkzen:os:fs\n`)
       .replace('builtins: [help,', 'builtins: [run, help,')
       .replace('    check("nosuch");\n\n    // The test ends here.', '    check("run");\n    check("run hello");\n    check("run nosuch");\n    check("nosuch");\n\n    // The test ends here.')
@@ -1439,7 +1439,7 @@ for (const arch of ['aarch64', 'riscv64']) {
     assert.ok(src.includes('kind: os') && src.includes('check("run hello")') && src.includes('os:userland:hello'))
     const w = writeTatemono(src)
     fs.cpSync(path.join(fixture(`os-${arch}-shell`), 'assets'), path.join(w.dir, 'assets'), { recursive: true })
-    const p = only(await exportOs(w.dir, opts(`${arch}shellrun`)))
+    const p = only(await exportOs(w.dir, opts(`${arch}shellrun${mapping}`)))
     assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
   })
 }
@@ -1470,4 +1470,40 @@ for (const arch of ['aarch64', 'riscv64']) {
       assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
     })
   }
+}
+
+// ── Step 5, part 8: the higher half kernel on aarch64 and riscv64 ─────────────────────
+// The kernel is linked at the physical address plus an offset (upper half of the address space), a small .boot
+// section runs at the physical address with the MMU off, turns it on with an early table and jumps to the high
+// address. Devices, the heap and the user region keep their low addresses.
+for (const arch of ['aarch64', 'riscv64']) {
+  const higher = (src: string) => src.includes('kernel_mapping: identity') ? src.replace('kernel_mapping: identity', 'kernel_mapping: higher_half') : src.replace('physical: bitmap\n', 'physical: bitmap\nguard_pages: true\npaging:\n  kernel_mapping: higher_half\n')
+
+  test(`os-${arch}-higher-half: the kernel runs at a high address, low aliases, devices and the heap still work`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const p = only(await exportOs(fixture(`os-${arch}-higher-half`), opts(arch + 'highhalf')))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+    const ld = fs.readFileSync(path.join(p.dir, 'linker.ld'), 'utf-8')
+    assert.ok(ld.includes('.boot :') && ld.includes('AT(ADDR(.text)'), 'the linker script splits .boot from the high kernel')
+  })
+
+  test(`${arch}: the higher half kernel also does user mode, the scheduler and timer interrupts`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const src = higher(fs.readFileSync(path.join(fixture(`os-${arch}-userland`), 'core.tsx'), 'utf-8'))
+    assert.ok(src.includes('higher_half'))
+    const p = only(await exportOs(writeTatemono(src).dir, opts(`${arch}highuser`)))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
+
+  test(`${arch}: os:boot higher_half: true turns it on too, and a write to the kernel code through the high address is a page fault`, { skip: skipArch(arch), timeout: 900000 }, async () => {
+    const write = arch === 'aarch64' ? '"^exception: .*esr 0x9600004f, elr 0x[0-9a-f]+, far 0xffffff80[0-9a-f]+\\\\)$"' : '"^exception: .*scause 0xf, sepc 0x[0-9a-f]+, stval 0xffffffc0[0-9a-f]+\\\\)$"'
+    const src = fs.readFileSync(path.join(fixture(`os-${arch}-paging`), 'core.tsx'), 'utf-8')
+    const a = src.indexOf('    kprintln!("boot ok");')
+    const b = src.indexOf('/* @arkzen:os:source:rs:main:end */')
+    const body = '    kprintln!("boot ok");\n    unsafe { core::ptr::write_volatile(kernel_main as usize as *mut u8, 0) };\n    kprintln!("after the fault");\n    halt()\n}\n'
+    const t = src.indexOf('/* @arkzen:os:test:boot')
+    const test = `/* @arkzen:os:test:boot\nkind: boot\ntimeout: 30\nexpect: ["^boot ok$", ${write}]\nforbid: ["^after the fault"]\nexit: serial\n*/\n`
+    const out = (src.slice(0, a) + body + src.slice(b, t) + test).replace('stack_size: 64K\n', 'stack_size: 64K\nhigher_half: true\n').replace('paging:\n  kernel_mapping: identity\n', '')
+    assert.ok(out.includes('higher_half: true') && !out.includes('kernel_mapping'))
+    const p = only(await exportOs(writeTatemono(out).dir, opts(`${arch}highboot`)))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  })
 }

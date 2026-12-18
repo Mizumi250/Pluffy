@@ -21,6 +21,7 @@
 // guard_pages: the page below the boot stack, and the page after the heap, are unmapped. Touching either one
 // ends in the architecture's page fault, which the exception handler prints with the faulting address.
 import { fill } from './templates.js'
+import { HIGHER_OFFSET } from './bare-higher.js'
 
 // What each architecture can address with the tables generated here.
 export const PAGING = {
@@ -33,12 +34,12 @@ export function planBarePaging(d, arch, errors, notes) {
   const spec = PAGING[arch]
   const guard = d.guard_pages === true
   const declared = d.paging !== undefined && d.paging !== null && d.paging !== false
-  if (!guard && !declared) return { enabled: false, guard: false }
+  if (!guard && !declared) return { enabled: false, guard: false, higherHalf: false }
   const p = typeof d.paging === 'object' && d.paging ? d.paging : {}
-  if (p.kernel_mapping !== undefined && p.kernel_mapping !== 'identity') errors.push(`os:memory paging kernel_mapping: ${p.kernel_mapping} is not generated yet. The kernel is identity mapped, so use kernel_mapping: identity.`)
+  if (p.kernel_mapping !== undefined && p.kernel_mapping !== 'identity' && p.kernel_mapping !== 'higher_half') errors.push(`os:memory paging kernel_mapping: ${p.kernel_mapping} is not generated. Use identity or higher_half.`)
   if (p.levels !== undefined && p.levels !== spec.levels) errors.push(`os:memory paging.levels ${p.levels} is not supported for ${arch}. It uses ${spec.levels} level paging (${spec.name}).`)
   if (p.huge_pages === false) notes.push('os:memory paging huge_pages: false is not applied. The boot mapping uses 2 MiB pages, and a page is split to 4 KiB only when a single page is changed (for example a guard page).')
-  return { enabled: true, guard }
+  return { enabled: true, guard, higherHalf: p.kernel_mapping === 'higher_half', kernelMapping: p.kernel_mapping }
 }
 
 const COMMON_HEAD = String.raw`#![allow(dead_code)]
@@ -59,6 +60,23 @@ const BLOCK: u64 = 2 * 1024 * 1024;
 /// The addresses map_page can map: four GiB starting at the first GiB of RAM addresses.
 pub const WINDOW_START: u64 = @@WINDOW_START@@;
 pub const WINDOW_END: u64 = @@WINDOW_END@@;
+/// The kernel runs at its physical address plus this (zero when the kernel is identity mapped). Every address
+/// below that is mapped to itself, so devices, RAM and the heap keep their addresses.
+pub const HIGH_OFFSET: u64 = @@HIGH_OFFSET@@;
+
+/// The address a high address is an alias of (an address below the offset is returned as it is).
+fn low(address: u64) -> u64 {
+    if HIGH_OFFSET != 0 && address >= HIGH_OFFSET {
+        address - HIGH_OFFSET
+    } else {
+        address
+    }
+}
+
+/// The physical address of something the kernel image holds (a page table, a section).
+fn phys<T>(pointer: *const T) -> u64 {
+    low(pointer as u64)
+}
 
 #[repr(C, align(4096))]
 struct Table([u64; 512]);
@@ -137,6 +155,7 @@ fn flush() {
 
 /// The physical address a virtual address maps to, or None if it is not mapped.
 pub fn translate(virt: u64) -> Option<u64> {
+    let virt = low(virt);
     if virt >= 1 << 39 {
         return None;
     }
@@ -165,6 +184,7 @@ pub fn translate(virt: u64) -> Option<u64> {
 
 /// The table of 4 KiB pages that covers virt: splits a 2 MiB block, or (with create) makes an empty table.
 unsafe fn pages(virt: u64, create: bool) -> Result<*mut u64, &'static str> {
+    let virt = low(virt);
     if virt < WINDOW_START || virt >= WINDOW_END {
         return Err("that address is outside the four GiB of RAM addresses this module edits");
     }
@@ -310,7 +330,7 @@ pub fn init() -> Result<(), &'static str> {
     unsafe {
         level1().write(DEVICE_MEMORY | BLOCK_DESC);
         for gib in 0..4usize {
-            level1().add(1 + gib).write(level2(gib) as u64 | TABLE_DESC);
+            level1().add(1 + gib).write(phys(level2(gib)) | TABLE_DESC);
         }
         let mut address = start;
         while address + BLOCK <= end {
@@ -326,19 +346,19 @@ pub fn init() -> Result<(), &'static str> {
                 page += FRAME_SIZE;
                 i += 1;
             }
-            level2(((address >> 30) - 1) as usize).add(((address >> 21) & 0x1FF) as usize).write(tail as u64 | TABLE_DESC);
+            level2(((address >> 30) - 1) as usize).add(((address >> 21) & 0x1FF) as usize).write(phys(tail) | TABLE_DESC);
         }
         protect_kernel()?;
         // 0xFF in the second byte: attribute 1 is normal memory (write back), attribute 0 (zero) is device memory.
         let mair: u64 = 0xFF << 8;
         let mmfr0: u64;
         asm!("mrs {}, id_aa64mmfr0_el1", out(reg) mmfr0, options(nomem, nostack));
-        // 39 bit addresses (T0SZ 25), 4 KiB granule, write back caches, inner shareable, no second table (EPD1)
-        let tcr: u64 = 25 | 1 << 8 | 1 << 10 | 3 << 12 | 1 << 23 | (mmfr0 & 0xF) << 32;
+        // 39 bit addresses (T0SZ 25), 4 KiB granule, write back caches, inner shareable@@TCR_NOTE@@
+        let tcr: u64 = 25 | 1 << 8 | 1 << 10 | 3 << 12 | @@TCR_HIGH@@ | (mmfr0 & 0xF) << 32;
         asm!("msr mair_el1, {}", in(reg) mair, options(nomem, nostack));
         asm!("msr tcr_el1, {}", in(reg) tcr, options(nomem, nostack));
-        asm!("msr ttbr0_el1, {}", in(reg) addr_of!(L1) as u64, options(nomem, nostack));
-        asm!("dsb sy", "isb", "tlbi vmalle1", "ic iallu", "dsb nsh", "isb", options(nostack));
+        asm!("msr ttbr0_el1, {}", in(reg) phys(addr_of!(L1)), options(nomem, nostack));
+@@TTBR1@@        asm!("dsb sy", "isb", "tlbi vmalle1", "ic iallu", "dsb nsh", "isb", options(nostack));
         let mut sctlr: u64;
         asm!("mrs {}, sctlr_el1", out(reg) sctlr, options(nomem, nostack));
         sctlr |= 1 | 1 << 2 | 1 << 12; // the MMU, the data cache, the instruction cache
@@ -395,6 +415,7 @@ fn flush() {
 
 /// The physical address a virtual address maps to, or None if it is not mapped.
 pub fn translate(virt: u64) -> Option<u64> {
+    let virt = low(virt);
     if virt >= 1 << 38 {
         return None;
     }
@@ -423,6 +444,7 @@ pub fn translate(virt: u64) -> Option<u64> {
 
 /// The table of 4 KiB pages that covers virt: splits a 2 MiB page, or (with create) makes an empty table.
 unsafe fn pages(virt: u64, create: bool) -> Result<*mut u64, &'static str> {
+    let virt = low(virt);
     if virt < WINDOW_START || virt >= WINDOW_END {
         return Err("that address is outside the four GiB of RAM addresses this module edits");
     }
@@ -587,9 +609,9 @@ pub fn init() -> Result<(), &'static str> {
         root().write(entry(0, DEVICE_LEAF));
         root().add(1).write(entry(0x4000_0000, DEVICE_LEAF));
         for gib in 0..4usize {
-            root().add(2 + gib).write(entry(level1(gib) as u64, V));
+            root().add(2 + gib).write(entry(phys(level1(gib)), V));
         }
-        let mut at = start;
+@@ALIAS@@        let mut at = start;
         while at + BLOCK <= end {
             level1(((at >> 30) - 2) as usize).add(((at >> 21) & 0x1FF) as usize).write(entry(at, RAM_LEAF));
             at += BLOCK;
@@ -603,11 +625,11 @@ pub fn init() -> Result<(), &'static str> {
                 page += FRAME_SIZE;
                 i += 1;
             }
-            level1(((at >> 30) - 2) as usize).add(((at >> 21) & 0x1FF) as usize).write(entry(tail as u64, V));
+            level1(((at >> 30) - 2) as usize).add(((at >> 21) & 0x1FF) as usize).write(entry(phys(tail), V));
         }
         protect_kernel()?;
         // mode 8 is Sv39
-        let satp: u64 = (8u64 << 60) | (addr_of!(ROOT) as u64 >> 12);
+        let satp: u64 = (8u64 << 60) | (phys(addr_of!(ROOT)) >> 12);
         asm!("fence rw, rw", "sfence.vma zero, zero", "csrw satp, {}", "sfence.vma zero, zero", in(reg) satp, options(nostack));
         core::ptr::write(addr_of_mut!(ENABLED), true);
     }
@@ -621,11 +643,20 @@ const WINDOWS = {
 }
 
 /** The text of src/paging.rs. mem is the memory plan: { heap, guard }. */
+const hexUnderscored = v => '0x' + v.toString(16).toUpperCase().replace(/\B(?=(.{4})+$)/g, '_')
+
 export function pagingFile(arch, mem) {
   const w = WINDOWS[arch]
   const guardNote = mem.guard ? (mem.heap ? ', then unmaps the guard pages below the boot stack and after the heap' : ', then unmaps the guard page below the boot stack') : ''
   const tmpl = arch === 'aarch64' ? AARCH64_PAGING_RS : RISCV64_PAGING_RS
+  const hh = !!mem.higherHalf
+  const off = HIGHER_OFFSET[arch]
   return fill(tmpl.replace('@@WINDOW_START@@', w.start).replace('@@WINDOW_END@@', w.end), {
+    HIGH_OFFSET: hh ? hexUnderscored(off) : '0',
+    TCR_NOTE: hh ? ', and the same 39 bit space again for the high addresses (TTBR1, T1SZ 25)' : ', no second table (EPD1)',
+    TCR_HIGH: hh ? '(25 << 16 | 1 << 24 | 1 << 26 | 3 << 28 | 2 << 30)' : '1 << 23',
+    TTBR1: hh ? '        asm!("msr ttbr1_el1, {}", in(reg) phys(addr_of!(L1)), options(nomem, nostack));\n' : '',
+    ALIAS: hh ? '        // the same tables again at the high addresses: root entries 256 and up repeat entries 0 and up\n        for i in 0..6usize {\n            root().add(256 + i).write(root().add(i).read());\n        }\n' : '',
     GUARD_DECL: mem.guard ? '\nextern "C" {\n    static boot_stack_guard: u8;\n}\n' : '',
     GUARD_NOTE: guardNote,
     STACK_GUARD_FN: mem.guard ? '\n/// The address of the guard page below the boot stack.\npub fn stack_guard() -> u64 {\n    addr_of!(boot_stack_guard) as u64\n}\n' : '',

@@ -39,7 +39,7 @@ export function planBareMemory(os, arch, errors, notes) {
   }
   const paging = planBarePaging(d, arch, errors, notes)
   if (Array.isArray(d.regions) && d.regions.some(r => Array.isArray(r.flags))) notes.push('os:memory region flags (read, write, exec) are validated but not enforced: all of RAM is one read, write and execute mapping' + (paging.enabled ? '.' : ' (and there are no page tables unless os:memory declares paging or guard_pages).'))
-  return { enabled: true, physical, heap, paging: paging.enabled, guard: paging.guard }
+  return { enabled: true, physical, heap, paging: paging.enabled, guard: paging.guard, higherHalf: paging.higherHalf, kernelMapping: paging.kernelMapping }
 }
 
 export function planBareInterrupts(os, arch, errors, notes, spec) {

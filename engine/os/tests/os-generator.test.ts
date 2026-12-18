@@ -1496,7 +1496,7 @@ for (const arch of ['aarch64', 'riscv64']) {
     const cases: [string, string, Record<string, string>][] = [
       ['kind: unikernel', 'kind: unikernel is not generated for', { project: `/* @arkzen:os:project\nname: k\nkind: unikernel\narch: [${arch}]\nlanguage: rs\nlicense: MIT\n*/\n` }],
       ['uefi', 'firmware: uefi is not generated for', { boot: '/* @arkzen:os:boot\nfirmware: uefi\nloader: custom\n*/\n' }],
-      ['higher half', 'higher_half: true is not generated for', { boot: '/* @arkzen:os:boot\nfirmware: direct\nloader: custom\nhigher_half: true\n*/\n' }],
+      ['higher half without paging', 'higher_half: true needs page tables', { boot: '/* @arkzen:os:boot\nfirmware: direct\nloader: custom\nhigher_half: true\n*/\n' }],
     ]
     for (const [, needle, changes] of cases) assert.ok(bplan(arch, '', changes).errors.some((e: string) => e.includes(needle)), needle)
     const guard = parseOs(bare(arch).replace('physical: bitmap\n', 'physical: bitmap\nguard_pages: true\n'))
@@ -1653,7 +1653,7 @@ for (const arch of ['aarch64', 'riscv64']) {
       ['physical: buddy\n', '', 'physical: buddy is not generated yet'],
       ['physical: bitmap\nheap:\n  allocator: slab\n', '', 'allocator: slab is not generated yet'],
       ['physical: bitmap\nheap:\n  start: 0x40200123\n', '', 'heap start must be page aligned'],
-      ['physical: bitmap\npaging:\n  kernel_mapping: higher_half\n', '', 'kernel_mapping: higher_half is not generated yet'],
+      ['physical: bitmap\npaging:\n  kernel_mapping: sideways\n', '', 'kernel_mapping: sideways is not generated'],
       ['physical: bitmap\npaging:\n  levels: 4\n', '', 'paging.levels 4 is not supported'],
       [undefined, 'controller: pic\n', 'controller: pic is not for'],
       [undefined, `controller: ${arch === 'aarch64' ? 'gic' : 'plic'}\nexceptions: [page_fault]\n`, 'exceptions is not generated'],
@@ -1889,7 +1889,7 @@ for (const arch of ['aarch64', 'riscv64']) {
     assert.ok(sysPlan(arch, PAGED, '', named('paging')).errors.some((e: string) => e.includes('the module "paging"')), JSON.stringify(sysPlan(arch, PAGED, '', named('paging')).errors))
     assert.deepEqual(sysPlan(arch, 'physical: bitmap\n', '', named('paging')).errors, [], 'the name is free without paging')
     const bad: [string, string][] = [
-      ['physical: bitmap\npaging:\n  kernel_mapping: higher_half\n', 'kernel_mapping: higher_half is not generated yet'],
+      ['physical: bitmap\npaging:\n  kernel_mapping: sideways\n', 'kernel_mapping: sideways is not generated'],
       ['physical: bitmap\npaging:\n  levels: 5\n', 'paging.levels 5 is not supported'],
       ['physical: bitmap\npaging:\n  levels: 4\n', arch === 'aarch64' ? '39 bit' : 'Sv39'],
     ]
@@ -2041,5 +2041,51 @@ for (const arch of ['aarch64', 'riscv64']) {
       assert.ok(paging.includes('pub fn protect('))
       assert.ok(!/RAM is readable, writable and executable/.test(paging))
     }
+  })
+}
+
+// ── step 5 part 8: the higher half kernel ────────────────────────────────────────────
+for (const arch of ['aarch64', 'riscv64']) {
+  const off = arch === 'aarch64' ? '0xFFFF_FF80_0000_0000' : '0xFFFF_FFC0_0000_0000'
+  const high = 'physical: bitmap\npaging:\n  kernel_mapping: higher_half\n'
+  test(`${arch}: a higher half kernel gets a low .boot section, a high linker layout, early tables and offset aware paging`, () => {
+    const g = sysGen(arch, high, '')
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    const ld = text(g, 'linker.ld')
+    assert.match(ld, /\.boot : ALIGN\(4096\)/)
+    assert.match(ld, /\. = __boot_end \+ 0x/i)
+    assert.match(ld, /\.text : AT\(ADDR\(\.text\) - 0x/i)
+    const boot = text(g, 'src/boot.rs')
+    assert.match(boot, /_start_high:/)
+    assert.match(boot, arch === 'aarch64' ? /boot_l1:/ : /boot_root:/)
+    assert.match(boot, /wrapping_sub\(0xFFFF_FF/)
+    const paging = text(g, 'src/paging.rs')
+    assert.ok(paging.includes(`pub const HIGH_OFFSET: u64 = ${off};`), 'the offset is in paging.rs')
+    assert.match(paging, /let virt = low\(virt\);/)
+    if (arch === 'aarch64') assert.match(paging, /ttbr1_el1/)
+    else assert.match(paging, /root\(\)\.add\(256 \+ i\)/)
+  })
+
+  test(`${arch}: an identity mapped kernel is unchanged by the higher half support`, () => {
+    const g = sysGen(arch, 'physical: bitmap\npaging:\n  kernel_mapping: identity\n', '')
+    assert.equal(g.ok, true, JSON.stringify(g.errors))
+    assert.ok(!text(g, 'linker.ld').includes('.boot :'))
+    assert.ok(!text(g, 'src/boot.rs').includes('_start_high'))
+    assert.ok(text(g, 'src/paging.rs').includes('pub const HIGH_OFFSET: u64 = 0;'))
+  })
+
+  test(`${arch}: os:boot higher_half agrees with kernel_mapping, and needs page tables`, () => {
+    const boot = (v: string) => v
+    const g = (memory: string, v: string) => {
+      const { src } = sysKernel(arch, memory, '')
+      assert.ok(src.includes('loader: custom\n'), 'the helper has an os:boot block')
+      const { os, meta } = parseOs(src.replace('loader: custom\n', `loader: custom\nhigher_half: ${v}\n`))
+      return planRustKernel({ os, meta, project: os.projects[0], arch })
+    }
+    assert.deepEqual(g(high, boot('true')).errors, [], 'both ask for it')
+    assert.ok(g('physical: bitmap\npaging:\n  kernel_mapping: identity\n', boot('true')).errors.some((e: string) => e.includes('contradicts')))
+    assert.ok(g(high, boot('false')).errors.some((e: string) => e.includes('contradicts')))
+    assert.ok(g('physical: bitmap\n', boot('true')).errors.some((e: string) => e.includes('needs page tables')))
+    assert.deepEqual(g('physical: bitmap\nguard_pages: true\n', boot('true')).errors, [], 'guard pages turn paging on, so higher_half: true is enough')
   })
 }

@@ -20,6 +20,7 @@ import { planFilesystem, fsRs } from './fs.js'
 import { planShell, shellRs } from './shell.js'
 import { planBareUserland, bareUserlandRs, bareBootParts, bareUserSysRs, bareUserRtRs, bareUserLd, bareUserBuildRs, BARE_USER, USER_MIN_RAM_MIB } from './bare-userland.js'
 import { syscallRs } from './userland.js'
+import { HIGHER_OFFSET, earlyBootParts } from './bare-higher.js'
 
 const RESERVED_CRATES = ['test', 'core', 'std', 'alloc', 'proc_macro', 'self', 'super', 'crate']
 const GENERATED_MODULES = ['boot', 'serial', 'platform', 'panic_handler', 'config']
@@ -45,7 +46,7 @@ _start:
     lsr     x20, x20, #2
     mrs     x1, mpidr_el1
     and     x1, x1, #0xff
-    cbnz    x1, .Lpark
+    cbnz    x1, .Lpark0
     cmp     x20, #2
     b.ne    .Lel1
     // EL2: let EL1 be AArch64, use the counters, and continue there with interrupts masked
@@ -59,8 +60,11 @@ _start:
     adr     x1, .Lel1
     msr     elr_el2, x1
     eret
+.Lpark0:
+    wfe
+    b       .Lpark0
 .Lel1:
-    adrp    x1, __stack_top
+@@EARLY@@    adrp    x1, __stack_top
     add     x1, x1, :lo12:__stack_top
     mov     sp, x1
     mrs     x1, cpacr_el1
@@ -87,7 +91,7 @@ _start:
 .Lpark:
     wfe
     b       .Lpark
-
+@@EARLY_DATA@@
     .section .text.vectors, "ax"
     .balign 2048
     .global vectors
@@ -184,7 +188,8 @@ pub fn kernel_range() -> (usize, usize) {
         static __kernel_start: u8;
         static __kernel_end: u8;
     }
-    (core::ptr::addr_of!(__kernel_start) as usize, core::ptr::addr_of!(__kernel_end) as usize)
+    // (physical addresses: a higher half kernel is linked at the physical address plus an offset)
+    ((core::ptr::addr_of!(__kernel_start) as usize).wrapping_sub(@@KERNEL_OFFSET@@), (core::ptr::addr_of!(__kernel_end) as usize).wrapping_sub(@@KERNEL_OFFSET@@))
 }
 
 #[no_mangle]
@@ -448,7 +453,7 @@ global_asm!(r#"
 _start:
     mv      s0, a0
     mv      s1, a1
-    .option push
+@@EARLY@@    .option push
     .option norelax
     la      gp, __global_pointer$
     .option pop
@@ -546,7 +551,7 @@ trap_entry:
     ld      t3, 208(sp)
     ld      t4, 216(sp)
     ld      t5, 224(sp)
-@@TRAP_TAIL@@"#);
+@@TRAP_TAIL@@@@EARLY_DATA@@"#);
 
 static mut HART: usize = 0;
 static mut DTB: usize = 0;
@@ -567,7 +572,8 @@ pub fn kernel_range() -> (usize, usize) {
         static __kernel_start: u8;
         static __kernel_end: u8;
     }
-    (core::ptr::addr_of!(__kernel_start) as usize, core::ptr::addr_of!(__kernel_end) as usize)
+    // (physical addresses: a higher half kernel is linked at the physical address plus an offset)
+    ((core::ptr::addr_of!(__kernel_start) as usize).wrapping_sub(@@KERNEL_OFFSET@@), (core::ptr::addr_of!(__kernel_end) as usize).wrapping_sub(@@KERNEL_OFFSET@@))
 }
 
 #[no_mangle]
@@ -966,7 +972,12 @@ ENTRY(_start)
 
 SECTIONS
 {
-    . = ${hex(plan.loadAddress)};
+${plan.higherHalf ? higherSections(plan) : identitySections(plan)}
+    /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) *(.comment) }
+}
+`
+
+const identitySections = plan => `    . = ${hex(plan.loadAddress)};
     __kernel_start = .;
     PROVIDE(__global_pointer$ = __kernel_start + 0x800);
 
@@ -980,20 +991,49 @@ SECTIONS
         . = ALIGN(16);
         __bss_end = .;
     }
-${plan.memoryPlan.guard ? `    .stack_guard (NOLOAD) : ALIGN(4096) {
+${stackSections(plan, '')}
+    __kernel_end = .;
+`
+
+// A higher half kernel: .boot is linked and loaded at the physical address (it runs with the MMU off), everything
+// after it is linked at the physical address plus the offset, and loaded right behind .boot.
+const higherSections = plan => {
+  const off = HIGHER_OFFSET[plan.arch]
+  const at = name => ` AT(ADDR(${name}) - ${hex(off)})`
+  return `    . = ${hex(plan.loadAddress)};
+    .boot : ALIGN(4096) { KEEP(*(.text.boot)) . = ALIGN(4096); KEEP(*(.boot.tables)) . = ALIGN(4096); }
+    __boot_end = .;
+    __kernel_start = ${hex(plan.loadAddress + off)};
+    . = __boot_end + ${hex(off)};
+    PROVIDE(__global_pointer$ = . + 0x800);
+
+    .text : AT(ADDR(.text) - ${hex(off)}) ALIGN(4096) { __text_start = .; *(.text.boot_high) *(.text .text.*) KEEP(*(.text.vectors)) __text_end = .; }
+    .rodata :${at('.rodata')} ALIGN(4096) { __rodata_start = .; *(.rodata .rodata.*) *(.srodata .srodata.*) __rodata_end = .; }
+    .data :${at('.data')} ALIGN(4096) { *(.data .data.*) *(.sdata .sdata.*) }
+    .bss :${at('.bss')} ALIGN(4096) {
+        __bss_start = .;
+        *(.bss .bss.*) *(.sbss .sbss.*)
+        *(COMMON)
+        . = ALIGN(16);
+        __bss_end = .;
+    }
+${stackSections(plan, at)}
+    __kernel_end = .;
+`
+}
+
+const stackSections = (plan, at) => {
+  const a = name => (typeof at === 'function' ? at(name) : '')
+  return `${plan.memoryPlan.guard ? `    .stack_guard (NOLOAD) :${a('.stack_guard')} ALIGN(4096) {
         boot_stack_guard = .;
         . += 4096;
     }
-    .stack (NOLOAD) : ALIGN(4096) {` : '    .stack (NOLOAD) : ALIGN(16) {'}
+    .stack (NOLOAD) :${a('.stack')} ALIGN(4096) {` : `    .stack (NOLOAD) :${a('.stack')} ALIGN(16) {`}
         . += ${Number(plan.stackSize)};
         __stack_top = .;
     }
-
-    __kernel_end = .;
-
-    /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) *(.comment) }
-}
 `
+}
 
 export const BARE = {
   aarch64: {
@@ -1045,7 +1085,6 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
     if (firmware === 'uefi') E(`os:boot firmware: uefi is not generated for ${arch} yet. Supported now: firmware: direct with loader: custom or none (QEMU -kernel).`)
     else E(`os:boot firmware: ${firmware} with loader: ${loader} is not supported for ${arch} yet. Supported now: direct + custom or none (QEMU -kernel).`)
   }
-  if (boot.higher_half === true) E(`os:boot higher_half: true is not generated for ${arch} yet (the kernel is identity mapped). Use higher_half: false.`)
   const stackSize = boot.stack_size !== undefined ? osNumber(boot.stack_size) : 64n * KIB
 
   // the load address: a code region, else the default. The first 1 MiB of RAM (device tree) stays free.
@@ -1059,6 +1098,14 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   // what is not generated for this architecture yet
   const later = (what, why = '') => E(`${what} is not generated for ${arch} yet${why}. For ${arch} this step builds boot, the serial port, memory, interrupts and the timer, the panic handler and your kernel_main.`)
   const memoryPlan = planBareMemory(os, arch, errors, notes)
+  // a higher half kernel: asked for by os:boot higher_half or by os:memory paging kernel_mapping
+  const higherHalf = boot.higher_half === true || memoryPlan.higherHalf === true
+  if (higherHalf) {
+    if (boot.higher_half === false) E('os:memory paging kernel_mapping: higher_half contradicts os:boot higher_half: false. Make them agree.')
+    if (memoryPlan.kernelMapping === 'identity') E('os:boot higher_half: true contradicts os:memory paging kernel_mapping: identity. Make them agree.')
+    if (!memoryPlan.paging) E('os:boot higher_half: true needs page tables. Declare os:memory with paging (kernel_mapping: higher_half) or guard_pages.')
+  }
+  memoryPlan.higherHalf = higherHalf && !!memoryPlan.paging
   if (memoryPlan.paging) {
     if (target.page_size !== undefined && osNumber(target.page_size) !== 4096n) E(`os:target:${arch} page_size ${target.page_size} is not supported. The page tables use 4 KiB pages.`)
     if (target.page_levels !== undefined && target.page_levels !== 3) E(`os:target:${arch} page_levels ${target.page_levels} is not supported for ${arch}. It uses 3 level paging.`)
@@ -1136,7 +1183,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
     name: p.name, crate: p.name, version: p.version ?? meta?.version ?? '0.1.0', description: p.description ?? meta?.description ?? '',
     license: p.license, author: p.author, arch, triple, spec,
     firmware, loader, direct: true, grub: false,
-    loadAddress, loadSource, stackSize,
+    loadAddress, loadSource, stackSize, higherHalf: memoryPlan.higherHalf,
     interrupts, memoryPlan, needsDtb, scheduler: { ...scheduler, tickFromTimer: scheduler.enabled && scheduler.hasTimer }, ramSize: os.run?.data?.ram !== undefined ? osNumber(os.run.data.ram) : 128n * MIB, drivers: {}, shell, userland: user, fs: fsPlan,
     serialBase, serialDriver: serial?.name ?? 'default',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
@@ -1262,6 +1309,7 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
     + (plan.scheduler.enabled ? '    crate::scheduler::init();\n' : '')
   put('src/boot.rs', fill(spec.boot, {
     ...bareBootParts(plan.arch, plan.userland.enabled),
+    ...earlyBootParts(plan.arch, plan.higherHalf),
     BANNER: plan.banner ? '    kprintln!("{}", crate::config::BANNER);\n' : '',
     INIT: init,
     ENABLE: ir.enabled && ir.enableAtBoot ? '    crate::platform::enable_interrupts();\n' : '',

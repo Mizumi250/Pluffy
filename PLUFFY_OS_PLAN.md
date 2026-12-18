@@ -1093,7 +1093,26 @@ Known limits:
 - A section the linker adds on its own (an orphan section) lands in the read and write, no execute part.
 - The user region is still one read, write and execute mapping.
 
-Next: step 5 part 8 (higher half kernel mapping on aarch64 and riscv64; `kernel_mapping: higher_half` is still refused), then step 6 (`bootloader`, `bootapp` and `unikernel` kinds).
+Next: step 5 part 8 (higher half kernel mapping on aarch64 and riscv64), then step 6 (`bootloader`, `bootapp` and `unikernel` kinds).
+
+#### Step 5, part 8: the higher half kernel on aarch64 and riscv64 (done)
+
+`os:memory paging kernel_mapping: higher_half` and `os:boot higher_half: true` now work on `aarch64` and `riscv64` (both must agree, and the kernel needs page tables: `paging` or `guard_pages`).
+
+- **Layout.** The kernel is linked at physical address + offset (aarch64 `0xFFFF_FF80_0000_0000`, riscv64 `0xFFFF_FFC0_0000_0000`) and loaded at its physical address (`AT(ADDR(x) - offset)`). A `.boot` output section (the `_start` code and the early table) is linked at the physical address. `__kernel_start` and `__kernel_end` are high addresses; `boot::kernel_range()` subtracts the offset, so the memory map still sees physical addresses.
+- **Boot.** `_start` (physical, MMU off) drops to EL1 as before on aarch64, then loads MAIR, TCR (both halves: T0SZ and T1SZ 25, 4 KiB granules), TTBR0 and TTBR1 with the early table and turns the MMU and caches on; on riscv64 it writes satp (Sv39). The early table is data in the image, nothing is built at run time: aarch64 L1 with the device GiB and four RAM GiB as 1 GiB blocks, riscv64 a root with the same gigapages, repeated at root entries 256 to 261 for the high view. Then an absolute jump (a literal, since a high symbol is out of reach of a low pc) to `_start_high`, which sets sp, gp (riscv64), clears bss, installs the vectors or stvec and calls `boot_main`.
+- **Paging.** `paging.rs` gets `HIGH_OFFSET` and two helpers, `low()` and `phys()`. Page tables are addressed by their physical address in descriptors, TTBR and satp; `translate`, `pages` and the rest accept either view of an address. `init()` builds the real tables with the low and the high view sharing the same level 2 tables (aarch64 the same L1 for TTBR0 and TTBR1, riscv64 root entries 256 and up copy entries 0 and up), so splitting a page, `protect`, `unmap_page` and the guard pages act on both views, then switches to them with the MMU on.
+- **Unchanged.** Devices, the heap, the frame allocator and the user region keep their low addresses. User mode, the scheduler, timer interrupts, the shell and W^X work as before (tests below).
+- **Identity builds** are unchanged (`HIGH_OFFSET` is 0, no `.boot` section).
+
+Verification (real QEMU, both architectures): the `os-aarch64-higher-half` and `os-riscv64-higher-half` fixtures (code, stack and data at high addresses, `translate` of both views, a physical `kernel_range`, devices, heap, aliases, split pages, guard pages, `protect` and a timer); the userland fixture and the shell `run` kernel as higher half kernels; `os:boot higher_half: true` alone, with a write to the kernel code through the high address stopping with the expected page fault (aarch64 `esr 0x9600004f` with a `far` at `0xffffff80...`, riscv64 `scause 0xf` with `stval` at `0xffffffc0...`). Generator tests cover the linker layout, the boot parts, the paging offset, the identity build staying the same, and the refusals (contradicting settings, no page tables).
+
+Known limits:
+- The `.boot` segment (code and the early table) is read, write and execute, and the early table maps all four GiB as read, write, execute blocks; both only live until `paging::init` replaces the table.
+- Only one kernel image offset per architecture (no randomization), and no separate user half: user programs still run in the low half.
+- The early table is data in the image, so on real hardware the caches would still need cache maintenance before the first use, as with the other tables.
+
+Next: step 6 (`bootloader`, `bootapp` and `unikernel` kinds).
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.
