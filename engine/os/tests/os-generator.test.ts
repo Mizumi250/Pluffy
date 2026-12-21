@@ -18,6 +18,7 @@ import { safeOutPath, sha256File } from '../common/image.js'
 import { licenseText } from '../common/license.js'
 // @ts-ignore
 import { planRustKernel, generateRustKernel, injectCrateRoot } from '../rs/generate.js'
+import { planBootloader, generateBootloader } from '../rs/bootloader.js'
 import { kernel, parseOs, sourceBlock, tmpRoot, META } from './helpers'
 
 const plan = (src: string, arch = 'x86_64') => { const { os, meta } = parseOs(src); return planRustKernel({ os, meta, project: os.projects[0], arch }) }
@@ -1494,7 +1495,7 @@ for (const arch of ['aarch64', 'riscv64']) {
 
   test(`${arch}: what is not generated yet is refused with a message, never ignored`, () => {
     const cases: [string, string, Record<string, string>][] = [
-      ['kind: unikernel', 'kind: unikernel is not generated for', { project: `/* @arkzen:os:project\nname: k\nkind: unikernel\narch: [${arch}]\nlanguage: rs\nlicense: MIT\n*/\n` }],
+      ['kind: desktop', 'kind: desktop is not generated for', { project: `/* @arkzen:os:project\nname: k\nkind: desktop\narch: [${arch}]\nlanguage: rs\nlicense: MIT\n*/\n` }],
       ['uefi', 'firmware: uefi is not generated for', { boot: '/* @arkzen:os:boot\nfirmware: uefi\nloader: custom\n*/\n' }],
       ['higher half without paging', 'higher_half: true needs page tables', { boot: '/* @arkzen:os:boot\nfirmware: direct\nloader: custom\nhigher_half: true\n*/\n' }],
     ]
@@ -2089,3 +2090,81 @@ for (const arch of ['aarch64', 'riscv64']) {
     assert.deepEqual(g('physical: bitmap\nguard_pages: true\n', boot('true')).errors, [], 'guard pages turn paging on, so higher_half: true is enough')
   })
 }
+
+// ── step 6 part 1: bootapp, unikernel and bootloader ─────────────────────────────────
+for (const arch of ['x86_64', 'aarch64', 'riscv64']) {
+  for (const kind of ['bootapp', 'unikernel']) {
+    const src = (entry: string) => bare(arch).replace('kind: kernel', `kind: ${kind}`).replace(/#\[no_mangle\]\s*pub extern "C" fn kernel_main\(\) -> ! \{[^\n]*\}/, () => entry)
+    const plan = (text: string) => { const { os, meta } = parseOs(text); return planRustKernel({ os, meta, project: os.projects[0], arch }) }
+    test(`${arch}: kind: ${kind} is built like a kernel whose entry is app_main`, () => {
+      const base = bare(arch)
+      assert.ok(base.includes('kind: kernel'))
+      const doc = src('pub fn app_main() { kprintln!("hi"); }')
+      assert.ok(doc.includes(`kind: ${kind}`) && doc.includes('fn app_main'), 'the helper replaced the entry')
+      const p = plan(doc)
+      assert.deepEqual(p.errors, [], JSON.stringify(p.errors))
+      assert.equal(p.plan.app, true)
+      const { os, meta } = parseOs(doc)
+      const g = generateRustKernel({ os, meta, project: os.projects[0], arch, year: 2026 })
+      assert.equal(g.ok, true, JSON.stringify(g.errors))
+      const main = text(g, 'src/main.rs')
+      assert.match(main, /pub extern "C" fn kernel_main\(\) -> !/)
+      assert.match(main, /app_main\(\);/)
+      assert.match(text(g, 'README.md'), /app_main/)
+    })
+
+    test(`${arch}: kind: ${kind} needs fn app_main, and kernel_main alone is refused`, () => {
+      const p = plan(src('#[no_mangle]\npub extern "C" fn kernel_main() -> ! { loop {} }'))
+      assert.ok(p.errors.some((e: string) => e.includes('must define fn app_main()')), JSON.stringify(p.errors))
+    })
+  }
+}
+
+test('a kernel still needs kernel_main (and says so), and an unknown kind is refused with the kinds that are built', () => {
+  for (const arch of ['x86_64', 'aarch64']) {
+    const { os, meta } = parseOs(bare(arch).replace('pub extern "C" fn kernel_main', 'pub extern "C" fn something_else'))
+    const p = planRustKernel({ os, meta, project: os.projects[0], arch })
+    assert.ok(p.errors.some((e: string) => e.includes('must define fn kernel_main()')), arch)
+    const { os: o2, meta: m2 } = parseOs(bare(arch).replace('kind: kernel', 'kind: desktop'))
+    assert.ok(planRustKernel({ os: o2, meta: m2, project: o2.projects[0], arch }).errors.some((e: string) => e.includes('bootapp and unikernel')), arch)
+  }
+})
+
+const bootloaderSrc = (changes: Record<string, string> = {}) => {
+  let s = fs.readFileSync(path.join(path.resolve(import.meta.dirname, '../../../tatemonos/os-x86-bootloader'), 'core.tsx'), 'utf-8')
+  for (const [from, to] of Object.entries(changes)) { assert.ok(s.includes(from), from); s = s.replace(from, to) }
+  return s
+}
+const blPlan = (s: string, arch = 'x86_64') => { const { os, meta } = parseOs(s); return planBootloader({ os, meta, project: os.projects[0], arch }) }
+
+test('bootloader: the planner accepts the fixture and generates the boot sector files', () => {
+  const p = blPlan(bootloaderSrc())
+  assert.deepEqual(p.errors, [], JSON.stringify(p.errors))
+  const { os, meta } = parseOs(bootloaderSrc())
+  const g = generateBootloader({ os, meta, project: os.projects[0], arch: 'x86_64', year: 2026 })
+  assert.equal(g.ok, true, JSON.stringify(g.errors))
+  assert.deepEqual(g.files, ['.gitignore', 'LICENSE', 'README.md', 'build.sh', 'run.sh', 'src/boot.asm', 'src/lib.asm', 'src/stage1.asm', 'src/stage2.asm'].sort())
+  const boot = text(g, 'src/boot.asm')
+  assert.match(boot, /org 0x7C00/)
+  assert.match(boot, /dw\s+0xAA55/)
+  assert.match(boot, /stage2_sectors equ/)
+  assert.match(text(g, 'src/lib.asm'), /load_stage2:/)
+  assert.match(text(g, 'build.sh'), /nasm -f bin/)
+  assert.match(text(g, 'run.sh'), /-drive format=raw,file=images\/stage-x86_64\.img/)
+})
+
+test('bootloader: what is not generated, and what is wrong, is refused with the reason', () => {
+  const cases: [string, Record<string, string>, string, string?][] = [
+    ['arch', {}, 'kind: bootloader is not generated for aarch64', 'aarch64'],
+    ['uefi', { 'firmware: bios': 'firmware: uefi' }, 'firmware: uefi is not generated for a bootloader'],
+    ['loader', { 'loader: custom': 'loader: grub' }, 'does not apply to a bootloader'],
+    ['language', { 'language: asm': 'language: rs' }, 'written in assembly'],
+    ['no entry', { 'entry: true\n*/\n; Stage 1': '*/\n; Stage 1' }, 'exactly one @arkzen:os:source:asm'],
+    ['org', { '; Stage 1: the boot sector.': 'org 0x7C00\n; Stage 1: the boot sector.' }, 'sets org'],
+    ['include', { '; Stage 1: the boot sector.': '%include "x.asm"\n; Stage 1: the boot sector.' }, 'uses %include or incbin'],
+  ]
+  for (const [name, changes, needle, arch] of cases) {
+    const p = blPlan(bootloaderSrc(changes), arch ?? 'x86_64')
+    assert.ok(p.errors.some((e: string) => e.includes(needle)), `${name}: ${needle} in ${JSON.stringify(p.errors)}`)
+  }
+})

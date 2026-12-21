@@ -65,3 +65,22 @@ export function configRs(plan) {
   }
   return out.join('\n') + '\n'
 }
+
+// ---- bootapp and unikernel: an application with no OS around it ----
+// Both are built like a kernel (boot code, serial port, memory, whatever the blocks declare); the difference is the
+// entry. The tatemono writes fn app_main(), and the generated kernel_main calls it and then powers the machine off,
+// so a program that simply ends finishes the boot test.
+export const KINDS = ['kernel', 'os', 'bootapp', 'unikernel']
+export const isAppKind = kind => kind === 'bootapp' || kind === 'unikernel'
+
+export const APP_ENTRY_WRAPPER = `
+
+/// Generated: runs the application, then powers the machine off.
+#[allow(unreachable_code)]
+#[no_mangle]
+pub extern "C" fn kernel_main() -> ! {
+    app_main();
+    crate::platform::exit_qemu(crate::platform::QemuExit::Success);
+    crate::platform::halt()
+}
+`

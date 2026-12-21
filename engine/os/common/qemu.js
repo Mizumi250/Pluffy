@@ -50,8 +50,9 @@ export function qemuArgs({ arch = 'x86_64', run = {}, targetMachine, image, seri
   args.push('-no-reboot')
   if (run.debug?.gdb) { args.push('-gdb', `tcp::${run.debug.port ?? 1234}`); if (pause) args.push('-S') }
 
-  if (!image) throw new Error('qemuArgs needs an image ({ kind: "kernel" | "cdrom", path })')
+  if (!image) throw new Error('qemuArgs needs an image ({ kind: "kernel" | "cdrom" | "disk", path })')
   if (image.kind === 'cdrom') args.push('-cdrom', image.path, '-boot', 'd')
+  else if (image.kind === 'disk') args.push('-drive', `format=raw,file=${image.path}`)
   else args.push('-kernel', image.path)
 
   for (const extra of run.extra_args ?? []) args.push(...splitArgs(extra))

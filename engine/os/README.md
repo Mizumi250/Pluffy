@@ -12,7 +12,8 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 3. Memory, interrupts, core drivers | done: interrupts, timer, memory, keyboard, VGA text console |
 | 4. Scheduler, syscalls, userland, filesystem, shell | implemented: scheduler, syscalls, ring 3 userland with an ELF loader, filesystem and kernel shell |
 | 5. `aarch64` and `riscv64` | parts 1 to 8 done: bare kernels with boot, serial, panic handler, memory (frames and a heap), interrupts (GICv2 or PLIC), a timer, device interrupts, the scheduler, the filesystem, the shell, page tables with guard pages and W^X, a higher half kernel, and user mode with syscalls and userland programs (`kind: os`), on the QEMU virt machine |
-| 6 to 10. Bootloader kinds, firmware, distro, host drivers, tooling | not started |
+| 6. `bootapp`, `unikernel`, `bootloader` kinds | part 1 done: `kind: bootapp` and `kind: unikernel` on all three architectures, `kind: bootloader` as a two stage BIOS bootloader for x86_64 (see below) |
+| 7 to 10. Firmware, distro, host drivers, tooling | not started |
 
 ## What builds today
 
@@ -147,3 +148,14 @@ tests/    registration, scaffold, generator and real boot tests
 
 A plain Cargo project: `Cargo.toml`, `.cargo/config.toml` (build-std), `rust-toolchain.toml`, `build.rs`, `linker.ld`, `src/`, `build.sh`, `run.sh`, `LICENSE`, `README.md`. It has no Pluffy files, no Pluffy imports and no runtime: `./build.sh` then `./run.sh` work on their own (a test copies one out of the repository and does exactly that).
 Your entry source becomes `src/main.rs` unchanged. The generated modules (`serial`, `platform`, `boot`, and `gdt`, `idt`, `time`, `memory`, `heap`, `paging`, `keyboard`, `vga`, `scheduler`, `syscall`, `userland`, `fs`, `shell` when declared) are declared in it, so inside the entry source they are already in scope (write `memory::alloc_frame()`, not `use crate::memory`). Other sources reach them as `crate::memory::...`. Generated `mod` lines are added after its `#![...]` attributes, and `#![no_std]` and `#![no_main]` are added if missing. It must define `fn kernel_main() -> !`. Generated helpers: `kprint!`, `kprintln!`, `crate::platform::{outb, inb, halt, exit_qemu, QemuExit}`, `crate::boot::{multiboot_magic, multiboot_info_addr, kernel_range}` and `crate::config::*` (from `os:config`). A default panic handler is added unless a source defines `#[panic_handler]`.
+
+## bootapp, unikernel and bootloader
+
+`kind: bootapp` and `kind: unikernel` are built like a kernel on x86_64, aarch64 and riscv64 (same boot code, serial port, panic handler, and whatever `os:memory`, `os:interrupts` and the other blocks declare), but the tatemono writes the application: `fn app_main()` in the entry source (`part: kernel`, `entry: true`). The generated `kernel_main` calls it and then powers the machine off, so a program that simply returns finishes the boot test. A boot app is the program and nothing else. A unikernel is the same shape with the kernel services the app links against (heap, timer, and the scheduler or filesystem when declared); it runs under QEMU as the hypervisor. Neither has user mode.
+
+`kind: bootloader` is a BIOS boot sector for x86_64 written in NASM assembly (`language: asm`, `os:boot firmware: bios`). Two sources, both `os:source:asm:<name>` with `part: boot`, `arch: x86_64`:
+
+- the one with `entry: true` is stage 1, the code of the boot sector. The generated preamble runs first (real mode, segments 0, stack below 0x7C00, the BIOS boot drive in `[boot_drive]`, COM1 set up), then your code, then the generated routines (`serial_puts` with `ds:si`, `serial_putc` with `al`, `load_stage2`, `exit_success`, `halt`), padding and the 0x55AA signature. All of it must fit in 510 bytes; if it does not, the build fails with that message;
+- an optional second source (no `entry`) is stage 2. `load_stage2` reads it from the sectors behind the boot sector to `stage2` (0x7E00), and stage 1 jumps there. Stage 2 can be up to 16 sectors, and it is where a bootloader normally does the real work (the fixture switches to 32 bit protected mode with its own GDT).
+
+`build.sh` runs `nasm -f bin`; the image is a raw disk image padded to 1 MiB (SeaBIOS refuses a smaller disk), booted with QEMU `-drive format=raw`. Not generated yet: UEFI applications (`firmware: uefi`), a bootloader that loads a kernel from a filesystem, and bootloaders for aarch64 or riscv64; each is refused with a message.

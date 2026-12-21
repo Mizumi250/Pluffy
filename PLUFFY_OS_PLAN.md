@@ -1112,7 +1112,16 @@ Known limits:
 - Only one kernel image offset per architecture (no randomization), and no separate user half: user programs still run in the low half.
 - The early table is data in the image, so on real hardware the caches would still need cache maintenance before the first use, as with the other tables.
 
-Next: step 6 (`bootloader`, `bootapp` and `unikernel` kinds).
+#### Step 6, part 1: `bootapp`, `unikernel` and `bootloader` (done)
+
+- **bootapp and unikernel** (x86_64, aarch64, riscv64): the planners accept the kinds, and the entry is `fn app_main()` instead of `kernel_main`. The generator appends a `kernel_main` that calls `app_main()` and then `platform::exit_qemu(Success)` (so a returning app ends the boot test) and `halt()`. The matrix in the validator already forbids user mode, syscalls and so on where they do not belong. A unikernel is the same plus the kernel services it declares (heap, timer, scheduler, filesystem), run by QEMU as the hypervisor; user mode is not used.
+- **bootloader** (x86_64, BIOS): `rs/bootloader.js`. Stage 1 (the `entry: true` asm source) goes behind a generated real mode preamble and in front of generated routines (`serial_puts`, `serial_putc`, `load_stage2`, `exit_success`, `halt`), padded to 510 bytes and the 0x55AA signature; stage 2 (a second `part: boot` source) is written behind the boot sector and read with int 13h. Built with `nasm -f bin` into a raw disk image padded to 1 MiB (SeaBIOS fails to boot a 2 sector disk: "could not read the boot disk"), tested with QEMU `-drive format=raw`. Validation refuses a non-x86_64 arch, `firmware: uefi`, `loader` other than custom or none, a language other than asm, a missing or second entry, more than one stage 2, `org` and `%include` in the sources, and sources that are not asm `part: boot`. A boot sector that does not fit in 510 bytes is a BUILD FAILED with that explanation. `export.js` gained an `exportBootloader` path (and `runOs` boots the `.img`), `common/qemu.js` the image kind `disk`.
+
+Verification (real QEMU): the three bootapp fixtures and three unikernel fixtures (a program that sieves primes; a key value store on the heap) each boot and power off; `os-x86-bootloader` (stage 1 prints, loads stage 2, stage 2 prints in real mode, enters protected mode, prints, exits) passes; a stage 1 only bootloader passes; an oversized boot sector fails with the 510 byte message. Generator tests cover the entry rule, the generated `kernel_main`, the bootloader files and every refusal above.
+
+Known limits: no UEFI application and no loader that reads a kernel from a filesystem yet; bootloaders only for x86_64; the unikernel has no network or block device yet (that comes with the host and distro steps).
+
+Next: step 6 part 2 if more bootloader targets are wanted, otherwise step 7 (firmware boards).
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.

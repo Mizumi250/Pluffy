@@ -12,7 +12,7 @@ import { osNumber, hex, KIB, MIB } from '../common/units.js'
 import { qemuArgs, commandLine } from '../common/qemu.js'
 import { licenseText } from '../common/license.js'
 import { PANIC_RS, BUILD_RS, fill } from './templates.js'
-import { injectCrateRoot, tomlString, cargoToml, toolchainToml, configRs } from './shared.js'
+import { KINDS, isAppKind, APP_ENTRY_WRAPPER, injectCrateRoot, tomlString, cargoToml, toolchainToml, configRs } from './shared.js'
 import { planBareMemory, planBareInterrupts, systemFiles } from './bare-system.js'
 import { PAGING } from './bare-paging.js'
 import { planScheduler, schedulerFile } from './scheduler.js'
@@ -1075,7 +1075,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   const memory = os.memory?.data ?? {}
   const config = os.config?.data ?? {}
 
-  if (p.kind !== 'kernel' && p.kind !== 'os') E(`kind: ${p.kind} is not generated for ${arch} yet. For ${arch} this step builds kind: kernel and kind: os (kind: os adds os:userland, which needs os:syscall, os:scheduler and os:interrupts).`)
+  if (!KINDS.includes(p.kind)) E(`kind: ${p.kind} is not generated for ${arch} yet. For ${arch} this builds kind: kernel, os, bootapp and unikernel (kind: os adds os:userland, which needs os:syscall, os:scheduler and os:interrupts).`)
   if (p.language !== 'rs') E(`language: ${p.language} is not generated yet. This step builds language: rs kernels.`)
   if (target.triple !== undefined && !spec.triples.includes(target.triple)) E(`os:target:${arch} triple "${target.triple}" is not supported. Use ${spec.triples.join(' or ')} (or leave triple out).`)
 
@@ -1144,9 +1144,11 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   for (const s of rsKernel) if (s.lang !== 'rs') E(`source ${s.lang}:${s.name} (part: ${s.header.part}) is not generated yet. This step builds Rust-only kernels.`)
   const rsSources = rsKernel.filter(s => s.lang === 'rs')
   const entries = rsSources.filter(s => s.header.entry === true && s.header.part === 'kernel')
-  if (entries.length !== 1) E(`a Rust kernel needs exactly one @arkzen:os:source:rs:<name> block with part: kernel and entry: true (found ${entries.length}).`)
+  const app = isAppKind(p.kind)
+  const entryFn = app ? 'app_main' : 'kernel_main'
+  if (entries.length !== 1) E(`a Rust ${app ? p.kind : 'kernel'} needs exactly one @arkzen:os:source:rs:<name> block with part: kernel and entry: true (found ${entries.length}).`)
   const entry = entries[0]
-  if (entry && !/\bfn\s+kernel_main\b/.test(entry.raw)) E(`the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
+  if (entry && !new RegExp(`\\bfn\\s+${entryFn}\\b`).test(entry.raw)) E(app ? `the entry source "${entry.name}" must define fn app_main() (the generated kernel_main calls it, then powers the machine off).` : `the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
   if (RESERVED_CRATES.includes(p.name)) E(`the project name "${p.name}" is reserved by Rust or Cargo. Choose another.`)
 
   const generated = [...GENERATED_MODULES, ...(memoryPlan.enabled ? ['memory'] : []), ...(memoryPlan.heap ? ['heap'] : []), ...(memoryPlan.paging ? ['paging'] : []), ...(user.enabled ? ['syscall', 'userland'] : []), ...(interrupts.enabled ? ['interrupts'] : []), ...(interrupts.hz ? ['time'] : []), ...(scheduler.enabled ? ['scheduler'] : []), ...(fsPlan.enabled ? ['fs'] : []), ...(os.shell ? ['shell'] : []), 'dtb']
@@ -1188,7 +1190,7 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
     serialBase, serialDriver: serial?.name ?? 'default',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
     panicMode: config.panic ?? 'halt', hasPanicHandler,
-    entry, modules, formats: formats.filter(f => ['elf', 'bin'].includes(f)), target, config, memory,
+    entry, app: isAppKind(p.kind), kind: p.kind, modules, formats: formats.filter(f => ['elf', 'bin'].includes(f)), target, config, memory,
     toolchain: target.toolchain ?? {},
     run: os.run?.data ?? {}, imageData: os.image?.data ?? {},
   }
@@ -1244,7 +1246,7 @@ The kernel writes to the serial port (${s.uart.name}), which \`run.sh\` connects
 
 ## Layout
 
-- \`src/main.rs\` is your kernel entry (\`kernel_main\`).
+- \`src/main.rs\` is your ${plan.app ? "application (\`app_main\`, called by a generated \`kernel_main\` that powers the machine off when it returns)" : "kernel entry (\`kernel_main\`)"}.
 - \`src/boot.rs\` holds the boot code, the exception vectors and \`boot_main\`.
 - \`src/serial.rs\` is the serial driver (\`kprintln!\`).
 - \`src/platform.rs\` has \`halt\`, \`poweroff\`, \`exit_qemu\` and register access.
@@ -1362,7 +1364,7 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
   if (plan.shell.enabled) mods.push({ name: 'shell' })
   if (!plan.hasPanicHandler) mods.push({ name: 'panic_handler' })
   for (const m of plan.modules) { mods.push({ name: m.mod }); put(m.rel, m.source.raw + '\n') }
-  put('src/main.rs', injectCrateRoot(plan.entry.raw, { mods, attrs: ['no_std', 'no_main'], externCrates: mem.heap ? ['alloc'] : [] }) + '\n')
+  put('src/main.rs', injectCrateRoot(plan.entry.raw + (plan.app ? APP_ENTRY_WRAPPER : ''), { mods, attrs: ['no_std', 'no_main'], externCrates: mem.heap ? ['alloc'] : [] }) + '\n')
 
   put('build.sh', buildScript(plan, imageFormats), true)
   const run = qemuArgs({ arch: plan.arch, run: plan.run, targetMachine: plan.target.machine, image: { kind: 'kernel', path: `images/${base}.elf` }, display: plan.run.display })

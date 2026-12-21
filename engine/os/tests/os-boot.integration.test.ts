@@ -1507,3 +1507,43 @@ for (const arch of ['aarch64', 'riscv64']) {
     assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
   })
 }
+
+// ── Step 6, part 1: bootapp, unikernel and bootloader ────────────────────────────────
+// A boot app and a unikernel write fn app_main(); the generated kernel_main calls it and powers the machine off.
+// A bootloader is a BIOS boot sector (and a second stage) written in NASM assembly, built into a raw disk image.
+for (const [name, arch] of [['x86', 'x86_64'], ['aarch64', 'aarch64'], ['riscv64', 'riscv64']]) {
+  for (const kind of ['bootapp', 'unikernel']) {
+    test(`os-${name}-${kind}: a ${kind} runs its app_main and powers the machine off (${arch})`, { skip: arch === 'x86_64' ? false : skipArch(arch), timeout: 900000 }, async () => {
+      const p = only(await exportOs(fixture(`os-${name}-${kind}`), opts(`${name}${kind}`)))
+      assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+      const main = fs.readFileSync(path.join(p.dir, 'src', 'main.rs'), 'utf-8')
+      assert.match(main, /pub extern "C" fn kernel_main\(\) -> !/)
+      assert.match(main, /app_main\(\);/)
+    })
+  }
+}
+
+test('os-x86-bootloader: a two stage BIOS bootloader reads stage 2 from disk and enters protected mode', { timeout: 300000 }, async () => {
+  const p = only(await exportOs(fixture('os-x86-bootloader'), opts('x86bootloader')))
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  const img = fs.readFileSync(path.join(p.dir, 'images', 'stage-x86_64.img'))
+  assert.equal(img.length, 0x100000)
+  assert.equal(img[510], 0x55)
+  assert.equal(img[511], 0xAA)
+  assert.ok(fs.existsSync(path.join(p.dir, 'images', 'stage-x86_64.img.sha256')))
+  for (const f of ['src/boot.asm', 'src/lib.asm', 'src/stage1.asm', 'src/stage2.asm', 'build.sh', 'run.sh', 'README.md']) assert.ok(fs.existsSync(path.join(p.dir, f)), f)
+})
+
+const bootloaderSource = (stage1: string, extra = '') => fs.readFileSync(path.join(fixture('os-x86-bootloader'), 'core.tsx'), 'utf-8')
+  .replace(/\/\* @arkzen:os:source:asm:stage1\n[\s\S]*?\/\* @arkzen:os:source:asm:stage1:end \*\/\n/, `/* @arkzen:os:source:asm:stage1\npart: boot\narch: x86_64\nentry: true\n*/\n${stage1}\n/* @arkzen:os:source:asm:stage1:end */\n`)
+  .replace(/\/\* @arkzen:os:source:asm:stage2\n[\s\S]*?\/\* @arkzen:os:source:asm:stage2:end \*\/\n/, extra)
+  .replace(/expect: \[[^\n]*\]/, 'expect: ["^only stage 1$"]')
+
+test('a bootloader with only a boot sector works, and a boot sector that does not fit in 510 bytes is reported', { timeout: 300000 }, async () => {
+  const ok = only(await exportOs(writeTatemono(bootloaderSource('    mov     si, msg\n    call    serial_puts\n    jmp     exit_success\nmsg: db "only stage 1", 10, 0')).dir, opts('x86bootloader1')))
+  assert.equal(ok.status, 'VERIFIED', JSON.stringify(ok.errors) + JSON.stringify(ok.tests))
+  assert.equal(fs.readFileSync(path.join(ok.dir, 'images', 'stage-x86_64.img')).length, 0x100000)
+  const big = only(await exportOs(writeTatemono(bootloaderSource('    jmp exit_success\n    times 600 db 0x90')).dir, opts('x86bootloaderbig')))
+  assert.equal(big.status, 'BUILD FAILED')
+  assert.ok(big.errors.some((e: string) => e.includes('510 bytes')), JSON.stringify(big.errors))
+})

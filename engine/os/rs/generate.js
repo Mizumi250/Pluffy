@@ -21,7 +21,7 @@ import { planMemory, memoryFiles } from './memory.js'
 import { planDrivers, driverFiles } from './drivers.js'
 import { planShell, shellRs } from './shell.js'
 import { BARE_ARCHES, planBare, generateBare } from './bare.js'
-import { injectCrateRoot, tomlString, baseName, cargoToml, toolchainToml, constValue, configRs } from './shared.js'
+import { KINDS, isAppKind, APP_ENTRY_WRAPPER, injectCrateRoot, tomlString, baseName, cargoToml, toolchainToml, constValue, configRs } from './shared.js'
 export { injectCrateRoot }
 import { planScheduler, schedulerFile } from './scheduler.js'
 import { planFilesystem, fsRs } from './fs.js'
@@ -46,7 +46,7 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
   const config = os.config?.data ?? {}
   const where = project.name ? `project "${project.name}"` : 'the project'
 
-  if (p.kind !== 'kernel' && p.kind !== 'os') E(`kind: ${p.kind} is not generated yet. This step builds kind: kernel and kind: os (see the work order, section 12 of the plan).`)
+  if (!KINDS.includes(p.kind)) E(`kind: ${p.kind} is not generated yet. This builds kind: kernel, os, bootapp and unikernel (see the work order, section 12 of the plan).`)
   if (arch !== 'x86_64') E(`architecture ${arch} is not generated yet. This step builds x86_64.`)
   if (p.language !== 'rs') E(`language: ${p.language} is not generated yet. This step builds language: rs kernels.`)
   if (target.triple !== undefined && target.triple !== TRIPLE) E(`os:target:${arch} triple "${target.triple}" is not supported. Use ${TRIPLE} (or leave triple out).`)
@@ -76,9 +76,11 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
   for (const s of rsKernel) if (s.lang !== 'rs') E(`source ${s.lang}:${s.name} (part: ${s.header.part}) is not generated yet. This step builds Rust-only kernels.`)
   const rsSources = rsKernel.filter(s => s.lang === 'rs')
   const entries = rsSources.filter(s => s.header.entry === true && s.header.part === 'kernel')
-  if (entries.length !== 1) E(`a Rust kernel needs exactly one @arkzen:os:source:rs:<name> block with part: kernel and entry: true (found ${entries.length}).`)
+  const app = isAppKind(p.kind)
+  const entryFn = app ? 'app_main' : 'kernel_main'
+  if (entries.length !== 1) E(`a Rust ${app ? p.kind : 'kernel'} needs exactly one @arkzen:os:source:rs:<name> block with part: kernel and entry: true (found ${entries.length}).`)
   const entry = entries[0]
-  if (entry && !/\bfn\s+kernel_main\b/.test(entry.raw)) E(`the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
+  if (entry && !new RegExp(`\\bfn\\s+${entryFn}\\b`).test(entry.raw)) E(app ? `the entry source "${entry.name}" must define fn app_main() (the generated kernel_main calls it, then powers the machine off).` : `the entry source "${entry.name}" must define fn kernel_main() -> ! (the boot code calls crate::kernel_main()).`)
   if (RESERVED_CRATES.includes(p.name)) E(`the project name "${p.name}" is reserved by Rust or Cargo. Choose another.`)
 
   const drv = planDrivers(os)
@@ -160,7 +162,7 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
     interrupts: ir, memoryPlan: mem, drivers: drv, shell, scheduler: sched, userland: user, fs: fsPlan, serialBase, serialDriver: serial?.name ?? 'default COM1',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
     panicMode: config.panic ?? 'halt', hasPanicHandler,
-    entry, modules, formats, target, config, memory,
+    entry, app: isAppKind(p.kind), kind: p.kind, modules, formats, target, config, memory,
     toolchain: target.toolchain ?? {},
     run: os.run?.data ?? {}, imageData: os.image?.data ?? {},
   }
@@ -230,7 +232,7 @@ The kernel writes to the serial port, which \`run.sh\` connects to your terminal
 
 ## Layout
 
-- \`src/main.rs\` is your kernel entry (\`kernel_main\`).
+- \`src/main.rs\` is your ${plan.app ? "application (\`app_main\`, called by a generated \`kernel_main\` that powers the machine off when it returns)" : "kernel entry (\`kernel_main\`)"}.
 - \`src/boot.rs\` holds the Multiboot header and the switch to 64-bit mode.
 - \`src/serial.rs\` is the serial driver (\`kprintln!\`).${plan.shell?.enabled ? '\n- \`src/shell.rs\` is the shell: call \`shell::run()\` from \`kernel_main\`, or \`shell::exec("echo hi")\` for one line.' : ''}
 - \`src/platform.rs\` has port I/O, \`halt\` and \`exit_qemu\`.
@@ -351,7 +353,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   if (os.config) mods.push({ name: 'config' })
   if (!plan.hasPanicHandler) mods.push({ name: 'panic_handler' })
   for (const m of plan.modules) { mods.push({ name: m.mod }); put(m.rel, m.source.raw + '\n') }
-  put('src/main.rs', injectCrateRoot(plan.entry.raw, { mods, attrs: ['no_std', 'no_main'], externCrates: plan.memoryPlan.heap ? ['alloc'] : [] }) + '\n')
+  put('src/main.rs', injectCrateRoot(plan.entry.raw + (plan.app ? APP_ENTRY_WRAPPER : ''), { mods, attrs: ['no_std', 'no_main'], externCrates: plan.memoryPlan.heap ? ['alloc'] : [] }) + '\n')
 
   put('build.sh', buildScript(plan, imageFormats), true)
   const imageName = plan.grub ? `${base}.iso` : `${base}.elf`

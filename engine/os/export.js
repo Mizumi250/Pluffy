@@ -13,6 +13,9 @@ import { buildImages, safeOutPath } from './common/image.js'
 import { qemuArgs, QEMU_BINARY } from './common/qemu.js'
 import { runBootTest, freePort } from './common/boot-test.js'
 import { planRustKernel, generateRustKernel, TRIPLE } from './rs/generate.js'
+import { planBootloader, generateBootloader } from './rs/bootloader.js'
+import { spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import { cargoBuild } from './rs/build.js'
 
 export const DEFAULT_OUT = path.join(ROOT_DIR, 'projects', 'os')
@@ -36,7 +39,98 @@ function stagedWrite(outDir, write) {
   }
 }
 
+// Runs the boot tests of the tatemono against the image and sets the status of the result.
+async function bootTests({ res, os, arch, run, machine, img, cacheDir, opts }) {
+  // boot and unit tests
+  const emulator = QEMU_BINARY[arch]
+  const boots = os.tests.filter(t => t.data?.kind === 'boot')
+  const units = os.tests.filter(t => t.data?.kind === 'unit')
+  for (const t of units) res.tests.push({ name: t.name, kind: 'unit', status: 'SKIPPED', reason: 'unit tests are not run in this step' })
+  for (const t of boots) {
+    const d = t.data
+    const exitMode = d.exit ?? 'serial'
+    if (exitMode === 'isa-debug-exit' && !X86.includes(arch)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: `exit: isa-debug-exit is an x86 device. Use exit: poweroff (QEMU exits with status 0 when the guest powers off) or exit: serial for ${arch}.` }); continue }
+    if (exitMode === 'poweroff' && X86.includes(arch)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: 'exit: poweroff is for aarch64 and riscv64. Use exit: isa-debug-exit or exit: serial on x86.' }); continue }
+    if (!EXIT_MODES.includes(exitMode)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: `exit: ${exitMode} is not supported. Use ${EXIT_MODES.join(' or ')}.` }); continue }
+    if (!img.testImage) { res.tests.push({ name: t.name, kind: 'boot', status: 'UNVERIFIED', reason: 'no boot image was built' }); continue }
+    if (!(opts.hasTool ?? hasTool)(emulator)) { res.tests.push({ name: t.name, kind: 'boot', status: 'UNVERIFIED', reason: `${emulator} is not installed, so the image was not booted` }); continue }
+    const serialFile = run.serial === 'file' ? path.join(cacheDir, `serial-${t.name}.log`) : null
+    if (serialFile) fs.rmSync(serialFile, { force: true })
+    const input = Array.isArray(d.input) ? d.input : []
+    const monitorPort = input.length ? await freePort() : null
+    const q = qemuArgs({ arch, run, targetMachine: machine, image: img.testImage, serialFile: serialFile ?? undefined, display: 'none', debugExit: true, monitorPort })
+    let r
+    try { r = await runBootTest({ cmd: q.cmd, args: q.args, timeoutSec: d.timeout ?? 20, expect: d.expect ?? [], forbid: d.forbid ?? [], exitMode, serialFile, input, monitorPort }) }
+    catch (e) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: e.message }); continue }
+    const ignored = ''
+    res.tests.push({ name: t.name, kind: 'boot', status: r.status, reason: r.reason + ignored, matched: r.matched, missing: r.missing, forbidden: r.forbidden, exitCode: r.exitCode, seconds: Math.round(r.durationMs / 100) / 10, output: r.output })
+  }
+  const bad = res.tests.filter(t => t.status === 'FAIL')
+  const unverified = res.tests.filter(t => t.status === 'UNVERIFIED')
+  if (bad.length) res.status = 'TEST FAILED'
+  else if (unverified.length) res.status = 'UNVERIFIED'
+  else if (res.tests.some(t => t.status === 'PASS')) res.status = 'VERIFIED'
+}
+
+// kind: bootloader: assemble the boot sector (and stage 2) with nasm into a raw disk image and boot it.
+async function exportBootloader({ tatemono, os, meta, project, arch, root, opts }) {
+  const id = project.name ?? 'default'
+  const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
+  const plan = planBootloader({ os, meta, project, arch })
+  res.notes.push(...plan.notes)
+  if (plan.errors.length) { res.errors.push(...plan.errors); return res }
+
+  const projectRoot = safeOutPath(root, tatemono, id)
+  const outDir = safeOutPath(projectRoot, arch)
+  const cacheDir = safeOutPath(projectRoot, '.cache', arch)
+  fs.mkdirSync(projectRoot, { recursive: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+  let generated
+  stagedWrite(outDir, dir => { generated = generateBootloader({ os, meta, project, arch, outDir: dir, plan: plan.plan, year: opts.year }) })
+  res.dir = outDir
+  res.files = generated.files
+  res.notes.push(...generated.notes.filter(n => !res.notes.includes(n)))
+  res.status = 'GENERATED'
+  if (opts.build === false) return res
+
+  if (!(opts.hasTool ?? hasTool)('nasm', ['-v'])) {
+    res.status = 'UNVERIFIED'
+    res.errors.push('not built: nasm not found. The project was written, but nothing was assembled.')
+    return res
+  }
+  const imagesDir = path.join(outDir, 'images')
+  fs.mkdirSync(imagesDir, { recursive: true })
+  const file = path.join(imagesDir, generated.image)
+  const started = Date.now()
+  const r = spawnSync('nasm', ['-f', 'bin', '-I', 'src/', 'src/boot.asm', '-o', file], { cwd: outDir, encoding: 'utf-8', timeout: 60000 })
+  res.build = { ok: r.status === 0, command: `nasm -f bin -I src/ src/boot.asm -o images/${generated.image}`, toolchain: 'nasm', seconds: Math.round((Date.now() - started) / 100) / 10 }
+  if (r.status !== 0) {
+    const text = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim()
+    res.status = 'BUILD FAILED'
+    res.errors.push(`nasm failed${r.error ? `: ${r.error.message}` : ''}\n${text}${/TIMES value .* is negative/i.test(text) ? '\nStage 1, the generated preamble and the generated routines must fit in 510 bytes. Move code to stage 2 (a second part: boot source) or shorten it.' : ''}`)
+    return res
+  }
+  const bytes = fs.readFileSync(file)
+  if (bytes.length < 512 || bytes.length % 512 !== 0 || bytes.length > 0x100000 || bytes[510] !== 0x55 || bytes[511] !== 0xAA) {
+    res.status = 'IMAGE FAILED'
+    res.errors.push(`the image is not a bootable disk image (${bytes.length} bytes, signature ${bytes.length >= 512 ? bytes.subarray(510, 512).toString('hex') : 'missing'}).`)
+    return res
+  }
+  const note = `raw disk image, ${bytes.length / 1024} KiB (the boot sector${plan.plan.stage2 ? ', stage 2' : ''} and padding), boots with QEMU -drive`
+  res.images.push({ format: 'raw', file: path.relative(outDir, file), note })
+  if (plan.plan.imageData.checksums === 'sha256') {
+    const sum = crypto.createHash('sha256').update(bytes).digest('hex')
+    fs.writeFileSync(`${file}.sha256`, `${sum}  ${generated.image}\n`)
+    res.images.push({ format: 'raw', file: path.relative(outDir, `${file}.sha256`), note: 'sha256 checksum' })
+  }
+  res.status = 'BUILT'
+  if (opts.test === false) return res
+  await bootTests({ res, os, arch, run: plan.plan.run, machine: plan.plan.target.machine, img: { testImage: { kind: 'disk', path: file } }, cacheDir, opts })
+  return res
+}
+
 async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
+  if (project.data?.kind === 'bootloader') return exportBootloader({ tatemono, os, meta, project, arch, root, opts })
   const id = project.name ?? 'default'
   const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
 
@@ -96,35 +190,7 @@ async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root
   res.status = img.errors.length && !img.testImage ? 'IMAGE FAILED' : 'BUILT'
   if (opts.test === false) return res
 
-  // boot and unit tests
-  const emulator = QEMU_BINARY[arch]
-  const boots = os.tests.filter(t => t.data?.kind === 'boot')
-  const units = os.tests.filter(t => t.data?.kind === 'unit')
-  for (const t of units) res.tests.push({ name: t.name, kind: 'unit', status: 'SKIPPED', reason: 'unit tests are not run in this step' })
-  for (const t of boots) {
-    const d = t.data
-    const exitMode = d.exit ?? 'serial'
-    if (exitMode === 'isa-debug-exit' && !X86.includes(arch)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: `exit: isa-debug-exit is an x86 device. Use exit: poweroff (QEMU exits with status 0 when the guest powers off) or exit: serial for ${arch}.` }); continue }
-    if (exitMode === 'poweroff' && X86.includes(arch)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: 'exit: poweroff is for aarch64 and riscv64. Use exit: isa-debug-exit or exit: serial on x86.' }); continue }
-    if (!EXIT_MODES.includes(exitMode)) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: `exit: ${exitMode} is not supported. Use ${EXIT_MODES.join(' or ')}.` }); continue }
-    if (!img.testImage) { res.tests.push({ name: t.name, kind: 'boot', status: 'UNVERIFIED', reason: 'no boot image was built' }); continue }
-    if (!(opts.hasTool ?? hasTool)(emulator)) { res.tests.push({ name: t.name, kind: 'boot', status: 'UNVERIFIED', reason: `${emulator} is not installed, so the image was not booted` }); continue }
-    const serialFile = plan.plan.run.serial === 'file' ? path.join(cacheDir, `serial-${t.name}.log`) : null
-    if (serialFile) fs.rmSync(serialFile, { force: true })
-    const input = Array.isArray(d.input) ? d.input : []
-    const monitorPort = input.length ? await freePort() : null
-    const q = qemuArgs({ arch, run: plan.plan.run, targetMachine: plan.plan.target.machine, image: img.testImage, serialFile: serialFile ?? undefined, display: 'none', debugExit: true, monitorPort })
-    let r
-    try { r = await runBootTest({ cmd: q.cmd, args: q.args, timeoutSec: d.timeout ?? 20, expect: d.expect ?? [], forbid: d.forbid ?? [], exitMode, serialFile, input, monitorPort }) }
-    catch (e) { res.tests.push({ name: t.name, kind: 'boot', status: 'FAIL', reason: e.message }); continue }
-    const ignored = ''
-    res.tests.push({ name: t.name, kind: 'boot', status: r.status, reason: r.reason + ignored, matched: r.matched, missing: r.missing, forbidden: r.forbidden, exitCode: r.exitCode, seconds: Math.round(r.durationMs / 100) / 10, output: r.output })
-  }
-  const bad = res.tests.filter(t => t.status === 'FAIL')
-  const unverified = res.tests.filter(t => t.status === 'UNVERIFIED')
-  if (bad.length) res.status = 'TEST FAILED'
-  else if (unverified.length) res.status = 'UNVERIFIED'
-  else if (res.tests.some(t => t.status === 'PASS')) res.status = 'VERIFIED'
+  await bootTests({ res, os, arch, run: plan.plan.run, machine: plan.plan.target.machine, img, cacheDir, opts })
   return res
 }
 
@@ -167,14 +233,15 @@ export async function runOs(target, opts = {}) {
   const project = opts.id ? os.projects.find(p => (p.name ?? 'default') === opts.id) : os.projects[0]
   if (!project) return { ok: false, errors: [`no project "${opts.id}" in ${tatemono}`] }
   const arch = opts.arch ?? project.data?.arch?.[0]
-  const plan = planRustKernel({ os, meta, project, arch, assetsDir: path.join(path.dirname(read.file), 'assets') })
+  const boots = project.data?.kind === 'bootloader'
+  const plan = boots ? planBootloader({ os, meta, project, arch }) : planRustKernel({ os, meta, project, arch, assetsDir: path.join(path.dirname(read.file), 'assets') })
   if (plan.errors.length) return { ok: false, errors: plan.errors }
   const root = opts.outRoot ?? DEFAULT_OUT
   const outDir = safeOutPath(root, tatemono, project.name ?? 'default', arch)
-  const file = path.join(outDir, 'images', `${plan.plan.name}-${arch}.${plan.plan.grub ? 'iso' : 'elf'}`)
+  const file = path.join(outDir, 'images', `${plan.plan.name}-${arch}.${boots ? 'img' : plan.plan.grub ? 'iso' : 'elf'}`)
   if (!fs.existsSync(file)) return { ok: false, errors: [`${path.relative(ROOT_DIR, file)} does not exist. Run: node engine/os/bin.js export ${tatemono}`] }
   if (!hasTool(QEMU_BINARY[arch])) return { ok: false, errors: [`${QEMU_BINARY[arch]} is not installed`] }
-  const q = qemuArgs({ arch, run: plan.plan.run, targetMachine: plan.plan.target.machine, image: { kind: plan.plan.grub ? 'cdrom' : 'kernel', path: file }, display: opts.display, pause: opts.pause })
+  const q = qemuArgs({ arch, run: plan.plan.run, targetMachine: plan.plan.target.machine, image: { kind: boots ? 'disk' : plan.plan.grub ? 'cdrom' : 'kernel', path: file }, display: opts.display, pause: opts.pause })
   const code = await new Promise(resolve => { const c = spawn(q.cmd, q.args, { stdio: 'inherit' }); c.on('close', resolve); c.on('error', () => resolve(1)) })
   return { ok: true, exitCode: code, errors: [] }
 }
