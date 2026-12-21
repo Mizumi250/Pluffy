@@ -541,9 +541,14 @@ public:
 /* @arkzen:file:health_h:end */
 `
 
-function generateUnrealCustom(tempDir, name, { declaration = UNREAL_HEALTH, use = '      - type: health\n        max: 40\n        team: player\n        target: Player\n        extra:\n          skills: [slash, dash]\n' } = {}) {
+function generateUnrealCustom(tempDir, name, { assetsBlock = '', files = {}, declaration = UNREAL_HEALTH, use = '      - type: health\n        max: 40\n        team: player\n        target: Player\n        extra:\n          skills: [slash, dash]\n' } = {}) {
+  for (const [relative, contents] of Object.entries(files)) {
+    const target = path.join(tempDir, name, relative)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, contents)
+  }
   const source = readSource('unreal-scene-starter')
-    .replace('/* @arkzen:unreal:project', `${declaration}\n/* @arkzen:unreal:project`)
+    .replace('/* @arkzen:unreal:project', `${declaration}\n${assetsBlock}/* @arkzen:unreal:project`)
     .replace('    components:\n      - type: rotate\n', `    components:\n${use}      - type: rotate\n`)
   return generate(tempDir, name, source)
 }
@@ -730,4 +735,95 @@ test('rejects invalid Unreal event declarations', () => {
   attempt('ev-name', 'EnemyDied: {}', /event name "EnemyDied" must use lowercase/)
   attempt('ev-key', 'enemy_died:\n  payload: {}', /has unsupported key "payload"/)
   attempt('ev-shape', 'enemy_died: 5', /enemy_died must be a mapping/)
+})
+
+// ---- assets ----
+const PNG_BYTES = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+const WAV_BYTES = Buffer.concat([Buffer.from('RIFF'), Buffer.from([40, 0, 0, 0]), Buffer.from('WAVEfmt '), Buffer.from([16, 0, 0, 0, 1, 0, 1, 0, 0x40, 0x1f, 0, 0, 0x80, 0x3e, 0, 0, 2, 0, 16, 0]), Buffer.from('data'), Buffer.from([4, 0, 0, 0, 1, 0, 2, 0])])
+const ASSET_FILES = { 'assets/hero.png': PNG_BYTES, 'assets/hit.wav': WAV_BYTES, 'assets/crate.obj': 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n' }
+const ASSETS_BLOCK = `/* @arkzen:unreal:assets
+hero:
+  source: assets/hero.png
+hit: assets/hit.wav
+crate:
+  source: assets/crate.obj
+*/
+`
+const ASSET_DECLARATION = UNREAL_HEALTH.replace('  extra: { type: any }\n', '  extra: { type: any }\n  portrait: { type: asset, kind: image }\n  sound: { type: asset, kind: audio }\n  mesh: { type: asset, kind: model }\n  any_file: { type: asset }\n')
+const assetOptions = (extra = {}) => ({ assetsBlock: ASSETS_BLOCK, files: ASSET_FILES, declaration: ASSET_DECLARATION, use: '      - type: health\n', ...extra })
+
+test('declared assets are copied into Content/PluffAssets with a manifest and staged for packaging', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generateUnrealCustom(tempDir, 'assets-game', assetOptions())
+    const folder = path.join(outputDir, 'Content', 'PluffAssets')
+    assert.deepEqual(fs.readdirSync(folder).sort(), ['crate.obj', 'hero.png', 'hit.wav', 'manifest.json'])
+    assert.deepEqual(fs.readFileSync(path.join(folder, 'hero.png')), PNG_BYTES)
+    assert.deepEqual(readJson(path.join(folder, 'manifest.json')), {
+      hero: { file: 'hero.png', kind: 'image' }, hit: { file: 'hit.wav', kind: 'audio' }, crate: { file: 'crate.obj', kind: 'model' },
+    })
+    const ini = text(outputDir, 'Config', 'DefaultGame.ini')
+    assert.match(ini, /\+DirectoriesToAlwaysStageAsNonUFS=\(Path="PluffScenes"\)\n\+DirectoriesToAlwaysStageAsNonUFS=\(Path="PluffAssets"\)/)
+  })
+})
+
+test('a project without assets has no assets folder and the original staging only', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generate(tempDir, 'no-assets', readSource('unreal-scene-starter'))
+    assert.equal(fs.existsSync(path.join(outputDir, 'Content', 'PluffAssets')), false)
+    assert.doesNotMatch(text(outputDir, 'Config', 'DefaultGame.ini'), /PluffAssets/)
+  })
+})
+
+test('the Unreal module depends on ImageWrapper so images can be decoded at runtime', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generate(tempDir, 'build-deps', readSource('unreal-scene-starter'))
+    assert.match(text(outputDir, 'Source', 'BuildDeps', 'BuildDeps.Build.cs'), /"Json",\n\s+"ImageWrapper"/)
+  })
+})
+
+test('the Unreal runtime loads declared images and sounds by name', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generateUnrealCustom(tempDir, 'assets-runtime', assetOptions())
+    const header = text(outputDir, 'Source', 'AssetsRuntime', 'PluffComponents.h')
+    assert.match(header, /class ASSETSRUNTIME_API UPluffProceduralSound : public USoundWaveProcedural/)
+    assert.match(header, /FString AssetPath\(const FString& Name\);/)
+    assert.match(header, /UTexture2D\* LoadTexture\(const FString& Name\);/)
+    assert.match(header, /USoundWaveProcedural\* CreateSound\(const FString& Name, bool bLoop = false\);/)
+    assert.match(header, /UPROPERTY\(\)\n\s+TMap<FString, TObjectPtr<UTexture2D>> TextureCache;/)
+    for (const getter of ['FString GetAssetPath(const FString& Name) const;', 'UTexture2D* GetTexture(const FString& Name) const;', 'USoundWaveProcedural* GetSound(const FString& Name, bool bLoop = false) const;']) {
+      assert.ok(header.includes(getter), `missing ${getter}`)
+    }
+    const source = text(outputDir, 'Source', 'AssetsRuntime', 'PluffComponents.cpp')
+    assert.match(source, /FModuleManager::LoadModuleChecked<IImageWrapperModule>\(TEXT\("ImageWrapper"\)\)/)
+    assert.match(source, /Wrapper->GetRaw\(ERGBFormat::BGRA, 8, Raw\)/)
+    assert.match(source, /UTexture2D::CreateTransient\(Wrapper->GetWidth\(\), Wrapper->GetHeight\(\), PF_B8G8R8A8\)/)
+    assert.match(source, /bool ParseWav\(const TArray<uint8>& Bytes, int32& Channels, int32& SampleRate, TArray<uint8>& Pcm\)/)
+    assert.match(source, /if \(Format != 1 \|\| Bits != 16 \|\| ChannelCount < 1 \|\| ChannelCount > 2\)/)
+    assert.match(source, /PluffAssets/)
+    assert.match(text(outputDir, 'Source', 'AssetsRuntime', 'PluffGameMode.cpp'), /Config\.Game = UPluffGameSubsystem::Get\(this\);/)
+  })
+})
+
+test('a custom component can take asset fields in Unreal, checked by kind', () => {
+  withTempDir(tempDir => {
+    const { outputDir } = generateUnrealCustom(tempDir, 'assets-field', assetOptions({ use: '      - type: health\n        portrait: hero\n        sound: hit\n        mesh: crate\n        any_file: hit\n' }))
+    assert.deepEqual(customOf(outputDir).config, { max: 100, team: 'enemy', portrait: 'hero', sound: 'hit', mesh: 'crate', any_file: 'hit' })
+  })
+  const use = lines => assetOptions({ use: `      - type: health\n${lines}` })
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'a-kind', use('        portrait: hit\n')), /portrait must name a declared image asset/))
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'a-model', use('        sound: crate\n')), /sound must name a declared audio asset/))
+  withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, 'a-missing', use('        portrait: nope\n')), /portrait must name a declared asset/))
+})
+
+test('rejects invalid Unreal asset declarations', () => {
+  const attempt = (name, block, pattern, files = ASSET_FILES) => withTempDir(tempDir => assert.throws(() => generateUnrealCustom(tempDir, name, assetOptions({ assetsBlock: `/* @arkzen:unreal:assets\n${block}\n*/\n`, files })), pattern))
+  attempt('a-name', 'Hero: assets/hero.png', /Invalid Unreal asset name "Hero"/)
+  attempt('a-ext', 'hero: assets/hero.gif', /unsupported file extension/)
+  attempt('a-mp3', 'hit: assets/hit.mp3', /unsupported file extension/)
+  attempt('a-escape', 'hero: assets/../secret.png', /must stay under assets\//)
+  attempt('a-outside', 'hero: other/hero.png', /must stay under assets\//)
+  attempt('a-extra', 'hero:\n  source: assets/hero.png\n  size: 4', /must be a source path or a mapping with only a source/)
+  attempt('a-nosource', 'hero:\n  source: 5', /must have a source path/)
+  attempt('a-nofile', 'ghost: assets/ghost.png', /Required asset "ghost" does not exist/, { 'assets/other.png': PNG_BYTES })
+  attempt('a-nodir', 'ghost: assets/ghost.png', /Tatemono assets\/ must be a regular directory/, {})
 })

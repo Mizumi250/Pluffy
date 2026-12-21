@@ -25,6 +25,7 @@ import {
   parseInputActions,
   readNamedYamlBlocks,
   readYamlBlock,
+  resolveAssetFile,
   stageAndReplace,
 } from '../common/index.js'
 import { validateGameFreeFiles, writeGameFreeFiles } from '../free-files.js'
@@ -238,6 +239,15 @@ function validateNode(node, context, state, depth = 0, topLevel = true) {
   for (const child of node.children) validateNode(child, `${context}.${child?.name ?? 'child'}`, state, depth + 1, false)
 }
 
+// Files a Tatemono can declare in its assets block. Images are decoded and 16 bit PCM .wav files are turned into
+// sounds at runtime with the engine's own modules. Models are copied and their path is available to the Tatemono's
+// own code, because Unreal has no built-in runtime model importer.
+const ASSET_KIND_BY_EXTENSION = {
+  '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.bmp': 'image',
+  '.wav': 'audio',
+  '.obj': 'model', '.fbx': 'model', '.gltf': 'model', '.glb': 'model',
+}
+
 export function parseUnrealTatemono(source, tatemonoPath) {
   const meta = readYamlBlock(source, 'meta', { assert, required: true })
   assert(meta.name === path.basename(path.dirname(tatemonoPath)), `@arkzen:meta name "${meta.name}" must match its Tatemono folder`)
@@ -261,6 +271,20 @@ export function parseUnrealTatemono(source, tatemonoPath) {
   const inputActions = parseInputActions('unreal', project.input, '@arkzen:unreal:project.input', assert, KEY_NAMES)
 
   const events = parseEvents(readYamlBlock(source, 'unreal:events', { assert }), '@arkzen:unreal:events', assert)
+  const assetsConfig = readYamlBlock(source, 'unreal:assets', { assert })
+  const assets = new Map()
+  for (const [name, entry] of Object.entries(assetsConfig ?? {})) {
+    assert(/^[a-z][a-z0-9_-]*$/.test(name), `Invalid Unreal asset name "${name}"`)
+    assert(typeof entry === 'string' || (entry && typeof entry === 'object' && !Array.isArray(entry) && Object.keys(entry).every(key => key === 'source')), `Unreal asset "${name}" must be a source path or a mapping with only a source`)
+    const assetSource = typeof entry === 'string' ? entry : entry.source
+    assert(typeof assetSource === 'string', `Unreal asset "${name}" must have a source path`)
+    const normalized = assetSource.replace(/\\/g, '/')
+    assert(normalized.startsWith('assets/') && !normalized.split('/').includes('..'), `Unreal asset "${name}" must stay under assets/`)
+    const kind = ASSET_KIND_BY_EXTENSION[path.posix.extname(normalized).toLowerCase()]
+    assert(kind, `Unreal asset "${name}" has an unsupported file extension (images: .png .jpg .jpeg .bmp, audio: .wav, models: .obj .fbx .gltf .glb)`)
+    assets.set(name, { source: normalized, kind })
+  }
+  const assetKinds = new Map([...assets].map(([name, item]) => [name, item.kind]))
   const custom = { declarations: new Map(), pending: [] }
   const providedFiles = planGameFreeFiles(source, { substitutions: { module: moduleName } }).plan.map(file => file.rel)
   for (const block of readNamedYamlBlocks(source, 'unreal:component', { assert })) {
@@ -285,10 +309,9 @@ export function parseUnrealTatemono(source, tatemonoPath) {
     assert(Array.isArray(scene.nodes) && scene.nodes.length > 0, `Scene "${scene.name}" must declare nodes`)
     const state = { names: new Set(), targets: [], cameras: [], hasCharacter: false, input: inputActions, custom }
     for (const node of scene.nodes) validateNode(node, `scene ${scene.name} node`, state)
-    // Unreal assets are not supported yet, so a custom component cannot hold asset references here.
     for (const { components, index, context } of custom.pending.splice(0)) {
       const declaration = custom.declarations.get(components[index].type)
-      const { type, values } = parseComponentUse(components[index], declaration, `${context} component "${components[index].type}"`, assert, { nodeNames: state.names, assets: new Map(), eventNames: new Set(events.map(event => event.name)) })
+      const { type, values } = parseComponentUse(components[index], declaration, `${context} component "${components[index].type}"`, assert, { nodeNames: state.names, assets: assetKinds, eventNames: new Set(events.map(event => event.name)) })
       components[index] = { type: 'custom', component: type, component_path: `/Script/${moduleName}.${declaration.class}`, config: values }
     }
     assert(state.cameras.length > 0, `Scene "${scene.name}" needs a camera`)
@@ -316,7 +339,7 @@ export function parseUnrealTatemono(source, tatemonoPath) {
   exportConfig.configuration ??= 'development'
   assert(Object.hasOwn(CONFIGURATIONS, exportConfig.configuration), `unreal:export.configuration must be one of ${Object.keys(CONFIGURATIONS).join(', ')}`)
 
-  return { meta, project, moduleName, scenes, environment, exportConfig, aspect, events, mode: 'scene' }
+  return { meta, project, moduleName, scenes, environment, exportConfig, aspect, events, assets, mode: 'scene' }
 }
 
 // ---- scene JSON (Unreal space) -------------------------------------------------------------
@@ -447,7 +470,7 @@ ProjectName=${model.project.name}
 
 [/Script/UnrealEd.ProjectPackagingSettings]
 +DirectoriesToAlwaysStageAsNonUFS=(Path="PluffScenes")
-`
+${model.assets.size > 0 ? '+DirectoriesToAlwaysStageAsNonUFS=(Path="PluffAssets")\n' : ''}`
 }
 
 function defaultGameUserSettingsIni(model) {
@@ -533,7 +556,7 @@ version, the error points at a line in \`Source/${model.moduleName}/\`.
 `
 }
 
-export function writeUnrealProject(model, outputDir) {
+export function writeUnrealProject(model, outputDir, tatemonoDir) {
   const module = model.moduleName
   const sourceDir = path.join(outputDir, 'Source', module)
   const configDir = path.join(outputDir, 'Config')
@@ -544,6 +567,20 @@ export function writeUnrealProject(model, outputDir) {
   const write = (target, contents, mode) => {
     fs.writeFileSync(target, contents, 'utf8')
     if (mode) fs.chmodSync(target, mode)
+  }
+
+  if (model.assets.size > 0) {
+    // Declared files are copied as they are and found by name through manifest.json at runtime.
+    const assetsDir = path.join(outputDir, 'Content', 'PluffAssets')
+    fs.mkdirSync(assetsDir, { recursive: true })
+    const manifest = {}
+    for (const [name, item] of model.assets) {
+      const sourcePath = resolveAssetFile(assert, tatemonoDir, item.source, name, 'asset')
+      const fileName = `${name}${path.extname(sourcePath).toLowerCase()}`
+      fs.copyFileSync(sourcePath, path.join(assetsDir, fileName))
+      manifest[name] = { file: fileName, kind: item.kind }
+    }
+    write(path.join(assetsDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   }
 
   write(path.join(outputDir, `${module}.uproject`), uprojectFile(model))
@@ -588,7 +625,7 @@ export function generateUnrealProject({ tatemonoPath, outputDir }) {
   const model = parseUnrealTatemono(source, absoluteTatemonoPath)
   validateGameFreeFiles(source, 'Unreal generator', { substitutions: { module: model.moduleName } })
   const { generated, freeFiles } = stageAndReplace(absoluteOutputPath, stagingDir => {
-    const generated = writeUnrealProject(model, stagingDir)
+    const generated = writeUnrealProject(model, stagingDir, tatemonoDir)
     writeSceneMeta(source, tatemonoDir, stagingDir, 'unreal')
     // @arkzen:file blocks go last so they can add to or replace anything generated above.
     const freeFiles = writeGameFreeFiles(source, stagingDir, 'Unreal generator', { substitutions: { module: model.moduleName } })

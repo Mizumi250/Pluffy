@@ -40,7 +40,7 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | Central input actions | ✅ `godot:input` block | ➕ `input.actions` inside `unity:project` | ➕ `input.actions` inside `unreal:project` |
 | Neutral key names | n/a (own `godot:input` names) | ➕ | ➕ |
 | Several keys per action (`[W, Up]`) | ✅ `keys: [A, LEFT]` | ➕ | ➕ |
-| Imported assets (images, audio, models) | ✅ images, audio, fonts, models, videos, data | ✅ images/SVG, models, audio | ❌ no `assets` block |
+| Imported assets (images, audio, models) | ✅ images, audio, fonts, models, videos, data | ✅ images/SVG, models, audio | ➕ `unreal:assets`: images and `.wav` decoded at runtime, models copied (path only), no fonts |
 | Procedural world (grid, props, seed) | ✅ | ❌ | ❌ |
 | Explicit NPCs, dialogue, talk prompt (`npc` component, `ui`) | ❌ Godot has only the procedural world NPCs | ➕ | ❌ |
 | Minimap | ✅ part of the world block | ➕ restylable, rect or circle | ❌ |
@@ -53,7 +53,7 @@ Sources: the three DSL appendices in `PLUFF_GUIDELINES_v14.md`, the READMEs unde
 | Free files (`@arkzen:file`) | ✅ | ✅ | ✅ |
 | Set any engine property on an object | ✅ flat `properties` | ➕ `properties` by component (reflection) | ➕ `properties` by component (reflection) |
 | Event bus and declared events (`events` block, `event` field type) | ➕ `pluff_game.gd` | ➕ `PluffGame` | ➕ `UPluffGameSubsystem` |
-| Tatemono-declared components with typed fields | ➕ `godot:component:<name>` | ➕ `unity:component:<name>` | ➕ `unreal:component:<name>` (no `asset` fields until A7) |
+| Tatemono-declared components with typed fields | ➕ `godot:component:<name>` | ➕ `unity:component:<name>` | ➕ `unreal:component:<name>` |
 | Export targets | windows, linux, macos, web | windows, linux, macos, webgl | windows, linux, macos (development/shipping) |
 | CI workflow | ❌ | ✅ GameCI | ❌ |
 | Special modes | none | `dino_runner` template | none |
@@ -73,7 +73,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 | A5 | Camera options (projection, FOV, size) | Godot | already works through node `properties`; no change needed |
 | A5b | Camera background color | Unreal | open (Unreal draws a sky, there is no flat background) |
 | A6 | Mesh color and emission | Godot | already supported through `material`; the first version of this doc was wrong |
-| A7 | `assets` block for images, models and audio | Unreal | open |
+| A7 | `assets` block for images, models and audio | Unreal | ➕ done (images and `.wav` loaded at runtime, models by path, no fonts) |
 | A8 | Cone and quad across engines (Unity has no cone, Unreal has no quad) | Unity, Unreal | open |
 | A9 | Capsule primitive | Unreal | open |
 
@@ -83,7 +83,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 |---|---|---|---|
 | B1 | Dynamic physics bodies (`RigidBody3D`) | Godot | ➕ done |
 | B2 | Audio playback node | Godot | ➕ done |
-| B2b | Audio playback component | Unreal | open (needs the Unreal `assets` block, A7, first) |
+| B2b | Audio playback component (`audio_source`) | Unreal | open; `CreateSound` already builds a playable sound from a declared `.wav`, so this is now a small wrapper |
 | B3 | Place imported models in a scene | Godot, Unreal | open |
 | B4a | Several keys per action | Unity, Unreal | ➕ done |
 | B4b | Shared `input.actions` mapping (inside `unity:project` and `unreal:project`, so no new block tags) | Unity, Unreal | ➕ done |
@@ -140,6 +140,7 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 - **B4c.** `character_controller` takes `run_multiplier` (at least 1), `acceleration` and `deceleration` (m/s², positive) in Unity and Unreal, like the Godot player behavior. The run key is `keys.run`, else the project `run` input action, else `LeftShift`; `keys.run` without `run_multiplier` is an error. Unity ramps the horizontal velocity with `Vector3.MoveTowards` per phase (no rate means instant, as before). Unreal changes `MaxWalkSpeed` while the run key is held and maps the rates to `MaxAcceleration` and `BrakingDecelerationWalking`; a rate left out keeps the engine default, which is not instant, so the feel differs a little from Unity and Godot. Scenes that use none of these fields generate exactly what they did before (checked by tests in both engines).
 - **Letters A-Z** are now accepted for every Unity and Unreal controller slot (previously only W, A, S, D), so a project input action such as `move_up: [I]` works. Unreal's key error now reads "must be a letter A-Z or one of SpaceBar, Up, ...".
 - **Bug caught by the new tests:** the Unity generator pre-filled each controller's `keys` with the WASD defaults, which would have hidden the project input actions; it now starts from an empty mapping and falls back to the same defaults.
+- **A7.** Unreal has an `@arkzen:unreal:assets` block with the same shape as Unity's. Files are copied to `Content/PluffAssets/` with a `manifest.json` and staged for packaged builds; the module now depends on `ImageWrapper`. At runtime `UPluffGameSubsystem` gives `AssetPath`, `LoadTexture` (ImageWrapper decode into a transient `UTexture2D`) and `CreateSound` (a 16 bit PCM `.wav` parsed by hand into a `USoundWaveProcedural`, with looping by refilling on underflow). Models are copied and available by path only, since Unreal cannot import them at runtime without a plugin. Component `asset` fields now work in Unreal, checked by kind. This C++ cannot be compiled here, so it needs a build in Unreal.
 - **A5 and A6** were corrected: Godot already handled camera properties and mesh color and emission, so no code was needed.
 
 ## How to close a gap

@@ -65,7 +65,8 @@ public class ${moduleName} : ModuleRules
             "CoreUObject",
             "Engine",
             "InputCore",
-            "Json"
+            "Json",
+            "ImageWrapper"
         });
     }
 }
@@ -101,12 +102,40 @@ export function componentsHeader(moduleName, events = []) {
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Dom/JsonObject.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "PluffComponents.generated.h"
 
 class AActor;
+class UTexture2D;
 
 ${eventConstantsCpp(events)}
+// A sound made from a declared .wav file. It plays once, or repeats forever when looping is on.
+UCLASS()
+class ${api} UPluffProceduralSound : public USoundWaveProcedural
+{
+    GENERATED_BODY()
+
+public:
+    void Prepare(const TArray<uint8>& InPcm, bool bInLoop)
+    {
+        Pcm = InPcm;
+        if (bInLoop)
+        {
+            OnSoundWaveProceduralUnderflow.BindUObject(this, &UPluffProceduralSound::Refill);
+        }
+        QueueAudio(Pcm.GetData(), Pcm.Num());
+    }
+
+private:
+    void Refill(USoundWaveProcedural* Wave, int32 SamplesRequired)
+    {
+        QueueAudio(Pcm.GetData(), Pcm.Num());
+    }
+
+    TArray<uint8> Pcm;
+};
+
 // Game-wide events. Components and the Tatemono's own code emit and listen by name; names that were never
 // declared in the events block work too. Use AddUObject or AddLambda on Event(Name) to listen.
 DECLARE_MULTICAST_DELEGATE_OneParam(FPluffEventDelegate, const TSharedPtr<FJsonObject>&);
@@ -124,8 +153,24 @@ public:
     void Emit(FName Name, const TSharedPtr<FJsonObject>& Data = nullptr);
     void ClearAll() { Events.Empty(); }
 
+    // Files the Tatemono declared in its assets block. A name that was not declared gives an empty path or null.
+    FString AssetPath(const FString& Name);
+    // Decodes a declared image (png, jpg or bmp). The texture is kept, so asking again is cheap.
+    UTexture2D* LoadTexture(const FString& Name);
+    // Makes a sound from a declared 16 bit PCM .wav file. Every call makes a new sound, because it plays once
+    // (or repeats forever when bLoop is true).
+    USoundWaveProcedural* CreateSound(const FString& Name, bool bLoop = false);
+
 private:
+    void LoadManifest();
+
     TMap<FName, FPluffEventDelegate> Events;
+
+    UPROPERTY()
+    TMap<FString, TObjectPtr<UTexture2D>> TextureCache;
+
+    TMap<FString, FString> AssetFiles;
+    bool bManifestLoaded = false;
 };
 
 // Typed access to the values a Tatemono gave one of its own components.
@@ -133,6 +178,7 @@ struct FPluffConfig
 {
     TSharedPtr<FJsonObject> Values;
     const TMap<FString, TWeakObjectPtr<AActor>>* Actors = nullptr;
+    UPluffGameSubsystem* Game = nullptr;
 
     bool Has(const FString& Name) const;
     double GetNumber(const FString& Name, double Fallback = 0.0) const;
@@ -147,6 +193,11 @@ struct FPluffConfig
     TArray<AActor*> GetNodes(const FString& Name) const;
     TSharedPtr<FJsonValue> GetRaw(const FString& Name) const;
     TArray<FString> Keys() const;
+
+    // Assets named by a field of type asset: the file path, the decoded image, or a sound made from the .wav file.
+    FString GetAssetPath(const FString& Name) const;
+    UTexture2D* GetTexture(const FString& Name) const;
+    USoundWaveProcedural* GetSound(const FString& Name, bool bLoop = false) const;
 };
 
 // Base class for a Tatemono's own component. Derive from it and override PluffConfigure to read the values
@@ -215,11 +266,208 @@ export function componentsSource(moduleName) {
   return `#include "PluffComponents.h"
 
 #include "Engine/GameInstance.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetMathLibrary.h"
+
+namespace
+{
+    bool ReadLittle16(const TArray<uint8>& Bytes, int32 Offset, uint16& Out)
+    {
+        if (Offset < 0 || Offset + 2 > Bytes.Num()) { return false; }
+        FMemory::Memcpy(&Out, Bytes.GetData() + Offset, 2);
+        return true;
+    }
+
+    bool ReadLittle32(const TArray<uint8>& Bytes, int32 Offset, uint32& Out)
+    {
+        if (Offset < 0 || Offset + 4 > Bytes.Num()) { return false; }
+        FMemory::Memcpy(&Out, Bytes.GetData() + Offset, 4);
+        return true;
+    }
+
+    // Reads the format and the sample data of a 16 bit PCM .wav file with one or two channels.
+    bool ParseWav(const TArray<uint8>& Bytes, int32& Channels, int32& SampleRate, TArray<uint8>& Pcm)
+    {
+        if (Bytes.Num() < 12 || FMemory::Memcmp(Bytes.GetData(), "RIFF", 4) != 0 || FMemory::Memcmp(Bytes.GetData() + 8, "WAVE", 4) != 0)
+        {
+            return false;
+        }
+        int64 Offset = 12;
+        bool bHasFormat = false;
+        while (Offset + 8 <= Bytes.Num())
+        {
+            uint32 ChunkSize = 0;
+            ReadLittle32(Bytes, static_cast<int32>(Offset) + 4, ChunkSize);
+            const int64 Body = Offset + 8;
+            if (FMemory::Memcmp(Bytes.GetData() + Offset, "fmt ", 4) == 0)
+            {
+                uint16 Format = 0;
+                uint16 ChannelCount = 0;
+                uint16 Bits = 0;
+                uint32 Rate = 0;
+                const int32 Start = static_cast<int32>(Body);
+                if (!ReadLittle16(Bytes, Start, Format) || !ReadLittle16(Bytes, Start + 2, ChannelCount) || !ReadLittle32(Bytes, Start + 4, Rate) || !ReadLittle16(Bytes, Start + 14, Bits))
+                {
+                    return false;
+                }
+                if (Format != 1 || Bits != 16 || ChannelCount < 1 || ChannelCount > 2)
+                {
+                    return false;
+                }
+                Channels = ChannelCount;
+                SampleRate = static_cast<int32>(Rate);
+                bHasFormat = true;
+            }
+            else if (FMemory::Memcmp(Bytes.GetData() + Offset, "data", 4) == 0)
+            {
+                if (!bHasFormat) { return false; }
+                const int64 Available = FMath::Min<int64>(ChunkSize, Bytes.Num() - Body);
+                if (Available <= 0) { return false; }
+                Pcm.Append(Bytes.GetData() + Body, static_cast<int32>(Available));
+                return true;
+            }
+            // Chunks are padded to an even size. A chunk that runs past the end of the file ends the search.
+            const int64 Next = Body + static_cast<int64>(ChunkSize) + (ChunkSize & 1);
+            if (Next > Bytes.Num()) { return false; }
+            Offset = Next;
+        }
+        return false;
+    }
+}
+
+void UPluffGameSubsystem::LoadManifest()
+{
+    if (bManifestLoaded)
+    {
+        return;
+    }
+    bManifestLoaded = true;
+    const FString Directory = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("PluffAssets"));
+    FString Text;
+    if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(Directory, TEXT("manifest.json"))))
+    {
+        return;
+    }
+    TSharedPtr<FJsonObject> Root;
+    if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid())
+    {
+        return;
+    }
+    for (const TPair<FString, TSharedPtr<FJsonValue>>& Entry : Root->Values)
+    {
+        const TSharedPtr<FJsonObject>* Item = nullptr;
+        FString File;
+        if (Entry.Value.IsValid() && Entry.Value->TryGetObject(Item) && Item && (*Item)->TryGetStringField(TEXT("file"), File))
+        {
+            AssetFiles.Add(Entry.Key, FPaths::Combine(Directory, File));
+        }
+    }
+}
+
+FString UPluffGameSubsystem::AssetPath(const FString& Name)
+{
+    LoadManifest();
+    const FString* Path = AssetFiles.Find(Name);
+    return Path ? *Path : FString();
+}
+
+UTexture2D* UPluffGameSubsystem::LoadTexture(const FString& Name)
+{
+    if (const TObjectPtr<UTexture2D>* Cached = TextureCache.Find(Name))
+    {
+        return Cached->Get();
+    }
+    const FString Path = AssetPath(Name);
+    TArray<uint8> Bytes;
+    if (Path.IsEmpty() || !FFileHelper::LoadFileToArray(Bytes, *Path))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Pluff asset %s is not declared or its file cannot be read."), *Name);
+        return nullptr;
+    }
+    IImageWrapperModule& ImageModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+    const EImageFormat Format = ImageModule.DetectImageFormat(Bytes.GetData(), Bytes.Num());
+    const TSharedPtr<IImageWrapper> Wrapper = ImageModule.CreateImageWrapper(Format);
+    TArray64<uint8> Raw;
+    if (!Wrapper.IsValid() || !Wrapper->SetCompressed(Bytes.GetData(), Bytes.Num()) || !Wrapper->GetRaw(ERGBFormat::BGRA, 8, Raw))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Pluff asset %s could not be decoded as an image."), *Name);
+        return nullptr;
+    }
+    UTexture2D* Texture = UTexture2D::CreateTransient(Wrapper->GetWidth(), Wrapper->GetHeight(), PF_B8G8R8A8);
+    if (!Texture)
+    {
+        return nullptr;
+    }
+    FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+    void* Pixels = Mip.BulkData.Lock(LOCK_READ_WRITE);
+    FMemory::Memcpy(Pixels, Raw.GetData(), Raw.Num());
+    Mip.BulkData.Unlock();
+    Texture->UpdateResource();
+    TextureCache.Add(Name, Texture);
+    return Texture;
+}
+
+USoundWaveProcedural* UPluffGameSubsystem::CreateSound(const FString& Name, bool bLoop)
+{
+    const FString Path = AssetPath(Name);
+    TArray<uint8> Bytes;
+    int32 Channels = 0;
+    int32 SampleRate = 0;
+    TArray<uint8> Pcm;
+    if (Path.IsEmpty() || !FFileHelper::LoadFileToArray(Bytes, *Path) || !ParseWav(Bytes, Channels, SampleRate, Pcm))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Pluff asset %s is not declared, or is not a 16 bit PCM .wav file."), *Name);
+        return nullptr;
+    }
+    UPluffProceduralSound* Wave = NewObject<UPluffProceduralSound>(this);
+    Wave->SetSampleRate(SampleRate);
+    Wave->NumChannels = Channels;
+    Wave->SoundGroup = SOUNDGROUP_Default;
+    Wave->bLooping = bLoop;
+    Wave->Prepare(Pcm, bLoop);
+    return Wave;
+}
+
+FString FPluffConfig::GetAssetPath(const FString& Name) const
+{
+    FString Asset;
+    if (Game && Values.IsValid() && Values->TryGetStringField(Name, Asset))
+    {
+        return Game->AssetPath(Asset);
+    }
+    return FString();
+}
+
+UTexture2D* FPluffConfig::GetTexture(const FString& Name) const
+{
+    FString Asset;
+    if (Game && Values.IsValid() && Values->TryGetStringField(Name, Asset))
+    {
+        return Game->LoadTexture(Asset);
+    }
+    return nullptr;
+}
+
+USoundWaveProcedural* FPluffConfig::GetSound(const FString& Name, bool bLoop) const
+{
+    FString Asset;
+    if (Game && Values.IsValid() && Values->TryGetStringField(Name, Asset))
+    {
+        return Game->CreateSound(Asset, bLoop);
+    }
+    return nullptr;
+}
 
 UPluffGameSubsystem* UPluffGameSubsystem::Get(const UObject* WorldContext)
 {
@@ -1574,6 +1822,7 @@ void APluffGameMode::ResolveCustomComponents()
             FPluffConfig Config;
             Config.Values = Pending.Config;
             Config.Actors = &SpawnedByName;
+            Config.Game = UPluffGameSubsystem::Get(this);
             PluffComponent->PluffConfigure(Config);
         }
         Component->RegisterComponent();
