@@ -1123,6 +1123,18 @@ Known limits: no UEFI application and no loader that reads a kernel from a files
 
 Next: step 6 part 2 if more bootloader targets are wanted, otherwise step 7 (firmware boards).
 
+#### Step 7, part 1: `firmware` for ARM Cortex-M (done)
+
+- `rs/firmware.js`: a `BOARDS` table (memory map, Rust triple, console UART, flash tools) for `qemu-lm3s6965evb`, `qemu-mps2-an385`, `qemu-microbit`, `stm32f103c8`, `nrf52840`. The planner refuses an unknown board, a runtime other than bare, flash or RAM bigger than the board, a flash tool or format Pluffy does not support (uf2), a triple that does not match, non Rust sources, a missing or duplicate entry, and an entry without `fn main`.
+- The generated crate: `startup.rs` (vector table in `global_asm!`, reset handler copying `.data` from flash and zeroing `.bss`), `linker.ld` (`.data > RAM AT > FLASH`, stack at the end of RAM), panic handler, and for the QEMU boards `uart.rs`, `console.rs` (`kprintln!`) and a semihosting exit. `build.sh`, `run.sh` (QEMU boards), README with the flashing command printed only.
+- `export.js` `exportFirmware`: build with build-std, ELF to `images/`, `checkFirmware` (stack equals end of RAM, Thumb bit, reset inside the image, flash and RAM used from section headers), `bin` image and sha256. QEMU boards run the boot test; real boards are reported BUILT with a skipped note that they were never started.
+
+Verification (real QEMU): the three QEMU boards boot, print their lines (including `.data` copied and `.bss` zeroed) and exit through semihosting; a panic and a hard fault are reported on the console; a program too big for flash fails the build at link time. The two real boards build and their vector tables check out; they were not run on hardware.
+
+Known limits: bare runtime only; no peripheral (GPIO, I2C, SPI, ADC) code is generated, only a note; no UF2, Intel HEX or RP2040; no C or Go firmware; no custom boards; `runOs` does not run firmware yet.
+
+Next: step 8 (distro configuration writers).
+
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.
 - The full OS suite reported 231 passed, 2 failed and 47 skipped. Boot tests were skipped because this Windows environment lacks a Rust toolchain and `qemu-system-x86_64`.

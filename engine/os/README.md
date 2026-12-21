@@ -13,7 +13,8 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 4. Scheduler, syscalls, userland, filesystem, shell | implemented: scheduler, syscalls, ring 3 userland with an ELF loader, filesystem and kernel shell |
 | 5. `aarch64` and `riscv64` | parts 1 to 8 done: bare kernels with boot, serial, panic handler, memory (frames and a heap), interrupts (GICv2 or PLIC), a timer, device interrupts, the scheduler, the filesystem, the shell, page tables with guard pages and W^X, a higher half kernel, and user mode with syscalls and userland programs (`kind: os`), on the QEMU virt machine |
 | 6. `bootapp`, `unikernel`, `bootloader` kinds | part 1 done: `kind: bootapp` and `kind: unikernel` on all three architectures, `kind: bootloader` as a two stage BIOS bootloader for x86_64 (see below) |
-| 7 to 10. Firmware, distro, host drivers, tooling | not started |
+| 7. `firmware` boards | part 1 done: `kind: firmware` for ARM Cortex-M, bare metal Rust, five boards (see below) |
+| 8 to 10. Distro, host drivers, tooling | not started |
 
 ## What builds today
 
@@ -152,6 +153,8 @@ Your entry source becomes `src/main.rs` unchanged. The generated modules (`seria
 ## bootapp, unikernel and bootloader
 
 `kind: bootapp` and `kind: unikernel` are built like a kernel on x86_64, aarch64 and riscv64 (same boot code, serial port, panic handler, and whatever `os:memory`, `os:interrupts` and the other blocks declare), but the tatemono writes the application: `fn app_main()` in the entry source (`part: kernel`, `entry: true`). The generated `kernel_main` calls it and then powers the machine off, so a program that simply returns finishes the boot test. A boot app is the program and nothing else. A unikernel is the same shape with the kernel services the app links against (heap, timer, and the scheduler or filesystem when declared); it runs under QEMU as the hypervisor. Neither has user mode.
+
+`kind: firmware` (`--arch=arm-cortex-m`, `language: rs`, `os:board runtime: bare`) generates a dependency free Cortex-M crate: vector table, a reset handler that copies `.data` and zeroes `.bss` before calling your `fn main() -> !`, a linker script for the board's flash and RAM, and a panic handler. Boards: `qemu-lm3s6965evb`, `qemu-mps2-an385`, `qemu-microbit` (run in QEMU with a UART console `kprintln!` and a semihosting exit `platform::exit`), and `stm32f103c8` and `nrf52840` (real boards: built and the image checked, never run, and Pluffy never runs a flash tool; the README prints the openocd or probe-rs command). Images: `elf` and `bin` with sha256. Not generated: embassy, freertos, zephyr, UF2, Intel HEX, RP2040, C or Go firmware, peripheral drivers, custom boards.
 
 `kind: bootloader` is a BIOS boot sector for x86_64 written in NASM assembly (`language: asm`, `os:boot firmware: bios`). Two sources, both `os:source:asm:<name>` with `part: boot`, `arch: x86_64`:
 

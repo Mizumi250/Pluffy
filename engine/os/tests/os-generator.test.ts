@@ -2168,3 +2168,39 @@ test('bootloader: what is not generated, and what is wrong, is refused with the 
     assert.ok(p.errors.some((e: string) => e.includes(needle)), `${name}: ${needle} in ${JSON.stringify(p.errors)}`)
   }
 })
+
+// ── firmware (step 7, part 1) ──
+import { planFirmware, BOARDS, findBoard, readElf32 } from '../rs/firmware.js'
+const fwSrc = (changes: Record<string, string> = {}, board = 'lm3s6965') => {
+  let s = fs.readFileSync(path.join(path.resolve(import.meta.dirname, '../../../tatemonos'), `os-firmware-${board}`, 'core.tsx'), 'utf-8')
+  for (const [a, b] of Object.entries(changes)) { assert.ok(s.includes(a), a); s = s.replace(a, b) }
+  return s
+}
+const fwPlan = (s: string, arch = 'arm-cortex-m') => { const { os, meta } = parseOs(s); return planFirmware({ os, meta, project: os.projects[0], arch }) }
+
+test('firmware: the board table has a memory map, a triple and a vector table size for every board', () => {
+  assert.ok(Object.keys(BOARDS).length >= 5)
+  for (const [name, b] of Object.entries(BOARDS) as [string, any][]) {
+    assert.ok(b.flash.size > 0 && b.ram.size > 0, name)
+    assert.match(b.triple, /^thumbv(6|7)/, name)
+    assert.equal(findBoard(name, undefined)?.board, b, name)
+  }
+})
+
+test('firmware: the fixtures plan without errors', () => {
+  for (const f of ['lm3s6965', 'mps2', 'microbit', 'stm32f103', 'nrf52840']) assert.deepEqual(fwPlan(fwSrc({}, f)).errors, [], f)
+})
+
+test('firmware: what is not generated, and what is wrong, is refused with the reason', () => {
+  const cases: [string, Record<string, string>, string, string?][] = [
+    ['arch', {}, 'kind: firmware is built for arm-cortex-m', 'x86_64'],
+    ['unknown board', { 'name: qemu-lm3s6965evb': 'name: made-up-board' }, 'is not a board Pluffy knows'],
+    ['runtime', { 'runtime: bare': 'runtime: embassy' }, 'runtime: embassy is not generated'],
+    ['no main', { 'fn main': 'fn start_here' }, 'fn main'],
+  ]
+  for (const [name, changes, needle, arch] of cases) {
+    let p
+    try { p = fwPlan(fwSrc(changes), arch ?? 'arm-cortex-m') } catch (e: any) { assert.fail(`${name}: ${e.message}`) }
+    assert.ok(p.errors.some((e: string) => e.includes(needle)), `${name}: ${needle} in ${JSON.stringify(p.errors)}`)
+  }
+})

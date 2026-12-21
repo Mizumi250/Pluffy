@@ -1547,3 +1547,60 @@ test('a bootloader with only a boot sector works, and a boot sector that does no
   assert.equal(big.status, 'BUILD FAILED')
   assert.ok(big.errors.some((e: string) => e.includes('510 bytes')), JSON.stringify(big.errors))
 })
+
+// ── Step 7, part 1: firmware for ARM Cortex-M boards ─────────────────────────────────
+// kind: firmware is bare metal Rust with no dependencies. The generated vector table, reset handler (which copies
+// .data and zeroes .bss), linker script for the board's flash and RAM, and, on the boards QEMU can run, a UART console
+// and a semihosting exit. A real board is built and its image is checked; it is never run.
+const firmwareSource = (board = 'lm3s6965', changes: Record<string, string> = {}) => {
+  let s = fs.readFileSync(path.join(fixture(`os-firmware-${board}`), 'core.tsx'), 'utf-8')
+  for (const [from, to] of Object.entries(changes)) { assert.ok(s.includes(from), from); s = s.replace(from, to) }
+  return s
+}
+const hasQemuArm = spawnSync('qemu-system-arm', ['--version']).status === 0
+
+for (const board of ['lm3s6965', 'mps2', 'microbit']) {
+  test(`os-firmware-${board}: Cortex-M firmware runs in QEMU, .data is copied and .bss is zeroed`, { skip: !hasQemuArm, timeout: 900000 }, async () => {
+    const p = only(await exportOs(fixture(`os-firmware-${board}`), opts(`fw${board}`)))
+    assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+    const elf = fs.readFileSync(path.join(p.dir, 'images', 'counter-arm-cortex-m.elf'))
+    assert.equal(elf.readUInt16LE(18), 40, 'EM_ARM')
+    const bin = fs.readFileSync(path.join(p.dir, 'images', 'counter-arm-cortex-m.bin'))
+    assert.ok(bin.readUInt32LE(4) & 1, 'the reset vector has the Thumb bit')
+    assert.ok(fs.existsSync(path.join(p.dir, 'images', 'counter-arm-cortex-m.bin.sha256')))
+    assert.match(fs.readFileSync(path.join(p.dir, 'run.sh'), 'utf-8'), /exec .*qemu-system-arm.* -semihosting-config enable=on,target=native/)
+    assert.ok(p.notes.some((n: string) => n.startsWith('size: flash')), JSON.stringify(p.notes))
+  })
+}
+
+for (const [board, base, sp] of [['stm32f103', 0x0800_0000, 0x2000_5000], ['nrf52840', 0, 0x2004_0000]] as const) {
+  test(`os-firmware-${board}: a real board is built and its image checked, never run`, { timeout: 900000 }, async () => {
+    const p = only(await exportOs(fixture(`os-firmware-${board}`), opts(`fw${board}`)))
+    assert.equal(p.status, 'BUILT', JSON.stringify(p.errors))
+    assert.ok(p.skipped.some((s: any) => /never started/.test(s.reason)), JSON.stringify(p.skipped))
+    const bin = fs.readFileSync(path.join(p.dir, 'images', 'blinky-arm-cortex-m.bin'))
+    assert.equal(bin.readUInt32LE(0), sp, 'the vector table starts with the end of RAM')
+    assert.ok(p.images.some((i: any) => i.format === 'bin' && i.note.includes(`0x${base.toString(16)}`)), JSON.stringify(p.images))
+    assert.ok(!fs.existsSync(path.join(p.dir, 'src', 'uart.rs')), 'no console is generated for a board that cannot be run')
+    assert.ok(!fs.existsSync(path.join(p.dir, 'run.sh')))
+    assert.match(fs.readFileSync(path.join(p.dir, 'README.md'), 'utf-8'), /never runs a flash tool/)
+  })
+}
+
+test('firmware: a panic and a hard fault are reported on the console and stop QEMU with a failure', { skip: !hasQemuArm, timeout: 900000 }, async () => {
+  const mainOf = (body: string) => (firmwareSource('lm3s6965').replace(/#\[no_mangle\]\s*pub extern "C" fn main\(\) -> ! \{[\s\S]*?\n\}\n\/\* @arkzen:os:source:rs:main:end/, `#[no_mangle]\npub extern "C" fn main() -> ! {\n${body}\n}\n/* @arkzen:os:source:rs:main:end`)
+    .replace(/expect: \[[^\n]*\]/, 'expect: ["^up$"]').replace(/forbid: \[[^\n]*\]\n/, '').replace('exit: poweroff', 'exit: serial'))
+  const panic = only(await exportOs(writeTatemono(mainOf('    kprintln!("up");\n    panic!("on purpose")')).dir, opts('fwpanic')))
+  assert.equal(panic.status, 'VERIFIED', JSON.stringify(panic.errors) + JSON.stringify(panic.tests))
+  const fault = only(await exportOs(writeTatemono(mainOf('    kprintln!("up");\n    unsafe { core::arch::asm!("udf #0") };\n    loop {}')).dir, opts('fwfault')))
+  assert.equal(fault.status, 'VERIFIED', JSON.stringify(fault.errors) + JSON.stringify(fault.tests))
+  const log = fs.readFileSync(path.join(panic.dir, 'src', 'main.rs'), 'utf-8')
+  assert.match(log, /fn panic\(info/)
+})
+
+test('firmware: a program that does not fit in the board\'s flash fails the build with the linker error', { skip: !hasQemuArm, timeout: 900000 }, async () => {
+  const big = firmwareSource('lm3s6965', { 'static GREETING: &str = "firmware up";': 'static GREETING: &str = "firmware up";\nstatic BIG: [u8; 300_000] = [7; 300_000];' }).replace('kprintln!("{}", GREETING);', 'kprintln!("{}", GREETING);\n    kprintln!("{}", unsafe { core::ptr::read_volatile(&BIG[1234]) });')
+  const p = only(await exportOs(writeTatemono(big).dir, opts('fwbig')))
+  assert.equal(p.status, 'BUILD FAILED')
+  assert.ok(p.errors.some((e: string) => /FLASH|overflow/i.test(e)), JSON.stringify(p.errors).slice(0, 400))
+})

@@ -9,11 +9,12 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { readTatemono, ROOT_DIR } from './common/read.js'
 import { findRust, hasTool } from './common/toolchain.js'
-import { buildImages, safeOutPath } from './common/image.js'
+import { buildImages, safeOutPath, sha256File } from './common/image.js'
 import { qemuArgs, QEMU_BINARY } from './common/qemu.js'
 import { runBootTest, freePort } from './common/boot-test.js'
 import { planRustKernel, generateRustKernel, TRIPLE } from './rs/generate.js'
 import { planBootloader, generateBootloader } from './rs/bootloader.js'
+import { planFirmware, generateFirmware, flashImage, checkFirmware } from './rs/firmware.js'
 import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { cargoBuild } from './rs/build.js'
@@ -129,8 +130,85 @@ async function exportBootloader({ tatemono, os, meta, project, arch, root, opts 
   return res
 }
 
+// kind: firmware (arm-cortex-m): build with cargo, check the image, and boot it in QEMU when the board is emulated.
+async function exportFirmware({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
+  const id = project.name ?? 'default'
+  const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
+  const plan = planFirmware({ os, meta, project, arch })
+  res.notes.push(...plan.notes)
+  if (plan.errors.length) { res.errors.push(...plan.errors); return res }
+
+  const projectRoot = safeOutPath(root, tatemono, id)
+  const outDir = safeOutPath(projectRoot, arch)
+  const cacheDir = safeOutPath(projectRoot, '.cache', arch)
+  fs.mkdirSync(projectRoot, { recursive: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+  let generated
+  stagedWrite(outDir, dir => { generated = generateFirmware({ os, meta, project, arch, outDir: dir, plan: plan.plan, year: opts.year }) })
+  res.dir = outDir
+  res.files = generated.files
+  res.notes.push(...generated.notes.filter(n => !res.notes.includes(n)))
+  res.status = 'GENERATED'
+  if (opts.build === false) return res
+
+  const rust = opts.rust ?? findRust()
+  if (!rust.ok) {
+    res.status = 'UNVERIFIED'
+    res.errors.push(`not built: ${rust.missing.join(', ')} not found. The project was written, but nothing was compiled.`)
+    return res
+  }
+  const targetDir = opts.targetDir ?? process.env.PLUFFY_OS_TARGET_DIR ?? path.join(cacheDir, 'target')
+  const fp = plan.plan
+  const built = cargoBuild({ rust, projectDir: outDir, targetDir, triple: fp.triple, crate: fp.crate })
+  res.build = { ok: built.ok, command: built.command, toolchain: rust.note, seconds: Math.round(built.durationMs / 100) / 10 }
+  if (!built.ok) {
+    res.status = 'BUILD FAILED'
+    res.errors.push(`cargo build failed${built.error ? `: ${built.error}` : ''}\n${built.output}`)
+    return res
+  }
+
+  const imagesDir = path.join(outDir, 'images')
+  fs.mkdirSync(imagesDir, { recursive: true })
+  const elfFile = path.join(imagesDir, `${fp.name}-${arch}.elf`)
+  fs.copyFileSync(built.artifact, elfFile)
+  const elf = fs.readFileSync(elfFile)
+  let check
+  try { check = checkFirmware(elf, fp.board) } catch (e) {
+    res.status = 'IMAGE FAILED'
+    res.errors.push(`the firmware image is not valid: ${e.message}`)
+    return res
+  }
+  if (check.errors.length) {
+    res.status = 'IMAGE FAILED'
+    res.errors.push(...check.errors.map(e => `the firmware image is not valid: ${e}`))
+    return res
+  }
+  const kib = n => `${(n / 1024).toFixed(2)} KiB`
+  res.notes.push(`size: flash ${kib(check.flashUsed)} of ${fp.board.flash.size / 1024} KiB, static RAM ${kib(check.ramStatic)} of ${fp.board.ram.size / 1024} KiB; the vector table is valid (stack ${'0x' + check.sp.toString(16)}, reset ${'0x' + check.reset.toString(16)})`)
+  res.images.push({ format: 'elf', file: path.relative(outDir, elfFile), note: `ELF32, ${fp.board.cpu} (${fp.triple})` })
+  const flash = flashImage(elf, fp.board)
+  const extra = []
+  if (fp.formats.includes('bin')) { const f = path.join(imagesDir, `${fp.name}-${arch}.bin`); fs.writeFileSync(f, flash.bytes); extra.push({ format: 'bin', file: f, note: `raw flash content, ${flash.bytes.length} bytes, load at 0x${flash.base.toString(16)}` }) }
+  for (const e of extra) res.images.push({ format: e.format, file: path.relative(outDir, e.file), note: e.note })
+  if (fp.imageData.checksums === 'sha256') {
+    for (const f of [elfFile, ...extra.map(e => e.file)]) {
+      fs.writeFileSync(`${f}.sha256`, `${sha256File(f)}  ${path.basename(f)}\n`)
+      res.images.push({ format: 'sha256', file: path.relative(outDir, `${f}.sha256`), note: 'sha256 checksum' })
+    }
+  }
+  res.status = 'BUILT'
+  if (opts.test === false) return res
+  if (!fp.board.qemu) {
+    res.skipped.push({ format: 'boot test', reason: `not run: ${fp.board.title} has no emulator in Pluffy, so the firmware was built and its image checked, but it was never started` })
+    return res
+  }
+  await bootTests({ res, os, arch, run: fp.run, machine: fp.board.qemu.machine, img: { testImage: { kind: 'kernel', path: elfFile } }, cacheDir, opts })
+  return res
+}
+
 async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
   if (project.data?.kind === 'bootloader') return exportBootloader({ tatemono, os, meta, project, arch, root, opts })
+  if (project.data?.kind === 'firmware') return exportFirmware({ tatemono, tatemonoFile, os, meta, project, arch, root, opts })
   const id = project.name ?? 'default'
   const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
 
