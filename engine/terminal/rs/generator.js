@@ -32,6 +32,11 @@ export const REGEX_REQUIREMENT = '>=1.10, <1.12'
 export const CTRLC_REQUIREMENT = '>=3.4.0, <3.4.6'
 export const RPASSWORD_REQUIREMENT = '>=7.3.0, <7.5.0'
 export const MIN_RUST = '1.74'
+// YAML and TOML settings files. Their newest releases, and the newest serde and indexmap under them, need Rust 1.85.
+export const YAML_REQUIREMENT = '0.9'
+export const TOML_REQUIREMENT = '>=0.8.0, <0.9'
+export const SERDE_REQUIREMENT = '>=1.0.190, <1.0.220'
+export const INDEXMAP_REQUIREMENT = '>=2.0, <2.10'
 
 const RS_KEYWORDS = new Set(['as', 'async', 'await', 'break', 'const', 'continue', 'crate', 'dyn', 'else', 'enum', 'extern', 'false', 'fn', 'for', 'if', 'impl', 'in', 'let', 'loop', 'match', 'mod', 'move', 'mut', 'pub', 'ref', 'return', 'self', 'Self', 'static', 'struct', 'super', 'trait', 'true', 'type', 'unsafe', 'use', 'where', 'while', 'abstract', 'become', 'box', 'do', 'final', 'macro', 'override', 'priv', 'try', 'typeof', 'unsized', 'virtual', 'yield'])
 const RESERVED_CRATES = new Set(['std', 'core', 'alloc', 'test', 'proc_macro', 'clap', 'regex', 'runtime', 'cli', 'commands', 'scripts', 'completions'])
@@ -85,10 +90,13 @@ const usedPrompts = model => [...new Set(model.commands.map(c => promptOf(model,
 export function runtimeCrates(model) {
   const prompts = usedPrompts(model)
   const steps = prompts.flatMap(p => p.steps)
+  const format = model.config?.format
   return {
     ctrlc: prompts.length > 0,
     rpassword: steps.some(st => st.type === 'password'),
-    regex: steps.some(st => st.validate?.regex != null),
+    regex: steps.some(st => st.validate?.regex != null) || model.data.some(d => d.fields.some(f => f.validate?.regex != null)),
+    yaml: format === 'yaml',
+    toml: format === 'toml',
   }
 }
 
@@ -104,8 +112,11 @@ export function checkSupportedRs(model) {
   if (model.project.mode !== 'cli') later(`mode: ${model.project.mode} (terminal UIs and games)`)
   if (model.views.some(v => v.lang === 'rs')) errors.push('term:view blocks are for games and custom screens, which are not generated for rs yet.')
   if (model.assets) later('term:assets (bundled files and scaffolders)')
-  if (model.data.length) later('term:data')
-  if (model.config) later('term:config')
+  for (const d of model.data) {
+    if (d.storage === 'sqlite') errors.push(`data "${d.name}" uses sqlite, which is not generated yet (use json or jsonl).`)
+    if (d.softDelete && d.fields.some(f => f.name === 'deleted')) errors.push(`data "${d.name}" has soft_delete, so a field called "deleted" would collide with it.`)
+    if (d.fields.some(f => f.display?.format)) warnings.push(`data "${d.name}": display.format is not generated yet and is ignored.`)
+  }
   if (runtime && runtime.framework && runtime.framework !== 'clap') errors.push(`rs framework "${runtime.framework}" is not supported. Use clap.`)
   if (runtime && runtime.minVersion && !/^\d+(\.\d+){0,2}$/.test(runtime.minVersion)) errors.push(`rs min_version "${runtime.minVersion}" must be a Rust version like 1.74.`)
   const unused = []
@@ -369,6 +380,67 @@ function promptDefsModule(model) {
   return ['// Generated from the prompt blocks of your tatemono.', 'use crate::prompts::*;', 'use crate::runtime::*;', '', ...fns].join('\n')
 }
 
+// Json::... code for a literal from a tatemono (a seed record, a default, a setting).
+function jsonCode(v) {
+  if (v === undefined || v === null) return 'Json::Null'
+  if (typeof v === 'string') return `Json::Str(${rs(v)}.to_string())`
+  if (typeof v === 'boolean') return `Json::Bool(${v})`
+  if (typeof v === 'number') return Number.isInteger(v) ? `Json::Int(${v})` : `Json::Float(${v})`
+  if (Array.isArray(v)) return `Json::Array(vec![${v.map(jsonCode).join(', ')}])`
+  return `Json::Object(vec![${Object.entries(v).map(([k, x]) => `(${rs(k)}.to_string(), ${jsonCode(x)})`).join(', ')}])`
+}
+
+const FIELD_TYPE = { string: 'String', text: 'Text', int: 'Int', float: 'Float', bool: 'Bool', date: 'Date', choice: 'Choice', tags: 'Tags' }
+const LOCATION = { xdg: 'Xdg', home: 'Home', cwd: 'Cwd' }
+
+function dataDefsModule(model) {
+  const fns = model.data.map(d => {
+    const fields = d.fields.map(f => {
+      const v = f.validate ?? {}
+      return `            Field { name: ${rs(f.name)}, ty: FieldType::${FIELD_TYPE[f.type] ?? 'String'}, required: ${f.required}, default: ${jsonCode(f.default)}, choices: &[${(f.choices ?? []).map(c => rs(c)).join(', ')}], searchable: ${f.searchable}, sortable: ${f.sortable}, label: ${f.display?.label ? `Some(${rs(f.display.label)})` : 'None'}, regex: ${v.regex == null ? 'None' : `Some(${rs(v.regex)})`}, min: ${optNum(v.min)}, max: ${optNum(v.max)}, length: ${v.length == null ? 'None' : `Some(${v.length})`} },`
+    })
+    return [
+      `fn ${snake(d.name).toLowerCase()}() -> DataDef {`,
+      '    DataDef {',
+      `        name: ${rs(d.name)},`,
+      `        storage: Storage::${d.storage === 'jsonl' ? 'Jsonl' : 'Json'},`,
+      `        file: ${rs(d.file)},`,
+      `        location: Location::${LOCATION[d.location] ?? 'Xdg'},`,
+      '        fields: vec![', ...fields, '        ],',
+      `        id: ${rs(d.id)},`,
+      `        sort: ${d.sort ? `Some(${rs(d.sort)})` : 'None'},`,
+      `        soft_delete: ${d.softDelete},`,
+      `        seed: vec![${d.seed.map(jsonCode).join(', ')}],`,
+      '    }', '}', '',
+    ].join('\n')
+  })
+  const arms = model.data.map(d => `        ${rs(d.name)} => Some(${snake(d.name).toLowerCase()}()),`)
+  return ['// Generated from the data blocks of your tatemono.', 'use crate::data::*;', 'use crate::runtime::*;', '', 'pub fn def(name: &str) -> Option<DataDef> {', '    match name {', ...arms, '        _ => None,', '    }', '}', '', ...fns].join('\n')
+}
+
+function configDefModule(model) {
+  const c = model.config
+  const format = { json: 'Json', yaml: 'Yaml', toml: 'Toml' }[c.format] ?? 'Json'
+  return [
+    '// Generated from the config block of your tatemono.',
+    'use crate::config::*;',
+    'use crate::runtime::*;',
+    '',
+    'pub fn def() -> ConfigDef {',
+    '    ConfigDef {',
+    `        file: ${rs(c.file)},`,
+    `        format: ConfigFormat::${format},`,
+    `        location: ConfigLocation::${LOCATION[c.location] ?? 'Xdg'},`,
+    `        env_prefix: ${c.envPrefix ? `Some(${rs(c.envPrefix)})` : 'None'},`,
+    `        defaults: ${jsonCode(c.defaults ?? {})},`,
+    `        schema: vec![${Object.entries(c.schema ?? {}).map(([k, t]) => `(${rs(k)}, ${rs(t)})`).join(', ')}],`,
+    `        flags_override: ${c.flagsOverride === true},`,
+    '    }',
+    '}',
+    '',
+  ].join('\n')
+}
+
 // Keeps or drops the //#name ... //#end sections of a template.
 function sections(text, keep) {
   return text.replace(/^[ \t]*\/\/#(\w+)\n([\s\S]*?)^[ \t]*\/\/#end\n/gm, (_m, name, body) => (keep[name] ? body : ''))
@@ -377,7 +449,7 @@ function sections(text, keep) {
 function cargoToml(model, runtime, crate) {
   const pkg = packageNameFor(model)
   const min = runtime.minVersion ?? MIN_RUST
-  const extra = Object.entries(runtime.dependencies).filter(([n]) => !['clap', 'ctrlc', 'rpassword', 'regex'].includes(n))
+  const extra = Object.entries(runtime.dependencies).filter(([n]) => !['clap', 'ctrlc', 'rpassword', 'regex', 'serde_yaml', 'toml', 'serde', 'indexmap'].includes(n))
   const extraDev = Object.entries(runtime.devDependencies).filter(([n]) => n !== 'regex')
   const need = runtimeCrates(model)
   const dep = ([name, version]) => `${name} = ${version === '*' ? '"*"' : rs(version)}`
@@ -406,6 +478,13 @@ function cargoToml(model, runtime, crate) {
     ...(need.ctrlc ? [`ctrlc = ${rs(CTRLC_REQUIREMENT)}`] : []),
     ...(need.rpassword ? [`rpassword = ${rs(RPASSWORD_REQUIREMENT)}`] : []),
     ...(need.regex ? [`regex = ${rs(REGEX_REQUIREMENT)}`] : []),
+    ...(need.yaml ? [`serde_yaml = ${rs(YAML_REQUIREMENT)}`] : []),
+    ...(need.toml ? [`toml = { version = ${rs(TOML_REQUIREMENT)}, features = ["preserve_order"] }`] : []),
+    ...(need.yaml || need.toml ? [
+      '# Held below the releases that need Rust 1.85, so the settings file reader builds on Rust 1.74 and newer.',
+      `serde = ${rs(SERDE_REQUIREMENT)}`,
+      `indexmap = ${rs(INDEXMAP_REQUIREMENT)}`,
+    ] : []),
     ...extra.map(dep),
     '',
     '[dev-dependencies]',
@@ -450,6 +529,7 @@ function examplesTest(model) {
   let text = fs.readFileSync(path.join(TEMPLATES, 'examples_test.rs'), 'utf8')
     .replace('__EXE__', `CARGO_BIN_EXE_${model.project.binary}`)
     .replace('"__BINARY__"', rs(model.project.binary))
+    .replace('"__ENVPREFIX__"', rs(model.project.binary.toUpperCase().replace(/[^A-Z0-9]/g, '_')))
     .replace('"__VERSION__"', rs(model.project.version))
     .replace('__EXAMPLES__', rows.join('\n'))
   // without a regular expression in any example, the test needs no regex crate
@@ -505,7 +585,7 @@ export const builtBinary = (outDir, binary) => path.join(outDir, 'target', 'debu
 export function verifyContextRs(model, outDir) {
   return {
     outDir, files: [], warnings: [], crate: crateNameFor(model),
-    declared: ['clap', ...Object.entries(runtimeCrates(model)).filter(([, on]) => on).map(([name]) => name), ...Object.keys(model.runtimes.rs?.dependencies ?? {}), ...Object.keys(model.runtimes.rs?.devDependencies ?? {}), ...(needsRegex(model) ? ['regex'] : [])],
+    declared: ['clap', ...Object.entries(runtimeCrates(model)).filter(([, on]) => on).flatMap(([name]) => (name === 'yaml' ? ['serde_yaml', 'serde', 'indexmap'] : name === 'toml' ? ['toml', 'serde', 'indexmap'] : [name])), ...Object.keys(model.runtimes.rs?.dependencies ?? {}), ...Object.keys(model.runtimes.rs?.devDependencies ?? {}), ...(needsRegex(model) ? ['regex'] : [])],
     launch: { cmd: builtBinary(outDir, model.project.binary), prefix: [] },
   }
 }
@@ -538,6 +618,8 @@ export function generateRs(model, outDir) {
     ...(hasCommands ? ['pub mod commands;'] : []),
     ...(hasCompletionCommand(model) ? ['pub mod completions;'] : []),
     'pub mod cli;',
+    ...(model.config ? ['pub mod config;', 'pub mod config_def;'] : []),
+    ...(model.data.length ? ['pub mod data;', 'pub mod data_defs;'] : []),
     ...(usedPrompts(model).length ? ['pub mod prompt_defs;', 'pub mod prompts;'] : []),
     'pub mod runtime;',
     'pub mod scripts;',
@@ -545,6 +627,17 @@ export function generateRs(model, outDir) {
   ].join('\n'), files)
   write(outDir, 'src/runtime.rs', fs.readFileSync(path.join(TEMPLATES, 'runtime.rs'), 'utf8'), files)
   write(outDir, 'src/cli.rs', buildCli(model, handlerModules), files)
+  {
+    const need = runtimeCrates(model)
+    if (model.data.length) {
+      write(outDir, 'src/data.rs', sections(fs.readFileSync(path.join(TEMPLATES, 'data.rs'), 'utf8'), { regex: need.regex }), files)
+      write(outDir, 'src/data_defs.rs', dataDefsModule(model), files)
+    }
+    if (model.config) {
+      write(outDir, 'src/config.rs', sections(fs.readFileSync(path.join(TEMPLATES, 'config.rs'), 'utf8'), { yaml: need.yaml, toml: need.toml }), files)
+      write(outDir, 'src/config_def.rs', configDefModule(model), files)
+    }
+  }
   if (usedPrompts(model).length) {
     const need = runtimeCrates(model)
     write(outDir, 'src/prompts.rs', sections(fs.readFileSync(path.join(TEMPLATES, 'prompts.rs'), 'utf8'), { hidden: need.rpassword, regex: need.regex }), files)
@@ -559,7 +652,7 @@ export function generateRs(model, outDir) {
   if (model.export?.manPage && model.commands.length) write(outDir, `man/${model.project.binary}.1`, buildManPage(model), files)
   for (const [name, module] of handlerModules) {
     const handler = model.handlers.rs[name]
-    write(outDir, `src/commands/${module}.rs`, `#![allow(unused_imports)]\nuse crate::runtime::*;\n\n${handler.raw}\n`, files)
+    write(outDir, `src/commands/${module}.rs`, `#![allow(unused_imports)]\nuse crate::runtime::*;\n${model.config ? 'use crate::config::CtxConfig as _;\n' : ''}${model.data.length ? 'use crate::data::CtxData as _;\n' : ''}\n${handler.raw}\n`, files)
   }
   for (const s of model.scripts.rs ?? []) write(outDir, `src/scripts/${scriptModules.get(s.name)}.rs`, s.raw + '\n', files)
   for (const t of model.tests.rs ?? []) write(outDir, `tests/${testModules.get(t.name).replace(/^test_/, '')}.rs`, t.raw + '\n', files)

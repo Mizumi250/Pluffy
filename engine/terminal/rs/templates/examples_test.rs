@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const EXE: &str = env!("__EXE__");
 const BINARY: &str = "__BINARY__";
 const VERSION: &str = "__VERSION__";
+const ENV_PREFIX: &str = "__ENVPREFIX__";
 
 struct Example {
     label: &'static str,
@@ -28,6 +29,9 @@ fn run(args: &[&str]) -> (i32, String, String) {
         .args(args)
         .current_dir(&cwd)
         .env("NO_COLOR", "1")
+        // a program that keeps data or settings in files never touches the real ones
+        .env(format!("{}_DATA_DIR", ENV_PREFIX), cwd.join(".data"))
+        .env(format!("{}_CONFIG_DIR", ENV_PREFIX), cwd.join(".config"))
         .stdin(Stdio::null())
         .output()
         .expect("the program could not be started");

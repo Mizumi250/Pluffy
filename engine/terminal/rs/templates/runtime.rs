@@ -270,6 +270,251 @@ impl Json {
     }
 }
 
+impl Json {
+    pub fn is_null(&self) -> bool {
+        matches!(self, Json::Null)
+    }
+    /// The text of a string. Anything else is `None`.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Json::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+    /// The value the way a table cell shows it: text as it is, numbers and booleans written out, a list joined with commas.
+    pub fn str(&self) -> String {
+        match self {
+            Json::Null => String::new(),
+            Json::Str(s) => s.clone(),
+            Json::Int(i) => i.to_string(),
+            Json::Float(f) => f.to_string(),
+            Json::Bool(b) => b.to_string(),
+            Json::Array(items) => items.iter().map(Json::str).collect::<Vec<_>>().join(", "),
+            other => other.compact(),
+        }
+    }
+    pub fn i64(&self) -> i64 {
+        match self {
+            Json::Int(i) => *i,
+            Json::Float(f) => *f as i64,
+            Json::Bool(b) => *b as i64,
+            Json::Str(s) => s.trim().parse().unwrap_or(0),
+            _ => 0,
+        }
+    }
+    pub fn f64(&self) -> f64 {
+        match self {
+            Json::Int(i) => *i as f64,
+            Json::Float(f) => *f,
+            Json::Str(s) => s.trim().parse().unwrap_or(0.0),
+            _ => 0.0,
+        }
+    }
+    pub fn bool(&self) -> bool {
+        match self {
+            Json::Bool(b) => *b,
+            Json::Int(i) => *i != 0,
+            _ => false,
+        }
+    }
+    /// The items of a list. Anything else is an empty slice.
+    pub fn items(&self) -> &[Json] {
+        match self {
+            Json::Array(items) => items,
+            _ => &[],
+        }
+    }
+    /// The keys and values of an object, in order. Anything else is an empty slice.
+    pub fn entries(&self) -> &[(String, Json)] {
+        match self {
+            Json::Object(pairs) => pairs,
+            _ => &[],
+        }
+    }
+    /// Sets a key of an object (adds it at the end when it is new). Does nothing to anything but an object.
+    pub fn set<K: Into<String>, V: Into<Json>>(&mut self, key: K, value: V) {
+        if let Json::Object(pairs) = self {
+            let key = key.into();
+            let value = value.into();
+            match pairs.iter_mut().find(|(k, _)| *k == key) {
+                Some(slot) => slot.1 = value,
+                None => pairs.push((key, value)),
+            }
+        }
+    }
+    pub fn remove(&mut self, key: &str) -> Option<Json> {
+        if let Json::Object(pairs) = self {
+            let at = pairs.iter().position(|(k, _)| k == key)?;
+            return Some(pairs.remove(at).1);
+        }
+        None
+    }
+
+    /// Reads JSON text. The error says what is wrong and where.
+    pub fn parse(text: &str) -> std::result::Result<Json, String> {
+        let mut parser = JsonParser { chars: text.chars().collect(), at: 0 };
+        parser.skip();
+        let value = parser.value()?;
+        parser.skip();
+        if parser.at < parser.chars.len() {
+            return Err(parser.fail("unexpected text after the value"));
+        }
+        Ok(value)
+    }
+}
+
+struct JsonParser {
+    chars: Vec<char>,
+    at: usize,
+}
+
+impl JsonParser {
+    fn fail(&self, what: &str) -> String {
+        let line = self.chars[..self.at.min(self.chars.len())].iter().filter(|c| **c == '\n').count() + 1;
+        format!("{} (line {})", what, line)
+    }
+    fn skip(&mut self) {
+        while self.at < self.chars.len() && self.chars[self.at].is_whitespace() {
+            self.at += 1;
+        }
+    }
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.at).copied()
+    }
+    fn eat(&mut self, expected: char) -> std::result::Result<(), String> {
+        if self.peek() == Some(expected) {
+            self.at += 1;
+            Ok(())
+        } else {
+            Err(self.fail(&format!("expected '{}'", expected)))
+        }
+    }
+    fn word(&mut self, word: &str, value: Json) -> std::result::Result<Json, String> {
+        if self.chars[self.at..].iter().take(word.len()).collect::<String>() == word {
+            self.at += word.len();
+            Ok(value)
+        } else {
+            Err(self.fail("unexpected text"))
+        }
+    }
+    fn value(&mut self) -> std::result::Result<Json, String> {
+        match self.peek() {
+            None => Err(self.fail("unexpected end of the text")),
+            Some('{') => {
+                self.at += 1;
+                let mut pairs: Vec<(String, Json)> = Vec::new();
+                self.skip();
+                if self.peek() == Some('}') {
+                    self.at += 1;
+                    return Ok(Json::Object(pairs));
+                }
+                loop {
+                    self.skip();
+                    let key = self.string()?;
+                    self.skip();
+                    self.eat(':')?;
+                    self.skip();
+                    let value = self.value()?;
+                    match pairs.iter_mut().find(|(k, _)| *k == key) {
+                        Some(slot) => slot.1 = value,
+                        None => pairs.push((key, value)),
+                    }
+                    self.skip();
+                    match self.peek() {
+                        Some(',') => self.at += 1,
+                        Some('}') => {
+                            self.at += 1;
+                            return Ok(Json::Object(pairs));
+                        }
+                        _ => return Err(self.fail("expected ',' or '}'")),
+                    }
+                }
+            }
+            Some('[') => {
+                self.at += 1;
+                let mut items = Vec::new();
+                self.skip();
+                if self.peek() == Some(']') {
+                    self.at += 1;
+                    return Ok(Json::Array(items));
+                }
+                loop {
+                    self.skip();
+                    items.push(self.value()?);
+                    self.skip();
+                    match self.peek() {
+                        Some(',') => self.at += 1,
+                        Some(']') => {
+                            self.at += 1;
+                            return Ok(Json::Array(items));
+                        }
+                        _ => return Err(self.fail("expected ',' or ']'")),
+                    }
+                }
+            }
+            Some('"') => Ok(Json::Str(self.string()?)),
+            Some('t') => self.word("true", Json::Bool(true)),
+            Some('f') => self.word("false", Json::Bool(false)),
+            Some('n') => self.word("null", Json::Null),
+            Some(c) if c == '-' || c.is_ascii_digit() => {
+                let start = self.at;
+                while self.at < self.chars.len() && matches!(self.chars[self.at], '0'..='9' | '-' | '+' | '.' | 'e' | 'E') {
+                    self.at += 1;
+                }
+                let text: String = self.chars[start..self.at].iter().collect();
+                if !text.contains(|c| c == '.' || c == 'e' || c == 'E') {
+                    if let Ok(i) = text.parse::<i64>() {
+                        return Ok(Json::Int(i));
+                    }
+                }
+                text.parse::<f64>().map(Json::Float).map_err(|_| self.fail("not a number"))
+            }
+            Some(_) => Err(self.fail("unexpected character")),
+        }
+    }
+    fn string(&mut self) -> std::result::Result<String, String> {
+        self.eat('"')?;
+        let mut out = String::new();
+        loop {
+            let c = self.peek().ok_or_else(|| self.fail("the text ends inside a string"))?;
+            self.at += 1;
+            match c {
+                '"' => return Ok(out),
+                '\\' => {
+                    let e = self.peek().ok_or_else(|| self.fail("the text ends inside a string"))?;
+                    self.at += 1;
+                    match e {
+                        'n' => out.push('\n'),
+                        't' => out.push('\t'),
+                        'r' => out.push('\r'),
+                        'b' => out.push('\u{8}'),
+                        'f' => out.push('\u{c}'),
+                        '/' => out.push('/'),
+                        '\\' => out.push('\\'),
+                        '"' => out.push('"'),
+                        'u' => {
+                            let mut unit = self.hex4()?;
+                            if (0xD800..0xDC00).contains(&unit) && self.peek() == Some('\\') && self.chars.get(self.at + 1) == Some(&'u') {
+                                self.at += 2;
+                                let low = self.hex4()?;
+                                unit = 0x10000 + ((unit - 0xD800) << 10) + (low.wrapping_sub(0xDC00) & 0x3FF);
+                            }
+                            out.push(char::from_u32(unit).unwrap_or('\u{fffd}'));
+                        }
+                        _ => return Err(self.fail("bad escape in a string")),
+                    }
+                }
+                c => out.push(c),
+            }
+        }
+    }
+    fn hex4(&mut self) -> std::result::Result<u32, String> {
+        let digits: String = self.chars.iter().skip(self.at).take(4).collect();
+        self.at += 4;
+        u32::from_str_radix(&digits, 16).map_err(|_| self.fail("bad \\u escape"))
+    }
+}
+
 fn newline(out: &mut String, indent: Option<usize>) {
     if let Some(n) = indent {
         out.push('\n');
@@ -476,6 +721,8 @@ pub struct Ctx {
     flags: Vec<(&'static str, Value)>,
     /// What the command's `prompt` collected. Empty for a command without one.
     pub answers: Answers,
+    /// Opened on first use by `ctx.data(name)` and `ctx.config()`.
+    pub extras: std::collections::HashMap<String, Box<dyn std::any::Any>>,
     pub out: Out,
     pub err: ErrOut,
     pub stdin: Stdin,
@@ -568,6 +815,7 @@ fn build_ctx(spec: &CommandSpec, m: &ArgMatches) -> Ctx {
         args,
         flags,
         answers: Answers::default(),
+        extras: std::collections::HashMap::new(),
         out: Out { kind: spec.output, force_json },
         err: ErrOut,
         stdin: Stdin { is_tty: io::stdin().is_terminal() },

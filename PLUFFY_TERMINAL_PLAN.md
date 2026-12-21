@@ -896,7 +896,7 @@ Findings:
 
 Verified here (Linux, Rust 1.75, Python 3.12, Node 22.23): 12 rs unit tests and 10 rs end to end tests pass; building `term-rs-features` passes 44 checks (help, version, every command, every example, a non-interactive run, completion output, bash syntax, `cargo test`) with no compiler warning, and 3 unverified (zsh, fish and PowerShell are not installed). The full existing suite still passes: 127 registration, 252 unit, py end to end 50, ts end to end 89. `cargo build --release` (with `lto` and `strip`) also works: the fixture's binary is 752 KB and runs. Not verified: Windows, zsh/fish/PowerShell completion syntax, and a Rust older than 1.75.
 
-Left for rs: data and config, scaffolders and assets, Ratatui terminal UIs and games, release files (`cargo_install`, `archive`, `single_binary`). Not started: `go`, `java`, `cs`, `php`.
+Left for rs: scaffolders and assets, Ratatui terminal UIs and games, release files (`cargo_install`, `archive`, `single_binary`). Not started: `go`, `java`, `cs`, `php`.
 
 ### Step 5 (rs), part 2: prompts
 
@@ -913,4 +913,35 @@ Findings:
 
 Verified here (Linux, Rust 1.75): `term-rs-prompts` builds and passes 17 checks (examples, the no-terminal message, the first question and Ctrl+C, 1 unverified because its required name has no default, same as the Python fixture); a second program whose every question has a default passes "accepting every default completes". A typed session in a pseudo-terminal exercises bad input then good input for text, hidden password, number, confirm, select (by number and by the start of a name), multiselect (with a duplicate), path, autocomplete and editor (with `EDITOR` set to a script). Unit 16, rs end to end 10 + 7, both variants of `prompts.rs` (with and without the hidden-input and regex sections) build with no compiler warning. Not verified: Windows (the `rpassword` fallback is compiled but never run), and a real editor other than a script.
 
-Left for rs: data and config, scaffolders and assets, Ratatui terminal UIs and games, release files.
+Left for rs: scaffolders and assets, Ratatui terminal UIs and games, release files.
+
+### Step 5 (rs), part 3: data and config
+
+New: `rs/templates/data.rs` (records, validation, search, natural sort, a JSON and JSONL store; 7 unit tests inside it), `rs/templates/config.rs` (json built in, yaml and toml as sections; 5 to 7 unit tests inside it), generated `src/data_defs.rs` and `src/config_def.rs`, fixture `tatemonos/term-rs-data` (the `term-cli-data` task list with Rust handlers), `rs/e2e-data.test.js` (9 tests), 3 more unit tests in `rs/generator.test.js`. The runtime gained a JSON parser (`Json::parse`), `Json` accessors (`str`, `i64`, `items`, `entries`, `set`, `remove`) and `Ctx.extras`, where `ctx.data(name)` and `ctx.config()` keep what they opened. The generated example tests run every example with `<BINARY>_DATA_DIR` and `<BINARY>_CONFIG_DIR` pointing into the example's own folder, as the verifier does.
+
+Same behavior as `ts/templates/data.ts` and `config.ts`: the same messages (`title is required`, `year must be at most 2100`, `isbn "111" is already used`, `cannot read <path>: ...`), the same precedence (defaults, file, environment, flags), the same record order (`id` first, then the declared fields), and the same refusals (`sqlite`, a `deleted` field next to `soft_delete`).
+
+Findings:
+- `serde_yaml` 0.9 and `toml` 0.8 build on Rust 1.75 only with `serde` below 1.0.220 (newer ones go through `serde_core`) and `indexmap` below 2.10 (newer ones pull in `hashbrown` 0.16, edition 2024). They are declared as direct dependencies in the generated `Cargo.toml` to hold the resolver there, with a comment. `toml` needs `preserve_order` so the settings keep the order of the file, as `smol-toml` does.
+- JSON needs no crate: data files and JSON settings use a 150 line parser in `runtime.rs`, which also gives the same `Json` for both.
+- `ctx.data(name)` returns `Result<&mut Store>` and `ctx.config()` returns `Result<&Json>`, so a file that cannot be read ends as `error: cannot read <path>: <why>` with exit code 1, where `ts` throws. They are traits (`CtxData`, `CtxConfig`) that the handler file imports as `use ... as _`, so the runtime stays free of them when a program has no data or settings.
+- Strings sort the way `Intl.Collator` with `numeric: true` does for ASCII ("item 2" before "item 10", case ignored); accent folding is not done.
+- Dates are checked against the calendar (`2026-02-30` is refused).
+- A name in the settings schema can be set from the environment alone (the `loud: bool` setting in the fixture), as in `ts`.
+
+Verified here (Linux, Rust 1.75): `term-rs-data` builds and passes 14 checks; a second program (TOML settings, JSON storage, seed, a named key, a regex rule, soft delete, sort `-year`) is exercised across runs; data written by one run is read by the next; broken files are named in the error; `XDG_DATA_HOME` and `XDG_CONFIG_HOME` are used when no override is set; both programs build with no compiler warning. Unit 271, registration 127, rs end to end 10 + 7 + 9. Not verified: Windows paths, and `display.format` (ignored with a warning, as in `ts`).
+
+### Parity with `ts`: what `rs` still lacks
+
+| Feature | ts | py | rs |
+|---|---|---|---|
+| commands, arguments, flags, built-ins, examples | yes | yes | yes |
+| prompts | yes | yes | yes |
+| `term:data` (json, jsonl) | yes | yes | yes |
+| `term:config` (json, yaml, toml) | yes | yes | yes |
+| completions and man page | yes | yes | yes |
+| scaffolders and `term:assets` | yes | yes | no |
+| terminal UIs (Ink / Textual / Ratatui): `table`, `list`, `form`, `text`, `status`, keymaps, themes | yes | yes | no |
+| games (`term:loop`, `term:view` of `kind: loop`) | yes | yes | no |
+| `mode: hybrid` | yes | yes | no |
+| `export` release files | yes | yes | no |
