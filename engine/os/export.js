@@ -19,6 +19,7 @@ import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { cargoBuild } from './rs/build.js'
 import { planDistro, generateDistro, checkDistro } from './distro/distro.js'
+import { planLinuxDriver, generateLinuxDriver, findKernelBuild, buildModule, HOST_ARCH } from './hostdriver/linux.js'
 
 export const DEFAULT_OUT = path.join(ROOT_DIR, 'projects', 'os')
 const EXIT_MODES = ['serial', 'isa-debug-exit', 'poweroff']
@@ -231,8 +232,49 @@ async function exportDistro({ tatemono, tatemonoFile, os, meta, project, arch, r
   return res
 }
 
+// A host driver is built only when the kernel's build directory is found, and never loaded.
+async function exportHostDriver({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
+  const id = project.name ?? 'default'
+  const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
+  const plan = planLinuxDriver({ os, meta, project, arch })
+  res.notes.push(...plan.notes)
+  if (plan.errors.length) { res.errors.push(...plan.errors); return res }
+  const outDir = safeOutPath(root, tatemono, id, arch)
+  fs.mkdirSync(path.dirname(outDir), { recursive: true })
+  let generated
+  stagedWrite(outDir, dir => { generated = generateLinuxDriver({ os, meta, project, arch, outDir: dir, plan: plan.plan, year: opts.year }) })
+  res.dir = outDir
+  res.files = generated.files
+  res.notes.push(...generated.notes.filter(n => !res.notes.includes(n)))
+  res.status = 'GENERATED'
+  if (opts.build === false) return res
+  const kernel = findKernelBuild(opts.kdir)
+  if (!kernel.ok) {
+    res.status = 'UNVERIFIED'
+    res.errors.push(`not built: no kernel build directory (headers and Kbuild) found (tried ${kernel.tried.join(', ')}). The module project was written, but nothing was compiled. Install the kernel headers or set KDIR.`)
+    return res
+  }
+  const built = buildModule({ projectDir: outDir, kdir: kernel.dir, module: plan.plan.module })
+  res.build = { ok: built.ok, command: built.command, toolchain: `kernel build directory ${kernel.dir}`, seconds: Math.round(built.durationMs / 100) / 10 }
+  if (!built.ok) {
+    res.status = 'BUILD FAILED'
+    res.errors.push(`building the module failed${built.error ? `: ${built.error}` : ''}\n${built.output}`)
+    return res
+  }
+  const ko = path.join(outDir, 'images')
+  fs.mkdirSync(ko, { recursive: true })
+  const dest = path.join(ko, `${plan.plan.module}.ko`)
+  fs.copyFileSync(built.artifact, dest)
+  fs.writeFileSync(`${dest}.sha256`, `${sha256File(dest)}  ${plan.plan.module}.ko\n`)
+  res.images.push({ format: 'ko', file: path.relative(outDir, dest), note: 'built, never loaded' })
+  res.skipped.push({ format: 'load', reason: 'not loaded: a kernel module runs in ring 0, so Pluffy builds it and leaves loading to you, in a virtual machine' })
+  res.status = 'BUILT'
+  return res
+}
+
 async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
   if (project.data?.kind === 'bootloader') return exportBootloader({ tatemono, os, meta, project, arch, root, opts })
+  if (project.data?.kind === 'driver') return exportHostDriver({ tatemono, tatemonoFile, os, meta, project, arch, root, opts })
   if (project.data?.kind === 'distro') return exportDistro({ tatemono, tatemonoFile, os, meta, project, arch, root, opts })
   if (project.data?.kind === 'firmware') return exportFirmware({ tatemono, tatemonoFile, os, meta, project, arch, root, opts })
   const id = project.name ?? 'default'
@@ -312,7 +354,7 @@ export async function exportOs(target, opts = {}) {
 
   for (const project of projects) {
     const data = project.data ?? {}
-    const archs = opts.arch ? [opts.arch] : (Array.isArray(data.arch) ? data.arch : data.kind === 'distro' ? ['x86_64'] : [])
+    const archs = opts.arch ? [opts.arch] : (Array.isArray(data.arch) ? data.arch : data.kind === 'distro' ? ['x86_64'] : data.kind === 'driver' ? [HOST_ARCH] : [])
     if (archs.length === 0) { report.projects.push({ id: project.name ?? 'default', arch: '-', status: 'UNSUPPORTED', notes: [], errors: [`kind: ${data.kind} has no arch and is not generated yet.`] }); continue }
     for (const arch of archs) {
       if (opts.arch && Array.isArray(data.arch) && !data.arch.includes(arch)) { report.errors.push(`${tatemono} project ${project.name ?? 'default'} does not list arch ${arch}`); continue }

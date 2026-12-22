@@ -1133,7 +1133,17 @@ Verification (real QEMU): the three QEMU boards boot, print their lines (includi
 
 Known limits: bare runtime only; no peripheral (GPIO, I2C, SPI, ADC) code is generated, only a note; no UF2, Intel HEX or RP2040; no C or Go firmware; no custom boards; `runOs` does not run firmware yet.
 
-Next: step 8 part 2 (see below), then step 9.
+Next: step 9 part 2 (Windows and macOS drivers) or step 8 part 2 (see below), then step 10.
+
+#### Step 9, part 1: Linux kernel modules (done)
+
+- `hostdriver/linux.js`: `planLinuxDriver`, `generateLinuxDriver`, `findKernelBuild`, `buildModule`. `kind: driver`, `host: linux`, `language: c`, arch `host`. One `os:driver` block names the module (`module:`), its `params` become `pluffy_params.h`. Sources (`os:source:c:<name>`, `part: driver` or `lib`, optional `path:`) are written verbatim; the Makefile is the standard out of tree Kbuild pattern.
+- Refused with a reason: `host: windows` and `host: macos` (not generated yet), any language but C, more or fewer than one driver block, a bad module or parameter name or type, an unsafe source path, a source without a module entry point or without `MODULE_LICENSE`, a source named like the module when there are several.
+- Built only when the kernel build directory is found; otherwise `UNVERIFIED` ("nothing was compiled"). Never loaded.
+
+Verification: generation, Makefile forms, parameter header, refusals and the license notes are tested. The build step is tested only against a stand-in kernel directory whose Makefile writes a `.ko`: it proves how make is called and how the file is picked up, not that any code compiles. No kernel headers exist in this sandbox, so a real module was not compiled here.
+
+Not generated: Windows (WDK, INF, signing) and macOS (DriverKit, entitlements) drivers, Rust for Linux, several modules in one project, DKMS packaging.
 
 #### Step 8, part 1: `distro` configuration writers (done)
 

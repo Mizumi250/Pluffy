@@ -2305,3 +2305,82 @@ test('distro: checkDistro reports a broken defconfig and a shell syntax error', 
   assert.ok(c.errors.some((e: string) => e.includes('not SYMBOL=value')), JSON.stringify(c.errors))
   assert.ok(c.errors.some((e: string) => e.includes('run.sh has a shell syntax error')), JSON.stringify(c.errors))
 })
+
+// ── host drivers (step 9, part 1): Linux kernel modules ──
+import { planLinuxDriver, findKernelBuild } from '../hostdriver/linux.js'
+const modSrc = (changes: Record<string, string> = {}) => distroSrc('os-hello-module', changes)
+const modExport = async (src: string, extra: object = {}) => {
+  const { dir } = writeTatemono(src)
+  const report = await exportOs(dir, { outRoot: distroOut(), ...extra })
+  return report.projects[0] ?? { status: 'NONE', errors: report.errors, notes: [], files: [] }
+}
+// A stand-in for a kernel build directory: its Makefile does what Kbuild does at the end, it writes <module>.ko. It tests how
+// Pluffy calls make and picks up the file. It is not a kernel and does not compile anything.
+const fakeKdir = () => {
+  const dir = path.join(tmpRoot, `kdir-${distroN++}`)
+  fs.mkdirSync(path.join(dir, 'include'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'Makefile'), 'modules:\n\tgrep -q "^obj-m := " $(M)/Makefile\n\tgrep -q "MODULE_LICENSE" $(M)/*.c\n\tm=$$(sed -n "s/^obj-m := \\(.*\\)\\.o/\\1/p" $(M)/Makefile); echo fake > $(M)/$$m.ko\nclean:\n\ttrue\n')
+  return dir
+}
+
+test('linux driver: the module project has the sources, a Kbuild Makefile, the parameter header and a build script', async () => {
+  const p: any = await modExport(modSrc(), { build: false })
+  assert.equal(p.status, 'GENERATED', JSON.stringify(p.errors))
+  const read = (rel: string) => fs.readFileSync(path.join(p.dir, rel), 'utf-8')
+  const mk = read('Makefile')
+  assert.match(mk, /^ifneq \(\$\(KERNELRELEASE\),\)\nobj-m := hello_serial\.o\nhello_serial-objs := hello\.o\nelse/m)
+  assert.match(mk, /\t\$\(MAKE\) -C \$\(KDIR\) M=\$\(CURDIR\) modules/)
+  assert.match(read('hello.c'), /module_init\(hello_init\)/)
+  assert.match(read('pluffy_params.h'), /static int loglevel = 0;\nmodule_param\(loglevel, int, 0444\);/)
+  assert.match(read('README.md'), /Pluffy never loads it/)
+  assert.ok((fs.statSync(path.join(p.dir, 'build.sh')).mode & 0o111) !== 0)
+  assert.ok(!/insmod|rmmod/.test(read('build.sh')), 'the build script never loads the module')
+})
+
+test('linux driver: without kernel headers the export is UNVERIFIED and says nothing was compiled', async () => {
+  const p: any = await modExport(modSrc(), { kdir: path.join(tmpRoot, 'no-such-kdir') })
+  if (findKernelBuild().ok) return // a machine with headers builds for real
+  assert.equal(p.status, 'UNVERIFIED')
+  assert.ok(p.errors.some((e: string) => /nothing was compiled/.test(e)), JSON.stringify(p.errors))
+})
+
+test('linux driver: make is called with KDIR and the .ko is picked up, hashed and never loaded', async () => {
+  const p: any = await modExport(modSrc(), { kdir: fakeKdir() })
+  assert.equal(p.status, 'BUILT', JSON.stringify(p.errors))
+  assert.ok(fs.existsSync(path.join(p.dir, 'images', 'hello_serial.ko')))
+  assert.match(fs.readFileSync(path.join(p.dir, 'images', 'hello_serial.ko.sha256'), 'utf-8'), /^[0-9a-f]{64}  hello_serial\.ko\n$/)
+  assert.ok(p.skipped.some((x: any) => /not loaded/.test(x.reason)))
+  assert.match(p.build.command, /^make KDIR=/)
+})
+
+test('linux driver: several C files are linked into one module', async () => {
+  const extra = `\n/* @arkzen:os:source:c:util\npart: lib\n*/\nint util_double(int x) { return 2 * x; }\n/* @arkzen:os:source:c:util:end */\n`
+  const p: any = await modExport(modSrc() + extra, { build: false })
+  assert.equal(p.status, 'GENERATED', JSON.stringify(p.errors))
+  assert.match(fs.readFileSync(path.join(p.dir, 'Makefile'), 'utf-8'), /hello_serial-objs := hello\.o util\.o/)
+})
+
+test('linux driver: what is not generated, and what is wrong, is refused with the reason', async () => {
+  const cases: [string, Record<string, string>, string][] = [
+    ['windows', { 'host: linux': 'host: windows', 'module: hello_serial\n': '', 'params: [loglevel]\n': '' }, 'a Windows driver needs the Windows Driver Kit'],
+    ['macos', { 'host: linux': 'host: macos', 'module: hello_serial\n': '', 'params: [loglevel]\n': '' }, 'a DriverKit extension needs Xcode'],
+    ['no init', { 'module_init(hello_init);': '' }, 'no module entry point'],
+    ['no license', { 'MODULE_LICENSE("GPL");': '' }, 'no MODULE_LICENSE'],
+    ['bad param type', { 'params: [loglevel]': 'params:\n  loglevel: float' }, 'type float is not one of'],
+    ['two drivers', { '/* @arkzen:os:source:c:hello\n': '/* @arkzen:os:driver:second\nclass: serial\n*/\n\n/* @arkzen:os:source:c:hello\n' }, 'exactly one @arkzen:os:driver block'],
+    ['unsafe path', { 'part: driver\n*/': 'part: driver\npath: ../evil.c\n*/' }, 'must be a relative path inside the project'],
+  ]
+  for (const [name, changes, needle] of cases) {
+    const p: any = await modExport(modSrc(changes), { build: false })
+    const all = JSON.stringify(p.errors)
+    assert.ok(all.includes(needle), `${name}: ${needle} in ${all}`)
+    assert.notEqual(p.status, 'GENERATED', name)
+  }
+})
+
+test('linux driver: a module that is not GPL compatible, or has a mismatched license, is noted', async () => {
+  const p: any = await modExport(modSrc({ 'MODULE_LICENSE("GPL")': 'MODULE_LICENSE("Proprietary")' }), { build: false })
+  assert.ok(p.notes.some((n: string) => /not GPL compatible/.test(n)), JSON.stringify(p.notes))
+  const q: any = await modExport(modSrc({ 'license: GPL-2.0-only': 'license: MIT' }), { build: false })
+  assert.ok(q.notes.some((n: string) => /MODULE_LICENSE\("GPL"\)/.test(n)), JSON.stringify(q.notes))
+})

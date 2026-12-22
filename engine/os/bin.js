@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Command line for the OS engine:
 //   node engine/os/bin.js check  <tatemono>                          read, validate, plan (no files written)
-//   node engine/os/bin.js export <tatemono> [--arch=x86_64] [--id=<project>] [--out=<dir>] [--no-build] [--no-test]
+//   node engine/os/bin.js export <tatemono> [--arch=x86_64] [--id=<project>] [--out=<dir>] [--no-build] [--no-test] [--kdir=<kernel build dir>]
 //   node engine/os/bin.js run    <tatemono> [--arch=x86_64] [--id=<project>] [--display=none|gtk|sdl|vnc]
 // Output goes to projects/os/<tatemono>/<id>/<arch>/ (gitignored).
 import path from 'node:path'
@@ -48,7 +48,7 @@ if (command === 'run') {
 
 const report = await exportOs(target, {
   arch: flags.arch, id: flags.id, outRoot: flags.out ? path.resolve(flags.out) : undefined,
-  build: flags['no-build'] ? false : true, test: flags['no-test'] ? false : true,
+  build: flags['no-build'] ? false : true, test: flags['no-test'] ? false : true, kdir: flags.kdir ? path.resolve(flags.kdir) : undefined,
 })
 if (report.errors.length && report.projects.length === 0) { console.error(report.errors.join('\n')); process.exit(1) }
 for (const p of report.projects) {

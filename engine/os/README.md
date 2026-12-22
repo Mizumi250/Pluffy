@@ -15,7 +15,8 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 6. `bootapp`, `unikernel`, `bootloader` kinds | part 1 done: `kind: bootapp` and `kind: unikernel` on all three architectures, `kind: bootloader` as a two stage BIOS bootloader for x86_64 (see below) |
 | 7. `firmware` boards | part 1 done: `kind: firmware` for ARM Cortex-M, bare metal Rust, five boards (see below) |
 | 8. `distro` configuration writers | part 1 done: Buildroot, debootstrap and NixOS configuration (see below) |
-| 9 to 10. Host drivers, tooling | not started |
+| 9. Host drivers | part 1 done: Linux kernel modules (`kind: driver`, `host: linux`); Windows and macOS not generated yet |
+| 10. Tooling and docs | not started |
 
 ## What builds today
 
@@ -166,6 +167,10 @@ Your entry source becomes `src/main.rs` unchanged. The generated modules (`seria
 | `nixos` | `configuration.nix` (hostname, locale, locked users, packages, `services.<name>.enable`), `build.sh` (a QEMU VM with `nix-build`) | `nix-instantiate --parse` when Nix is installed, `bash -n` |
 
 Accounts are names only and are created with no password. An overlay file that looks like a key or an account database is refused. `yocto` and `alpine` are refused with a reason. Package names are not checked against the builder's package list, and the generated kernel fragment and QEMU command lines were not run.
+
+`kind: driver` with `host: linux` and `language: c` writes an out of tree kernel module project (`engine/os/hostdriver/linux.js`): your C sources, a Kbuild `Makefile` (`obj-m`, and `<module>-objs` when there are several files), `pluffy_params.h` (declares the `params` of the `os:driver` block as `module_param`s), `build.sh`, README and `.gitignore`. Exactly one `os:driver` block (the module); the arch is `host`. The sources are checked for a module entry point and a `MODULE_LICENSE`, and a license mismatch is noted.
+
+The module is built only when a kernel build directory (headers and Kbuild) is found: `--kdir`, `PLUFFY_OS_KDIR` or `/lib/modules/$(uname -r)/build`. Then the status is `BUILT`, the `.ko` is copied to `images/` with a sha256, and a "not loaded" entry is reported. Without headers the project is written and the status is `UNVERIFIED`. Pluffy never loads a module (it runs in ring 0): the README prints `insmod` and `rmmod` for a virtual machine. `host: windows` and `host: macos` are refused with a reason.
 
 `kind: bootloader` is a BIOS boot sector for x86_64 written in NASM assembly (`language: asm`, `os:boot firmware: bios`). Two sources, both `os:source:asm:<name>` with `part: boot`, `arch: x86_64`:
 
