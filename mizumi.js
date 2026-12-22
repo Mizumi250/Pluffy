@@ -13,6 +13,7 @@
 //    node mizumi.js export dino-runner unity
 //    node mizumi.js export unreal-scene-starter unreal
 //    node mizumi.js export ext-tab-notes extension   ← Chrome extension (.zip + unpacked folder)
+//    node mizumi.js export os-tiny-kernel os --arch=x86_64   ← kernel, bootloader, firmware, distro or host driver (engine/os)
 //    node mizumi.js export <name> --backend=none   ← frontend only, no backend
 //    node mizumi.js export <name> <stack> --openapi ← also write openapi.json + Swagger UI page
 //    node mizumi.js openapi <name>  ← generate OpenAPI docs only → projects/openapi/<name>/
@@ -236,6 +237,23 @@ function listPackageTatemonoNames() {
       return fs.existsSync(file) && /@arkzen:pkg:project\b/.test(fs.readFileSync(file, 'utf8'))
     })
     .map(d => d.name)
+}
+
+// Tatemonos that describe an operating system project (an @arkzen:os:project block): the export wizard offers "Operating system".
+function listOsTatemonoNames() {
+  const dir = path.join(ROOT_DIR, 'tatemonos')
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter(d => d.isDirectory())
+    .filter(d => {
+      const file = path.join(dir, d.name, 'core.tsx')
+      return fs.existsSync(file) && /@arkzen:os:project\b/.test(fs.readFileSync(file, 'utf8'))
+    })
+    .map(d => d.name)
+}
+function runOsCli(cliArgs) {
+  const child = spawn(process.execPath, [path.join(ROOT_DIR, 'engine', 'os', 'bin.js'), ...cliArgs], { cwd: ROOT_DIR, stdio: 'inherit' })
+  child.on('exit', code => { process.exitCode = code ?? 1 })
 }
 
 function listTerminalTatemonoNames() {
@@ -741,7 +759,7 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     // Scan tatemonos/ (like the openapi command does) instead of trusting only arkzen.json: the registry gets an
     // entry only after the engine has built a tatemono, so a new one (or one added while the engine was off)
     // would otherwise be missing from this list.
-    const modules = [...new Set([...discoverTatemonos(config).map(m => m.name), ...listGodotTatemonoNames(), ...listUnityTatemonoNames(), ...listUnrealTatemonoNames(), ...listExtensionTatemonoNames(), ...listPackageTatemonoNames(), ...listTerminalTatemonoNames()])]
+    const modules = [...new Set([...discoverTatemonos(config).map(m => m.name), ...listGodotTatemonoNames(), ...listUnityTatemonoNames(), ...listUnrealTatemonoNames(), ...listExtensionTatemonoNames(), ...listOsTatemonoNames(), ...listPackageTatemonoNames(), ...listTerminalTatemonoNames()])]
     if (modules.length === 0) { warn('タテモノなし — No tatemonos registered yet.'); return }
     divider()
     const chosen = await picker('どのタテモノ？ Which tatemono to export?', modules.map(m => ({ label: m, value: m })))
@@ -775,6 +793,9 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
     if (listPackageTatemonoNames().includes(tatName)) {
       platforms.push({ label: 'Package', sub: 'build, pack and verify its packages (npm, PyPI, JSR, crates.io, Go, Maven, NuGet, Packagist)', value: 'package' })
     }
+    if (listOsTatemonoNames().includes(tatName)) {
+      platforms.push({ label: 'Operating system', sub: 'generate, build and boot-test a kernel, firmware, distro or driver project (needs the OS toolchain: see engine/os/README.md)', value: 'os' })
+    }
     if (listTerminalTatemonoNames().includes(tatName)) {
       platforms.push({ label: 'Terminal program', sub: 'build and verify a command line or terminal UI program', value: 'terminal' })
     }
@@ -787,6 +808,9 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
       return
     } else if (platform.value === 'terminal') {
       runTerminalCli(['export', tatName])
+      return
+    } else if (platform.value === 'os') {
+      runOsCli(['export', tatName])
       return
     } else if (platform.value === 'extension') {
       stack = 'wxt'
@@ -844,6 +868,10 @@ async function cmdExport(tatName, stackArg, dockerFlag = false, backendArg, open
 
   if (stack === 'terminal') {
     runTerminalCli(['export', tatName])
+    return
+  }
+  if (stack === 'os') {
+    runOsCli(['export', tatName])
     return
   }
 
@@ -1713,6 +1741,7 @@ function printHelp() {
     ['mizumi export <unity-tatemono> unity', '→ Generate isolated Unity project'],
     ['mizumi export <unreal-tatemono> unreal', '→ Generate isolated Unreal Engine 5 C++ project'],
     ['mizumi export <ext-tatemono> extension', '→ Build a browser extension for Chrome and Firefox (.zip + unpacked folders)'],
+    ['mizumi export <os-tatemono> os', '→ Generate, build and boot-test an operating system project (--arch= --id= --out= --kdir= --no-build --no-test)'],
     ['mizumi export <term-tatemono> terminal', '→ Build, verify and release a terminal program (--lang=ts --format=archive,source,npm_bin --no-verify)'],
     ['mizumi export <name> tauri --web=<stack>', '→ Desktop export that wraps a web stack (react-vite, vue, svelte, angular, nuxt, sveltekit; default react-vite)'],
     ['mizumi export <name> <stack> --docker', '→ Also write Dockerfile + docker-compose (web stacks only)'],
@@ -1790,6 +1819,11 @@ switch (command) {
         /^--(?:lang|format|release|out)=/.test(a) || ['--no-build', '--no-install', '--no-verify'].includes(a)
       )
       runTerminalCli(['export', ...(positional[0] ? [positional[0]] : []), ...terminalFlags])
+      break
+    }
+    if (positional[1] === 'os') {
+      const osFlags = args.slice(1).filter(a => /^--(?:arch|id|out|kdir)=/.test(a) || ['--no-build', '--no-test'].includes(a))
+      runOsCli(['export', ...(positional[0] ? [positional[0]] : []), ...osFlags])
       break
     }
     const webFlag = args.find(a => a.startsWith('--web='))

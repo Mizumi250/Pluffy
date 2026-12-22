@@ -524,6 +524,29 @@ Not available yet: social sign-in in extensions, Edge and Safari builds. `deps p
 
 ---
 
+## 6D. Operating systems, firmware, distros and drivers
+
+An OS tatemono holds `@arkzen:os:*` blocks (`engine/os/README.md` lists what is generated and what is not). It has its own engine in `engine/os/` and its own dependencies.
+
+```bash
+cd engine/os && npm ci                      # tsx and js-yaml
+node mizumi.js check my-kernel
+node mizumi.js export my-kernel os --arch=x86_64
+node mizumi.js export my-kernel os --no-build   # write the project only
+```
+
+The export goes to `projects/os/<tatemono>/<project>/<arch>/` with `images/`, a `report.json` next to it, and `run.sh` where the project can be started in QEMU. The tools depend on the kind:
+
+| Kind | Needs | Result when the tool is missing |
+|---|---|---|
+| `kernel`, `os`, `bootapp`, `unikernel` | Rust (stable with `rust-src`, or nightly), QEMU | `UNVERIFIED`, the project is still written |
+| `bootloader` | `nasm`, QEMU | `UNVERIFIED` |
+| `firmware` | Rust, `qemu-system-arm` for the QEMU boards | real boards are built and checked, never run |
+| `distro` | none to generate; Buildroot, debootstrap or Nix to build | `GENERATED`, never built by Pluffy |
+| `driver` (Linux) | gcc, make, the kernel headers (`--kdir=` or `PLUFFY_OS_KDIR`) | `UNVERIFIED` |
+
+Nothing is reported as booted, built or verified unless it ran. Pluffy never loads a kernel module, never flashes a board and never writes to a device. `engine/os/scripts/check-buildroot.sh <buildroot> <exported buildroot folder>` checks a generated Buildroot configuration against a real Buildroot without building it, and `.github/workflows/engine-os.yml` runs the fast tests, a real module build, that check, and (weekly or on demand) the QEMU boot tests.
+
 ## 6C. Terminal CLI and TUI
 
 Terminal programs are standalone TypeScript projects. The current generator supports Commander CLIs, Ink terminal UIs, data-driven screens, terminal games, and hybrid command/UI programs.

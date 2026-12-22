@@ -1133,7 +1133,18 @@ Verification (real QEMU): the three QEMU boards boot, print their lines (includi
 
 Known limits: bare runtime only; no peripheral (GPIO, I2C, SPI, ADC) code is generated, only a note; no UF2, Intel HEX or RP2040; no C or Go firmware; no custom boards; `runOs` does not run firmware yet.
 
-Next: step 9 part 2 (Windows and macOS drivers) or step 8 part 2 (see below), then step 10.
+Next: step 10 part 2 (VS Code, guideline Part, catalog, AI training data), step 9 part 2 (Windows and macOS drivers) or step 8 part 2.
+
+#### Step 10, part 1: command line, CI and run guide (done)
+
+- `mizumi.js`: `export <tatemono> os [--arch= --id= --out= --kdir= --no-build --no-test]` runs `engine/os/bin.js`; the export wizard offers "Operating system" for a tatemono with an `os:project` block, and OS tatemonos appear in its list. Help text and header comment updated.
+- `engine/os/scripts/check-buildroot.sh`: loads a generated defconfig into a real Buildroot, runs `olddefconfig` and fails if any symbol was dropped.
+- `.github/workflows/engine-os.yml`: `fast` (generator, registration and scaffold tests), `linux-module` (a real module build with the runner's kernel headers, `modinfo`, never loaded), `buildroot` (the check above on the Buildroot fixtures against Buildroot 2025.02.7), `boot` (QEMU boot tests, weekly and on demand).
+- `PLUFFY_RUN_GUIDE.md` section 6D.
+
+Verification: `mizumi export <fixture> os` was run for a distro and the module project and generates as the engine CLI does; the workflow file parses as YAML and the scripts pass `bash -n`. NOT run: the workflow itself (it runs on GitHub, not in the author's sandbox), `check-buildroot.sh` against a real Buildroot, and the module build job. The first run on GitHub will show whether the package list, the Buildroot tag and the runner's kernel headers work as written.
+
+Left for part 2: VS Code snippets and syntax, `PLUFF_GUIDELINES_v14.md` Part, `PLUFF_DSL_CATALOG.md`, `descriptions.json` and the AI training data, `FUTURE_PLANS.md`, the desktop menu (`gui/renderer/menu.js`).
 
 #### Step 9, part 1: Linux kernel modules (done)
 

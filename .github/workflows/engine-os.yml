@@ -1,0 +1,123 @@
+name: Engine - os
+
+# engine/os: kernels, bootloaders, firmware, distro configuration and host drivers
+#   fast         the generator, registration and scaffold tests (no emulator needed)
+#   linux-module builds the hello kernel module for real against the runner's kernel headers; it is never loaded
+#   buildroot    checks every generated Buildroot defconfig against a real Buildroot (defconfig + olddefconfig, no build)
+#   boot         boots the kernels, firmware and bootapps in QEMU (slow: weekly and on demand only)
+# Nothing here loads a kernel module on the runner or flashes anything.
+
+on:
+  push:
+    paths:
+      - 'engine/os/**'
+      - 'engine/shared/**'
+      - 'tatemonos/os-*/**'
+      - '.github/workflows/engine-os.yml'
+  pull_request:
+    paths:
+      - 'engine/os/**'
+      - 'engine/shared/**'
+      - 'tatemonos/os-*/**'
+      - '.github/workflows/engine-os.yml'
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine/os
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: engine/os/package-lock.json
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - run: npx tsx --test tests/os-generator.test.ts tests/os-registration.test.ts tests/os-scaffold.test.ts
+
+  linux-module:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: engine/os/package-lock.json
+      - run: npm ci
+        working-directory: engine/os
+      - run: node engine/os/scripts/sync-shared.mjs
+      - name: Kernel headers and compiler
+        run: sudo apt-get update && sudo apt-get install -y build-essential linux-headers-$(uname -r)
+      - name: Build the module
+        run: node engine/os/bin.js export tatemonos/os-hello-module --out="$RUNNER_TEMP/os-out"
+      - name: The module was built and is a kernel object
+        run: |
+          set -eu
+          ko="$(find "$RUNNER_TEMP/os-out" -name hello_serial.ko | head -n 1)"
+          test -n "$ko"
+          modinfo "$ko"
+          modinfo -F license "$ko"
+
+  buildroot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: engine/os/package-lock.json
+      - run: npm ci
+        working-directory: engine/os
+      - run: node engine/os/scripts/sync-shared.mjs
+      - name: Tools Buildroot's configuration step needs
+        run: sudo apt-get update && sudo apt-get install -y build-essential bison flex libncurses-dev
+      - name: Get Buildroot
+        run: git clone --depth 1 --branch 2025.02.7 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/buildroot"
+      - name: Generate the Buildroot distros and check each against Buildroot
+        run: |
+          set -eu
+          for t in os-kiosk-distro os-distro-appliance; do
+            node engine/os/bin.js export "tatemonos/$t" --out="$RUNNER_TEMP/os-out" --no-build
+            tree="$(find "$RUNNER_TEMP/os-out/$t" -type d -name buildroot | head -n 1)"
+            sh engine/os/scripts/check-buildroot.sh "$RUNNER_TEMP/buildroot" "$tree"
+          done
+
+  boot:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: engine/os
+    env:
+      RUSTC_BOOTSTRAP: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: engine/os/package-lock.json
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - name: QEMU and assembler
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-system-misc nasm
+      - name: Rust with the standard library sources
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - name: Boot tests
+        run: npx tsx --test tests/os-boot.integration.test.ts
