@@ -19,7 +19,7 @@ import { licenseText } from '../common/license.js'
 // @ts-ignore
 import { planRustKernel, generateRustKernel, injectCrateRoot } from '../rs/generate.js'
 import { planBootloader, generateBootloader } from '../rs/bootloader.js'
-import { kernel, parseOs, sourceBlock, tmpRoot, META } from './helpers'
+import { kernel, parseOs, sourceBlock, tmpRoot, META, writeTatemono } from './helpers'
 
 const plan = (src: string, arch = 'x86_64') => { const { os, meta } = parseOs(src); return planRustKernel({ os, meta, project: os.projects[0], arch }) }
 const generate = (src: string) => { const { os, meta } = parseOs(src); return generateRustKernel({ os, meta, project: os.projects[0], arch: 'x86_64', year: 2026 }) }
@@ -2203,4 +2203,105 @@ test('firmware: what is not generated, and what is wrong, is refused with the re
     try { p = fwPlan(fwSrc(changes), arch ?? 'arm-cortex-m') } catch (e: any) { assert.fail(`${name}: ${e.message}`) }
     assert.ok(p.errors.some((e: string) => e.includes(needle)), `${name}: ${needle} in ${JSON.stringify(p.errors)}`)
   }
+})
+
+// ── distro (step 8, part 1): configuration for Buildroot, debootstrap and NixOS ──
+import { exportOs } from '../export.js'
+import { planDistro, checkDistro } from '../distro/distro.js'
+const TAT = path.resolve(import.meta.dirname, '../../../tatemonos')
+let distroN = 0
+const distroOut = () => path.join(tmpRoot, `distro-out-${distroN++}`)
+const distroSrc = (name: string, changes: Record<string, string> = {}) => {
+  let s = fs.readFileSync(path.join(TAT, name, 'core.tsx'), 'utf-8')
+  for (const [a, b] of Object.entries(changes)) { assert.ok(s.includes(a), a); s = s.replace(a, b) }
+  return s
+}
+const distroExport = async (src: string, arch?: string, assets?: string) => {
+  const { dir } = writeTatemono(src)
+  if (assets) fs.cpSync(path.join(TAT, assets, 'assets'), path.join(dir, 'assets'), { recursive: true })
+  const report = await exportOs(dir, { outRoot: distroOut(), build: false, arch })
+  return report.projects[0] ?? { status: 'NONE', errors: report.errors, notes: [], files: [] }
+}
+
+test('distro: the three fixtures are written and their configuration passes the checks', async () => {
+  for (const [name, builder] of [['os-kiosk-distro', 'buildroot'], ['os-distro-debian', 'debootstrap'], ['os-distro-nixos', 'nixos']] as const) {
+    const p: any = await distroExport(distroSrc(name))
+    assert.equal(p.status, 'GENERATED', `${name}: ${JSON.stringify(p.errors)}`)
+    assert.ok(p.files.some((f: string) => f.startsWith(`${builder}/`)), name)
+    assert.ok(p.notes.some((n: string) => n.startsWith('checked:')), name)
+    assert.ok(p.skipped.some((s: any) => /not built/.test(s.reason)), 'the image is never claimed')
+  }
+})
+
+test('distro: the Buildroot external tree has the defconfig, locked accounts, the overlay and the kernel fragment', async () => {
+  const p: any = await distroExport(distroSrc('os-distro-appliance'), undefined, 'os-distro-appliance')
+  assert.equal(p.status, 'GENERATED', JSON.stringify(p.errors))
+  const read = (rel: string) => fs.readFileSync(path.join(p.dir, 'buildroot', rel), 'utf-8')
+  const cfg = read('configs/appliance_aarch64_defconfig')
+  for (const line of ['BR2_aarch64=y', 'BR2_INIT_SYSTEMD=y', 'BR2_PACKAGE_DROPBEAR=y', 'BR2_PACKAGE_HTOP=y', 'BR2_TARGET_ROOTFS_CPIO=y', 'BR2_TARGET_ROOTFS_EXT2_4=y']) assert.ok(cfg.split('\n').includes(line), line)
+  assert.match(cfg, /FRAGMENT_FILES=".*pluffy-qemu\.config .*extra\.config"/)
+  assert.equal(read('board/appliance/users.txt').trim(), 'operator -1 operator -1 * /home/operator /bin/sh - operator')
+  assert.equal(read('board/appliance/overlay/etc/motd'), 'Appliance image. Authorised use only.\n')
+  assert.match(read('board/appliance/post-build.sh'), /multi-user\.target\.wants\/dropbear\.service/)
+  assert.match(read('build.sh'), /BR2_PACKAGE_DROPBEAR BR2_PACKAGE_HTOP/)
+  assert.match(read('run.sh'), /qemu-system-aarch64 -M virt -cpu cortex-a57/)
+  assert.equal(read('external.desc').split('\n')[0], 'name: PLUFFY')
+  assert.ok((fs.statSync(path.join(p.dir, 'buildroot', 'build.sh')).mode & 0o111) !== 0)
+})
+
+test('distro: debootstrap writes a script with the suite, kernel, users and services; NixOS a parseable configuration', async () => {
+  const d: any = await distroExport(distroSrc('os-distro-debian'))
+  const build = fs.readFileSync(path.join(d.dir, 'debootstrap', 'build.sh'), 'utf-8')
+  assert.match(build, /debootstrap --arch=amd64 --variant=minbase --include=linux-image-amd64,.*openssh-server,curl bookworm/)
+  assert.match(build, /useradd --create-home --shell \/bin\/bash --password '\*' 'operator'/)
+  assert.match(build, /systemctl enable 'ssh'/)
+  assert.ok(!/password\s*=\s*[^*]/.test(build))
+  const n: any = await distroExport(distroSrc('os-distro-nixos'))
+  const nix = fs.readFileSync(path.join(n.dir, 'nixos', 'configuration.nix'), 'utf-8')
+  assert.match(nix, /networking\.hostName = "nix-box";/)
+  assert.match(nix, /users\.users\."operator" = \{ isNormalUser = true; \};/)
+  assert.match(nix, /services\."openssh"\.enable = true;/)
+  assert.match(nix, /with pkgs; \[ htop git \]/)
+})
+
+test('distro: what is not generated, and what is wrong, is refused with the reason', async () => {
+  const cases: [string, string, Record<string, string>, string, string?][] = [
+    ['yocto', 'os-kiosk-distro', { 'builder: buildroot': 'builder: yocto' }, 'Yocto needs layers'],
+    ['alpine', 'os-kiosk-distro', { 'builder: buildroot': 'builder: alpine' }, 'Alpine image profiles'],
+    ['init custom', 'os-kiosk-distro', { 'init: busybox': 'init: custom' }, 'init: custom is not generated for Buildroot'],
+    ['openrc on debootstrap', 'os-distro-debian', { 'init: systemd': 'init: openrc' }, 'uses systemd'],
+    ['format iso', 'os-kiosk-distro', { 'formats: [raw]': 'formats: [iso]' }, 'format iso is not generated for buildroot'],
+    ['initramfs on nixos', 'os-distro-nixos', { 'formats: [raw]': 'formats: [initramfs]' }, 'format initramfs is not generated for nixos'],
+    ['bad package', 'os-kiosk-distro', { 'packages: [busybox, dropbear]': 'packages: [busybox, Drop_Bear]' }, 'is not a Buildroot package name'],
+    ['bad suite', 'os-distro-debian', { 'base: bookworm': 'base: "bad suite"' }, 'must be a Debian suite name'],
+    ['x86 32 bit', 'os-kiosk-distro', {}, 'kind: distro is generated for x86_64, aarch64, riscv64', 'arm-cortex-m'],
+    ['missing overlay', 'os-kiosk-distro', { 'hostname: kiosk': 'hostname: kiosk\noverlay: [etc/missing]' }, 'was not found under assets/'],
+    ['fragments on nixos', 'os-distro-nixos', { 'hostname: nix-box': 'hostname: nix-box\nkernel_fragments: [k.config]' }, 'kernel_fragments apply to Buildroot'],
+  ]
+  for (const [name, fixtureName, changes, needle, arch] of cases) {
+    const p: any = await distroExport(distroSrc(fixtureName, changes), arch)
+    const all = JSON.stringify(p.errors)
+    assert.ok(all.includes(needle), `${name}: ${needle} in ${all}`)
+    assert.notEqual(p.status, 'GENERATED', name)
+  }
+})
+
+test('distro: an overlay file that looks like a secret is refused', async () => {
+  const { dir } = writeTatemono(distroSrc('os-kiosk-distro', { 'hostname: kiosk': 'hostname: kiosk\noverlay: [etc/ssh/id_ed25519]' }))
+  fs.mkdirSync(path.join(dir, 'assets', 'etc', 'ssh'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'assets', 'etc', 'ssh', 'id_ed25519'), 'x')
+  const r = await exportOs(dir, { outRoot: distroOut(), build: false })
+  assert.ok(JSON.stringify(r.projects[0]?.errors ?? r.errors).includes('looks like a secret'), JSON.stringify(r.errors))
+})
+
+test('distro: checkDistro reports a broken defconfig and a shell syntax error', async () => {
+  const p: any = await distroExport(distroSrc('os-kiosk-distro'))
+  const cfgFile = path.join(p.dir, 'buildroot', 'configs', 'kiosk_x86_64_defconfig')
+  fs.appendFileSync(cfgFile, 'BR2_INIT_BUSYBOX=y\nnot a symbol line\n')
+  fs.appendFileSync(path.join(p.dir, 'buildroot', 'run.sh'), 'if then\n')
+  const plan = planDistro({ os: parseOs(distroSrc('os-kiosk-distro')).os, meta: undefined, project: parseOs(distroSrc('os-kiosk-distro')).os.projects[0], arch: 'x86_64', assetsDir: undefined }).plan
+  const c = checkDistro(p.dir, plan)
+  assert.ok(c.errors.some((e: string) => e.includes('sets BR2_INIT_BUSYBOX twice')), JSON.stringify(c.errors))
+  assert.ok(c.errors.some((e: string) => e.includes('not SYMBOL=value')), JSON.stringify(c.errors))
+  assert.ok(c.errors.some((e: string) => e.includes('run.sh has a shell syntax error')), JSON.stringify(c.errors))
 })

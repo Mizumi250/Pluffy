@@ -1133,7 +1133,19 @@ Verification (real QEMU): the three QEMU boards boot, print their lines (includi
 
 Known limits: bare runtime only; no peripheral (GPIO, I2C, SPI, ADC) code is generated, only a note; no UF2, Intel HEX or RP2040; no C or Go firmware; no custom boards; `runOs` does not run firmware yet.
 
-Next: step 8 (distro configuration writers).
+Next: step 8 part 2 (see below), then step 9.
+
+#### Step 8, part 1: `distro` configuration writers (done)
+
+- `distro/distro.js`: `planDistro`, `generateDistro`, `checkDistro`. Builders generated: `buildroot` (external tree with a defconfig, overlay, locked users table, post build script, kernel fragment, `build.sh` that stops if a package was dropped by `olddefconfig`, QEMU `run.sh`), `debootstrap` (build script, ext4 image, QEMU run script) and `nixos` (`configuration.nix` and a `nix-build` script). Architectures x86_64, aarch64, riscv64; `arch` is optional and defaults to x86_64.
+- Refused with a reason: `yocto`, `alpine`, an init the builder does not use (custom on Buildroot, anything but systemd on debootstrap and nixos), image formats other than `raw` (and `initramfs` on Buildroot), `kernel_fragments` outside Buildroot, `overlay` on nixos, missing assets, overlay files that look like secrets, invalid package, suite and service names.
+- Status is `GENERATED` and an "image: not built" entry is always reported. `checkDistro` parses the defconfig, runs `bash -n` on every script and `nix-instantiate --parse` on `configuration.nix`.
+
+Verification: the three builders are generated for the fixtures `os-kiosk-distro`, `os-distro-debian`, `os-distro-nixos`, `os-distro-appliance` (aarch64, systemd, overlay, kernel fragment); `bash -n` and the Nix parser pass; tests cover content, refusals and the checker.
+
+Not verified: no builder was run. In particular Buildroot's own `make defconfig` was not run on the generated defconfig (an automatic safety check blocked that attempt), so symbol names such as `BR2_x86_corei7`, `BR2_TOOLCHAIN_BUILDROOT_MUSL` and the kernel fragment are written from knowledge of Buildroot. The debootstrap and NixOS scripts and the QEMU command lines were not run.
+
+Part 2, if wanted: run Buildroot's `make defconfig`/`olddefconfig` against the generated tree (when a Buildroot checkout is given) as a stronger check, Alpine and Yocto writers, an ISO image.
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.

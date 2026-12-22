@@ -18,6 +18,7 @@ import { planFirmware, generateFirmware, flashImage, checkFirmware } from './rs/
 import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { cargoBuild } from './rs/build.js'
+import { planDistro, generateDistro, checkDistro } from './distro/distro.js'
 
 export const DEFAULT_OUT = path.join(ROOT_DIR, 'projects', 'os')
 const EXIT_MODES = ['serial', 'isa-debug-exit', 'poweroff']
@@ -206,8 +207,33 @@ async function exportFirmware({ tatemono, tatemonoFile, os, meta, project, arch,
   return res
 }
 
+// A distro is configuration for an image builder. It is written and checked, never built: GENERATED means the
+// configuration passed the checks listed in the notes, not that an image exists.
+async function exportDistro({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
+  const id = project.name ?? 'default'
+  const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
+  const assetsDir = path.join(path.dirname(tatemonoFile), 'assets')
+  const plan = planDistro({ os, meta, project, arch, assetsDir })
+  res.notes.push(...plan.notes)
+  if (plan.errors.length) { res.errors.push(...plan.errors); return res }
+  const outDir = safeOutPath(root, tatemono, id, arch)
+  fs.mkdirSync(path.dirname(outDir), { recursive: true })
+  let generated
+  stagedWrite(outDir, dir => { generated = generateDistro({ os, meta, project, arch, outDir: dir, plan: plan.plan, year: opts.year, assetsDir }) })
+  res.dir = outDir
+  res.files = generated.files
+  res.notes.push(...generated.notes.filter(n => !res.notes.includes(n)))
+  res.status = 'GENERATED'
+  const checked = checkDistro(outDir, plan.plan)
+  res.notes.push(...checked.checks.map(c => `checked: ${c}`))
+  if (checked.errors.length) { res.errors.push(...checked.errors); res.status = 'CONFIG INVALID' }
+  res.skipped.push({ format: 'image', reason: `not built: the ${plan.plan.builder} build needs ${plan.plan.builder} on a Linux host (see README.md in ${plan.plan.builder}/). Pluffy wrote and checked the configuration only.` })
+  return res
+}
+
 async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
   if (project.data?.kind === 'bootloader') return exportBootloader({ tatemono, os, meta, project, arch, root, opts })
+  if (project.data?.kind === 'distro') return exportDistro({ tatemono, tatemonoFile, os, meta, project, arch, root, opts })
   if (project.data?.kind === 'firmware') return exportFirmware({ tatemono, tatemonoFile, os, meta, project, arch, root, opts })
   const id = project.name ?? 'default'
   const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
@@ -286,7 +312,7 @@ export async function exportOs(target, opts = {}) {
 
   for (const project of projects) {
     const data = project.data ?? {}
-    const archs = opts.arch ? [opts.arch] : (Array.isArray(data.arch) ? data.arch : [])
+    const archs = opts.arch ? [opts.arch] : (Array.isArray(data.arch) ? data.arch : data.kind === 'distro' ? ['x86_64'] : [])
     if (archs.length === 0) { report.projects.push({ id: project.name ?? 'default', arch: '-', status: 'UNSUPPORTED', notes: [], errors: [`kind: ${data.kind} has no arch and is not generated yet.`] }); continue }
     for (const arch of archs) {
       if (opts.arch && Array.isArray(data.arch) && !data.arch.includes(arch)) { report.errors.push(`${tatemono} project ${project.name ?? 'default'} does not list arch ${arch}`); continue }
