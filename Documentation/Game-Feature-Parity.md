@@ -143,6 +143,20 @@ Gaps are grouped by the order they are best closed in. Each item names the engin
 - **A7.** Unreal has an `@arkzen:unreal:assets` block with the same shape as Unity's. Files are copied to `Content/PluffAssets/` with a `manifest.json` and staged for packaged builds; the module now depends on `ImageWrapper`. At runtime `UPluffGameSubsystem` gives `AssetPath`, `LoadTexture` (ImageWrapper decode into a transient `UTexture2D`) and `CreateSound` (a 16 bit PCM `.wav` parsed by hand into a `USoundWaveProcedural`, with looping by refilling on underflow). Models are copied and available by path only, since Unreal cannot import them at runtime without a plugin. Component `asset` fields now work in Unreal, checked by kind. This C++ cannot be compiled here, so it needs a build in Unreal.
 - **A5 and A6** were corrected: Godot already handled camera properties and mesh color and emission, so no code was needed.
 
+## How each engine is verified
+
+The generator tests (`node --test "engine/game/**/*.test.js"`) check what is generated. Beyond that, each engine has a different level of checking, and the optional ones skip themselves when their tool is missing.
+
+| Engine | What runs | Needs | What it proves | What it cannot prove |
+|---|---|---|---|---|
+| Godot | `godot/runtime.test.js` generates the four example Tatemonos and a feature fixture, then runs them in a real headless Godot 4 and reads what the scripts print | a Godot 4 binary (`GODOT_BIN` or `godot` on the PATH) | the generated GDScript loads and runs with no script errors; custom components, events, `rotate`, rigid bodies and audio behave as documented | rendering, input and anything needing a GPU or a window |
+| Unity | `unity/csharp.test.js` compiles the generated C# against a small stub of the Unity API and runs a test program on the generator's own JSON | `mcs` and `mono` | the C# is valid and typed, and its logic (JSON reader, config, events, keys, properties, NPC behavior) does what is intended | behavior inside the real engine, because the stub is my reading of the Unity API |
+| Unreal | `unreal/cpp-check.test.js` compiles the generated `.wav` parser with a C++ compiler and runs it on valid and malformed files under sanitizers | `g++` | that one parser | everything else in the Unreal C++ (it needs the engine to build) |
+
+The Godot headless run prints two harmless message kinds that the tests ignore: `mesh_get_surface_count ... Parameter "m" is null` for any scene with a mesh (Godot's no-GPU renderer prints it for a one-box scene too) and a leak notice when it exits.
+
+Anything marked "needs a build in Unreal" elsewhere in this document is still unchecked.
+
 ## How to close a gap
 
 1. Define the Tatemono-level behavior in one sentence (for example "an NPC wanders inside radius R and shows a prompt when the player is within D").
