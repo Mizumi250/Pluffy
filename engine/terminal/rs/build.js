@@ -5,6 +5,17 @@ import { run, looksOffline } from '../common/run.js'
 import { MIN_RUST } from './generator.js'
 
 const tail = (text, n = 14) => text.trim().split('\n').slice(-n).join('\n')
+// A dependency whose newest release needs a newer Rust than this one is a real failure, not a network problem. The error
+// text says "failed to download" too, so it is checked first.
+const NEEDS_NEWER_RUST = /edition2024|requires rustc|is not supported by the .*rustc|rust-version/i
+
+// 'FAIL' with a hint, 'UNVERIFIED' when the registry could not be reached, otherwise 'FAIL'.
+export function classifyCargoFailure(text) {
+  if (NEEDS_NEWER_RUST.test(text)) return { status: 'FAIL', hint: 'a dependency needs a newer Rust than this one: hold it below that release in Cargo.toml\n' }
+  if (CARGO_OFFLINE.test(text) || looksOffline(text)) return { status: 'UNVERIFIED', hint: 'the crate registry could not be reached\n' }
+  return { status: 'FAIL', hint: '' }
+}
+
 const CARGO_OFFLINE = /failed to download|failed to get|Could not resolve host|Couldn't resolve host|network failure|spurious network error|Connection refused|timed out|failed to query replaced source|Temporary failure in name resolution|unable to update registry/i
 
 // "1.75.0" -> [1, 75]
@@ -36,8 +47,8 @@ export async function installAndBuildRs(projectDir, { install = true } = {}) {
   const r = await run('cargo', ['build', '--quiet', '--color', 'never', ...(install ? [] : ['--offline'])], { cwd: projectDir, env: { ...process.env, CARGO_TERM_COLOR: 'never' }, timeoutMs: 280_000 })
   if (r.error || r.code !== 0) {
     const text = r.stdout + r.stderr
-    const offline = CARGO_OFFLINE.test(text) || looksOffline(text)
-    steps.push({ name: 'cargo build', status: offline ? 'UNVERIFIED' : 'FAIL', detail: (offline ? 'the crate registry could not be reached\n' : '') + tail(text, 30) })
+    const { status, hint } = classifyCargoFailure(text)
+    steps.push({ name: 'cargo build', status, detail: hint + tail(text, 30) })
     return steps
   }
   steps.push({ name: 'cargo build', status: 'PASS' })

@@ -906,12 +906,12 @@ Design: the questions are plain lines like the Python runtime (numbered choices,
 
 Findings:
 - A signal death is not exit code 130. Under the verifier's pseudo-terminal a plain Rust program killed by Ctrl+C reports no exit code at all, so a `ctrlc` handler prints a newline and exits 130. The same handler is used when input closes (end of file).
-- `ctrlc` 3.5.x (`nix` 0.32) and `rpassword` 7.5.x need Rust 1.85, like clap. Pinned: `ctrlc >=3.4.0, <3.4.6` (3.4.5 with `nix` 0.29) and `rpassword >=7.3.0, <7.5.0` (7.4.0); both build on 1.75.
-- A hidden answer must have echo switched off before the label is shown. With `rpassword::read_password` alone the label is printed first and a fast typist (or the test harness) is echoed. The runtime runs `stty -echo` first on Unix and uses `rpassword` only where `stty` fails, and Ctrl+C at that moment runs `stty echo` first. Verified: echo is off during the prompt, the exit code is 130, and the terminal's echo flag is back on after.
+- `ctrlc` 3.5.x (`nix` 0.32) needs Rust 1.85, like clap. Pinned: `ctrlc >=3.4.0, <3.4.6` (3.4.5 with `nix` 0.29), which builds on 1.75. (`rpassword` turned out to be a problem of its own, see Step 5 part 4.)
+- A hidden answer must have echo switched off before the label is shown. With `rpassword::read_password` alone the label is printed first and a fast typist (or the test harness) is echoed. The runtime runs `stty -echo` first on Unix, and Ctrl+C at that moment runs `stty echo` first. (Windows uses `rpassword`, see part 4.) Verified: echo is off during the prompt, the exit code is 130, and the terminal's echo flag is back on after.
 - clap checks a number or choice flag before the prompt logic runs, so `--age x` says clap's `Expected a number.` and `--color purple` says `possible values: ...`; the prompt's own messages (`must be at most 120`, `does not match ...`, `missing value for "name"`) cover everything that gets past clap.
 - A bug found by the warnings test: `PossibleValuesParser` was imported by every program, so a program with no choice list had an unused import. Now only written when used.
 
-Verified here (Linux, Rust 1.75): `term-rs-prompts` builds and passes 17 checks (examples, the no-terminal message, the first question and Ctrl+C, 1 unverified because its required name has no default, same as the Python fixture); a second program whose every question has a default passes "accepting every default completes". A typed session in a pseudo-terminal exercises bad input then good input for text, hidden password, number, confirm, select (by number and by the start of a name), multiselect (with a duplicate), path, autocomplete and editor (with `EDITOR` set to a script). Unit 16, rs end to end 10 + 7, both variants of `prompts.rs` (with and without the hidden-input and regex sections) build with no compiler warning. Not verified: Windows (the `rpassword` fallback is compiled but never run), and a real editor other than a script.
+Verified here (Linux, Rust 1.75): `term-rs-prompts` builds and passes 17 checks (examples, the no-terminal message, the first question and Ctrl+C, 1 unverified because its required name has no default, same as the Python fixture); a second program whose every question has a default passes "accepting every default completes". A typed session in a pseudo-terminal exercises bad input then good input for text, hidden password, number, confirm, select (by number and by the start of a name), multiselect (with a duplicate), path, autocomplete and editor (with `EDITOR` set to a script). Unit 16, rs end to end 10 + 7, both variants of `prompts.rs` (with and without the hidden-input and regex sections) build with no compiler warning. Not verified: Windows, and a real editor other than a script.
 
 Left for rs: scaffolders and assets, Ratatui terminal UIs and games, release files.
 
@@ -940,8 +940,26 @@ Verified here (Linux, Rust 1.75): `term-rs-data` builds and passes 14 checks; a 
 | `term:data` (json, jsonl) | yes | yes | yes |
 | `term:config` (json, yaml, toml) | yes | yes | yes |
 | completions and man page | yes | yes | yes |
-| scaffolders and `term:assets` | yes | yes | no |
+| scaffolders and `term:assets` | yes | yes | yes |
 | terminal UIs (Ink / Textual / Ratatui): `table`, `list`, `form`, `text`, `status`, keymaps, themes | yes | yes | no |
 | games (`term:loop`, `term:view` of `kind: loop`) | yes | yes | no |
 | `mode: hybrid` | yes | yes | no |
 | `export` release files | yes | yes | no |
+
+### Step 5 (rs), part 4: scaffolders and assets
+
+New: `rs/templates/scaffold.rs` (renders the templates and writes them; 5 unit tests inside it), the generated `src/assets.rs`, fixtures `tatemonos/term-rs-site` (the `term-py-site` scaffolder with a Rust CLI) and `tatemonos/term-rs-assets` (nested templates, an `include` glob, a binary asset, a list answer, and a handler that uses `asset_names` and `read_asset`), `rs/e2e-scaffold.test.js` (7 tests), 4 more unit tests and a classifier test in `rs/generator.test.js`. A prompting command with no handler and `term:assets` templates gets a generated handler and a `--force` flag; the same refusals as `ts` apply (two such commands, an undeclared prompt, a `dest` outside the project, a missing template source).
+
+Same behavior as `ts/templates/scaffold.ts`: `{{name}}` and `{{ name }}` are replaced for the listed variables only, a list answer is joined with ", ", a file with a zero byte is copied untouched, `refusing to write "<rel>": it is outside the current folder`, `already exists: a, b (use --force to overwrite)`, and `created <rel>` for each file.
+
+Differences from `ts` and `py`, on purpose:
+- The assets are always compiled into the program with `include_bytes!` (the files are copied into the project's assets folder to be included), so the `embed` setting has no effect. A program is one file and works when copied elsewhere; tested by copying the binary into an empty folder and running it.
+- The path check is by the text of the path (`..` and absolute paths are refused), not by resolving symbolic links on disk.
+- All targets are checked before the first file is written, so a refusal never leaves some of the files behind (tested).
+
+Findings:
+- A dependency can break an old-Rust build between two runs of the same tests. `rtoolbox` 0.0.7, which every `rpassword` 7.x asks for (as "0.0", so any 0.0.x), was published after part 2 was verified and needs Rust 1.85. It cannot be held back from `Cargo.toml`, because 0.0.x releases do not unify: a direct `rtoolbox <0.0.7` just adds a second copy while `rpassword` still gets 0.0.7. No `rpassword` 7.x release avoids it. Fix: Unix never needed `rpassword` (it hides the answer with `stty`), so `rpassword` is now a Windows-only dependency (`[target.'cfg(windows)'.dependencies]`), which cargo does not download for other targets. Cost: a password step on Windows needs Rust 1.85 or newer. Where `stty` is missing on Unix the answer is typed in the open, with a warning. The Windows path is compiled by cargo only on Windows and is not verified here.
+- The build helper had classified that failure as "the registry could not be reached", because the error says "failed to download", so seven end-to-end tests skipped and reported ok. A build failure that mentions `edition2024` (or a required rustc) is now a failure with a hint; only a network error is unverified. The suites were rerun with the skipped counts read: unit 275, registration 127, rs end to end 10 + 7 + 9 + 7, skipped 0.
+- Rust regular expressions match `$` only at the very end of the text, like JavaScript, so an expectation `/^\d+ bytes$/` does not match output that ends with a newline. Both the verifier and the generated example test said so.
+
+Left for rs: Ratatui terminal UIs and games, hybrid, release files.

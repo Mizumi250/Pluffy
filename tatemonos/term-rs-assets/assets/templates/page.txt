@@ -1,0 +1,4 @@
+Title: {{ title }}
+Tags: {{tags}}
+Dir: {{dir}}
+Untouched: {{other}}

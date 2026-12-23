@@ -1,5 +1,5 @@
 // Generated support code for interactive questions.
-// It depends on the standard library and ctrlc (and rpassword, regex when a question needs them).
+// It depends on the standard library and ctrlc (and regex when a question needs it; Windows also uses rpassword to hide a password).
 #![allow(dead_code)]
 
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -211,6 +211,19 @@ fn set_echo(_on: bool) -> bool {
     false
 }
 
+// Where stty cannot do it: Windows reads the answer with rpassword. Anywhere else the answer has to be typed in
+// the open, and the person is told so.
+#[cfg(windows)]
+fn read_hidden_without_stty() -> String {
+    rpassword::read_password().unwrap_or_else(|_| abort())
+}
+
+#[cfg(not(windows))]
+fn read_hidden_without_stty() -> String {
+    eprintln!("warning: this terminal cannot hide typing, so the answer is visible");
+    stdin_line()
+}
+
 // Ctrl+C while an answer is hidden would leave the terminal without echo, so put it back first.
 fn restore_echo() {
     set_echo(true);
@@ -261,7 +274,7 @@ fn read_line(label: &str, hidden: bool) -> String {
         let quiet = set_echo(false);
         HIDDEN.store(quiet, Ordering::SeqCst);
         show(label);
-        let typed = if quiet { stdin_line() } else { rpassword::read_password().unwrap_or_else(|_| abort()) };
+        let typed = if quiet { stdin_line() } else { read_hidden_without_stty() };
         if quiet {
             HIDDEN.store(false, Ordering::SeqCst);
             set_echo(true);

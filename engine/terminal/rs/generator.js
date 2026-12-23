@@ -19,6 +19,7 @@ import { COMPLETION_EXTENSION, commandArgs, shellsFor } from '../ts/options.js'
 import { completionScript } from '../common/completions.js'
 import { buildManPage } from '../common/man.js'
 import { GenerateError } from '../ts/generator.js'
+import { listFiles, matchGlobs, cleanAssetPath } from '../common/glob.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const TEMPLATES = path.join(HERE, 'templates')
@@ -30,7 +31,9 @@ export const CLAP_FEATURES = ['std', 'help', 'usage', 'error-context', 'suggesti
 export const REGEX_REQUIREMENT = '>=1.10, <1.12'
 // Like clap, the newest releases of these need Rust 1.85. These ranges build on Rust 1.74 and newer.
 export const CTRLC_REQUIREMENT = '>=3.4.0, <3.4.6'
-export const RPASSWORD_REQUIREMENT = '>=7.3.0, <7.5.0'
+// Every rpassword 7.x asks for any rtoolbox 0.0.x, and rtoolbox 0.0.7 needs Rust 1.85, so it cannot be held back. It is a
+// Windows-only dependency (Unix hides a typed answer with stty), and cargo only fetches it when building for Windows.
+export const RPASSWORD_REQUIREMENT = '7'
 export const MIN_RUST = '1.74'
 // YAML and TOML settings files. Their newest releases, and the newest serde and indexmap under them, need Rust 1.85.
 export const YAML_REQUIREMENT = '0.9'
@@ -100,6 +103,9 @@ export function runtimeCrates(model) {
   }
 }
 
+// A command that only asks questions and has no handler writes the asset templates (a scaffolder).
+const isGenerated = (model, cmd) => !!cmd.prompt && !cmd.builtin && !model.handlers.rs?.[cmd.name] && (model.assets?.templates.length ?? 0) > 0
+
 const hasHandlerFn = raw => /\bpub\s+fn\s+handler\s*[(<]/.test(raw)
 const hasCompletionCommand = model => model.commands.some(c => c.builtin === 'completion')
 const needsRegex = model => model.commands.some(c => c.examples.some(e => [e.expectStdout, e.expectStderr].some(x => x && x.length > 2 && x.startsWith('/') && x.endsWith('/'))))
@@ -111,7 +117,13 @@ export function checkSupportedRs(model) {
   const later = what => errors.push(`${what} is not generated for rs yet. The rs runtime makes command line programs (mode: cli) with commands, arguments, flags, subcommands, prompts, built-ins and examples.`)
   if (model.project.mode !== 'cli') later(`mode: ${model.project.mode} (terminal UIs and games)`)
   if (model.views.some(v => v.lang === 'rs')) errors.push('term:view blocks are for games and custom screens, which are not generated for rs yet.')
-  if (model.assets) later('term:assets (bundled files and scaffolders)')
+  const generated = model.commands.filter(c => isGenerated(model, c))
+  if (generated.length > 1) errors.push(`commands ${generated.map(c => `"${c.name}"`).join(' and ')} would both write the same templates. Give all but one of them a handler.`)
+  for (const c of model.commands) if (c.prompt && !c.builtin && !model.prompts.some(p => p.name === c.prompt)) errors.push(`command "${c.name}" uses prompt "${c.prompt}", which is not declared.`)
+  if (model.assets) {
+    if (!model.sourceDir) errors.push('term:assets needs the tatemono folder to find its files (build the model with sourceDir).')
+    if (/(^|[\\/])\.\.([\\/]|$)|^[\\/]|^[A-Za-z]:/.test(model.assets.dest)) errors.push(`term:assets dest "${model.assets.dest}" must be a folder inside the project.`)
+  }
   for (const d of model.data) {
     if (d.storage === 'sqlite') errors.push(`data "${d.name}" uses sqlite, which is not generated yet (use json or jsonl).`)
     if (d.softDelete && d.fields.some(f => f.name === 'deleted')) errors.push(`data "${d.name}" has soft_delete, so a field called "deleted" would collide with it.`)
@@ -126,7 +138,7 @@ export function checkSupportedRs(model) {
   if (model.declared.loops) unused.push('loops')
   if (unused.length) warnings.push(`not used by a command line program: ${unused.join(', ')}.`)
   for (const c of model.commands) {
-    if (c.builtin) continue
+    if (c.builtin || isGenerated(model, c)) continue
     const handler = model.handlers.rs?.[c.name]
     if (!handler) errors.push(`command "${c.name}" has no @arkzen:term:handler:rs block`)
     else if (!hasHandlerFn(handler.raw)) errors.push(`@arkzen:term:handler:rs:${handler.file} must define "pub fn handler(ctx: &mut Ctx) -> Result<i32>".`)
@@ -258,6 +270,11 @@ function buildCli(model, handlerModules) {
     if (cmd.output && !cmd.flags.some(f => f.name === 'json')) params.push('Arg::new("json").long("json").action(ArgAction::SetTrue).help("Print machine readable JSON")')
     const prompt = promptOf(model, cmd)
     const asked = prompt ? promptFlags(cmd, prompt) : { codes: [], specs: [] }
+    const generated = isGenerated(model, cmd)
+    if (generated) {
+      asked.codes.push('Arg::new("force").long("force").action(ArgAction::SetTrue).help("Overwrite files that already exist")')
+      asked.specs.push('FlagSpec { name: "force", ty: Ty::Bool, repeatable: false, negate: None, tristate: false }')
+    }
     params.push(...asked.codes)
     const after = helpAfter(model, cmd)
     const chain = [
@@ -274,6 +291,12 @@ function buildCli(model, handlerModules) {
     if (cmd.builtin === 'version') handler = 'Some(builtin_version)'
     else if (cmd.builtin === 'completion') handler = 'Some(builtin_completion)'
     else if (cmd.builtin === 'help') handler = 'None'
+    else if (generated) {
+      const wrapper = `scaffolded_${snake(cmd.name).toLowerCase()}`
+      const templates = model.assets.templates.map(t => `Template { source: ${rs(cleanAssetPath(t.source))}, target: ${rs(t.target)}, variables: &[${t.variables.map(v => rs(v)).join(', ')}] }`)
+      wrappers.push(`fn ${wrapper}(ctx: &mut Ctx) -> Result<i32> {\n    ctx.answers = prompts::run_prompt(&prompt_defs::${snake(prompt.name).toLowerCase()}(), ctx)?;\n    scaffold::run(ctx, &[${templates.join(', ')}])\n}\n`)
+      handler = `Some(${wrapper})`
+    }
     else if (handlerModules.has(cmd.name)) {
       handler = `Some(commands::${handlerModules.get(cmd.name)}::handler)`
       if (prompt) {
@@ -298,6 +321,7 @@ function buildCli(model, handlerModules) {
     '',
     ...(usesCommands ? ['use crate::commands;'] : []),
     ...(usedPrompts(model).length ? ['use crate::prompt_defs;', 'use crate::prompts;'] : []),
+    ...(model.commands.some(c => isGenerated(model, c)) ? ['use crate::scaffold::{self, Template};'] : []),
     ...(completion ? ['use crate::completions;'] : []),
     'use crate::runtime::*;',
     '',
@@ -476,7 +500,6 @@ function cargoToml(model, runtime, crate) {
     '[dependencies]',
     `clap = { version = ${rs(CLAP_REQUIREMENT)}, default-features = false, features = [${CLAP_FEATURES.map(f => rs(f)).join(', ')}] }`,
     ...(need.ctrlc ? [`ctrlc = ${rs(CTRLC_REQUIREMENT)}`] : []),
-    ...(need.rpassword ? [`rpassword = ${rs(RPASSWORD_REQUIREMENT)}`] : []),
     ...(need.regex ? [`regex = ${rs(REGEX_REQUIREMENT)}`] : []),
     ...(need.yaml ? [`serde_yaml = ${rs(YAML_REQUIREMENT)}`] : []),
     ...(need.toml ? [`toml = { version = ${rs(TOML_REQUIREMENT)}, features = ["preserve_order"] }`] : []),
@@ -487,6 +510,7 @@ function cargoToml(model, runtime, crate) {
     ] : []),
     ...extra.map(dep),
     '',
+    ...(need.rpassword ? ["[target.'cfg(windows)'.dependencies]", '# Hides a typed answer on Windows. It needs Rust 1.85 or newer there; on other systems it is not built.', `rpassword = ${rs(RPASSWORD_REQUIREMENT)}`, ''] : []),
     '[dev-dependencies]',
     ...(needsRegex(model) && !need.regex ? [`regex = ${rs(REGEX_REQUIREMENT)}`] : []),
     ...extraDev.map(dep),
@@ -544,6 +568,50 @@ function completionsModule(model) {
   return ['// Generated: the shell completion scripts, printed by the completion command.', 'pub fn script(shell: &str) -> Option<&\'static str> {', '    match shell {', ...arms, '        _ => None,', '    }', '}', ''].join('\n')
 }
 
+// The asset files this project carries: everything the include globs match, plus every template source.
+function resolveAssets(model) {
+  const dir = path.join(model.sourceDir, 'assets')
+  const all = listFiles(dir)
+  const wanted = new Set(matchGlobs(all, model.assets.include))
+  for (const t of model.assets.templates) {
+    const rel = cleanAssetPath(t.source)
+    if (!all.includes(rel)) throw new GenerateError(`template source "${t.source}" does not exist under ${path.relative(process.cwd(), dir) || dir}`)
+    wanted.add(rel)
+  }
+  return [...wanted].sort().map(rel => ({ rel, abs: path.join(dir, rel) }))
+}
+
+// The files are copied into the project and compiled into the program with include_bytes!, so the program is one file.
+function assetsModule(model, assetFiles) {
+  const dest = model.assets.dest.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/$/, '')
+  return [
+    '// Generated: the files your program carries with it. They are compiled into the program.',
+    '#![allow(dead_code)]',
+    '',
+    'use crate::runtime::*;',
+    '',
+    'static ASSETS: &[(&str, &[u8])] = &[',
+    ...assetFiles.map(f => `    (${rs(f.rel)}, include_bytes!(${rs(`../${dest}/${f.rel}`)})),`),
+    '];',
+    '',
+    '/// The names of all assets, relative to the assets folder.',
+    'pub fn asset_names() -> Vec<&\'static str> {',
+    '    ASSETS.iter().map(|(name, _)| *name).collect()',
+    '}',
+    '',
+    '/// Reads an asset, for example `read_asset("templates/index.html")`.',
+    'pub fn read_asset(name: &str) -> Result<&\'static [u8]> {',
+    '    let clean = name.replace(\'\\\\\', "/");',
+    '    let clean = clean.strip_prefix("./").unwrap_or(&clean);',
+    '    match ASSETS.iter().find(|(known, _)| *known == clean) {',
+    '        Some((_, bytes)) => Ok(*bytes),',
+    '        None => Err(format!("no such asset: {}", clean).into()),',
+    '    }',
+    '}',
+    '',
+  ].join('\n')
+}
+
 function modFile(names) {
   return names.map(n => `pub mod ${n};`).join('\n') + (names.length ? '\n' : '')
 }
@@ -598,9 +666,9 @@ export function generateRs(model, outDir) {
   if (errors.length) throw new GenerateError(errors.join('\n'))
   const crate = crateNameFor(model)
 
-  const commandModules = moduleNames(model.commands.filter(c => !c.builtin).map(c => c.name))
+  const commandModules = moduleNames(model.commands.filter(c => !c.builtin && !isGenerated(model, c)).map(c => c.name))
   const handlerModules = new Map()
-  for (const c of model.commands) if (!c.builtin) handlerModules.set(c.name, commandModules.get(c.name))
+  for (const c of model.commands) if (!c.builtin && !isGenerated(model, c)) handlerModules.set(c.name, commandModules.get(c.name))
   const scriptModules = moduleNames((model.scripts.rs ?? []).map(s => s.name))
   const testModules = moduleNames((model.tests.rs ?? []).map(t => t.name))
 
@@ -618,10 +686,12 @@ export function generateRs(model, outDir) {
     ...(hasCommands ? ['pub mod commands;'] : []),
     ...(hasCompletionCommand(model) ? ['pub mod completions;'] : []),
     'pub mod cli;',
+    ...(model.assets ? ['pub mod assets;'] : []),
     ...(model.config ? ['pub mod config;', 'pub mod config_def;'] : []),
     ...(model.data.length ? ['pub mod data;', 'pub mod data_defs;'] : []),
     ...(usedPrompts(model).length ? ['pub mod prompt_defs;', 'pub mod prompts;'] : []),
     'pub mod runtime;',
+    ...(model.commands.some(c => isGenerated(model, c)) ? ['pub mod scaffold;'] : []),
     'pub mod scripts;',
     '',
   ].join('\n'), files)
@@ -638,6 +708,17 @@ export function generateRs(model, outDir) {
       write(outDir, 'src/config_def.rs', configDefModule(model), files)
     }
   }
+  if (model.assets) {
+    const assetFiles = resolveAssets(model)
+    write(outDir, 'src/assets.rs', assetsModule(model, assetFiles), files)
+    for (const f of assetFiles) {
+      const target = path.join(outDir, model.assets.dest, f.rel)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(f.abs, target)
+      files.push(`${model.assets.dest.replace(/\\/g, '/')}/${f.rel}`)
+    }
+  }
+  if (model.commands.some(c => isGenerated(model, c))) write(outDir, 'src/scaffold.rs', fs.readFileSync(path.join(TEMPLATES, 'scaffold.rs'), 'utf8'), files)
   if (usedPrompts(model).length) {
     const need = runtimeCrates(model)
     write(outDir, 'src/prompts.rs', sections(fs.readFileSync(path.join(TEMPLATES, 'prompts.rs'), 'utf8'), { hidden: need.rpassword, regex: need.regex }), files)

@@ -8,6 +8,7 @@ import { buildModel } from '../common/model.js'
 import { generateRs, checkSupportedRs, crateNameFor, packageNameFor, rs, CLAP_REQUIREMENT } from './generator.js'
 import { GenerateError } from '../ts/generator.js'
 import { checkRsImports, usedRoots } from './checks.js'
+import { classifyCargoFailure } from './build.js'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-term-rs-'))
 let n = 0
@@ -117,7 +118,6 @@ test('what the rs runtime cannot do yet is refused with the reason, not left out
   }
   await refuse(META + PROJECT('', 'tui') + '/* @arkzen:term:screen:main\ntitle: Main\npanes:\n  - widget: status\n*/\n', /mode: tui/)
   await refuse(META + PROJECT('', 'hybrid') + CMD + HANDLER + '/* @arkzen:term:screen:main\ntitle: Main\npanes:\n  - widget: status\n*/\n', /mode: hybrid/)
-  await refuse(MINIMAL + '/* @arkzen:term:assets\nfiles:\n  - path: a.txt\n    content: hi\n*/\n', /term:assets/)
   await refuse(MINIMAL + '/* @arkzen:term:data:items\nstorage: sqlite\nfields:\n  - name: title\n    type: string\n*/\n', /sqlite/)
   await refuse(META + PROJECT() + CMD + '/* @arkzen:term:handler:rs:run */\nfn run() {}\n/* @arkzen:term:handler:rs:run:end */\n', /pub fn handler\(ctx: &mut Ctx\)/)
   await refuse(META + PROJECT() + '/* @arkzen:term:runtime:rs\nframework: structopt\n*/\n' + CMD + HANDLER, /framework "structopt"/)
@@ -206,10 +206,11 @@ test('only the crates a prompt needs are added: ctrlc always, rpassword for a pa
   const toml = dir => fs.readFileSync(path.join(dir, 'Cargo.toml'), 'utf8')
   const full = dir(); generateRs(await modelOf('term-rs-prompts'), full)
   assert.match(toml(full), /ctrlc = ">=3\.4\.0, <3\.4\.6"/)
-  assert.match(toml(full), /rpassword = ">=7\.3\.0, <7\.5\.0"/)
+  assert.match(toml(full), /\[target\.'cfg\(windows\)'\.dependencies\]\n[^\n]*\nrpassword = "7"/, 'rpassword is for Windows only')
+  assert.doesNotMatch(toml(full).split("[target.'cfg(windows)'.dependencies]")[0], /rpassword|rtoolbox/, 'and is not a dependency anywhere else')
   assert.match(toml(full), /\[dependencies\][\s\S]*regex = /)
   assert.doesNotMatch(toml(full).split('[dev-dependencies]')[1], /regex/, 'a runtime regex is not also a dev-dependency')
-  assert.match(fs.readFileSync(path.join(full, 'src/prompts.rs'), 'utf8'), /rpassword::read_password/)
+  assert.match(fs.readFileSync(path.join(full, 'src/prompts.rs'), 'utf8'), /#\[cfg\(windows\)\]\nfn read_hidden_without_stty\(\) -> String \{\n    rpassword::read_password\(\)/)
 
   const lean = dir(); generateRs(await modelFromSource(ASK), lean)
   assert.match(toml(lean), /ctrlc = /)
@@ -290,4 +291,53 @@ test('a program with no data and no config has neither module', async () => {
   const out = dir(); generateRs(await modelFromSource(MINIMAL), out)
   for (const f of ['data.rs', 'data_defs.rs', 'config.rs', 'config_def.rs']) assert.ok(!fs.existsSync(path.join(out, 'src', f)), f)
   assert.doesNotMatch(fs.readFileSync(path.join(out, 'src/commands/run.rs'), 'utf8'), /CtxData|CtxConfig/)
+})
+
+test('a scaffolder is generated: assets compiled in, a wrapper that asks then renders, and --force', async () => {
+  const model = await modelOf('term-rs-site')
+  assert.deepEqual(checkSupportedRs(model).errors, [])
+  const out = dir()
+  const result = generateRs(model, out)
+  for (const f of ['src/assets.rs', 'src/scaffold.rs', 'assets/templates/index.html']) assert.ok(result.files.includes(f), f)
+  assert.match(fs.readFileSync(path.join(out, 'src/lib.rs'), 'utf8'), /pub mod assets;[\s\S]*pub mod scaffold;/)
+  assert.match(fs.readFileSync(path.join(out, 'src/assets.rs'), 'utf8'), /\("templates\/index\.html", include_bytes!\("\.\.\/assets\/templates\/index\.html"\)\)/)
+  assert.equal(fs.readFileSync(path.join(out, 'assets/templates/index.html'), 'utf8'), fs.readFileSync(path.join(model.sourceDir, 'assets/templates/index.html'), 'utf8'))
+  const cli = fs.readFileSync(path.join(out, 'src/cli.rs'), 'utf8')
+  assert.match(cli, /use crate::scaffold::\{self, Template\};/)
+  assert.match(cli, /fn scaffolded_create\(ctx: &mut Ctx\) -> Result<i32> \{\n    ctx\.answers = prompts::run_prompt\(&prompt_defs::site\(\), ctx\)\?;\n    scaffold::run\(ctx, &\[Template \{ source: "templates\/index\.html", target: "\{\{name\}\}\/index\.html", variables: &\["name", "style", "title"\] \}\]\)/)
+  assert.match(cli, /Arg::new\("force"\)\.long\("force"\)/)
+  assert.match(cli, /handler: Some\(scaffolded_create\)/)
+  assert.ok(!fs.existsSync(path.join(out, 'src/commands')), 'a scaffolder has no handler file')
+  assert.deepEqual(checkRsImports(out, { crateName: result.crate, declared: result.declared }), [])
+})
+
+test('a program with a handler for its prompting command does not scaffold, and one without assets has no assets module', async () => {
+  const withHandler = dir(); generateRs(await modelFromSource(ASK), withHandler)
+  assert.ok(!fs.existsSync(path.join(withHandler, 'src/scaffold.rs')))
+  assert.ok(!fs.existsSync(path.join(withHandler, 'src/assets.rs')))
+  assert.doesNotMatch(fs.readFileSync(path.join(withHandler, 'src/lib.rs'), 'utf8'), /assets|scaffold/)
+})
+
+test('scaffolder mistakes are refused with the reason, like the other runtimes', async () => {
+  const fresh = async change => {
+    const model = structuredClone(await modelOf('term-rs-site'))
+    change(model)
+    return model
+  }
+  const twice = await fresh(m => m.commands.push({ ...structuredClone(m.commands[0]), name: 'other', leaf: 'other' }))
+  assert.throws(() => generateRs(twice, dir()), /commands "create" and "other" would both write the same templates/)
+  const missing = await fresh(m => { m.assets.templates[0].source = 'templates/nope.html' })
+  assert.throws(() => generateRs(missing, dir()), /template source "templates\/nope\.html" does not exist/)
+  const outside = await fresh(m => { m.assets.dest = '../elsewhere' })
+  assert.throws(() => generateRs(outside, dir()), /dest "\.\.\/elsewhere" must be a folder inside the project/)
+  const undeclared = await fresh(m => { m.commands[0].prompt = 'nothing' })
+  assert.throws(() => generateRs(undeclared, dir()), /uses prompt "nothing", which is not declared/)
+})
+
+test('a dependency that needs a newer Rust is a failure, and only a network problem is "unverified"', () => {
+  const tooNew = 'error: failed to download `rtoolbox v0.0.7`\n\nCaused by:\n  failed to download replaced source registry `crates-io`\n\nCaused by:\n  feature `edition2024` is required'
+  assert.equal(classifyCargoFailure(tooNew).status, 'FAIL')
+  assert.match(classifyCargoFailure(tooNew).hint, /needs a newer Rust/)
+  assert.equal(classifyCargoFailure('error: failed to get `clap` as a dependency\n  Could not resolve host: index.crates.io').status, 'UNVERIFIED')
+  assert.equal(classifyCargoFailure('error[E0308]: mismatched types').status, 'FAIL')
 })
