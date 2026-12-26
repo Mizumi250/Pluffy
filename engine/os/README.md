@@ -16,7 +16,7 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 7. `firmware` boards | part 1 done: `kind: firmware` for ARM Cortex-M, bare metal Rust, five boards (see below) |
 | 8. `distro` configuration writers | part 1 done: Buildroot, debootstrap and NixOS configuration (see below) |
 | 9. Host drivers | part 1 done: Linux kernel modules (`kind: driver`, `host: linux`); Windows and macOS not generated yet |
-| 10. Tooling and docs | not started |
+| 10. Tooling and docs | part 1 and 2 done: `mizumi export <name> os`, CI workflow, run guide, scaffold templates that export, guideline Section 34, DSL catalog (VS Code snippets and the desktop menu not done) |
 
 ## What builds today
 

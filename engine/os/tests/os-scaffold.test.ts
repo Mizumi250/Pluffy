@@ -106,3 +106,20 @@ test('the extension bundle and scaffold.js are the same code', () => {
   const bundled = fs.readFileSync(path.resolve(HERE, '..', '..', '..', 'vscode-extension', 'lib', 'scaffold.mjs'), 'utf-8')
   assert.ok(bundled.startsWith(root), 'run: node vscode-extension/scripts/sync-scaffold.js')
 })
+
+// Every os template of `mizumi new` has to produce a project the engine accepts. (The kernel and os templates are
+// built and booted by hand in the boot suite; here every template is generated and planned, nothing is compiled.)
+test('every os template writes a tatemono the engine accepts', async () => {
+  const { exportOs } = await import('../export.js')
+  for (const t of ['kernel', 'os', 'firmware', 'driver', 'distro']) {
+    const text = sc.TEMPLATES[t].make({ slug: `zz-${t}`, variant: 'rs', resource: 'items' }).join('\n') + '\n'
+    const dir = fs.mkdtempSync(path.join(osmod.tmpdir(), `os-template-${t}-`))
+    fs.mkdirSync(path.join(dir, `zz-${t}`))
+    fs.writeFileSync(path.join(dir, `zz-${t}`, 'core.tsx'), text)
+    const report: any = await exportOs(path.join(dir, `zz-${t}`), { outRoot: path.join(dir, 'out'), build: false, test: false })
+    const p = report.projects?.[0]
+    assert.ok(p, `${t}: ${JSON.stringify(report.errors)}`)
+    assert.deepEqual(p.errors, [], `${t}: ${JSON.stringify(p.errors)}`)
+    assert.notEqual(p.status, 'UNSUPPORTED', t)
+  }
+})

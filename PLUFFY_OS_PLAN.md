@@ -1144,7 +1144,13 @@ Next: step 10 part 2 (VS Code, guideline Part, catalog, AI training data), step 
 
 Verification: `mizumi export <fixture> os` was run for a distro and the module project and generates as the engine CLI does; the workflow file parses as YAML and the scripts pass `bash -n`. NOT run: the workflow itself (it runs on GitHub, not in the author's sandbox), `check-buildroot.sh` against a real Buildroot, and the module build job. The first run on GitHub will show whether the package list, the Buildroot tag and the runner's kernel headers work as written.
 
-Left for part 2: VS Code snippets and syntax, `PLUFF_GUIDELINES_v14.md` Part, `PLUFF_DSL_CATALOG.md`, `descriptions.json` and the AI training data, `FUTURE_PLANS.md`, the desktop menu (`gui/renderer/menu.js`).
+First CI run (GitHub Actions, Buildroot 2025.02.7): the BusyBox/musl defconfig passed the symbol check; the systemd one lost `BR2_INIT_SYSTEMD` because Buildroot needs a glibc toolchain for systemd. Fixed: systemd images now use `BR2_TOOLCHAIN_BUILDROOT_GLIBC=y` and the kernel fragment gains the options systemd needs (cgroups, inotify, signalfd, timerfd, epoll, fhandle, tmpfs ACL and xattr, seccomp, autofs). The fixed appliance config has not been re-run against Buildroot yet.
+
+Part 2 (done): the `firmware` and `driver` templates of `mizumi new` wrote projects the engine refused (unknown board, no module entry point, a thumbv6m triple for a thumbv7m board); fixed in `scaffold.js` and synced to `vscode-extension/lib/scaffold.mjs` (the sync script now also exports `TEMPLATES`). A test generates every OS template and plans it with the engine. `PLUFF_GUIDELINES_v14.md` Section 34 and `PLUFF_DSL_CATALOG.md` describe the OS blocks. The folded in glibc fix above ships in the same zip.
+
+Still left: VS Code snippets and syntax highlighting for `os:` tags (the tag regex already matches them; snippets were not written), `descriptions.json` and the AI training data, `FUTURE_PLANS.md` (the file does not exist in the repo), the desktop menu (`gui/renderer/menu.js`).
+
+Originally left for part 2: VS Code snippets and syntax, `PLUFF_GUIDELINES_v14.md` Part, `PLUFF_DSL_CATALOG.md`, `descriptions.json` and the AI training data, `FUTURE_PLANS.md`, the desktop menu (`gui/renderer/menu.js`).
 
 #### Step 9, part 1: Linux kernel modules (done)
 

@@ -350,3 +350,18 @@ builds it, packs it and checks the installed archive. Kinds, keys and limits are
   step) and `realtime:event` are scaffold shortcuts, not separate DSL markers.
   The VS Code extension reuses the same scaffold for its linting and its
   Add Block command.
+## Operating systems, firmware, distros and drivers
+
+`@arkzen:os:*` blocks are built by `engine/os/`. `@arkzen:os:project` sets `kind`: `kernel`, `os`, `bootloader`, `bootapp`, `unikernel`, `firmware`, `driver` or `distro`. Every kind except `driver` and `distro` needs `arch` (x86_64, aarch64, riscv64 or arm-cortex-m). Your own code goes in `@arkzen:os:source:<rs|c|asm>:<name>` blocks and is written verbatim.
+
+| Block | Fields |
+|---|---|
+| `os:project` | `name`, `kind`, `arch`, `language`, `host`, `license` |
+| `os:target:<arch>` | `triple`, `machine` |
+| `os:board` | `name` (a known board), `chip`, `runtime: bare`, `flash`, `ram`, `flash_tool` |
+| `os:distro` | `builder` (buildroot, debootstrap, nixos), `base`, `init`, `packages`, `services`, `users`, `hostname`, `locale`, `overlay`, `kernel_fragments` |
+| `os:driver:<name>` | `class`, `bus`, `module`, `params` (Linux module) or ports, mmio, irq (kernel drivers) |
+| `os:image` | `formats`, `checksums` |
+| `os:run`, `os:test:<name>` | `emulator`, `display`, `serial`; `kind: boot`, `timeout`, `expect`, `forbid`, `exit` |
+
+The full reference, including what each kind builds and what is not generated yet, is `engine/os/README.md`.

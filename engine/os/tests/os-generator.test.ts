@@ -2230,6 +2230,7 @@ test('distro: the three fixtures are written and their configuration passes the 
     assert.ok(p.files.some((f: string) => f.startsWith(`${builder}/`)), name)
     assert.ok(p.notes.some((n: string) => n.startsWith('checked:')), name)
     assert.ok(p.skipped.some((s: any) => /not built/.test(s.reason)), 'the image is never claimed')
+    if (name === 'os-kiosk-distro') assert.match(fs.readFileSync(path.join(p.dir, 'buildroot', 'configs', 'kiosk_x86_64_defconfig'), 'utf-8'), /BR2_TOOLCHAIN_BUILDROOT_MUSL=y/)
   }
 })
 
@@ -2239,6 +2240,8 @@ test('distro: the Buildroot external tree has the defconfig, locked accounts, th
   const read = (rel: string) => fs.readFileSync(path.join(p.dir, 'buildroot', rel), 'utf-8')
   const cfg = read('configs/appliance_aarch64_defconfig')
   for (const line of ['BR2_aarch64=y', 'BR2_INIT_SYSTEMD=y', 'BR2_PACKAGE_DROPBEAR=y', 'BR2_PACKAGE_HTOP=y', 'BR2_TARGET_ROOTFS_CPIO=y', 'BR2_TARGET_ROOTFS_EXT2_4=y']) assert.ok(cfg.split('\n').includes(line), line)
+  assert.ok(cfg.split('\n').includes('BR2_TOOLCHAIN_BUILDROOT_GLIBC=y') && !cfg.includes('MUSL'), 'systemd needs glibc')
+  assert.match(read('board/appliance/linux-fragments/pluffy-qemu.config'), /CONFIG_CGROUPS=y/)
   assert.match(cfg, /FRAGMENT_FILES=".*pluffy-qemu\.config .*extra\.config"/)
   assert.equal(read('board/appliance/users.txt').trim(), 'operator -1 operator -1 * /home/operator /bin/sh - operator')
   assert.equal(read('board/appliance/overlay/etc/motd'), 'Appliance image. Authorised use only.\n')

@@ -929,7 +929,7 @@ add(OSB({ key: 'os:project', sub: 'identity, kind (--mode=kernel|os|bootloader|b
     const tag = name ? `os:project:${name}` : 'os:project'
     if (kind === 'distro') return shapeA(tag, `name: ${slug}\nkind: distro\nlicense: MIT`)
     if (kind === 'driver') return shapeA(tag, `name: ${slug}\nkind: driver\nhost: linux\nlanguage: c\nlicense: GPL-2.0-only`)
-    if (kind === 'firmware') return shapeA(tag, `name: ${slug}\nkind: firmware\narch: [arm-cortex-m]\nlanguage: rs\nkernel_type: rtos\nlicense: MIT`)
+    if (kind === 'firmware') return shapeA(tag, `name: ${slug}\nkind: firmware\narch: [arm-cortex-m]\nlanguage: rs\nlicense: MIT`)
     return shapeA(tag, `name: ${slug}\nkind: ${kind}\narch: [x86_64]\nlanguage: rs\nlicense: MIT`)
   } }))
 add(OSB({ key: 'os:target', sub: 'toolchain target for one architecture (the name is the arch: x86_64, aarch64, riscv64, x86, arm-cortex-m)', name: { prompt: 'Architecture', def: 'x86_64' },
@@ -939,7 +939,7 @@ add(OSB({ key: 'os:target', sub: 'toolchain target for one architecture (the nam
     aarch64: 'triple: aarch64-unknown-none\nmachine: virt',
     riscv64: 'triple: riscv64gc-unknown-none-elf\nmachine: virt',
     x86: 'triple: i686-unknown-none\nmachine: pc',
-    'arm-cortex-m': 'triple: thumbv6m-none-eabi',
+    'arm-cortex-m': 'triple: thumbv7m-none-eabi',
   }[name] ?? `triple: ${name}-unknown-none`) }))
 add(OSB({ key: 'os:config', sub: 'kernel feature flags, log level, panic mode, constants', name: null, once: true,
   tag: () => 'os:config',
@@ -997,7 +997,7 @@ add(OSB({ key: 'os:distro', sub: 'distribution build: builder, packages, init, a
   build: () => shapeA('os:distro', `builder: buildroot\npackages: [busybox]\ninit: busybox\nhostname: pluffy`) }))
 add(OSB({ key: 'os:board', sub: 'microcontroller board: chip, clock, runtime, peripherals', name: null, once: true,
   tag: () => 'os:board',
-  build: () => shapeA('os:board', `name: example-board\nchip: example-chip\nruntime: bare\nflash_tool: uf2`) }))
+  build: () => shapeA('os:board', `name: qemu-lm3s6965evb\nchip: lm3s6965\nruntime: bare`) }))
 add(OSB({ key: 'os:source', sub: 'one source file in a language (use a variant: --rs, --c, --asm, --go, --cpp)', name: { prompt: 'Source name (a module name such as main)', def: 'main' }, variants: osVariants,
   tag: (n, v) => `os:source:${v}:${n}`,
   build: ({ name, variant, flags }) => {
@@ -1154,9 +1154,9 @@ const TEMPLATES = {
       shapeB('os:source:rs:main', 'part: kernel\nentry: true', '// The boot code, the serial driver and the panic handler are generated. This file is the kernel entry.\nuse crate::platform::{exit_qemu, halt, QemuExit};\n\n#[no_mangle]\npub extern "C" fn kernel_main() -> ! {\n    kprintln!("boot ok");\n    match userland::run("hello") {\n        Ok(code) => kprintln!("hello exited with {}", code),\n        Err(error) => kprintln!("hello failed: {}", error),\n    }\n    exit_qemu(QemuExit::Success);\n    halt()\n}'),
       shapeB('os:source:rs:syscalls', 'part: kernel', 'use crate::syscall::errno;\n\n/// write(fd, buf, len): fd 1 is the serial port. The buffer has to be inside the program\'s own memory.\npub fn sys_write(fd: u64, buf: usize, len: u64) -> i64 {\n    if fd != 1 {\n        return errno::EBADF;\n    }\n    match crate::userland::user_slice(buf, len as usize) {\n        Ok(bytes) => {\n            for &byte in bytes {\n                crate::serial::write_byte(byte);\n            }\n            len as i64\n        }\n        Err(()) => errno::EFAULT,\n    }\n}\n\n/// exit(code): ends the program, and userland::run returns the code.\npub fn sys_exit(code: i64) -> ! {\n    crate::userland::finish(code)\n}\n\npub fn sys_getticks() -> u64 {\n    crate::time::ticks()\n}'),
       shapeB('os:source:rs:hello', 'part: user', '#[no_mangle]\npub extern "C" fn main() -> i64 {\n    let text = "hello from ring 3\\n";\n    sys::write(1, text.as_ptr(), text.len() as u64);\n    0\n}')] },  firmware: { label: 'Firmware (microcontroller)', sub: 'meta + os project (firmware) + arm-cortex-m target + board + image + entry source',
-    make: ({ slug }) => [metaBlock(slug, 'Firmware tatemono'), make('os:project', null, { slug, flags: { mode: 'firmware' } }), make('os:target', 'arm-cortex-m', { slug }), make('os:board'), shapeA('os:image', 'formats: [uf2]'), make('os:source', 'main', { slug, variant: 'rs' })] },
+    make: ({ slug }) => [metaBlock(slug, 'Firmware tatemono'), make('os:project', null, { slug, flags: { mode: 'firmware' } }), make('os:target', 'arm-cortex-m', { slug }), make('os:board'), shapeA('os:image', 'formats: [elf, bin]\nchecksums: sha256'), shapeB('os:source:rs:main', 'part: kernel\nentry: true', '// Firmware with no OS: the generated reset handler sets up .data and .bss and calls main.\n#[no_mangle]\npub extern "C" fn main() -> ! {\n    kprintln!("firmware up");\n    crate::platform::exit(true)\n}'), shapeA('os:run', 'emulator: qemu\ndisplay: none\nserial: stdio'), shapeA('os:test:boots', 'kind: boot\ntimeout: 40\nexpect: ["^firmware up$"]\nforbid: ["panic", "fault:"]\nexit: poweroff')] },
   driver: { label: 'Driver (host OS)', sub: 'meta + os project (driver, linux) + driver block + C source',
-    make: ({ slug }) => [metaBlock(slug, 'Driver tatemono'), make('os:project', null, { slug, flags: { mode: 'driver' } }), shapeA('os:driver:hello', 'class: serial\nbus: platform\nmodule: hello_serial'), shapeB('os:source:c:hello', 'part: driver', '#include <linux/init.h>\n#include <linux/module.h>\n\nMODULE_LICENSE("GPL");')] },
+    make: ({ slug }) => [metaBlock(slug, 'Driver tatemono'), make('os:project', null, { slug, flags: { mode: 'driver' } }), shapeA('os:driver:hello', 'class: serial\nbus: platform\nmodule: hello_serial'), shapeB('os:source:c:hello', 'part: driver', '#include <linux/init.h>\n#include <linux/module.h>\n\nstatic int __init hello_init(void)\n{\n    pr_info("hello_serial: loaded\\n");\n    return 0;\n}\n\nstatic void __exit hello_exit(void)\n{\n    pr_info("hello_serial: unloaded\\n");\n}\n\nmodule_init(hello_init);\nmodule_exit(hello_exit);\nMODULE_LICENSE("GPL");')] },
   distro: { label: 'Linux distribution', sub: 'meta + os project (distro) + distro build configuration + image',
     make: ({ slug }) => [metaBlock(slug, 'Distribution tatemono'), make('os:project', null, { slug, flags: { mode: 'distro' } }), make('os:distro'), shapeA('os:image', 'formats: [raw]')] },
   game:   { label: 'Terminal game', sub: 'meta + term project (tui) + ts runtime + loop and loop view + keymap',
@@ -2139,4 +2139,4 @@ export async function cmdCheck(ctx, args) {
 
 
 // ── appended by pluff-tatemono/scripts/sync-scaffold.js ──
-export { BLOCKS, blockByKey, normalizeName, crossCheck, candidatesFor, hasTag, eolOf, closest, BACKENDS, BACKEND_LABEL }
+export { BLOCKS, blockByKey, normalizeName, crossCheck, candidatesFor, hasTag, eolOf, closest, BACKENDS, BACKEND_LABEL, TEMPLATES }

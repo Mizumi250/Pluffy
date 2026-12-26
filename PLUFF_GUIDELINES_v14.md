@@ -143,6 +143,9 @@
     - [SECTION 33B - THE @arkzen:ext BLOCKS](#section-33b---the-arkzenext-blocks)
     - [SECTION 33C - THE ext RUNTIME AND THE BACKEND](#section-33c---the-ext-runtime-and-the-backend)
     - [SECTION 33D - WHAT IS CHECKED, AND GOTCHAS](#section-33d---what-is-checked-and-gotchas)
+    - [SECTION 34 - OS TATEMONOS: KINDS, COMMANDS, VERIFIED STATUS](#section-34---os-tatemonos-kinds-commands-verified-status)
+    - [SECTION 34B - THE @arkzen:os BLOCKS](#section-34b---the-arkzenos-blocks)
+    - [SECTION 34C - WHAT IS CHECKED, AND GOTCHAS](#section-34c---what-is-checked-and-gotchas)
   - **[PART K - TERMINAL PROGRAMS - @arkzen:term](#part-k---terminal-programs---arkzenterm)**
     - [SECTION 34 - TERMINAL TATEMONOS: OVERVIEW, COMMANDS, STATUS](#section-34---terminal-tatemonos-overview-commands-status)
     - [SECTION 34B - THE @arkzen:term BLOCKS](#section-34b---the-arkzenterm-blocks)
@@ -5297,6 +5300,51 @@ These take the fields inside their own blocks:
 
   A tatemono with an `assets/` folder also has binary files (images, audio); fetch only `core.tsx`.
 <!-- TATEMONO-INDEX:END -->
+
+## SECTION 34 - OS TATEMONOS: KINDS, COMMANDS, VERIFIED STATUS
+
+An OS tatemono has an `@arkzen:os:project` block and is built by its own engine in `engine/os/` (own dependencies, never borrowed from a stack). `engine/os/README.md` is the full reference; this section is the short version for writing tatemonos.
+
+```bash
+node mizumi.js new my-kernel --template=kernel      # kernel | os | firmware | driver | distro
+node mizumi.js check my-kernel
+node mizumi.js export my-kernel os --arch=x86_64    # --id= --out= --kdir= --no-build --no-test
+```
+
+| `kind` | What Pluffy writes | What it can run |
+|---|---|---|
+| `kernel`, `os` | a bare Rust kernel for x86_64, aarch64 or riscv64: boot, serial, panic handler, memory, interrupts, scheduler, syscalls, user mode and a filesystem as asked | builds, then boots headless in QEMU and checks the serial output |
+| `bootapp`, `unikernel` | one application with the boot code around it | built and booted in QEMU |
+| `bootloader` | a two stage BIOS boot sector for x86_64 | built and booted in QEMU |
+| `firmware` | Cortex-M firmware (vector table, reset handler, linker script) for five boards | the three QEMU boards boot in QEMU; the two real boards are built and checked, never run |
+| `distro` | Buildroot, debootstrap or NixOS configuration | never built; syntax and configuration checked |
+| `driver` (`host: linux`) | an out of tree kernel module project | built when kernel headers exist; never loaded |
+
+Every export reports one of PASS, VERIFIED, BUILT, GENERATED, UNVERIFIED, BUILD FAILED, TEST FAILED or UNSUPPORTED. A project is never reported as booted, built or verified unless that step ran.
+
+## SECTION 34B - THE @arkzen:os BLOCKS
+
+| Block | Used for | Main fields |
+|---|---|---|
+| `os:project` | identity | `name`, `kind`, `arch` (a list; not for `driver` and `distro`), `language`, `host` (drivers), `license` |
+| `os:target:<arch>` | toolchain target | `triple`, `machine` |
+| `os:boot`, `os:memory`, `os:interrupts`, `os:scheduler`, `os:syscall:<name>`, `os:userland`, `os:fs`, `os:shell`, `os:config` | kernel features | see `engine/os/README.md` |
+| `os:driver:<name>` | a built in driver (kernel) or the module (Linux host driver) | `class`, `bus`, `ports`, `mmio`, `irq`, `module`, `params` |
+| `os:board` | a firmware board | `name`, `chip`, `runtime: bare`, `flash`, `ram`, `flash_tool` |
+| `os:distro` | a distro | `builder`, `base`, `init`, `packages`, `services`, `users`, `hostname`, `locale`, `overlay`, `kernel_fragments` |
+| `os:image` | what to produce | `formats` (iso, raw, elf, bin, ...), `checksums` |
+| `os:run`, `os:test:<name>` | QEMU and the boot test | `emulator`, `display`, `serial`; `kind: boot`, `timeout`, `expect`, `forbid`, `exit` |
+| `os:source:<lang>:<name>` | your code, written verbatim | `part`, `entry`, `arch`, `path` |
+
+## SECTION 34C - WHAT IS CHECKED, AND GOTCHAS
+
+- Verified by running: the kernels, bootapps, unikernels, the bootloader and the three QEMU firmware boards boot in QEMU and their serial output is compared with the `expect` lines. The Linux module build is tested against a stand-in kernel directory only; the Buildroot symbol check runs in CI (`.github/workflows/engine-os.yml`).
+- Not verified: real boards, a real kernel module build here, Buildroot, debootstrap and NixOS builds, any image written to a device. Pluffy never flashes, never loads a kernel module and never writes to a disk device.
+- `os:test` of kind `boot` needs an `os:run` block. A real firmware board has no emulator, so give it no test block.
+- A distro lists accounts by name only. They are created locked (no password), and an overlay file that looks like a key or account database is refused.
+- systemd images use a glibc toolchain in Buildroot; BusyBox and OpenRC images use musl.
+- `kernel` and `os` for `aarch64` and `riscv64` use the same blocks as `x86_64`; features that are not generated for an architecture are refused with a reason, not skipped.
+- Not generated yet: Windows and macOS drivers, Yocto and Alpine, bootloaders other than BIOS x86_64, boards beyond the five in the table.
 
   * * *
 

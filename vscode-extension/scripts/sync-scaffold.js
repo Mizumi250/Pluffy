@@ -18,7 +18,7 @@ if (!fs.existsSync(src)) {
 }
 
 let code = fs.readFileSync(src, 'utf8')
-const NEEDED = ['BLOCKS', 'blockByKey', 'normalizeName', 'crossCheck', 'candidatesFor', 'hasTag', 'eolOf', 'closest', 'BACKENDS', 'BACKEND_LABEL']
+const NEEDED = ['BLOCKS', 'blockByKey', 'normalizeName', 'crossCheck', 'candidatesFor', 'hasTag', 'eolOf', 'closest', 'BACKENDS', 'BACKEND_LABEL', 'TEMPLATES']
 const alreadyExported = name =>
   new RegExp(`export\\s+(?:async\\s+)?(?:const|let|function)\\s+${name}\\b`).test(code) ||
   new RegExp(`export\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`).test(code)
