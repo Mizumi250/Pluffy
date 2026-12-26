@@ -2764,5 +2764,121 @@
     ],
     "lines": 688,
     "estimated_tokens": 12059
+  },
+  "os-aarch64-bootapp": {
+    "description": "A boot app with no OS that prints primes and powers the machine off",
+    "meta_description": "A boot app with no OS that prints primes and powers the machine off"
+  },
+  "os-aarch64-higher-half": {
+    "description": "An aarch64 kernel running in the higher half (TTBR1) with the MMU on, aliases, split pages, guard pages and W^X on the QEMU virt machine",
+    "meta_description": "An aarch64 kernel running in the higher half (TTBR1) with the MMU on, aliases, split pages, guard pages and W^X on the QEMU virt machine"
+  },
+  "os-aarch64-kernel": {
+    "description": "An aarch64 kernel for the QEMU virt machine that prints lines, reads its boot state and powers the machine off",
+    "meta_description": "An aarch64 kernel for the QEMU virt machine that prints lines, reads its boot state and powers the machine off"
+  },
+  "os-aarch64-paging": {
+    "description": "An aarch64 kernel with the MMU on, identity page tables, remapping, split pages and guard pages on the QEMU virt machine",
+    "meta_description": "An aarch64 kernel with the MMU on, identity page tables, remapping, split pages and guard pages on the QEMU virt machine"
+  },
+  "os-aarch64-scheduler": {
+    "description": "A preemptive round robin scheduler on aarch64 where three tasks that never yield share the CPU",
+    "meta_description": "A preemptive round robin scheduler on aarch64 where three tasks that never yield share the CPU"
+  },
+  "os-aarch64-shell": {
+    "description": "A kernel shell on aarch64 with quoting, directories, files in a ramfs and a read only tarfs, memory, time and a command of your own",
+    "meta_description": "A kernel shell on aarch64 with quoting, directories, files in a ramfs and a read only tarfs, memory, time and a command of your own"
+  },
+  "os-aarch64-system": {
+    "description": "A aarch64 kernel with a frame allocator, a heap, a timer and an interrupt handler on the QEMU virt machine",
+    "meta_description": "A aarch64 kernel with a frame allocator, a heap, a timer and an interrupt handler on the QEMU virt machine"
+  },
+  "os-aarch64-unikernel": {
+    "description": "A unikernel with one application, a heap and no OS around it, run in QEMU",
+    "meta_description": "A unikernel with one application, a heap and no OS around it, run in QEMU"
+  },
+  "os-aarch64-userland": {
+    "description": "An aarch64 kernel that runs programs at EL0 and answers their svc system calls, with the kernel isolated by the page tables",
+    "meta_description": "An aarch64 kernel that runs programs at EL0 and answers their svc system calls, with the kernel isolated by the page tables"
+  },
+  "os-distro-appliance": {
+    "description": "An aarch64 appliance image with Buildroot, systemd, an overlay and a kernel fragment",
+    "meta_description": "An aarch64 appliance image with Buildroot, systemd, an overlay and a kernel fragment"
+  },
+  "os-distro-debian": {
+    "description": "A small Debian image built with debootstrap",
+    "meta_description": "A small Debian image built with debootstrap"
+  },
+  "os-distro-nixos": {
+    "description": "A small NixOS virtual machine",
+    "meta_description": "A small NixOS virtual machine"
+  },
+  "os-firmware-lm3s6965": {
+    "description": "Cortex-M3 firmware that runs in QEMU on the Stellaris LM3S6965EVB",
+    "meta_description": "Cortex-M3 firmware that runs in QEMU on the Stellaris LM3S6965EVB"
+  },
+  "os-firmware-microbit": {
+    "description": "Cortex-M0 firmware that runs in QEMU on the BBC micro:bit",
+    "meta_description": "Cortex-M0 firmware that runs in QEMU on the BBC micro:bit"
+  },
+  "os-firmware-mps2": {
+    "description": "Cortex-M3 firmware that runs in QEMU on the ARM MPS2 AN385",
+    "meta_description": "Cortex-M3 firmware that runs in QEMU on the ARM MPS2 AN385"
+  },
+  "os-firmware-nrf52840": {
+    "description": "Cortex-M4 firmware for an nRF52840, built and checked but never run",
+    "meta_description": "Cortex-M4 firmware for an nRF52840, built and checked but never run"
+  },
+  "os-firmware-stm32f103": {
+    "description": "Cortex-M3 firmware for an STM32F103C8 blue pill, built and checked but never run",
+    "meta_description": "Cortex-M3 firmware for an STM32F103C8 blue pill, built and checked but never run"
+  },
+  "os-riscv64-bootapp": {
+    "description": "A boot app with no OS that prints primes and powers the machine off",
+    "meta_description": "A boot app with no OS that prints primes and powers the machine off"
+  },
+  "os-riscv64-higher-half": {
+    "description": "A riscv64 kernel running in the higher half (upper Sv39) with paging on, aliases, split pages, guard pages and W^X on the QEMU virt machine",
+    "meta_description": "A riscv64 kernel running in the higher half (upper Sv39) with paging on, aliases, split pages, guard pages and W^X on the QEMU virt machine"
+  },
+  "os-riscv64-kernel": {
+    "description": "A riscv64 kernel for the QEMU virt machine that prints lines, reads its boot state and powers the machine off",
+    "meta_description": "A riscv64 kernel for the QEMU virt machine that prints lines, reads its boot state and powers the machine off"
+  },
+  "os-riscv64-paging": {
+    "description": "A riscv64 kernel with the MMU on, identity page tables, remapping, split pages and guard pages on the QEMU virt machine",
+    "meta_description": "A riscv64 kernel with the MMU on, identity page tables, remapping, split pages and guard pages on the QEMU virt machine"
+  },
+  "os-riscv64-scheduler": {
+    "description": "A preemptive round robin scheduler on riscv64 where three tasks that never yield share the CPU",
+    "meta_description": "A preemptive round robin scheduler on riscv64 where three tasks that never yield share the CPU"
+  },
+  "os-riscv64-shell": {
+    "description": "A kernel shell on riscv64 with quoting, directories, files in a ramfs and a read only tarfs, memory, time and a command of your own",
+    "meta_description": "A kernel shell on riscv64 with quoting, directories, files in a ramfs and a read only tarfs, memory, time and a command of your own"
+  },
+  "os-riscv64-system": {
+    "description": "A riscv64 kernel with a frame allocator, a heap, a timer and an interrupt handler on the QEMU virt machine",
+    "meta_description": "A riscv64 kernel with a frame allocator, a heap, a timer and an interrupt handler on the QEMU virt machine"
+  },
+  "os-riscv64-unikernel": {
+    "description": "A unikernel with one application, a heap and no OS around it, run in QEMU",
+    "meta_description": "A unikernel with one application, a heap and no OS around it, run in QEMU"
+  },
+  "os-riscv64-userland": {
+    "description": "A riscv64 kernel that runs programs in U-mode and answers their ecall system calls, with the kernel isolated by the page tables",
+    "meta_description": "A riscv64 kernel that runs programs in U-mode and answers their ecall system calls, with the kernel isolated by the page tables"
+  },
+  "os-x86-bootapp": {
+    "description": "A boot app with no OS that prints primes and powers the machine off",
+    "meta_description": "A boot app with no OS that prints primes and powers the machine off"
+  },
+  "os-x86-bootloader": {
+    "description": "A two stage BIOS bootloader that reads its second stage from disk and enters 32 bit protected mode",
+    "meta_description": "A two stage BIOS bootloader that reads its second stage from disk and enters 32 bit protected mode"
+  },
+  "os-x86-unikernel": {
+    "description": "A unikernel with one application, a heap and no OS around it, run in QEMU",
+    "meta_description": "A unikernel with one application, a heap and no OS around it, run in QEMU"
   }
 }

@@ -398,6 +398,32 @@ function terminalClosingSuffix(tag, hasInlineClose) {
   return `${hasInlineClose ? '' : ' */'}\n\${1:}\n/* @arkzen:${tag}:end */`
 }
 
+// Operating system tatemonos (engine/os): block snippets use the same fields the engine reads.
+function osItems() {
+  const yaml = (label, tag, body) => yamlSnippet(label, tag, body)
+  const source = (label, lang, part, body) => ({
+    label,
+    detail: 'Operating system source block (your code is written verbatim)',
+    insertText: new vscode.SnippetString(`/* @arkzen:os:source:${lang}:\${1:main}\npart: ${part}\n*/\n${body}\n/* @arkzen:os:source:${lang}:\${1:main}:end */`),
+  })
+  return [
+    yaml('os:project (kernel)', 'os:project', 'name: ${1:my-kernel}\nkind: ${2|kernel,os,bootloader,bootapp,unikernel|}\narch: [${3|x86_64,aarch64,riscv64|}]\nlanguage: rs\nlicense: MIT'),
+    yaml('os:project (firmware)', 'os:project', 'name: ${1:my-firmware}\nkind: firmware\narch: [arm-cortex-m]\nlanguage: rs\nlicense: MIT'),
+    yaml('os:project (driver, linux)', 'os:project', 'name: ${1:my-driver}\nkind: driver\nhost: linux\nlanguage: c\nlicense: GPL-2.0-only'),
+    yaml('os:project (distro)', 'os:project', 'name: ${1:my-distro}\nkind: distro\nlicense: MIT'),
+    yaml('os:target:<arch>', 'os:target:${1|x86_64,aarch64,riscv64,arm-cortex-m|}', 'triple: ${2:x86_64-unknown-none}\nmachine: ${3:q35}'),
+    yaml('os:board', 'os:board', 'name: ${1|qemu-lm3s6965evb,qemu-mps2-an385,qemu-microbit,stm32f103c8,nrf52840|}\nchip: ${2:lm3s6965}\nruntime: bare'),
+    yaml('os:distro', 'os:distro', 'builder: ${1|buildroot,debootstrap,nixos|}\npackages: [${2:}]\nhostname: ${3:box}\nusers:\n  - name: ${4:operator}\nservices: [${5:}]'),
+    yaml('os:driver:<name>', 'os:driver:${1:serial}', 'class: ${2:serial}\nbus: platform\nmodule: ${3:hello_serial}'),
+    yaml('os:image', 'os:image', 'formats: [${1|elf,bin,iso,raw,initramfs|}]\nchecksums: sha256'),
+    yaml('os:run', 'os:run', 'emulator: qemu\ndisplay: none\nserial: stdio'),
+    yaml('os:test:<name>', 'os:test:${1:boots}', 'kind: boot\ntimeout: 40\nexpect: ["${2:boot ok}"]\nforbid: ["panic"]\nexit: poweroff'),
+    source('os:source:rs (kernel entry)', 'rs', 'kernel\nentry: true', '#[no_mangle]\npub extern "C" fn kernel_main() -> ! {\n    kprintln!("${2:boot ok}");\n    ${3:halt()}\n}'),
+    source('os:source:rs (firmware entry)', 'rs', 'kernel\nentry: true', '#[no_mangle]\npub extern "C" fn main() -> ! {\n    kprintln!("${2:firmware up}");\n    crate::platform::exit(true)\n}'),
+    source('os:source:c (Linux module)', 'c', 'driver', '#include <linux/init.h>\n#include <linux/module.h>\n\nstatic int __init ${2:hello}_init(void) { return 0; }\nstatic void __exit ${2:hello}_exit(void) {}\nmodule_init(${2:hello}_init);\nmodule_exit(${2:hello}_exit);\nMODULE_LICENSE("GPL");'),
+  ]
+}
+
 function gameItems() {
   return [
     gameYamlSnippet('Godot', 'godot:project', 'godot:project', 'godot_version: "4.x"\nname: \${1:My Godot Game}\nmain_scene: res://scenes/main.tscn\nrenderer: forward_plus'),
@@ -468,7 +494,7 @@ function layoutDeclarationItems(document, position, typed, before) {
 }
 
 function completionProvider() {
-  const items = [...frontendItems(), ...backendItems(), ...gameItems(), ...extensionItems(), ...packageItems(), ...terminalItems()]
+  const items = [...frontendItems(), ...backendItems(), ...gameItems(), ...extensionItems(), ...packageItems(), ...terminalItems(), ...osItems()]
   return {
     provideCompletionItems(document, position) {
       const line = document.lineAt(position.line).text

@@ -1148,7 +1148,9 @@ First CI run (GitHub Actions, Buildroot 2025.02.7): the BusyBox/musl defconfig p
 
 Part 2 (done): the `firmware` and `driver` templates of `mizumi new` wrote projects the engine refused (unknown board, no module entry point, a thumbv6m triple for a thumbv7m board); fixed in `scaffold.js` and synced to `vscode-extension/lib/scaffold.mjs` (the sync script now also exports `TEMPLATES`). A test generates every OS template and plans it with the engine. `PLUFF_GUIDELINES_v14.md` Section 34 and `PLUFF_DSL_CATALOG.md` describe the OS blocks. The folded in glibc fix above ships in the same zip.
 
-Still left: VS Code snippets and syntax highlighting for `os:` tags (the tag regex already matches them; snippets were not written), `descriptions.json` and the AI training data, `FUTURE_PLANS.md` (the file does not exist in the repo), the desktop menu (`gui/renderer/menu.js`).
+Part 3 (done): VS Code completion snippets for the os blocks (`vscode-extension/lib/snippets.js`, changelog entry; the packaged `.vsix` was not rebuilt and the snippets were only syntax checked with a stubbed `vscode` module, not tried in an editor), and `descriptions.json` entries for the 29 `os-*` tatemonos that had none (description and meta description only: run `node scan.js` after `npm install` in `engine/frontend/nextjs` to fill in the block lists and token counts and rebuild the dataset files).
+
+Still left in step 10: the desktop menu (`gui/renderer/menu.js`) and `FUTURE_PLANS.md` (the file does not exist in the repo).
 
 Originally left for part 2: VS Code snippets and syntax, `PLUFF_GUIDELINES_v14.md` Part, `PLUFF_DSL_CATALOG.md`, `descriptions.json` and the AI training data, `FUTURE_PLANS.md`, the desktop menu (`gui/renderer/menu.js`).
 
