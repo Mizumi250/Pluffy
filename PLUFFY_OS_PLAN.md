@@ -1150,7 +1150,7 @@ Part 2 (done): the `firmware` and `driver` templates of `mizumi new` wrote proje
 
 Part 3 (done): VS Code completion snippets for the os blocks (`vscode-extension/lib/snippets.js`, changelog entry; the packaged `.vsix` was not rebuilt and the snippets were only syntax checked with a stubbed `vscode` module, not tried in an editor), and `descriptions.json` entries for the 29 `os-*` tatemonos that had none (description and meta description only: run `node scan.js` after `npm install` in `engine/frontend/nextjs` to fill in the block lists and token counts and rebuild the dataset files).
 
-Still left in step 10: the desktop menu (`gui/renderer/menu.js`) and `FUTURE_PLANS.md` (the file does not exist in the repo).
+Step 10 part 4 (done): the Studio menu (`PluffyStudio/gui/renderer/menu.js`) has an "Export operating system project" card (`mizumi export <name> os` with architecture, write only and skip test options) and the `kernel`, `firmware`, `driver` and `distro` templates in the new project card; the terminal UI and the bridge read the same list. Checked by loading the menu and building the arguments through the bridge (valid, unknown tatemono and bad architecture); not tried in the Electron window. `FUTURE_PLANS.md` does not exist in the repo, so there is nothing to update.
 
 Originally left for part 2: VS Code snippets and syntax, `PLUFF_GUIDELINES_v14.md` Part, `PLUFF_DSL_CATALOG.md`, `descriptions.json` and the AI training data, `FUTURE_PLANS.md`, the desktop menu (`gui/renderer/menu.js`).
 

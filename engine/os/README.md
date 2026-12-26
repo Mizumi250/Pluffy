@@ -16,7 +16,7 @@ Plan: `PLUFFY_OS_PLAN.md` (section 17 is the progress log).
 | 7. `firmware` boards | part 1 done: `kind: firmware` for ARM Cortex-M, bare metal Rust, five boards (see below) |
 | 8. `distro` configuration writers | done: Buildroot, debootstrap, NixOS, Alpine and Yocto configuration, and ISO images for Buildroot and NixOS (see below) |
 | 9. Host drivers | done: Linux kernel modules (built when kernel headers exist), Windows (KMDF, INF, Visual Studio project) and macOS (DriverKit, XcodeGen) projects (generated and structure checked, never built here) |
-| 10. Tooling and docs | parts 1 to 3 done (Alpine, Yocto, ISO images, Windows and macOS drivers and UEFI came after, see Phase 11 in the plan): `mizumi export <name> os`, CI workflow, run guide, scaffold templates that export, guideline Section 34, DSL catalog, VS Code snippets, training data descriptions (the desktop menu is not done) |
+| 10. Tooling and docs | parts 1 to 3 done (Alpine, Yocto, ISO images, Windows and macOS drivers and UEFI came after, see Phase 11 in the plan): `mizumi export <name> os`, CI workflow, run guide, scaffold templates that export, guideline Section 34, DSL catalog, VS Code snippets, training data descriptions (the Studio menu card is done) |
 
 ## What builds today
 

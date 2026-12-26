@@ -12,7 +12,7 @@
   const DESKTOP = ['tauri', 'electron']
   const BACKEND = ['laravel', 'express', 'fastapi', 'spring-boot', 'aspnet', 'go', 'rust']
   const DB = ['sqlite', 'postgresql']
-  const TEMPLATES = ['web', 'crud', 'routes', 'auth', 'native', 'multi', 'lynx', 'files', 'godot', 'unity', 'unreal', 'extension', 'package', 'cli', 'tui', 'records', 'game']
+  const TEMPLATES = ['web', 'crud', 'routes', 'auth', 'native', 'multi', 'lynx', 'files', 'godot', 'unity', 'unreal', 'extension', 'package', 'cli', 'tui', 'records', 'game', 'kernel', 'firmware', 'driver', 'distro']
   const VARIANTS = [['php', 'Laravel (PHP)'], ['ts', 'Express (TypeScript)'], ['py', 'FastAPI (Python)'], ['java', 'Spring Boot (Java)'], ['cs', 'ASP.NET Core (C#)'], ['go', 'Go'], ['rs', 'Rust']]
   const EXPORT_TARGETS = [
     ...WEB.map((s) => ({ v: s, l: `${s}  (web)` })), ...APP.map((s) => ({ v: s, l: `${s}  (app)` })),
@@ -151,6 +151,18 @@
           { id: 'noverify', type: 'check', label: 'Skip verification (build and release only)' },
         ],
         build: (v) => ['export', v.t, 'terminal', ...(v.formats ? ['--format=' + v.formats] : []), ...(v.noverify ? ['--no-verify'] : [])],
+      },
+    },
+    {
+      id: 'export-os', group: 'take', icon: 'blocks', title: 'Export operating system project', desc: 'Generate a kernel, bootloader, UEFI app, firmware, Linux distro configuration or driver project, build it when the tools exist and boot-test it in QEMU. Nothing is written to a device.', cli: 'mizumi export <name> os',
+      form: {
+        fields: [
+          tatemono(),
+          { id: 'arch', type: 'select', label: 'Architecture', optional: true, optionalLabel: '(the ones the tatemono lists)', options: ['x86_64', 'aarch64', 'riscv64'] },
+          { id: 'nobuild', type: 'check', label: 'Write the project only (no build, no boot test)' },
+          { id: 'notest', type: 'check', label: 'Build but skip the boot test' },
+        ],
+        build: (v) => ['export', v.t, 'os', ...(v.arch ? ['--arch=' + v.arch] : []), ...(v.nobuild ? ['--no-build'] : []), ...(!v.nobuild && v.notest ? ['--no-test'] : [])],
       },
     },
     {
