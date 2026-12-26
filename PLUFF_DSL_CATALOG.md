@@ -359,7 +359,7 @@ builds it, packs it and checks the installed archive. Kinds, keys and limits are
 | `os:project` | `name`, `kind`, `arch`, `language`, `host`, `license` |
 | `os:target:<arch>` | `triple`, `machine` |
 | `os:board` | `name` (a known board), `chip`, `runtime: bare`, `flash`, `ram`, `flash_tool` |
-| `os:distro` | `builder` (buildroot, debootstrap, nixos), `base`, `init`, `packages`, `services`, `users`, `hostname`, `locale`, `overlay`, `kernel_fragments` |
+| `os:distro` | `builder` (buildroot, debootstrap, nixos, alpine, yocto), `base`, `init`, `packages`, `services`, `users`, `hostname`, `locale`, `overlay`, `kernel_fragments` |
 | `os:driver:<name>` | `class`, `bus`, `module`, `params` (Linux module) or ports, mmio, irq (kernel drivers) |
 | `os:image` | `formats`, `checksums` |
 | `os:run`, `os:test:<name>` | `emulator`, `display`, `serial`; `kind: boot`, `timeout`, `expect`, `forbid`, `exit` |

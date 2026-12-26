@@ -2880,5 +2880,29 @@
   "os-x86-unikernel": {
     "description": "A unikernel with one application, a heap and no OS around it, run in QEMU",
     "meta_description": "A unikernel with one application, a heap and no OS around it, run in QEMU"
+  },
+  "os-distro-alpine": {
+    "description": "A small Alpine Linux ISO built with mkimage",
+    "meta_description": "A small Alpine Linux ISO built with mkimage"
+  },
+  "os-distro-yocto": {
+    "description": "A small Yocto image for QEMU, described for kas",
+    "meta_description": "A small Yocto image for QEMU, described for kas"
+  },
+  "os-distro-iso": {
+    "description": "A minimal Buildroot Linux as an ISO image",
+    "meta_description": "A minimal Buildroot Linux as an ISO image"
+  },
+  "os-driver-windows": {
+    "description": "A Windows kernel driver project (KMDF, generated only, build it on Windows)",
+    "meta_description": "A Windows kernel driver project (KMDF, generated only, build it on Windows)"
+  },
+  "os-driver-macos": {
+    "description": "A macOS DriverKit extension project (generated only, build it on a Mac)",
+    "meta_description": "A macOS DriverKit extension project (generated only, build it on a Mac)"
+  },
+  "os-x86-uefi": {
+    "description": "A UEFI application in Rust that prints primes, booted in QEMU with OVMF",
+    "meta_description": "A UEFI application in Rust that prints primes, booted in QEMU with OVMF"
   }
 }

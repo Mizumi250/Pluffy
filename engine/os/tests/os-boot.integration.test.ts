@@ -1604,3 +1604,19 @@ test('firmware: a program that does not fit in the board\'s flash fails the buil
   assert.equal(p.status, 'BUILD FAILED')
   assert.ok(p.errors.some((e: string) => /FLASH|overflow/i.test(e)), JSON.stringify(p.errors).slice(0, 400))
 })
+
+// ── UEFI application: built for x86_64-unknown-uefi and booted with OVMF ──
+// @ts-ignore: plain JavaScript module
+import { findOvmf } from '../rs/uefi.js'
+const skipUefi = skip || (findOvmf().ok ? false : 'OVMF is not installed')
+test('os-x86-uefi: build the EFI application, check its PE header and boot it with OVMF', { skip: skipUefi, timeout: 900000 }, async () => {
+  const report = await exportOs(fixture('os-x86-uefi'), opts('uefi'))
+  const p = only(report)
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.equal(p.tests[0].status, 'PASS')
+  assert.match(p.tests[0].output, /primes below 100: 25/)
+  const efi = path.join(p.dir, 'images', 'tiny-uefi-x86_64.efi')
+  const bytes = fs.readFileSync(efi)
+  assert.equal(bytes.readUInt16LE(0), 0x5a4d)
+  assert.ok(fs.existsSync(path.join(p.dir, 'images', 'esp', 'EFI', 'BOOT', 'BOOTX64.EFI')))
+})

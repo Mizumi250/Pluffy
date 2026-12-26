@@ -6,11 +6,16 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import * as yaml from 'js-yaml'
 import { licenseText } from '../common/license.js'
+import { alpineFiles, alpineProfile } from './alpine.js'
+import { yoctoFiles } from './yocto.js'
 
 export const DISTRO_ARCHES = ['x86_64', 'aarch64', 'riscv64']
-export const GENERATED_BUILDERS = ['buildroot', 'debootstrap', 'nixos']
-const NOT_YET = { yocto: 'Yocto needs layers, a machine and a BSP that Pluffy does not describe yet', alpine: 'Alpine image profiles (mkimage) are not generated yet' }
+export const GENERATED_BUILDERS = ['buildroot', 'debootstrap', 'nixos', 'alpine', 'yocto']
+const NOT_YET = {}
+const ALPINE_RELEASE = /^(edge|v\d+\.\d+)$/
+const YOCTO_BRANCH = /^[a-z][a-z0-9._-]*$/
 const NAME = /^[a-z0-9][a-z0-9_-]*$/
 const SUITE = /^[a-z][a-z0-9-]*$/
 const SERVICE = /^[a-z0-9][a-z0-9_.@-]*$/
@@ -62,8 +67,10 @@ export function planDistro({ os, meta, project, arch, assetsDir }) {
   const name = String(p.name ?? 'distro')
   if (!NAME.test(name)) E(`project name "${name}" must be lowercase letters, digits, - and _ to name a configuration.`)
 
-  const init = d.init ?? (builder === 'buildroot' ? 'busybox' : 'systemd')
+  const init = d.init ?? (builder === 'buildroot' || builder === 'yocto' ? 'busybox' : builder === 'alpine' ? 'openrc' : 'systemd')
   if (builder === 'buildroot' && !BUILDROOT_INIT[init]) E(`os:distro init: ${init} is not generated for Buildroot (busybox, systemd and openrc are).`)
+  if (builder === 'yocto' && !['busybox', 'systemd'].includes(init)) E(`os:distro init: ${init} is not generated for Yocto (busybox, which is Poky's sysvinit with BusyBox, and systemd are).`)
+  if (builder === 'alpine' && init !== 'openrc') E(`os:distro init: ${init} is not generated for Alpine, which uses OpenRC.`)
   if ((builder === 'debootstrap' || builder === 'nixos') && init !== 'systemd') E(`os:distro init: ${init} is not generated for ${builder}, which uses systemd.`)
 
   const packages = Array.isArray(d.packages) ? d.packages.map(String) : []
@@ -71,6 +78,8 @@ export function planDistro({ os, meta, project, arch, assetsDir }) {
     if (builder === 'buildroot' && !/^[a-z0-9][a-z0-9_-]*$/.test(pkg)) E(`os:distro package "${pkg}" is not a Buildroot package name (lowercase letters, digits, - and _).`)
     if (builder === 'debootstrap' && !/^[a-z0-9][a-z0-9+.-]+$/.test(pkg)) E(`os:distro package "${pkg}" is not a Debian package name.`)
     if (builder === 'nixos' && !/^[A-Za-z_][A-Za-z0-9_'.-]*$/.test(pkg)) E(`os:distro package "${pkg}" is not a nixpkgs attribute name.`)
+    if (builder === 'alpine' && !/^[a-z0-9][a-z0-9+._-]*$/.test(pkg)) E(`os:distro package "${pkg}" is not an Alpine package name.`)
+    if (builder === 'yocto' && !/^[a-z0-9][a-z0-9+._-]*$/.test(pkg)) E(`os:distro package "${pkg}" is not a Yocto recipe or package name.`)
   }
   const services = Array.isArray(d.services) ? d.services.map(String) : []
   for (const s of services) if (!SERVICE.test(s)) E(`os:distro service "${s}" is not a valid service name.`)
@@ -92,11 +101,17 @@ export function planDistro({ os, meta, project, arch, assetsDir }) {
   if ((d.kernel_fragments ?? []).length && builder !== 'buildroot') E(`os:distro kernel_fragments apply to Buildroot, which builds its own kernel. ${builder} uses a ready made kernel.`)
   assetFiles(d.kernel_fragments, 'kernel_fragments', fragments)
   for (const o of overlay) if (/\.(pem|key|p12|pfx)$|(^|\/)(id_rsa|id_ed25519|shadow|passwd)$/.test(o.rel)) E(`overlay file ${o.rel} looks like a secret or an account database. Accounts are declared by name only and carry no passwords or keys.`)
+  if (builder === 'yocto' && (d.overlay ?? []).length) E('os:distro overlay is not generated for yocto: files belong in a layer recipe, which Pluffy does not write.')
   if (builder === 'nixos' && (d.overlay ?? []).length) E('os:distro overlay is not generated for nixos: a NixOS system is described by its configuration, not by files copied over it.')
 
-  const formats = os.image?.data?.formats ?? ['raw']
-  const supported = builder === 'buildroot' ? ['raw', 'initramfs'] : ['raw']
+  const formats = os.image?.data?.formats ?? [builder === 'alpine' ? 'iso' : 'raw']
+  const supported = builder === 'buildroot' ? ['raw', 'initramfs', 'iso'] : builder === 'nixos' ? ['raw', 'iso'] : builder === 'alpine' ? ['iso'] : ['raw']
   for (const f of formats) if (!supported.includes(f)) E(`os:image format ${f} is not generated for ${builder} (${supported.join(', ')}).`)
+  if (formats.includes('iso') && (builder === 'buildroot' || builder === 'nixos') && arch !== 'x86_64') E(`os:image format iso is generated for x86_64 only with ${builder} (found ${arch}).`)
+  if (builder === 'alpine' && d.base !== undefined && !ALPINE_RELEASE.test(String(d.base))) E(`os:distro base: "${d.base}" must be an Alpine release such as v3.21, or edge.`)
+  if (builder === 'yocto' && d.base !== undefined && !YOCTO_BRANCH.test(String(d.base))) E(`os:distro base: "${d.base}" must be a poky branch name such as scarthgap.`)
+  if (formats.includes('iso') && builder === 'buildroot') notes.push('The ISO needs GRUB2 built by Buildroot; Pluffy did not build it, so whether the ISO boots is not known.')
+  if (builder === 'yocto' && services.length) notes.push(`services ${services.join(', ')}: Yocto enables a service in its recipe, so the list is recorded in docs/services.txt only.`)
   if (formats.includes('initramfs') && builder === 'buildroot' && users.length) notes.push('The initramfs image holds the same accounts, still locked.')
 
   if (builder === 'buildroot' && locale) notes.push('os:distro locale is not applied to Buildroot images (they use the C locale); it is ignored.')
@@ -126,7 +141,8 @@ function buildrootDefconfig(plan) {
   L.push('BR2_LINUX_KERNEL=y', 'BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG=y')
   L.push(`BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_PLUFFY_PATH)/board/${plan.name}/linux-fragments/pluffy-qemu.config${plan.fragments.map(f => ` $(BR2_EXTERNAL_PLUFFY_PATH)/board/${plan.name}/linux-fragments/${path.posix.basename(f.rel)}`).join('')}"`)
   if (plan.formats.includes('raw')) L.push('BR2_TARGET_ROOTFS_EXT2=y', 'BR2_TARGET_ROOTFS_EXT2_4=y', 'BR2_TARGET_ROOTFS_EXT2_SIZE="256M"')
-  if (plan.formats.includes('initramfs')) L.push('BR2_TARGET_ROOTFS_CPIO=y', 'BR2_TARGET_ROOTFS_CPIO_GZIP=y')
+  if (plan.formats.includes('initramfs') || plan.formats.includes('iso')) L.push('BR2_TARGET_ROOTFS_CPIO=y', 'BR2_TARGET_ROOTFS_CPIO_GZIP=y')
+  if (plan.formats.includes('iso')) L.push('BR2_TARGET_GRUB2=y', 'BR2_TARGET_GRUB2_I386_PC=y', 'BR2_TARGET_ROOTFS_ISO9660=y', 'BR2_TARGET_ROOTFS_ISO9660_INITRD=y')
   L.push(`BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_PLUFFY_PATH)/board/${plan.name}/overlay"`)
   L.push(`BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_PLUFFY_PATH)/board/${plan.name}/users.txt"`)
   L.push(`BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_PLUFFY_PATH)/board/${plan.name}/post-build.sh"`)
@@ -172,12 +188,15 @@ done
 make -C "$BUILDROOT_DIR" O="$HERE/output" BR2_EXTERNAL="$HERE"
 echo "Images are in $HERE/output/images"
 `, true)
-  const disk = `-drive file=output/images/rootfs.ext2,if=none,format=raw,id=hd0 -device ${a.disk},drive=hd0`
+  const viaDisk = plan.formats.includes('raw')
+  const boot = viaDisk
+    ? `-append "root=/dev/vda rw console=${a.console}" -drive file=output/images/rootfs.ext2,if=none,format=raw,id=hd0 -device ${a.disk},drive=hd0`
+    : `-initrd output/images/rootfs.cpio.gz -append "console=${a.console}"`
   put('buildroot/run.sh', `#!/bin/sh
-# Runs the built image in QEMU. The serial console is this terminal; stop with Ctrl-A then X.
+# Runs the built image in QEMU (${viaDisk ? 'from the ext4 disk image' : 'kernel and initramfs, no disk'}). The serial console is this terminal; stop with Ctrl-A then X.${plan.formats.includes('iso') ? '\n# The ISO itself: qemu-system-x86_64 -M pc -m 512 -cdrom output/images/rootfs.iso9660' : ''}
 set -eu
 cd "$(dirname "$0")"
-exec ${a.qemu} ${a.machine.join(' ')} -m 512 -nographic -kernel output/images/${a.image} -append "root=/dev/vda rw console=${a.console}" ${disk} -nic user,model=virtio-net-pci
+exec ${a.qemu} ${a.machine.join(' ')} -m 512 -nographic -kernel output/images/${a.image} ${boot} -nic user,model=virtio-net-pci
 `, true)
   put('buildroot/README.md', readme(plan, 'Buildroot', `1. Get Buildroot (a checkout of https://buildroot.org).\n2. \`BUILDROOT_DIR=<checkout> ./build.sh\` (the first build downloads and compiles a toolchain, the kernel and the packages, and can take a long time).\n3. \`./run.sh\` boots the result in QEMU.`))
 }
@@ -232,15 +251,26 @@ function nixosFiles(plan, put) {
   for (const s of plan.services) L.push(`  services.${s.split('.').map(nixStr).join('.')}.enable = true;`)
   L.push('}')
   put('nixos/configuration.nix', L.join('\n') + '\n')
+  const wantVm = plan.formats.includes('raw'), wantIso = plan.formats.includes('iso')
+  if (wantIso) put('nixos/iso.nix', `# Generated by Pluffy: this system as a bootable installer style ISO (x86_64).
+{ config, pkgs, lib, ... }:
+{
+  imports = [
+    <nixpkgs/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix>
+    ./configuration.nix
+  ];
+  isoImage.isoName = ${nixStr(`${plan.name}.iso`)};
+}
+`)
   put('nixos/build.sh', `#!/bin/sh
-# Builds a QEMU virtual machine of this system with Nix (https://nixos.org). The system is ${NIX_SYSTEM[plan.arch]}.
+# Builds this system with Nix (https://nixos.org): ${[wantVm && 'a QEMU virtual machine', wantIso && 'an ISO'].filter(Boolean).join(' and ')}. The system is ${NIX_SYSTEM[plan.arch]}.
 set -eu
 cd "$(dirname "$0")"
 command -v nix-build >/dev/null || { echo "Nix is not installed" >&2; exit 1; }
-nix-build '<nixpkgs/nixos>' -A vm -I nixos-config=./configuration.nix -o result
-echo "Run it with ./result/bin/run-*-vm"
+${wantVm ? `nix-build '<nixpkgs/nixos>' -A vm -I nixos-config=./configuration.nix -o result\necho "Run it with ./result/bin/run-*-vm"` : ''}
+${wantIso ? `nix-build '<nixpkgs/nixos>' -A config.system.build.isoImage -I nixos-config=./iso.nix -o result-iso\necho "ISO: $(ls result-iso/iso/*.iso)"` : ''}
 `, true)
-  put('nixos/README.md', readme(plan, 'NixOS', '1. `./build.sh` (needs Nix with the nixpkgs channel; it builds a QEMU VM).\n2. `./result/bin/run-' + plan.hostname + '-vm` starts it.'))
+  put('nixos/README.md', readme(plan, 'NixOS', [wantVm && '1. `./build.sh` (needs Nix with the nixpkgs channel; it builds a QEMU VM).\n2. `./result/bin/run-' + plan.hostname + '-vm` starts it.', wantIso && `${wantVm ? '3' : '1'}. The ISO is built by the same \`./build.sh\` into result-iso/ (it is based on the minimal installer image, so it also holds the installer tools).`].filter(Boolean).join('\n')))
 }
 
 function readme(plan, title, steps) {
@@ -274,6 +304,8 @@ export function generateDistro({ os, meta, project, arch, outDir, year = new Dat
   const put_asset = (rel, from) => files.set(rel, { bytes: fs.readFileSync(from), exec: false })
   if (plan.builder === 'buildroot') buildrootFiles(plan, put, put_asset)
   else if (plan.builder === 'debootstrap') debootstrapFiles(plan, put, put_asset)
+  else if (plan.builder === 'alpine') alpineFiles(plan, put, put_asset)
+  else if (plan.builder === 'yocto') yoctoFiles(plan, put)
   else nixosFiles(plan, put)
   const lic = plan.license ? licenseText(plan.license, { year, holder: plan.author ?? plan.name }) : null
   if (lic) {
@@ -321,6 +353,19 @@ export function checkDistro(outDir, plan) {
     const users = fs.readFileSync(path.join(outDir, 'buildroot', 'board', plan.name, 'users.txt'), 'utf-8')
     for (const l of users.split('\n').filter(l => l && !l.startsWith('#'))) if (l.split(' ')[4] !== '*') errors.push(`account line has a password: ${l.split(' ')[0]}`)
     checks.push(`${path.basename(cfg)}: ${seen.size} symbols, no duplicates, arch, kernel, init, ${plan.packages.length} packages, overlay, users and post build script present; accounts locked`)
+  }
+  if (plan.builder === 'alpine') {
+    const id = alpineProfile(plan)
+    const prof = fs.readFileSync(path.join(outDir, 'alpine', `mkimg.${id}.sh`), 'utf-8')
+    if (!prof.includes(`profile_${id}()`)) errors.push(`mkimg.${id}.sh does not define profile_${id}`)
+    if (!fs.existsSync(path.join(outDir, 'alpine', `genapkovl-${id}.sh`))) errors.push(`the apkovl script genapkovl-${id}.sh was not written`)
+    checks.push(`alpine profile: profile_${id} defined, apkovl script present`)
+  }
+  if (plan.builder === 'yocto') {
+    const doc = yaml.load(fs.readFileSync(path.join(outDir, 'yocto', 'kas.yml'), 'utf-8'))
+    if (!doc?.machine || !doc?.repos?.poky?.url) errors.push('kas.yml lacks a machine or the poky repository')
+    else if (typeof doc.local_conf_header?.pluffy !== 'string') errors.push('kas.yml lacks local_conf_header.pluffy')
+    else checks.push(`kas.yml: parsed as YAML, machine ${doc.machine}, poky ${doc.repos.poky.branch}, ${doc.local_conf_header.pluffy.trim().split('\n').length} configuration lines`)
   }
   if (plan.builder === 'nixos') {
     const file = path.join(outDir, 'nixos', 'configuration.nix')

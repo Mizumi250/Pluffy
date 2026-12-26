@@ -91,7 +91,7 @@ jobs:
       - name: Generate the Buildroot distros and check each against Buildroot
         run: |
           set -eu
-          for t in os-kiosk-distro os-distro-appliance; do
+          for t in os-kiosk-distro os-distro-appliance os-distro-iso; do
             node engine/os/bin.js export "tatemonos/$t" --out="$RUNNER_TEMP/os-out" --no-build
             tree="$(find "$RUNNER_TEMP/os-out/$t" -type d -name buildroot | head -n 1)"
             sh engine/os/scripts/check-buildroot.sh "$RUNNER_TEMP/buildroot" "$tree"
@@ -116,7 +116,7 @@ jobs:
       - run: npm ci
       - run: node scripts/sync-shared.mjs
       - name: QEMU and assembler
-        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-system-misc nasm
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-system-misc nasm ovmf
       - name: Rust with the standard library sources
         run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
       - name: Boot tests

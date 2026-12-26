@@ -2269,11 +2269,14 @@ test('distro: debootstrap writes a script with the suite, kernel, users and serv
 
 test('distro: what is not generated, and what is wrong, is refused with the reason', async () => {
   const cases: [string, string, Record<string, string>, string, string?][] = [
-    ['yocto', 'os-kiosk-distro', { 'builder: buildroot': 'builder: yocto' }, 'Yocto needs layers'],
-    ['alpine', 'os-kiosk-distro', { 'builder: buildroot': 'builder: alpine' }, 'Alpine image profiles'],
+    ['alpine init', 'os-distro-alpine', { 'hostname: alpine-box': 'hostname: alpine-box\ninit: systemd' }, 'uses OpenRC'],
+    ['alpine release', 'os-distro-alpine', { 'base: v3.21': 'base: stable' }, 'must be an Alpine release'],
+    ['yocto overlay', 'os-distro-yocto', { 'hostname: yocto-box': 'hostname: yocto-box\noverlay: [etc/x]' }, 'overlay is not generated for yocto'],
+    ['yocto init', 'os-distro-yocto', { 'init: systemd': 'init: openrc' }, 'is not generated for Yocto'],
+    ['iso on aarch64', 'os-distro-iso', {}, 'iso is generated for x86_64 only', 'aarch64'],
     ['init custom', 'os-kiosk-distro', { 'init: busybox': 'init: custom' }, 'init: custom is not generated for Buildroot'],
     ['openrc on debootstrap', 'os-distro-debian', { 'init: systemd': 'init: openrc' }, 'uses systemd'],
-    ['format iso', 'os-kiosk-distro', { 'formats: [raw]': 'formats: [iso]' }, 'format iso is not generated for buildroot'],
+    ['format iso on yocto', 'os-distro-yocto', { 'formats: [raw]': 'formats: [iso]' }, 'format iso is not generated for yocto'],
     ['initramfs on nixos', 'os-distro-nixos', { 'formats: [raw]': 'formats: [initramfs]' }, 'format initramfs is not generated for nixos'],
     ['bad package', 'os-kiosk-distro', { 'packages: [busybox, dropbear]': 'packages: [busybox, Drop_Bear]' }, 'is not a Buildroot package name'],
     ['bad suite', 'os-distro-debian', { 'base: bookworm': 'base: "bad suite"' }, 'must be a Debian suite name'],
@@ -2287,6 +2290,36 @@ test('distro: what is not generated, and what is wrong, is refused with the reas
     assert.ok(all.includes(needle), `${name}: ${needle} in ${all}`)
     assert.notEqual(p.status, 'GENERATED', name)
   }
+})
+
+test('distro: Alpine writes a profile and apkovl, Yocto a kas file; both are checked, neither claimed built', async () => {
+  const a: any = await distroExport(distroSrc('os-distro-alpine'))
+  assert.equal(a.status, 'GENERATED', JSON.stringify(a.errors))
+  for (const f of ['alpine/mkimg.alpine_box.sh', 'alpine/genapkovl-alpine_box.sh', 'alpine/build.sh', 'alpine/run.sh']) assert.ok(a.files.includes(f), f)
+  const prof = fs.readFileSync(path.join(a.dir, 'alpine', 'mkimg.alpine_box.sh'), 'utf-8')
+  assert.match(prof, /profile_alpine_box\(\)/); assert.match(prof, /htop curl openssh/)
+  const ovl = fs.readFileSync(path.join(a.dir, 'alpine', 'genapkovl-alpine_box.sh'), 'utf-8')
+  assert.match(ovl, /rc_add 'sshd' default/); assert.match(ovl, /adduser -D/); assert.doesNotMatch(ovl, /passwd/)
+  const y: any = await distroExport(distroSrc('os-distro-yocto'))
+  assert.equal(y.status, 'GENERATED', JSON.stringify(y.errors))
+  const kas = fs.readFileSync(path.join(y.dir, 'yocto', 'kas.yml'), 'utf-8')
+  assert.match(kas, /machine: qemux86-64/); assert.match(kas, /INIT_MANAGER = "systemd"/); assert.match(kas, /useradd -p '\*' operator;/)
+  for (const r of [a, y]) { assert.ok(r.notes.some((n: string) => n.startsWith('checked:'))); assert.ok(r.skipped.some((s: any) => /not built/.test(s.reason))) }
+  const ya: any = await distroExport(distroSrc('os-distro-yocto'), 'aarch64')
+  assert.match(fs.readFileSync(path.join(ya.dir, 'yocto', 'kas.yml'), 'utf-8'), /machine: qemuarm64/)
+})
+
+test('distro: ISO images for Buildroot and NixOS', async () => {
+  const b: any = await distroExport(distroSrc('os-distro-iso'))
+  assert.equal(b.status, 'GENERATED', JSON.stringify(b.errors))
+  const cfg = fs.readFileSync(path.join(b.dir, 'buildroot', 'configs', 'iso-box_x86_64_defconfig'), 'utf-8')
+  for (const sym of ['BR2_TARGET_GRUB2=y', 'BR2_TARGET_GRUB2_I386_PC=y', 'BR2_TARGET_ROOTFS_ISO9660=y', 'BR2_TARGET_ROOTFS_ISO9660_INITRD=y', 'BR2_TARGET_ROOTFS_CPIO=y']) assert.ok(cfg.includes(sym), sym)
+  assert.doesNotMatch(cfg, /ROOTFS_EXT2/)
+  assert.match(fs.readFileSync(path.join(b.dir, 'buildroot', 'run.sh'), 'utf-8'), /-initrd output\/images\/rootfs.cpio.gz/)
+  const n: any = await distroExport(distroSrc('os-distro-nixos', { 'formats: [raw]': 'formats: [raw, iso]' }))
+  assert.equal(n.status, 'GENERATED', JSON.stringify(n.errors))
+  assert.match(fs.readFileSync(path.join(n.dir, 'nixos', 'iso.nix'), 'utf-8'), /installation-cd-minimal/)
+  assert.match(fs.readFileSync(path.join(n.dir, 'nixos', 'build.sh'), 'utf-8'), /config.system.build.isoImage/)
 })
 
 test('distro: an overlay file that looks like a secret is refused', async () => {
@@ -2365,8 +2398,8 @@ test('linux driver: several C files are linked into one module', async () => {
 
 test('linux driver: what is not generated, and what is wrong, is refused with the reason', async () => {
   const cases: [string, Record<string, string>, string][] = [
-    ['windows', { 'host: linux': 'host: windows', 'module: hello_serial\n': '', 'params: [loglevel]\n': '' }, 'a Windows driver needs the Windows Driver Kit'],
-    ['macos', { 'host: linux': 'host: macos', 'module: hello_serial\n': '', 'params: [loglevel]\n': '' }, 'a DriverKit extension needs Xcode'],
+    ['windows needs C', { 'host: linux': 'host: windows', 'module: hello_serial\n': '', 'params: [loglevel]\n': '' }, 'no DriverEntry found'],
+    ['macos needs C++', { 'host: linux': 'host: macos', 'module: hello_serial\n': '', 'params: [loglevel]\n': '' }, 'written in C++'],
     ['no init', { 'module_init(hello_init);': '' }, 'no module entry point'],
     ['no license', { 'MODULE_LICENSE("GPL");': '' }, 'no MODULE_LICENSE'],
     ['bad param type', { 'params: [loglevel]': 'params:\n  loglevel: float' }, 'type float is not one of'],
@@ -2386,4 +2419,71 @@ test('linux driver: a module that is not GPL compatible, or has a mismatched lic
   assert.ok(p.notes.some((n: string) => /not GPL compatible/.test(n)), JSON.stringify(p.notes))
   const q: any = await modExport(modSrc({ 'license: GPL-2.0-only': 'license: MIT' }), { build: false })
   assert.ok(q.notes.some((n: string) => /MODULE_LICENSE\("GPL"\)/.test(n)), JSON.stringify(q.notes))
+})
+
+// ── Windows and macOS driver projects: generated and structure checked, never built ──
+const hostSrc = (name: string, changes: Record<string, string> = {}) => distroSrc(name, changes)
+test('windows driver: INF, project and sources are written and checked, and the result is never BUILT', async () => {
+  const p: any = await distroExport(hostSrc('os-driver-windows'), 'host')
+  assert.equal(p.status, 'GENERATED', JSON.stringify(p.errors))
+  for (const f of ['driver.c', 'hello_win.inf', 'hello_win.vcxproj', 'build.ps1', 'README.md']) assert.ok(p.files.includes(f), f)
+  assert.ok(p.notes.some((n: string) => n.startsWith('checked:') && /KMDF/.test(n)))
+  assert.ok(p.skipped.some((s: any) => /needs Windows/.test(s.reason)))
+  assert.match(fs.readFileSync(path.join(p.dir, 'hello_win.inf'), 'utf-8'), /KmdfService = hello_win, hello_win_wdfsect/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'hello_win.vcxproj'), 'utf-8'), /<DriverType>KMDF<\/DriverType>/)
+  assert.equal(fs.readFileSync(path.join(p.dir, 'driver.c'), 'utf-8').includes('WdfDriverCreate'), true)
+  for (const [name, changes, needle] of [
+    ['no entry', { 'NTSTATUS DriverEntry(': 'NTSTATUS Entry(' }, 'no DriverEntry found'],
+    ['no headers', { '#include <ntddk.h>\n#include <wdf.h>\n': '' }, 'no #include of ntddk.h'],
+    ['bad inf', { 'inf: hello_win': 'inf: "bad name"' }, 'must be a file name without extension'],
+  ] as const) {
+    const q: any = await distroExport(hostSrc('os-driver-windows', changes), 'host')
+    assert.ok(JSON.stringify(q.errors).includes(needle), `${name}: ${JSON.stringify(q.errors)}`)
+    assert.notEqual(q.status, 'GENERATED')
+  }
+})
+
+test('macos driver: Info.plist, entitlements and XcodeGen project are written and checked, and the result is never BUILT', async () => {
+  const p: any = await distroExport(hostSrc('os-driver-macos'), 'host')
+  assert.equal(p.status, 'GENERATED', JSON.stringify(p.errors))
+  for (const f of ['Info.plist', 'hello_dext.entitlements', 'project.yml', 'build.sh', 'Sources/HelloDriver.iig', 'Sources/HelloDriver.cpp']) assert.ok(p.files.includes(f), f)
+  assert.ok(p.skipped.some((s: any) => /needs macOS and Xcode/.test(s.reason)))
+  const ent = fs.readFileSync(path.join(p.dir, 'hello_dext.entitlements'), 'utf-8')
+  assert.match(ent, /com\.apple\.developer\.driverkit\.transport\.usb/); assert.match(ent, /allow-any-userclient-access/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'Info.plist'), 'utf-8'), /<key>IOProviderClass<\/key>\n\s+<string>IOUSBHostDevice<\/string>/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'project.yml'), 'utf-8'), /type: driver-extension/)
+  for (const [name, changes, needle] of [
+    ['bad entitlement', { 'com.apple.developer.driverkit.allow-any-userclient-access': 'not-an-entitlement' }, 'is not an Apple entitlement name'],
+    ['no class', { 'class HelloDriver : public IOService': 'class HelloDriver' }, 'no class derived from IOService'],
+  ] as const) {
+    const q: any = await distroExport(hostSrc('os-driver-macos', changes), 'host')
+    assert.ok(JSON.stringify(q.errors).includes(needle), `${name}: ${JSON.stringify(q.errors)}`)
+    assert.notEqual(q.status, 'GENERATED')
+  }
+})
+
+// ── UEFI application (firmware: uefi): generation and refusals; the boot test is in os-boot.integration.test.ts ──
+test('uefi app: the crate, the entry point, the console and the scripts are written', async () => {
+  const p: any = await distroExport(distroSrc('os-x86-uefi'), 'x86_64')
+  assert.equal(p.status, 'GENERATED', JSON.stringify(p.errors))
+  for (const f of ['Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml', 'src/main.rs', 'src/rt.rs', 'src/app.rs', 'build.sh', 'run.sh', 'README.md']) assert.ok(p.files.includes(f), f)
+  assert.match(fs.readFileSync(path.join(p.dir, '.cargo', 'config.toml'), 'utf-8'), /target = "x86_64-unknown-uefi"/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'src', 'main.rs'), 'utf-8'), /extern "efiapi" fn efi_main/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'src', 'main.rs'), 'utf-8'), /kprintln!\("tiny uefi 0\.1\.0"\)/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'run.sh'), 'utf-8'), /if=pflash/)
+  assert.ok(!p.images.length, 'nothing is claimed built when build is off')
+})
+
+test('uefi app: what is wrong is refused with the reason', async () => {
+  const cases: [string, Record<string, string>, string, string?][] = [
+    ['no app_main', { 'pub fn app_main()': 'pub fn other()' }, 'must define pub fn app_main()'],
+    ['not rust', { 'language: rs': 'language: c' }, 'written in Rust'],
+    ['loader grub', { 'loader: none': 'loader: grub' }, 'does not apply to a UEFI application'],
+    ['crate attribute', { 'fn is_prime': '#![no_std]\nfn is_prime' }, 'crate attribute'],
+  ]
+  for (const [name, changes, needle, arch] of cases) {
+    const p: any = await distroExport(distroSrc('os-x86-uefi', changes), arch)
+    assert.ok(JSON.stringify(p.errors).includes(needle), `${name}: ${needle} in ${JSON.stringify(p.errors)}`)
+    assert.notEqual(p.status, 'GENERATED', name)
+  }
 })

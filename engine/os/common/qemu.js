@@ -58,6 +58,7 @@ export function qemuArgs({ arch = 'x86_64', run = {}, targetMachine, image, seri
   if (!image) throw new Error('qemuArgs needs an image ({ kind: "kernel" | "cdrom" | "disk", path })')
   if (image.kind === 'cdrom') args.push('-cdrom', image.path, '-boot', 'd')
   else if (image.kind === 'disk') args.push('-drive', `format=raw,file=${image.path}`)
+  else if (image.kind === 'esp') args.push('-drive', `if=pflash,format=raw,readonly=on,file=${image.code}`, '-drive', `if=pflash,format=raw,file=${image.vars}`, '-drive', `format=raw,file=fat:rw:${image.path}`)   // UEFI: OVMF firmware and a directory shown as a FAT disk
   else args.push('-kernel', image.path)
 
   for (const extra of run.extra_args ?? []) args.push(...splitArgs(extra))

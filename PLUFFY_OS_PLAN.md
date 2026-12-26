@@ -1162,7 +1162,7 @@ Originally left for part 2: VS Code snippets and syntax, `PLUFF_GUIDELINES_v14.m
 
 Verification: generation, Makefile forms, parameter header, refusals and the license notes are tested. The build step is tested only against a stand-in kernel directory whose Makefile writes a `.ko`: it proves how make is called and how the file is picked up, not that any code compiles. No kernel headers exist in this sandbox, so a real module was not compiled here.
 
-Not generated: Windows (WDK, INF, signing) and macOS (DriverKit, entitlements) drivers, Rust for Linux, several modules in one project, DKMS packaging.
+Windows and macOS drivers were added in Phase 11 (below). Not generated: Rust for Linux, several modules in one project, DKMS packaging.
 
 #### Step 8, part 1: `distro` configuration writers (done)
 
@@ -1174,9 +1174,21 @@ Verification: the three builders are generated for the fixtures `os-kiosk-distro
 
 Not verified: no builder was run. In particular Buildroot's own `make defconfig` was not run on the generated defconfig (an automatic safety check blocked that attempt), so symbol names such as `BR2_x86_corei7`, `BR2_TOOLCHAIN_BUILDROOT_MUSL` and the kernel fragment are written from knowledge of Buildroot. The debootstrap and NixOS scripts and the QEMU command lines were not run.
 
-Part 2, if wanted: run Buildroot's `make defconfig`/`olddefconfig` against the generated tree (when a Buildroot checkout is given) as a stronger check, Alpine and Yocto writers, an ISO image.
+Part 2, if wanted: run Buildroot's `make defconfig`/`olddefconfig` against the generated tree (when a Buildroot checkout is given) as a stronger check. Alpine, Yocto and ISO images were added in Phase 11 (below).
 
 Local verification of this selective merge:
 - All 11 shell generator tests passed. Both new shell fixtures also passed registration and validation checks.
 - The full OS suite reported 231 passed, 2 failed and 47 skipped. Boot tests were skipped because this Windows environment lacks a Rust toolchain and `qemu-system-x86_64`.
 - The two failures were in unrelated image-path and QEMU monitor-input harness tests; the shell generator tests passed.
+
+#### Phase 11: Alpine, Yocto, ISO images, Windows and macOS drivers, UEFI (done)
+
+- `distro/alpine.js` and `distro/yocto.js` (wired into `distro.js`): Alpine mkimage profile plus apkovl generator, Yocto kas project. Buildroot and NixOS gain `formats: [iso]` (x86_64). Overlays are refused for Yocto and NixOS. `checkDistro` adds the kas YAML parse and the Alpine profile check.
+- `hostdriver/windows.js`, `hostdriver/macos.js`, `hostdriver/common.js`: KMDF project (INF, vcxproj, build.ps1) and DriverKit project (Info.plist, entitlements, XcodeGen, build.sh), dispatched from `export.js` (`exportOtherHostDriver`). Structure checks only (XML well formedness, INF sections, entry points); status `GENERATED`, never BUILT.
+- `rs/uefi.js` and `exportUefiApp`: `kind: bootapp` with `firmware: uefi` on x86_64, built for `x86_64-unknown-uefi`, PE header checked, booted in QEMU with OVMF (`image.kind: 'esp'` in `common/qemu.js`).
+
+Verification: the UEFI fixture was built and booted in QEMU with OVMF and passed its boot test, and `run.sh` of the exported project boots it too. The generated XML (vcxproj, Info.plist, entitlements) and `project.yml` also parse in Python's XML and YAML readers. Tests cover the generated content and the refusals.
+
+Not verified: Alpine, Yocto, Buildroot ISO and NixOS ISO builds (no builder was run), the Windows and macOS projects (no Windows, WDK, macOS or Xcode here; the INF and project are written from knowledge of the WDK and DriverKit and may need adjustments), UEFI on real hardware or with Secure Boot, and the Buildroot ISO symbols until the CI job has run them.
+
+Still not generated: UEFI for kernels, UEFI on aarch64 and riscv64, a bootloader that loads a kernel from a filesystem, bootloaders for aarch64 and riscv64, more boards.

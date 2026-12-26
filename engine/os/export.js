@@ -13,12 +13,15 @@ import { buildImages, safeOutPath, sha256File } from './common/image.js'
 import { qemuArgs, QEMU_BINARY } from './common/qemu.js'
 import { runBootTest, freePort } from './common/boot-test.js'
 import { planRustKernel, generateRustKernel, TRIPLE } from './rs/generate.js'
+import { planUefiApp, generateUefiApp, isUefiApp, findOvmf, checkEfiImage, UEFI_TRIPLE } from './rs/uefi.js'
 import { planBootloader, generateBootloader } from './rs/bootloader.js'
 import { planFirmware, generateFirmware, flashImage, checkFirmware } from './rs/firmware.js'
 import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { cargoBuild } from './rs/build.js'
 import { planDistro, generateDistro, checkDistro } from './distro/distro.js'
+import { planWindowsDriver, generateWindowsDriver, checkWindowsDriver } from './hostdriver/windows.js'
+import { planMacosDriver, generateMacosDriver, checkMacosDriver } from './hostdriver/macos.js'
 import { planLinuxDriver, generateLinuxDriver, findKernelBuild, buildModule, HOST_ARCH } from './hostdriver/linux.js'
 
 export const DEFAULT_OUT = path.join(ROOT_DIR, 'projects', 'os')
@@ -133,6 +136,71 @@ async function exportBootloader({ tatemono, os, meta, project, arch, root, opts 
 }
 
 // kind: firmware (arm-cortex-m): build with cargo, check the image, and boot it in QEMU when the board is emulated.
+// kind: bootapp with firmware: uefi: a Rust UEFI application built for x86_64-unknown-uefi and booted with OVMF.
+async function exportUefiApp({ tatemono, os, meta, project, arch, root, opts }) {
+  const id = project.name ?? 'default'
+  const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
+  const plan = planUefiApp({ os, meta, project, arch })
+  res.notes.push(...plan.notes)
+  if (plan.errors.length) { res.errors.push(...plan.errors); return res }
+  const projectRoot = safeOutPath(root, tatemono, id)
+  const outDir = safeOutPath(projectRoot, arch)
+  const cacheDir = safeOutPath(projectRoot, '.cache', arch)
+  fs.mkdirSync(projectRoot, { recursive: true })
+  fs.mkdirSync(cacheDir, { recursive: true })
+  let generated
+  stagedWrite(outDir, dir => { generated = generateUefiApp({ os, meta, project, arch, outDir: dir, plan: plan.plan, year: opts.year }) })
+  res.dir = outDir
+  res.files = generated.files
+  res.notes.push(...generated.notes.filter(n => !res.notes.includes(n)))
+  res.status = 'GENERATED'
+  if (opts.build === false) return res
+
+  const rust = opts.rust ?? findRust()
+  if (!rust.ok) {
+    res.status = 'UNVERIFIED'
+    res.errors.push(`not built: ${rust.missing.join(', ')} not found. The project was written, but nothing was compiled.`)
+    return res
+  }
+  const targetDir = opts.targetDir ?? process.env.PLUFFY_OS_TARGET_DIR ?? path.join(cacheDir, 'target')
+  const up = plan.plan
+  const built = cargoBuild({ rust, projectDir: outDir, targetDir, triple: UEFI_TRIPLE, crate: `${up.crate}.efi` })
+  res.build = { ok: built.ok, command: built.command, toolchain: rust.note, seconds: Math.round(built.durationMs / 100) / 10 }
+  if (!built.ok) {
+    res.status = 'BUILD FAILED'
+    res.errors.push(`cargo build failed${built.error ? `: ${built.error}` : ''}\n${built.output}`)
+    return res
+  }
+  const imagesDir = path.join(outDir, 'images')
+  const espBoot = path.join(imagesDir, 'esp', 'EFI', 'BOOT')
+  fs.mkdirSync(espBoot, { recursive: true })
+  const efiFile = path.join(imagesDir, generated.efi)
+  fs.copyFileSync(built.artifact, efiFile)
+  fs.copyFileSync(efiFile, path.join(espBoot, 'BOOTX64.EFI'))
+  const bad = checkEfiImage(fs.readFileSync(efiFile))
+  if (bad.length) {
+    res.status = 'IMAGE FAILED'
+    res.errors.push(...bad.map(e => `the EFI image is not valid: ${e}`))
+    return res
+  }
+  res.images.push({ format: 'efi_app', file: path.relative(outDir, efiFile), note: `PE32+ x86_64 EFI application, ${fs.statSync(efiFile).size} bytes; also at images/esp/EFI/BOOT/BOOTX64.EFI` })
+  if (up.imageData.checksums === 'sha256') {
+    fs.writeFileSync(`${efiFile}.sha256`, `${sha256File(efiFile)}  ${generated.efi}\n`)
+    res.images.push({ format: 'sha256', file: path.relative(outDir, `${efiFile}.sha256`), note: 'sha256 checksum' })
+  }
+  res.status = 'BUILT'
+  if (opts.test === false) return res
+  const ovmf = findOvmf()
+  if (!ovmf.ok) {
+    res.skipped.push({ format: 'boot test', reason: 'not run: OVMF (UEFI firmware for QEMU) was not found. Install it (apt install ovmf) or set PLUFFY_OS_OVMF_CODE and PLUFFY_OS_OVMF_VARS. The EFI image was built and checked, but never started.' })
+    return res
+  }
+  const vars = path.join(cacheDir, 'OVMF_VARS.fd')
+  fs.copyFileSync(ovmf.vars, vars)
+  await bootTests({ res, os, arch, run: up.run, machine: up.target.machine, img: { testImage: { kind: 'esp', path: path.join(imagesDir, 'esp'), code: ovmf.code, vars } }, cacheDir, opts })
+  return res
+}
+
 async function exportFirmware({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
   const id = project.name ?? 'default'
   const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
@@ -233,7 +301,38 @@ async function exportDistro({ tatemono, tatemonoFile, os, meta, project, arch, r
 }
 
 // A host driver is built only when the kernel's build directory is found, and never loaded.
+// Windows and macOS drivers need toolchains that do not exist on Linux: the project is written and its structure
+// checked, and the result is never BUILT.
+const OTHER_HOSTS = {
+  windows: { plan: planWindowsDriver, generate: generateWindowsDriver, check: checkWindowsDriver, needs: 'Windows, Visual Studio and the Windows Driver Kit' },
+  macos: { plan: planMacosDriver, generate: generateMacosDriver, check: checkMacosDriver, needs: 'macOS and Xcode' },
+}
+
+async function exportOtherHostDriver({ tatemono, os, meta, project, arch, root, opts }, host) {
+  const id = project.name ?? 'default'
+  const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
+  const h = OTHER_HOSTS[host]
+  const plan = h.plan({ os, meta, project, arch })
+  res.notes.push(...plan.notes)
+  if (plan.errors.length) { res.errors.push(...plan.errors); return res }
+  const outDir = safeOutPath(root, tatemono, id, arch)
+  fs.mkdirSync(path.dirname(outDir), { recursive: true })
+  let generated
+  stagedWrite(outDir, dir => { generated = h.generate({ os, meta, project, arch, outDir: dir, plan: plan.plan, year: opts.year }) })
+  res.dir = outDir
+  res.files = generated.files
+  res.notes.push(...generated.notes.filter(n => !res.notes.includes(n)))
+  res.status = 'GENERATED'
+  const checked = h.check(outDir, plan.plan)
+  if (checked.checks.length) res.notes.push(`checked: ${checked.checks.join('; ')}`)
+  if (checked.errors.length) { res.errors.push(...checked.errors); res.status = 'CONFIG INVALID' }
+  res.skipped.push({ format: 'driver', reason: `not built: building a ${host} driver needs ${h.needs}. Pluffy wrote the project and checked its structure only.` })
+  return res
+}
+
 async function exportHostDriver({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
+  const host = project.data?.host
+  if (OTHER_HOSTS[host]) return exportOtherHostDriver({ tatemono, os, meta, project, arch, root, opts }, host)
   const id = project.name ?? 'default'
   const res = { id, arch, status: 'UNSUPPORTED', dir: null, notes: [], errors: [], build: null, images: [], skipped: [], tests: [] }
   const plan = planLinuxDriver({ os, meta, project, arch })
@@ -273,6 +372,7 @@ async function exportHostDriver({ tatemono, tatemonoFile, os, meta, project, arc
 }
 
 async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root, opts }) {
+  if (isUefiApp(project, os)) return exportUefiApp({ tatemono, os, meta, project, arch, root, opts })
   if (project.data?.kind === 'bootloader') return exportBootloader({ tatemono, os, meta, project, arch, root, opts })
   if (project.data?.kind === 'driver') return exportHostDriver({ tatemono, tatemonoFile, os, meta, project, arch, root, opts })
   if (project.data?.kind === 'distro') return exportDistro({ tatemono, tatemonoFile, os, meta, project, arch, root, opts })
