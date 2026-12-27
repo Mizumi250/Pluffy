@@ -41,7 +41,7 @@ export function planUefiApp({ os, meta, project, arch }) {
   const E = m => errors.push(m)
   const p = project.data
   const boot = os.boot?.data ?? {}
-  if (!UEFI_ARCHES.includes(arch)) E(`firmware: uefi is generated for ${UEFI_ARCHES.join(' and ')} (found ${arch}). riscv64 needs edk2 firmware that Pluffy does not drive yet.`)
+  if (!UEFI_ARCHES.includes(arch)) E(`firmware: uefi is generated for ${UEFI_ARCHES.join(' and ')} (found ${arch}). riscv64 has no Rust UEFI target (there is no riscv64-unknown-uefi), so it is not generated.`)
   if (p.language !== 'rs') E(`a UEFI application is written in Rust. Use language: rs (found ${p.language}).`)
   if (boot.loader !== undefined && !['custom', 'none'].includes(boot.loader)) E(`os:boot loader: ${boot.loader} does not apply to a UEFI application. Use loader: none.`)
   if (boot.higher_half === true) E('os:boot higher_half does not apply to a UEFI application.')
