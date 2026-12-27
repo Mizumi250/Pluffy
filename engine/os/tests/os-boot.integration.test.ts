@@ -1620,3 +1620,12 @@ test('os-x86-uefi: build the EFI application, check its PE header and boot it wi
   assert.equal(bytes.readUInt16LE(0), 0x5a4d)
   assert.ok(fs.existsSync(path.join(p.dir, 'images', 'esp', 'EFI', 'BOOT', 'BOOTX64.EFI')))
 })
+
+const skipUefiA64 = skipA64 || (findOvmf('aarch64').ok ? false : 'AAVMF is not installed')
+test('os-aarch64-uefi: build the aarch64 EFI application and boot it with AAVMF', { skip: skipUefiA64, timeout: 900000 }, async () => {
+  const report = await exportOs(fixture('os-aarch64-uefi'), opts('uefi-a64'))
+  const p = only(report)
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.match(p.tests[0].output, /primes below 100: 25/)
+  assert.ok(fs.existsSync(path.join(p.dir, 'images', 'esp', 'EFI', 'BOOT', 'BOOTAA64.EFI')))
+})

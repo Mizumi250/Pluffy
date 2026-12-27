@@ -5345,8 +5345,8 @@ Every export reports one of PASS, VERIFIED, BUILT, GENERATED, UNVERIFIED, BUILD 
 - systemd images use a glibc toolchain in Buildroot; BusyBox and OpenRC images use musl.
 - `kernel` and `os` for `aarch64` and `riscv64` use the same blocks as `x86_64`; features that are not generated for an architecture are refused with a reason, not skipped.
 - Also generated (configuration only, never built by Pluffy): Alpine (mkimage profile and apkovl), Yocto (a `kas.yml`), ISO images for Buildroot and NixOS (x86_64), and Windows (KMDF with an INF and a Visual Studio project) and macOS (DriverKit with Info.plist, entitlements and an XcodeGen project) driver projects. Windows and macOS drivers need their own toolchains, so the report says `GENERATED` and "not built", and only the structure (XML, INF sections, entry point) is checked.
-- UEFI: `kind: bootapp` with `firmware: uefi` builds a Rust EFI application for x86_64 and boots it in QEMU with OVMF (needs `ovmf`; without it the boot test is skipped, never passed).
-- Not generated yet: bootloaders other than BIOS x86_64 (a bootloader that loads a kernel from a filesystem, aarch64 and riscv64 bootloaders), UEFI for kernels and for aarch64 and riscv64, boards beyond the five in the table.
+- UEFI: `kind: bootapp` with `firmware: uefi` builds a Rust EFI application for x86_64 or aarch64 and boots it in QEMU with OVMF or AAVMF (needs `ovmf` or `qemu-efi-aarch64`; without it the boot test is skipped, never passed).
+- Not generated yet: bootloaders other than BIOS x86_64 (a bootloader that loads a kernel from a filesystem, aarch64 and riscv64 bootloaders), UEFI for kernels and for riscv64, boards beyond the five in the table.
 
   * * *
 

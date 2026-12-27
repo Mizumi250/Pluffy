@@ -116,7 +116,7 @@ jobs:
       - run: npm ci
       - run: node scripts/sync-shared.mjs
       - name: QEMU and assembler
-        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-system-misc nasm ovmf
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-system-arm qemu-system-misc nasm ovmf qemu-efi-aarch64
       - name: Rust with the standard library sources
         run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
       - name: Boot tests

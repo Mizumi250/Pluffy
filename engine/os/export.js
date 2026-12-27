@@ -13,7 +13,7 @@ import { buildImages, safeOutPath, sha256File } from './common/image.js'
 import { qemuArgs, QEMU_BINARY } from './common/qemu.js'
 import { runBootTest, freePort } from './common/boot-test.js'
 import { planRustKernel, generateRustKernel, TRIPLE } from './rs/generate.js'
-import { planUefiApp, generateUefiApp, isUefiApp, findOvmf, checkEfiImage, UEFI_TRIPLE } from './rs/uefi.js'
+import { planUefiApp, generateUefiApp, isUefiApp, findOvmf, checkEfiImage, UEFI_TRIPLE, UEFI_BOOT_FILE } from './rs/uefi.js'
 import { planBootloader, generateBootloader } from './rs/bootloader.js'
 import { planFirmware, generateFirmware, flashImage, checkFirmware } from './rs/firmware.js'
 import { spawnSync } from 'node:child_process'
@@ -164,7 +164,7 @@ async function exportUefiApp({ tatemono, os, meta, project, arch, root, opts }) 
   }
   const targetDir = opts.targetDir ?? process.env.PLUFFY_OS_TARGET_DIR ?? path.join(cacheDir, 'target')
   const up = plan.plan
-  const built = cargoBuild({ rust, projectDir: outDir, targetDir, triple: UEFI_TRIPLE, crate: `${up.crate}.efi` })
+  const built = cargoBuild({ rust, projectDir: outDir, targetDir, triple: UEFI_TRIPLE[arch], crate: `${up.crate}.efi` })
   res.build = { ok: built.ok, command: built.command, toolchain: rust.note, seconds: Math.round(built.durationMs / 100) / 10 }
   if (!built.ok) {
     res.status = 'BUILD FAILED'
@@ -176,23 +176,23 @@ async function exportUefiApp({ tatemono, os, meta, project, arch, root, opts }) 
   fs.mkdirSync(espBoot, { recursive: true })
   const efiFile = path.join(imagesDir, generated.efi)
   fs.copyFileSync(built.artifact, efiFile)
-  fs.copyFileSync(efiFile, path.join(espBoot, 'BOOTX64.EFI'))
-  const bad = checkEfiImage(fs.readFileSync(efiFile))
+  fs.copyFileSync(efiFile, path.join(espBoot, UEFI_BOOT_FILE[arch]))
+  const bad = checkEfiImage(fs.readFileSync(efiFile), arch)
   if (bad.length) {
     res.status = 'IMAGE FAILED'
     res.errors.push(...bad.map(e => `the EFI image is not valid: ${e}`))
     return res
   }
-  res.images.push({ format: 'efi_app', file: path.relative(outDir, efiFile), note: `PE32+ x86_64 EFI application, ${fs.statSync(efiFile).size} bytes; also at images/esp/EFI/BOOT/BOOTX64.EFI` })
+  res.images.push({ format: 'efi_app', file: path.relative(outDir, efiFile), note: `PE32+ ${arch} EFI application, ${fs.statSync(efiFile).size} bytes; also at images/esp/EFI/BOOT/${UEFI_BOOT_FILE[arch]}` })
   if (up.imageData.checksums === 'sha256') {
     fs.writeFileSync(`${efiFile}.sha256`, `${sha256File(efiFile)}  ${generated.efi}\n`)
     res.images.push({ format: 'sha256', file: path.relative(outDir, `${efiFile}.sha256`), note: 'sha256 checksum' })
   }
   res.status = 'BUILT'
   if (opts.test === false) return res
-  const ovmf = findOvmf()
+  const ovmf = findOvmf(arch)
   if (!ovmf.ok) {
-    res.skipped.push({ format: 'boot test', reason: 'not run: OVMF (UEFI firmware for QEMU) was not found. Install it (apt install ovmf) or set PLUFFY_OS_OVMF_CODE and PLUFFY_OS_OVMF_VARS. The EFI image was built and checked, but never started.' })
+    res.skipped.push({ format: 'boot test', reason: arch === 'aarch64' ? 'not run: AAVMF (UEFI firmware for QEMU on aarch64) was not found. Install it (apt install qemu-efi-aarch64) or set PLUFFY_OS_AAVMF_CODE and PLUFFY_OS_AAVMF_VARS. The EFI image was built and checked, but never started.' : 'not run: OVMF (UEFI firmware for QEMU) was not found. Install it (apt install ovmf) or set PLUFFY_OS_OVMF_CODE and PLUFFY_OS_OVMF_VARS. The EFI image was built and checked, but never started.' })
     return res
   }
   const vars = path.join(cacheDir, 'OVMF_VARS.fd')

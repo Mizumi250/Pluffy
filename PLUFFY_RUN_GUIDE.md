@@ -545,7 +545,7 @@ The export goes to `projects/os/<tatemono>/<project>/<arch>/` with `images/`, a 
 | `distro` | none to generate; Buildroot, debootstrap, Nix, Alpine's aports or kas (Yocto) to build | `GENERATED`, never built by Pluffy |
 | `driver` (Linux) | gcc, make, the kernel headers (`--kdir=` or `PLUFFY_OS_KDIR`) | `UNVERIFIED` |
 | `driver` (Windows, macOS) | nothing to generate; Windows with the WDK, or macOS with Xcode, to build | `GENERATED`, never built by Pluffy |
-| `bootapp` with `firmware: uefi` | Rust, QEMU, OVMF (`apt install ovmf`) | built and checked, boot test skipped without OVMF |
+| `bootapp` with `firmware: uefi` | Rust, QEMU, OVMF or AAVMF (`apt install ovmf qemu-efi-aarch64`) | built and checked, boot test skipped without OVMF |
 
 Nothing is reported as booted, built or verified unless it ran. Pluffy never loads a kernel module, never flashes a board and never writes to a device. `engine/os/scripts/check-buildroot.sh <buildroot> <exported buildroot folder>` checks a generated Buildroot configuration against a real Buildroot without building it, and `.github/workflows/engine-os.yml` runs the fast tests, a real module build, that check, and (weekly or on demand) the QEMU boot tests.
 

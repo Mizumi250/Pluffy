@@ -1191,4 +1191,4 @@ Verification: the UEFI fixture was built and booted in QEMU with OVMF and passed
 
 Not verified: Alpine, Yocto, Buildroot ISO and NixOS ISO builds (no builder was run), the Windows and macOS projects (no Windows, WDK, macOS or Xcode here; the INF and project are written from knowledge of the WDK and DriverKit and may need adjustments), UEFI on real hardware or with Secure Boot, and the Buildroot ISO symbols until the CI job has run them.
 
-Still not generated: UEFI for kernels, UEFI on aarch64 and riscv64, a bootloader that loads a kernel from a filesystem, bootloaders for aarch64 and riscv64, more boards.
+UEFI on aarch64 was added afterwards (`aarch64-unknown-uefi`, AAVMF, `rt::qemu_exit` through ResetSystem; fixture `os-aarch64-uefi`, built and booted in QEMU, PASS). Still not generated: UEFI for kernels, UEFI on riscv64, a bootloader that loads a kernel from a filesystem, bootloaders for aarch64 and riscv64, more boards.

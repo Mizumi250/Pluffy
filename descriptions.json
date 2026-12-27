@@ -2904,5 +2904,9 @@
   "os-x86-uefi": {
     "description": "A UEFI application in Rust that prints primes, booted in QEMU with OVMF",
     "meta_description": "A UEFI application in Rust that prints primes, booted in QEMU with OVMF"
+  },
+  "os-aarch64-uefi": {
+    "description": "A UEFI application in Rust for aarch64 that prints primes, booted in QEMU with AAVMF",
+    "meta_description": "A UEFI application in Rust for aarch64 that prints primes, booted in QEMU with AAVMF"
   }
 }

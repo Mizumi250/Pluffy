@@ -2487,3 +2487,12 @@ test('uefi app: what is wrong is refused with the reason', async () => {
     assert.notEqual(p.status, 'GENERATED', name)
   }
 })
+
+test('uefi app: aarch64 uses the aarch64 target, the BOOTAA64 file name and a firmware shutdown', async () => {
+  const p: any = await distroExport(distroSrc('os-aarch64-uefi'), 'aarch64')
+  assert.equal(p.status, 'GENERATED', JSON.stringify(p.errors))
+  assert.match(fs.readFileSync(path.join(p.dir, '.cargo', 'config.toml'), 'utf-8'), /target = "aarch64-unknown-uefi"/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'build.sh'), 'utf-8'), /BOOTAA64\.EFI/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'src', 'rt.rs'), 'utf-8'), /reset_system/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'run.sh'), 'utf-8'), /qemu-system-aarch64/)
+})
