@@ -9,10 +9,11 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { readTatemono, ROOT_DIR } from './common/read.js'
 import { findRust, hasTool } from './common/toolchain.js'
-import { buildImages, safeOutPath, sha256File } from './common/image.js'
+import { buildImages, safeOutPath, sha256File, findObjcopy, toElf32 } from './common/image.js'
 import { qemuArgs, QEMU_BINARY } from './common/qemu.js'
 import { runBootTest, freePort } from './common/boot-test.js'
 import { planRustKernel, generateRustKernel, TRIPLE } from './rs/generate.js'
+import { uefiStubName } from './rs/uefi-kernel.js'
 import { planUefiApp, generateUefiApp, isUefiApp, findOvmf, checkEfiImage, UEFI_TRIPLE, UEFI_BOOT_FILE } from './rs/uefi.js'
 import { planBootloader, generateBootloader } from './rs/bootloader.js'
 import { planFirmware, generateFirmware, flashImage, checkFirmware } from './rs/firmware.js'
@@ -136,6 +137,40 @@ async function exportBootloader({ tatemono, os, meta, project, arch, root, opts 
 }
 
 // kind: firmware (arm-cortex-m): build with cargo, check the image, and boot it in QEMU when the board is emulated.
+// A kernel with os:boot firmware: uefi: the kernel is built as usual, then the generated EFI stub (uefi/) that embeds it.
+function buildUefiKernelImage({ res, rust, outDir, cacheDir, targetDir, built, plan, arch }) {
+  const base = `${plan.name}-${arch}`
+  const objcopy = findObjcopy()
+  const stubDir = path.join(outDir, 'uefi')
+  if (!objcopy) { res.errors.push('objcopy is not installed, so the kernel could not be embedded in the EFI stub'); res.status = 'IMAGE FAILED'; return { ok: false } }
+  const conv = toElf32(objcopy, built.artifact, path.join(stubDir, 'kernel.elf'))
+  if (!conv.ok) { res.errors.push(`the kernel could not be converted for the EFI stub: ${conv.output}`); res.status = 'IMAGE FAILED'; return { ok: false } }
+  const stub = uefiStubName(plan)
+  const sb = cargoBuild({ rust, projectDir: stubDir, targetDir, triple: UEFI_TRIPLE.x86_64, crate: `${stub}.efi` })
+  if (!sb.ok) {
+    res.status = 'BUILD FAILED'
+    res.errors.push(`building the EFI stub failed${sb.error ? `: ${sb.error}` : ''}\n${sb.output}`)
+    return { ok: false }
+  }
+  const imagesDir = path.join(outDir, 'images')
+  const espBoot = path.join(imagesDir, 'esp', 'EFI', 'BOOT')
+  fs.mkdirSync(espBoot, { recursive: true })
+  const efiFile = path.join(imagesDir, `${base}.efi`)
+  fs.copyFileSync(sb.artifact, efiFile)
+  fs.copyFileSync(efiFile, path.join(espBoot, UEFI_BOOT_FILE.x86_64))
+  const bad = checkEfiImage(fs.readFileSync(efiFile), 'x86_64')
+  if (bad.length) { res.status = 'IMAGE FAILED'; res.errors.push(...bad.map(e => `the EFI image is not valid: ${e}`)); return { ok: false } }
+  res.images.push({ format: 'efi_app', file: path.relative(outDir, efiFile), note: `PE32+ x86_64 EFI stub with the kernel inside, ${fs.statSync(efiFile).size} bytes; also at images/esp/EFI/BOOT/BOOTX64.EFI` })
+  const ovmf = findOvmf('x86_64')
+  if (!ovmf.ok) {
+    res.skipped.push({ format: 'boot test', reason: 'not run: OVMF (UEFI firmware for QEMU) was not found. Install it (apt install ovmf) or set PLUFFY_OS_OVMF_CODE and PLUFFY_OS_OVMF_VARS. The EFI image was built and checked, but never started.' })
+    return { ok: true, testImage: null }
+  }
+  const vars = path.join(cacheDir, 'OVMF_VARS.fd')
+  fs.copyFileSync(ovmf.vars, vars)
+  return { ok: true, testImage: { kind: 'esp', path: path.join(imagesDir, 'esp'), code: ovmf.code, vars } }
+}
+
 // kind: bootapp with firmware: uefi: a Rust UEFI application built for x86_64-unknown-uefi and booted with OVMF.
 async function exportUefiApp({ tatemono, os, meta, project, arch, root, opts }) {
   const id = project.name ?? 'default'
@@ -431,9 +466,14 @@ async function exportOne({ tatemono, tatemonoFile, os, meta, project, arch, root
     formats: plan.plan.formats.length ? plan.plan.formats : ['elf'], boot: { firmware: plan.plan.firmware, loader: plan.plan.loader }, checksums: plan.plan.imageData.checksums,
   })
   res.images = img.built.map(b => ({ format: b.format, file: path.relative(outDir, b.file), note: b.note }))
-  res.skipped = img.skipped
+  res.skipped = plan.plan.uefi ? img.skipped.filter(s => s.format !== 'efi_app') : img.skipped
   res.errors.push(...img.errors)
   res.status = img.errors.length && !img.testImage ? 'IMAGE FAILED' : 'BUILT'
+  if (plan.plan.uefi && !img.errors.length) {
+    const stub = buildUefiKernelImage({ res, rust, outDir, cacheDir, targetDir, built, plan: plan.plan, arch })
+    if (!stub.ok) return res
+    img.testImage = stub.testImage
+  }
   if (opts.test === false) return res
 
   await bootTests({ res, os, arch, run: plan.plan.run, machine: plan.plan.target.machine, img, cacheDir, opts })

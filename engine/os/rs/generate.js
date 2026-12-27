@@ -25,6 +25,7 @@ import { KINDS, isAppKind, APP_ENTRY_WRAPPER, injectCrateRoot, tomlString, baseN
 export { injectCrateRoot }
 import { planScheduler, schedulerFile } from './scheduler.js'
 import { planFilesystem, fsRs } from './fs.js'
+import { uefiKernelStubFiles, uefiStubBuildLines } from './uefi-kernel.js'
 import { planUserland, syscallRs, userlandRs, USER_LD, USER_BUILD_RS, userSysRs, USER_RT_RS, USER_BASE } from './userland.js'
 
 export const TRIPLE = 'x86_64-unknown-none'
@@ -59,10 +60,11 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
   const loader = boot.loader ?? 'custom'
   const direct = firmware === 'direct' && (loader === 'custom' || loader === 'none')
   const grub = firmware === 'bios' && loader === 'grub'
-  if (!direct && !grub) {
-    if (firmware === 'uefi') E(`os:boot firmware: uefi is not generated yet (it needs an EFI loader and OVMF firmware). Supported now: firmware: direct with loader: custom or none, and firmware: bios with loader: grub.`)
-    else if (loader === 'bootloader_crate' || loader === 'limine') E(`os:boot loader: ${loader} is not generated yet. Supported now: firmware: direct with loader: custom or none, and firmware: bios with loader: grub.`)
-    else E(`os:boot firmware: ${firmware} with loader: ${loader} is not a supported pair yet. Supported now: direct + custom or none, and bios + grub.`)
+  const uefi = firmware === 'uefi' && (loader === 'custom' || loader === 'none')
+  if (!direct && !grub && !uefi) {
+    if (firmware === 'uefi') E(`os:boot firmware: uefi needs loader: none (the generated EFI stub loads the kernel), found loader: ${loader}.`)
+    else if (loader === 'bootloader_crate' || loader === 'limine') E(`os:boot loader: ${loader} is not generated yet. Supported now: firmware: direct with loader: custom or none, firmware: uefi with loader: none, and firmware: bios with loader: grub.`)
+    else E(`os:boot firmware: ${firmware} with loader: ${loader} is not a supported pair yet. Supported now: direct + custom or none, uefi + none, and bios + grub.`)
   }
   if (boot.higher_half === true) E('os:boot higher_half: true is not generated yet. A higher half kernel comes with the memory manager (step 3 of the work order). Use higher_half: false.')
 
@@ -157,7 +159,7 @@ export function planRustKernel({ os, meta, project, arch, assetsDir }) {
   const plan = {
     name: p.name, crate: p.name, version: p.version ?? meta?.version ?? '0.1.0', description: p.description ?? meta?.description ?? '',
     license: p.license, author: p.author, arch, triple: TRIPLE,
-    firmware, loader, direct, grub,
+    firmware, loader, direct, grub, uefi,
     loadAddress: load.base, loadSource: load.source, stackSize,
     interrupts: ir, memoryPlan: mem, drivers: drv, shell, scheduler: sched, userland: user, fs: fsPlan, serialBase, serialDriver: serial?.name ?? 'default COM1',
     banner: features.includes('serial_log') && typeof config.banner === 'string' ? config.banner : null,
@@ -260,6 +262,7 @@ function buildScript(plan, formats) {
       `cat > target/iso/boot/grub/grub.cfg <<'EOF'`, 'set timeout=0', 'set default=0', '', `menuentry "${plan.name.replace(/"/g, '')}" {`, '    multiboot /boot/kernel.elf', '    boot', '}', 'EOF',
       `grub-mkrescue -o images/${base}.iso target/iso`)
   }
+  if (plan.uefi) lines.push(...uefiStubBuildLines(plan, base))
   return lines.join('\n') + '\n'
 }
 
@@ -279,6 +282,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   const imageNames = [`${base}.elf`, `${base}-debug.elf`]
   if (imageFormats.includes('bin')) imageNames.push(`${base}.bin`)
   if (plan.grub) imageNames.push(`${base}.iso`)
+  if (plan.uefi) imageNames.push(`${base}.efi`)
 
   put('Cargo.toml', cargoToml(plan))
   put('.cargo/config.toml', cargoConfig(plan))
@@ -286,6 +290,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   put('build.rs', BUILD_RS)
   put('linker.ld', linkerScript({ base: plan.loadAddress, pageSize: 4096n, regions: Array.isArray(plan.memory.regions) ? plan.memory.regions : [] }))
   put('.gitignore', 'target/\nimages/\nuserland/*/target/\nuserland/*.elf\n')
+  if (plan.uefi) uefiKernelStubFiles(plan, put)
 
   const lic = plan.license ? licenseText(plan.license, { year, holder: plan.author ?? plan.name }) : null
   if (lic) {
@@ -358,7 +363,20 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   put('build.sh', buildScript(plan, imageFormats), true)
   const imageName = plan.grub ? `${base}.iso` : `${base}.elf`
   const run = qemuArgs({ arch: plan.arch, run: plan.run, targetMachine: plan.target.machine, image: { kind: plan.grub ? 'cdrom' : 'kernel', path: `images/${imageName}` }, display: plan.run.display })
-  put('run.sh', `#!/bin/sh\n# Boots the image in QEMU. The kernel's serial output appears in this terminal.\nset -eu\ncd "$(dirname "$0")"\nexec ${commandLine(run)}\n`, true)
+  if (plan.uefi) put('run.sh', `#!/bin/sh
+# Boots the kernel through UEFI in QEMU with OVMF. The kernel's serial output appears in this terminal.
+#   OVMF_CODE=/path/OVMF_CODE.fd OVMF_VARS=/path/OVMF_VARS.fd ./run.sh   to name the firmware yourself
+set -eu
+cd "$(dirname "$0")"
+CODE="\${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
+VARS_SRC="\${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
+mkdir -p images
+cp "$VARS_SRC" images/OVMF_VARS.fd
+exec qemu-system-x86_64 -machine q35 -m 256 -display none -serial stdio -monitor none -no-reboot \\
+  -device isa-debug-exit,iobase=0xf4,iosize=0x04 \\
+  -drive if=pflash,format=raw,readonly=on,file="$CODE" -drive if=pflash,format=raw,file=images/OVMF_VARS.fd \\
+  -drive format=raw,file=fat:rw:images/esp\n`, true)
+  else put('run.sh', `#!/bin/sh\n# Boots the image in QEMU. The kernel's serial output appears in this terminal.\nset -eu\ncd "$(dirname "$0")"\nexec ${commandLine(run)}\n`, true)
 
   if (outDir) {
     for (const [rel, { text, exec }] of files) {

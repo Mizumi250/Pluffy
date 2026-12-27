@@ -274,7 +274,7 @@ test('bios with grub is supported', () => {
 
 test('everything not generated yet is refused with a reason, not ignored', () => {
   const cases: [string, string][] = [
-    [kernel({ boot: '/* @arkzen:os:boot\nfirmware: uefi\nloader: bootloader_crate\n*/\n' }), 'firmware: uefi is not generated yet'],
+    [kernel({ boot: '/* @arkzen:os:boot\nfirmware: uefi\nloader: bootloader_crate\n*/\n' }), 'firmware: uefi needs loader: none'],
     [kernel({ boot: '/* @arkzen:os:boot\nfirmware: bios\nloader: limine\n*/\n' }), 'limine is not generated yet'],
     [kernel({ boot: '/* @arkzen:os:boot\nfirmware: bios\nloader: custom\n*/\n' }), 'not a supported pair'],
     [kernel({ boot: '/* @arkzen:os:boot\nfirmware: direct\nloader: custom\nhigher_half: true\n*/\n' }), 'higher_half: true is not generated yet'],
@@ -2495,4 +2495,18 @@ test('uefi app: aarch64 uses the aarch64 target, the BOOTAA64 file name and a fi
   assert.match(fs.readFileSync(path.join(p.dir, 'build.sh'), 'utf-8'), /BOOTAA64\.EFI/)
   assert.match(fs.readFileSync(path.join(p.dir, 'src', 'rt.rs'), 'utf-8'), /reset_system/)
   assert.match(fs.readFileSync(path.join(p.dir, 'run.sh'), 'utf-8'), /qemu-system-aarch64/)
+})
+
+test('uefi kernel: the kernel project gets an EFI stub crate, a build step and a UEFI run script', async () => {
+  const p: any = await distroExport(distroSrc('os-x86-uefi-kernel'), 'x86_64')
+  assert.equal(p.status, 'GENERATED', JSON.stringify(p.errors))
+  for (const f of ['uefi/Cargo.toml', 'uefi/.cargo/config.toml', 'uefi/src/main.rs', 'uefi/src/rt.rs', 'src/boot.rs']) assert.ok(p.files.includes(f), f)
+  const main = fs.readFileSync(path.join(p.dir, 'uefi', 'src', 'main.rs'), 'utf-8')
+  assert.match(main, /include_bytes!\("\.\.\/kernel\.elf"\)/); assert.match(main, /exit_boot_services/); assert.match(main, /0x2BADB002/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'build.sh'), 'utf-8'), /cp images\/memory-uefi-x86_64\.elf uefi\/kernel\.elf/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'run.sh'), 'utf-8'), /if=pflash/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'uefi', 'Cargo.toml'), 'utf-8'), /\[workspace\]/)
+  assert.ok(!p.images.length, 'nothing is claimed built when build is off')
+  const bad: any = await distroExport(distroSrc('os-x86-uefi-kernel', { 'loader: none': 'loader: grub' }), 'x86_64')
+  assert.ok(JSON.stringify(bad.errors).includes('needs loader: none'), JSON.stringify(bad.errors))
 })

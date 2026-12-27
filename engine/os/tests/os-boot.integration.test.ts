@@ -156,7 +156,7 @@ test('an unsupported kernel is refused and writes no project', { timeout: 120000
   const src = kernel({ boot: '/* @arkzen:os:boot\nfirmware: uefi\nloader: bootloader_crate\n*/\n' })
   const p = only(await exportOs(writeTatemono(src).dir, { outRoot: out('refused'), build: false }))
   assert.equal(p.status, 'UNSUPPORTED')
-  assert.match(p.errors[0], /firmware: uefi is not generated yet/)
+  assert.match(p.errors[0], /firmware: uefi needs loader: none/)
   assert.equal(p.dir, null)
 })
 
@@ -1628,4 +1628,13 @@ test('os-aarch64-uefi: build the aarch64 EFI application and boot it with AAVMF'
   assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
   assert.match(p.tests[0].output, /primes below 100: 25/)
   assert.ok(fs.existsSync(path.join(p.dir, 'images', 'esp', 'EFI', 'BOOT', 'BOOTAA64.EFI')))
+})
+
+test('os-x86-uefi-kernel: a kernel started through UEFI by the generated EFI stub, booted with OVMF', { skip: skipUefi, timeout: 900000 }, async () => {
+  const report = await exportOs(fixture('os-x86-uefi-kernel'), opts('uefi-kernel'))
+  const p = only(report)
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.equal(p.tests[0].status, 'PASS')
+  assert.match(p.tests[0].output, /pluffy uefi stub: kernel loaded at 0x100000/)
+  assert.ok(fs.existsSync(path.join(p.dir, 'images', 'esp', 'EFI', 'BOOT', 'BOOTX64.EFI')))
 })
