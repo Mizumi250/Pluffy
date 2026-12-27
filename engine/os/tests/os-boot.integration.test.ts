@@ -1638,3 +1638,11 @@ test('os-x86-uefi-kernel: a kernel started through UEFI by the generated EFI stu
   assert.match(p.tests[0].output, /pluffy uefi stub: kernel loaded at 0x100000/)
   assert.ok(fs.existsSync(path.join(p.dir, 'images', 'esp', 'EFI', 'BOOT', 'BOOTX64.EFI')))
 })
+
+test('os-aarch64-uefi-kernel: an aarch64 kernel started through UEFI by the generated EFI stub, booted with AAVMF', { skip: skipUefiA64, timeout: 900000 }, async () => {
+  const report = await exportOs(fixture('os-aarch64-uefi-kernel'), opts('uefi-kernel-a64'))
+  const p = only(report)
+  assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
+  assert.match(p.tests[0].output, /pluffy uefi stub: kernel loaded at 0x40080000/)
+  assert.ok(fs.existsSync(path.join(p.dir, 'images', 'esp', 'EFI', 'BOOT', 'BOOTAA64.EFI')))
+})

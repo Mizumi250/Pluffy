@@ -140,13 +140,14 @@ async function exportBootloader({ tatemono, os, meta, project, arch, root, opts 
 // A kernel with os:boot firmware: uefi: the kernel is built as usual, then the generated EFI stub (uefi/) that embeds it.
 function buildUefiKernelImage({ res, rust, outDir, cacheDir, targetDir, built, plan, arch }) {
   const base = `${plan.name}-${arch}`
-  const objcopy = findObjcopy()
+  const objcopy = arch === 'x86_64' ? findObjcopy() : 'not needed'
   const stubDir = path.join(outDir, 'uefi')
   if (!objcopy) { res.errors.push('objcopy is not installed, so the kernel could not be embedded in the EFI stub'); res.status = 'IMAGE FAILED'; return { ok: false } }
-  const conv = toElf32(objcopy, built.artifact, path.join(stubDir, 'kernel.elf'))
+  fs.mkdirSync(stubDir, { recursive: true })
+  const conv = arch === 'x86_64' ? toElf32(objcopy, built.artifact, path.join(stubDir, 'kernel.elf')) : (() => { fs.copyFileSync(built.artifact, path.join(stubDir, 'kernel.elf')); return { ok: true } })()
   if (!conv.ok) { res.errors.push(`the kernel could not be converted for the EFI stub: ${conv.output}`); res.status = 'IMAGE FAILED'; return { ok: false } }
   const stub = uefiStubName(plan)
-  const sb = cargoBuild({ rust, projectDir: stubDir, targetDir, triple: UEFI_TRIPLE.x86_64, crate: `${stub}.efi` })
+  const sb = cargoBuild({ rust, projectDir: stubDir, targetDir, triple: UEFI_TRIPLE[arch], crate: `${stub}.efi` })
   if (!sb.ok) {
     res.status = 'BUILD FAILED'
     res.errors.push(`building the EFI stub failed${sb.error ? `: ${sb.error}` : ''}\n${sb.output}`)
@@ -157,13 +158,13 @@ function buildUefiKernelImage({ res, rust, outDir, cacheDir, targetDir, built, p
   fs.mkdirSync(espBoot, { recursive: true })
   const efiFile = path.join(imagesDir, `${base}.efi`)
   fs.copyFileSync(sb.artifact, efiFile)
-  fs.copyFileSync(efiFile, path.join(espBoot, UEFI_BOOT_FILE.x86_64))
-  const bad = checkEfiImage(fs.readFileSync(efiFile), 'x86_64')
+  fs.copyFileSync(efiFile, path.join(espBoot, UEFI_BOOT_FILE[arch]))
+  const bad = checkEfiImage(fs.readFileSync(efiFile), arch)
   if (bad.length) { res.status = 'IMAGE FAILED'; res.errors.push(...bad.map(e => `the EFI image is not valid: ${e}`)); return { ok: false } }
-  res.images.push({ format: 'efi_app', file: path.relative(outDir, efiFile), note: `PE32+ x86_64 EFI stub with the kernel inside, ${fs.statSync(efiFile).size} bytes; also at images/esp/EFI/BOOT/BOOTX64.EFI` })
-  const ovmf = findOvmf('x86_64')
+  res.images.push({ format: 'efi_app', file: path.relative(outDir, efiFile), note: `PE32+ ${arch} EFI stub with the kernel inside, ${fs.statSync(efiFile).size} bytes; also at images/esp/EFI/BOOT/${UEFI_BOOT_FILE[arch]}` })
+  const ovmf = findOvmf(arch)
   if (!ovmf.ok) {
-    res.skipped.push({ format: 'boot test', reason: 'not run: OVMF (UEFI firmware for QEMU) was not found. Install it (apt install ovmf) or set PLUFFY_OS_OVMF_CODE and PLUFFY_OS_OVMF_VARS. The EFI image was built and checked, but never started.' })
+    res.skipped.push({ format: 'boot test', reason: arch === 'aarch64' ? 'not run: AAVMF (UEFI firmware for QEMU on aarch64) was not found. Install it (apt install qemu-efi-aarch64) or set PLUFFY_OS_AAVMF_CODE and PLUFFY_OS_AAVMF_VARS. The EFI image was built and checked, but never started.' : 'not run: OVMF (UEFI firmware for QEMU) was not found. Install it (apt install ovmf) or set PLUFFY_OS_OVMF_CODE and PLUFFY_OS_OVMF_VARS. The EFI image was built and checked, but never started.' })
     return { ok: true, testImage: null }
   }
   const vars = path.join(cacheDir, 'OVMF_VARS.fd')

@@ -26,6 +26,7 @@ export { injectCrateRoot }
 import { planScheduler, schedulerFile } from './scheduler.js'
 import { planFilesystem, fsRs } from './fs.js'
 import { uefiKernelStubFiles, uefiStubBuildLines } from './uefi-kernel.js'
+import { uefiRunScript } from './uefi.js'
 import { planUserland, syscallRs, userlandRs, USER_LD, USER_BUILD_RS, userSysRs, USER_RT_RS, USER_BASE } from './userland.js'
 
 export const TRIPLE = 'x86_64-unknown-none'
@@ -363,19 +364,7 @@ export function generateRustKernel({ os, meta, project, arch, outDir, year = new
   put('build.sh', buildScript(plan, imageFormats), true)
   const imageName = plan.grub ? `${base}.iso` : `${base}.elf`
   const run = qemuArgs({ arch: plan.arch, run: plan.run, targetMachine: plan.target.machine, image: { kind: plan.grub ? 'cdrom' : 'kernel', path: `images/${imageName}` }, display: plan.run.display })
-  if (plan.uefi) put('run.sh', `#!/bin/sh
-# Boots the kernel through UEFI in QEMU with OVMF. The kernel's serial output appears in this terminal.
-#   OVMF_CODE=/path/OVMF_CODE.fd OVMF_VARS=/path/OVMF_VARS.fd ./run.sh   to name the firmware yourself
-set -eu
-cd "$(dirname "$0")"
-CODE="\${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
-VARS_SRC="\${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
-mkdir -p images
-cp "$VARS_SRC" images/OVMF_VARS.fd
-exec qemu-system-x86_64 -machine q35 -m 256 -display none -serial stdio -monitor none -no-reboot \\
-  -device isa-debug-exit,iobase=0xf4,iosize=0x04 \\
-  -drive if=pflash,format=raw,readonly=on,file="$CODE" -drive if=pflash,format=raw,file=images/OVMF_VARS.fd \\
-  -drive format=raw,file=fat:rw:images/esp\n`, true)
+  if (plan.uefi) put('run.sh', uefiRunScript('x86_64', 'kernel'), true)
   else put('run.sh', `#!/bin/sh\n# Boots the image in QEMU. The kernel's serial output appears in this terminal.\nset -eu\ncd "$(dirname "$0")"\nexec ${commandLine(run)}\n`, true)
 
   if (outDir) {

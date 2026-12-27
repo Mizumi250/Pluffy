@@ -2912,5 +2912,9 @@
   "os-x86-uefi-kernel": {
     "description": "The memory demo kernel started through UEFI by a generated EFI stub, booted with OVMF",
     "meta_description": "The memory demo kernel started through UEFI by a generated EFI stub, booted with OVMF"
+  },
+  "os-aarch64-uefi-kernel": {
+    "description": "The aarch64 system demo kernel started through UEFI by a generated EFI stub, booted with AAVMF",
+    "meta_description": "The aarch64 system demo kernel started through UEFI by a generated EFI stub, booted with AAVMF"
   }
 }

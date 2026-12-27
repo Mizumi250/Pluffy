@@ -1496,7 +1496,7 @@ for (const arch of ['aarch64', 'riscv64']) {
   test(`${arch}: what is not generated yet is refused with a message, never ignored`, () => {
     const cases: [string, string, Record<string, string>][] = [
       ['kind: desktop', 'kind: desktop is not generated for', { project: `/* @arkzen:os:project\nname: k\nkind: desktop\narch: [${arch}]\nlanguage: rs\nlicense: MIT\n*/\n` }],
-      ['uefi', 'firmware: uefi is not generated for', { boot: '/* @arkzen:os:boot\nfirmware: uefi\nloader: custom\n*/\n' }],
+      ['uefi', arch === 'aarch64' ? 'firmware: uefi needs loader: none' : 'firmware: uefi is not generated for', { boot: `/* @arkzen:os:boot\nfirmware: uefi\nloader: ${arch === 'aarch64' ? 'grub' : 'custom'}\n*/\n` }],
       ['higher half without paging', 'higher_half: true needs page tables', { boot: '/* @arkzen:os:boot\nfirmware: direct\nloader: custom\nhigher_half: true\n*/\n' }],
     ]
     for (const [, needle, changes] of cases) assert.ok(bplan(arch, '', changes).errors.some((e: string) => e.includes(needle)), needle)
@@ -2508,5 +2508,17 @@ test('uefi kernel: the kernel project gets an EFI stub crate, a build step and a
   assert.match(fs.readFileSync(path.join(p.dir, 'uefi', 'Cargo.toml'), 'utf-8'), /\[workspace\]/)
   assert.ok(!p.images.length, 'nothing is claimed built when build is off')
   const bad: any = await distroExport(distroSrc('os-x86-uefi-kernel', { 'loader: none': 'loader: grub' }), 'x86_64')
+  assert.ok(JSON.stringify(bad.errors).includes('needs loader: none'), JSON.stringify(bad.errors))
+})
+
+test('uefi kernel: aarch64 gets a stub that hands over the device tree and turns the MMU off', async () => {
+  const p: any = await distroExport(distroSrc('os-aarch64-uefi-kernel'), 'aarch64')
+  assert.equal(p.status, 'GENERATED', JSON.stringify(p.errors))
+  const main = fs.readFileSync(path.join(p.dir, 'uefi', 'src', 'main.rs'), 'utf-8')
+  assert.match(main, /sctlr_el1/); assert.match(main, /EFI_DTB_TABLE_GUID/); assert.match(main, /dc civac/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'uefi', '.cargo', 'config.toml'), 'utf-8'), /aarch64-unknown-uefi/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'build.sh'), 'utf-8'), /BOOTAA64\.EFI/)
+  assert.match(fs.readFileSync(path.join(p.dir, 'run.sh'), 'utf-8'), /qemu-system-aarch64/)
+  const bad: any = await distroExport(distroSrc('os-aarch64-uefi-kernel', { 'loader: none': 'loader: grub' }), 'aarch64')
   assert.ok(JSON.stringify(bad.errors).includes('needs loader: none'), JSON.stringify(bad.errors))
 })

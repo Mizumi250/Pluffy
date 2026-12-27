@@ -115,6 +115,8 @@ pub struct SystemTable {
     stderr: *mut core::ffi::c_void,
     runtime_services: *mut RuntimeServices,
     pub boot_services: *mut core::ffi::c_void,
+    pub table_count: usize,
+    pub tables: *const u8,
 }
 
 #[repr(C)]
@@ -313,4 +315,34 @@ export function checkEfiImage(bytes, arch = 'x86_64') {
   const subsystem = bytes.readUInt16LE(opt + 68)
   if (subsystem !== 10) errors.push(`the subsystem is ${subsystem}, an EFI application is 10`)
   return errors
+}
+
+/** The run.sh that boots an ESP tree (images/esp) in QEMU with OVMF or AAVMF. */
+export function uefiRunScript(arch, what = 'application') {
+  return arch === 'x86_64' ? `#!/bin/sh
+# Boots the ${what} in QEMU with OVMF (UEFI firmware for QEMU). The serial output appears in this terminal.
+#   OVMF_CODE=/path/OVMF_CODE.fd OVMF_VARS=/path/OVMF_VARS.fd ./run.sh   to name the firmware yourself
+set -eu
+cd "$(dirname "$0")"
+CODE="\${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"
+VARS_SRC="\${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}"
+mkdir -p images
+cp "$VARS_SRC" images/OVMF_VARS.fd
+exec qemu-system-x86_64 -machine q35 -m 256 -display none -serial stdio -monitor none -no-reboot \\
+  -device isa-debug-exit,iobase=0xf4,iosize=0x04 \\
+  -drive if=pflash,format=raw,readonly=on,file="$CODE" -drive if=pflash,format=raw,file=images/OVMF_VARS.fd \\
+  -drive format=raw,file=fat:rw:images/esp
+` : `#!/bin/sh
+# Boots the ${what} in QEMU with AAVMF (UEFI firmware for QEMU on aarch64). The serial output appears in this terminal.
+#   AAVMF_CODE=/path/AAVMF_CODE.fd AAVMF_VARS=/path/AAVMF_VARS.fd ./run.sh   to name the firmware yourself
+set -eu
+cd "$(dirname "$0")"
+CODE="\${AAVMF_CODE:-/usr/share/AAVMF/AAVMF_CODE.fd}"
+VARS_SRC="\${AAVMF_VARS:-/usr/share/AAVMF/AAVMF_VARS.fd}"
+mkdir -p images
+cp "$VARS_SRC" images/AAVMF_VARS.fd
+exec qemu-system-aarch64 -machine virt -cpu cortex-a72 -m 256 -display none -serial stdio -monitor none -no-reboot \\
+  -drive if=pflash,format=raw,readonly=on,file="$CODE" -drive if=pflash,format=raw,file=images/AAVMF_VARS.fd \\
+  -drive format=raw,file=fat:rw:images/esp
+`
 }

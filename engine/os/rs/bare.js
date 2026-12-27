@@ -11,6 +11,8 @@ import path from 'node:path'
 import { osNumber, hex, KIB, MIB } from '../common/units.js'
 import { qemuArgs, commandLine } from '../common/qemu.js'
 import { licenseText } from '../common/license.js'
+import { uefiKernelStubFiles, uefiStubBuildLines } from './uefi-kernel.js'
+import { uefiRunScript } from './uefi.js'
 import { PANIC_RS, BUILD_RS, fill } from './templates.js'
 import { KINDS, isAppKind, APP_ENTRY_WRAPPER, injectCrateRoot, tomlString, cargoToml, toolchainToml, configRs } from './shared.js'
 import { planBareMemory, planBareInterrupts, systemFiles } from './bare-system.js'
@@ -1081,8 +1083,10 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
 
   const firmware = boot.firmware ?? 'direct'
   const loader = boot.loader ?? 'custom'
-  if (!(firmware === 'direct' && (loader === 'custom' || loader === 'none'))) {
-    if (firmware === 'uefi') E(`os:boot firmware: uefi is not generated for ${arch} yet. Supported now: firmware: direct with loader: custom or none (QEMU -kernel).`)
+  const uefi = firmware === 'uefi' && arch === 'aarch64' && (loader === 'custom' || loader === 'none')
+  if (!(firmware === 'direct' && (loader === 'custom' || loader === 'none')) && !uefi) {
+    if (firmware === 'uefi' && arch === 'aarch64') E(`os:boot firmware: uefi needs loader: none (the generated EFI stub loads the kernel), found loader: ${loader}.`)
+    else if (firmware === 'uefi') E(`os:boot firmware: uefi is not generated for ${arch} (Rust has no riscv64 UEFI target). Supported now: firmware: direct with loader: custom or none (QEMU -kernel).`)
     else E(`os:boot firmware: ${firmware} with loader: ${loader} is not supported for ${arch} yet. Supported now: direct + custom or none (QEMU -kernel).`)
   }
   const stackSize = boot.stack_size !== undefined ? osNumber(boot.stack_size) : 64n * KIB
@@ -1178,13 +1182,13 @@ export function planBare({ os, meta, project, arch, assetsDir }) {
   const features = Array.isArray(config.features) ? config.features : []
   for (const f of features) if (!['serial_log', 'heap'].includes(f)) N(`os:config feature "${f}" is declared but nothing is generated for it for ${arch} yet.`)
   const formats = os.image?.data?.formats ?? []
-  for (const f of formats) if (!['elf', 'bin'].includes(f)) N(`os:image format "${f}" is not built for ${arch} yet (built: elf, bin).`)
+  for (const f of formats) if (!['elf', 'bin'].includes(f) && !(uefi && f === 'efi_app')) N(`os:image format "${f}" is not built for ${arch} yet (built: elf, bin).`)
 
   const triple = target.triple ?? spec.defaultTriple
   const plan = {
     name: p.name, crate: p.name, version: p.version ?? meta?.version ?? '0.1.0', description: p.description ?? meta?.description ?? '',
     license: p.license, author: p.author, arch, triple, spec,
-    firmware, loader, direct: true, grub: false,
+    firmware, loader, direct: !uefi, grub: false, uefi,
     loadAddress, loadSource, stackSize, higherHalf: memoryPlan.higherHalf,
     interrupts, memoryPlan, needsDtb, scheduler: { ...scheduler, tickFromTimer: scheduler.enabled && scheduler.hasTimer }, ramSize: os.run?.data?.ram !== undefined ? osNumber(os.run.data.ram) : 128n * MIB, drivers: {}, shell, userland: user, fs: fsPlan,
     serialBase, serialDriver: serial?.name ?? 'default',
@@ -1268,6 +1272,7 @@ function buildScript(plan, formats) {
     `cp "$KERNEL" images/${base}.elf`,
   ]
   if (formats.includes('bin')) lines.push(`OBJCOPY=""`, `for tool in llvm-objcopy ${plan.spec.gnuPrefix}-objcopy objcopy; do`, `  if command -v "$tool" >/dev/null 2>&1 && "$tool" -O binary "$KERNEL" images/${base}.bin 2>/dev/null; then OBJCOPY="$tool"; break; fi`, `done`, `[ -n "$OBJCOPY" ] || { echo "no objcopy that reads ${plan.arch} ELF files was found (GNU binutils for ${plan.arch}, or llvm-objcopy)" >&2; exit 1; }`)
+  if (plan.uefi) lines.push(...uefiStubBuildLines(plan, base))
   return lines.join('\n') + '\n'
 }
 
@@ -1290,6 +1295,7 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
   put('rust-toolchain.toml', toolchainToml(plan))
   put('build.rs', BUILD_RS)
   put('linker.ld', spec.linker(spec, plan))
+  if (plan.uefi) { imageNames.push(`${base}.efi`); uefiKernelStubFiles(plan, put) }
   put('.gitignore', plan.userland.enabled ? 'target/\nimages/\nuserland/*/target/\nuserland/*.elf\n' : 'target/\nimages/\n')
   put('README.md', readme(plan, os, imageNames))
 
@@ -1368,7 +1374,8 @@ export function generateBare({ os, meta, project, arch, outDir, year = new Date(
 
   put('build.sh', buildScript(plan, imageFormats), true)
   const run = qemuArgs({ arch: plan.arch, run: plan.run, targetMachine: plan.target.machine, image: { kind: 'kernel', path: `images/${base}.elf` }, display: plan.run.display })
-  put('run.sh', `#!/bin/sh\n# Boots the image in QEMU. The kernel's serial output appears in this terminal.\nset -eu\ncd "$(dirname "$0")"\nexec ${commandLine(run)}\n`, true)
+  if (plan.uefi) put('run.sh', uefiRunScript(plan.arch, 'kernel'), true)
+  else put('run.sh', `#!/bin/sh\n# Boots the image in QEMU. The kernel's serial output appears in this terminal.\nset -eu\ncd "$(dirname "$0")"\nexec ${commandLine(run)}\n`, true)
 
   if (outDir) {
     for (const [rel, { text, exec }] of files) {
