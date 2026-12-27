@@ -30,6 +30,21 @@ export const BOARDS = {
     flash: { origin: 0x0, size: 4 * M }, ram: { origin: 0x2000_0000, size: 4 * M },
     qemu: { machine: 'mps2-an385' }, uart: 'cmsdk', uartBase: 0x4000_4000, flashTools: [],
   },
+  'qemu-lm3s811evb': {
+    title: 'Stellaris LM3S811EVB (QEMU machine lm3s811evb)', chip: 'lm3s811', cpu: 'Cortex-M3', triple: 'thumbv7m-none-eabi',
+    flash: { origin: 0x0, size: 64 * K }, ram: { origin: 0x2000_0000, size: 8 * K },
+    qemu: { machine: 'lm3s811evb' }, uart: 'pl011', uartBase: 0x4000_C000, flashTools: ['openocd'],
+  },
+  'qemu-mps2-an386': {
+    title: 'ARM MPS2 AN386 (QEMU machine mps2-an386)', chip: 'an386', cpu: 'Cortex-M4', triple: 'thumbv7em-none-eabi',
+    flash: { origin: 0x0, size: 4 * M }, ram: { origin: 0x2000_0000, size: 4 * M },
+    qemu: { machine: 'mps2-an386' }, uart: 'cmsdk', uartBase: 0x4000_4000, flashTools: [],
+  },
+  'qemu-netduino2': {
+    title: 'Netduino 2, STM32F205 (QEMU machine netduino2)', chip: 'stm32f205', cpu: 'Cortex-M3', triple: 'thumbv7m-none-eabi',
+    flash: { origin: 0x0800_0000, size: 1 * M }, ram: { origin: 0x2000_0000, size: 128 * K },
+    qemu: { machine: 'netduino2' }, uart: 'stm32', uartBase: 0x4001_1000, flashTools: [],
+  },
   'qemu-microbit': {
     title: 'BBC micro:bit v1, nRF51822 (QEMU machine microbit)', chip: 'nrf51822', cpu: 'Cortex-M0', triple: 'thumbv6m-none-eabi',
     flash: { origin: 0x0, size: 256 * K }, ram: { origin: 0x2000_0000, size: 16 * K },
@@ -50,7 +65,7 @@ export const BOARDS = {
 }
 
 const slug = s => String(s ?? '').trim().toLowerCase().replace(/[\s_]+/g, '-')
-const ALIASES = { 'lm3s6965evb': 'qemu-lm3s6965evb', 'mps2-an385': 'qemu-mps2-an385', microbit: 'qemu-microbit', 'micro:bit': 'qemu-microbit', 'bluepill': 'stm32f103c8', 'blue-pill': 'stm32f103c8', 'nrf52840-dk': 'nrf52840' }
+const ALIASES = { 'lm3s6965evb': 'qemu-lm3s6965evb', lm3s811evb: 'qemu-lm3s811evb', 'mps2-an386': 'qemu-mps2-an386', netduino2: 'qemu-netduino2', 'mps2-an385': 'qemu-mps2-an385', microbit: 'qemu-microbit', 'micro:bit': 'qemu-microbit', 'bluepill': 'stm32f103c8', 'blue-pill': 'stm32f103c8', 'nrf52840-dk': 'nrf52840' }
 export function findBoard(name, chip) {
   for (const raw of [name, chip]) {
     const s = slug(raw)
@@ -230,6 +245,25 @@ pub fn write_byte(byte: u8) {
     unsafe {
         while (core::ptr::read_volatile((BASE + STATE) as *const u32) & 1) != 0 {} // TXFULL
         core::ptr::write_volatile((BASE + DATA) as *mut u32, byte as u32);
+    }
+}
+`,
+  stm32: `//! The console: USART1 of an STM32F2/F4.
+const BASE: usize = @@BASE@@;
+const SR: usize = 0x00;
+const DR: usize = 0x04;
+const CR1: usize = 0x0C;
+
+pub fn init() {
+    unsafe {
+        core::ptr::write_volatile((BASE + CR1) as *mut u32, (1 << 13) | (1 << 3)); // UE | TE
+    }
+}
+
+pub fn write_byte(byte: u8) {
+    unsafe {
+        while (core::ptr::read_volatile((BASE + SR) as *const u32) & (1 << 7)) == 0 {} // TXE
+        core::ptr::write_volatile((BASE + DR) as *mut u32, byte as u32);
     }
 }
 `,

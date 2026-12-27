@@ -2916,5 +2916,17 @@
   "os-aarch64-uefi-kernel": {
     "description": "The aarch64 system demo kernel started through UEFI by a generated EFI stub, booted with AAVMF",
     "meta_description": "The aarch64 system demo kernel started through UEFI by a generated EFI stub, booted with AAVMF"
+  },
+  "os-firmware-lm3s811evb": {
+    "description": "Cortex-M3 firmware that runs in QEMU on the Stellaris LM3S811EVB",
+    "meta_description": "Cortex-M3 firmware that runs in QEMU on the Stellaris LM3S811EVB"
+  },
+  "os-firmware-mps2-an386": {
+    "description": "Cortex-M4 firmware that runs in QEMU on the ARM MPS2 AN386",
+    "meta_description": "Cortex-M4 firmware that runs in QEMU on the ARM MPS2 AN386"
+  },
+  "os-firmware-netduino2": {
+    "description": "Cortex-M3 firmware that runs in QEMU on the Netduino 2 (STM32F205)",
+    "meta_description": "Cortex-M3 firmware that runs in QEMU on the Netduino 2 (STM32F205)"
   }
 }

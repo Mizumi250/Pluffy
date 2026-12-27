@@ -1559,7 +1559,7 @@ const firmwareSource = (board = 'lm3s6965', changes: Record<string, string> = {}
 }
 const hasQemuArm = spawnSync('qemu-system-arm', ['--version']).status === 0
 
-for (const board of ['lm3s6965', 'mps2', 'microbit']) {
+for (const board of ['lm3s6965', 'mps2', 'microbit', 'lm3s811evb', 'mps2-an386', 'netduino2']) {
   test(`os-firmware-${board}: Cortex-M firmware runs in QEMU, .data is copied and .bss is zeroed`, { skip: !hasQemuArm, timeout: 900000 }, async () => {
     const p = only(await exportOs(fixture(`os-firmware-${board}`), opts(`fw${board}`)))
     assert.equal(p.status, 'VERIFIED', JSON.stringify(p.errors) + JSON.stringify(p.tests))
