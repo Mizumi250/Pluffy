@@ -11,9 +11,9 @@ Plan: `PLUFFY_TERMINAL_PLAN.md`.
 - Step 4: terminal UIs on Ink (`mode: tui`: the `table`, `list`, `form`, `text` and `status` widgets, `term:data`, keymaps, themes, `term:config`), games (`term:loop` with a `term:view` of `kind: loop`) and `mode: hybrid`.
 - Step 5, `py`: the same features in Python (Click for commands, Textual for terminal UIs and games), including prompts, data, config, scaffolders, games and release files. See `py/`.
 - Step 5, `rs` (so far): command line programs in Rust (clap): commands, subcommands, aliases, arguments, flags, prompts (`term:prompt`), data (`term:data`) and settings (`term:config`), scaffolders and bundled assets (`term:assets`), built-ins (`help`, `version`, `completion`), completions, a man page, and your tests. See `rs/` and "Rust programs" below.
-- Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`.
+- Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`, and (`source`, `archive`, `single_binary`, `cargo_install`) for `rs`.
 - Step 7: terminal integration in the starter and the editor support.
-- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `rs`: terminal UIs, games and release files; the languages `go`, `java`, `cs` and `php`.
+- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `rs`: terminal UIs and games; the languages `go`, `java`, `cs` and `php`.
 
 ## Use
 
@@ -207,4 +207,4 @@ pub fn handler(ctx: &mut Ctx) -> Result<i32> {
 - A command with a `prompt`, no handler, and `term:assets` templates is a scaffolder: it asks the questions, then writes every template into the current folder (`{{name}}` is replaced by the answer called `name`, for the variables each template lists), prints `created <path>` for each, refuses a target outside the current folder, and refuses to overwrite a file unless `--force` is given. It checks every target before writing the first, so nothing is half written. A template that holds a zero byte is copied as it is.
 - The asset files (the `include` globs, plus every template source) are copied into the project's assets folder and compiled into the program, so it is one file and works wherever it is copied; `embed` makes no difference for `rs`. A handler can use them: `crate::assets::asset_names()` and `crate::assets::read_asset("static/logo.bin")?` (a `&'static [u8]`).
 - In your tests, use the library crate: `use my_tool::scripts::text::shout;` (the binary name with `-` as `_`).
-- Not generated (and refused, never silently left out): `sqlite` storage, `mode: tui` and `mode: hybrid`, games, `export` release files. `edition` and `features` on `term:runtime:rs` are not read yet.
+- Not generated (and refused, never silently left out): `sqlite` storage, `mode: tui` and `mode: hybrid`, games. `edition` and `features` on `term:runtime:rs` are not read yet.

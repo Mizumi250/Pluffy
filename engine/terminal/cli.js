@@ -22,6 +22,7 @@ import { installAndBuildRs, testRs } from './rs/build.js'
 import { checkRsImports } from './rs/checks.js'
 import { EXPORT_FORMATS, exportTs, verifyExports } from './ts/export.js'
 import { EXPORT_FORMATS_PY, exportPy, verifyExportsPy } from './py/export.js'
+import { EXPORT_FORMATS_RS, exportRs, verifyExportsRs } from './rs/export.js'
 
 const GENERATORS = {
   ts: {
@@ -171,6 +172,7 @@ async function cmdBuild(target, flags, { verifyOnly = false } = {}) {
 const EXPORTERS = {
   ts: { formats: EXPORT_FORMATS, export: exportTs, verify: verifyExports },
   py: { formats: EXPORT_FORMATS_PY, export: exportPy, verify: verifyExportsPy },
+  rs: { formats: EXPORT_FORMATS_RS, export: exportRs, verify: verifyExportsRs },
 }
 
 async function cmdExport(target, flags) {
@@ -178,7 +180,7 @@ async function cmdExport(target, flags) {
   if (!t) return
   const { model } = t
   const formats = flags.format ? String(flags.format).split(',') : (model.export?.formats.length ? model.export.formats : ['archive'])
-  const unknown = formats.filter(f => ![...EXPORT_FORMATS, ...EXPORT_FORMATS_PY, 'single_binary', 'cargo_install', 'go_install'].includes(f))
+  const unknown = formats.filter(f => ![...EXPORT_FORMATS, ...EXPORT_FORMATS_PY, ...EXPORT_FORMATS_RS, 'go_install'].includes(f))
   if (unknown.length) { console.log(paint(31, `✗ unknown format: ${unknown.join(', ')}`)); process.exitCode = 1; return }
   const langs = (flags.lang ? [String(flags.lang)] : model.project.runtimes).filter(l => model.project.runtimes.includes(l))
   console.log(`Exporting ${paint(1, model.project.binary)} ${model.project.version}: ${formats.join(', ')}`)
@@ -249,7 +251,7 @@ const HELP = `Pluffy terminal engine
   --out=<dir>         write somewhere else (default: projects/terminal/<tatemono>/<lang>)
   --no-install        reuse node_modules (ts) or .venv (py) in the output folder
   --no-verify         build only
-  --format=a,b        export: which release files (ts: source, archive, npm_bin. py: source, archive, pip). Default: the formats in term:export, else archive
+  --format=a,b        export: which release files (ts: source, archive, npm_bin. py: source, archive, pip. rs: source, archive, single_binary, cargo_install). Default: the formats in term:export, else archive
   --release=<dir>     export: where the release files go (default: <output>/release)
   --no-build          export: use what build already made
 `

@@ -944,7 +944,7 @@ Verified here (Linux, Rust 1.75): `term-rs-data` builds and passes 14 checks; a 
 | terminal UIs (Ink / Textual / Ratatui): `table`, `list`, `form`, `text`, `status`, keymaps, themes | yes | yes | no |
 | games (`term:loop`, `term:view` of `kind: loop`) | yes | yes | no |
 | `mode: hybrid` | yes | yes | no |
-| `export` release files | yes | yes | no |
+| `export` release files | yes | yes | yes (source, archive, single_binary, cargo_install) |
 
 ### Step 5 (rs), part 4: scaffolders and assets
 
@@ -963,3 +963,13 @@ Findings:
 - Rust regular expressions match `$` only at the very end of the text, like JavaScript, so an expectation `/^\d+ bytes$/` does not match output that ends with a newline. Both the verifier and the generated example test said so.
 
 Left for rs: Ratatui terminal UIs and games, hybrid, release files.
+
+### Step 5 (rs), part 5: release files
+
+New: `rs/export.js` (`exportRs`, `verifyExportsRs`), `rs/e2e-export.test.js` (4 tests), `export` in `cli.js` now covers rs. Formats: `source` (project without `target/`, with `Cargo.lock`), `archive` (`<binary>-<version>-<host triple>.tar.gz` with `bin/<binary>`, README, LICENSE, man page, completions), `single_binary` (the optimized program as one file, named with the triple), `cargo_install` (the `.crate` that `cargo package` makes). Each is listed in `SHA256SUMS`. The program is built once per export with `cargo build --release --locked`, so the `Cargo.lock` that was tested is the one released.
+
+Checks that ran: the source archive builds in a fresh target folder and prints its version; the archive runs from a folder with spaces in its name, through a symbolic link, and has no build folder or sources; the single file runs alone and is executable; the crate installs with `cargo install --path` into an empty root and prints its version; the man page and completions are inside when declared; source and archive repeat byte for byte when packed again from the same program.
+
+Not verified or not done: the compiler is not asked to give the same program twice, so the archive repeating is about the packing, not the build. Only the host target is built, so a Windows or macOS archive is never made here (a warning says so when `platforms` names one). Windows paths. A published crate (`cargo publish`) is never attempted.
+
+Left for rs: Ratatui terminal UIs and games, hybrid. Not started: `go`, `java`, `cs`, `php`.

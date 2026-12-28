@@ -1,6 +1,6 @@
 /* @arkzen:meta
 name: ext-nihongo-sprint
-version: 9.0.0
+version: 10.1.0
 description: Japanese from zero toward JLPT N1, built into your browsing
 auth: false
 */
@@ -423,6 +423,171 @@ export const PARTS: Record<string, string> = {
 }
 /* @arkzen:ext:script:deck:end */
 
+/* @arkzen:ext:script:lessons */
+// The short lessons that teach how Japanese is built: parts of speech, okurigana, furigana, how a sentence is ordered,
+// prefixes and suffixes. Each one is read at your own speed, with no clock, and then checked with a few questions.
+export interface LessonPage { h: string; lines: string[]; ex?: [string, string][] }
+export interface LessonCheck { label: string; prompt: string; ask: string; kind: 'kana' | 'english'; accept: string[]; show: string; loose?: boolean }
+export interface Lesson { id: string; title: string; after: number; pages: LessonPage[]; checks: LessonCheck[] }
+
+/** `after` is how many words and kanji must have been started before the lesson is offered. */
+export const LESSONS: Lesson[] = [
+  {
+    id: 'hinshi', title: 'Parts of speech (品詞, hinshi)', after: 8,
+    pages: [
+      { h: 'Every word has a job', lines: [
+        'Japanese grammar names a word by its job. The name is a hinshi (品詞), a "kind of word". Knowing the kind tells you where the word may go and how it changes.',
+        'The six you will use all the time:',
+      ], ex: [
+        ['名詞 meishi: noun', 'a thing, person or place. 本 (book), 学校 (school).'],
+        ['動詞 doushi: verb', 'an action or state. It ends in the u sound in its dictionary form. 食べる (eat), 行く (go).'],
+        ['形容詞 keiyoushi: i-adjective', 'describes a noun and ends in い. 高い (tall, expensive), 新しい (new).'],
+        ['形容動詞 keiyoudoushi: na-adjective', 'describes a noun and takes な. 静か (quiet), きれい (pretty, clean).'],
+        ['副詞 fukushi: adverb', 'describes a verb or an adjective. とても (very), ゆっくり (slowly).'],
+        ['助詞 joshi: particle', 'a small word that marks the job of the word before it. は, が, を, に, で, と.'],
+      ] },
+      { h: 'The rest of the family', lines: ['These come up a little later, but you should know their names now.'], ex: [
+        ['代名詞 daimeishi: pronoun', 'これ (this), わたし (I), あなた (you).'],
+        ['助動詞 jodoushi: auxiliary', 'attaches to a verb or an adjective to add meaning. ます (polite), ない (not), たい (want to).'],
+        ['接続詞 setsuzokushi: conjunction', 'joins sentences. そして (and then), でも (but).'],
+        ['感動詞 kandoushi: interjection', 'はい (yes), ああ (oh).'],
+        ['助数詞 josuushi: counter', 'goes with a number. 三人 (three people), 二つ (two things).'],
+      ] },
+      { h: 'Why it matters', lines: [
+        'A verb and an i-adjective both change their ending (たべる, たべます, たべない; たかい, たかくない). A noun and a na-adjective do not change; the little word after them does (です, じゃない).',
+        'When a new word is taught, check its kind first. It decides which endings you may put on it.',
+      ] },
+    ],
+    checks: [
+      { label: 'Kind of word', prompt: '食べる', ask: 'Verb, noun or adjective? Type the English word', kind: 'english', accept: ['verb'], show: 'verb' },
+      { label: 'Kind of word', prompt: '高い', ask: 'Which kind is it? Type i-adjective, noun or verb', kind: 'english', accept: ['i adjective', 'adjective', 'iadjective', 'keiyoushi'], show: 'i-adjective', loose: true },
+      { label: 'Kind of word', prompt: 'を', ask: 'What kind of word is を? Type particle, noun or verb', kind: 'english', accept: ['particle', 'joshi'], show: 'particle', loose: true },
+      { label: 'Kind of word', prompt: '本', ask: 'Which kind is it? Type noun, verb or adverb', kind: 'english', accept: ['noun', 'meishi'], show: 'noun', loose: true },
+      { label: 'hinshi', prompt: '', ask: 'Which kind of word changes its ending: noun or verb?', kind: 'english', accept: ['verb', 'doushi'], show: 'verb', loose: true },
+    ],
+  },
+  {
+    id: 'okurigana', title: 'Okurigana (送り仮名)', after: 14,
+    pages: [
+      { h: 'The kana that follow a kanji', lines: [
+        'Okurigana (送り仮名) are the hiragana written after a kanji. The kanji carries the meaning. The kana carry the ending, and the ending is what changes.',
+      ], ex: [
+        ['食べる', 'The kanji 食 is the stem. べる is okurigana. Say it: たべる.'],
+        ['食べます', 'The kanji stays the same. Only the okurigana changed: べる became べます.'],
+        ['高い → 高くない', 'The same with an adjective. 高 stays. い became くない.'],
+      ] },
+      { h: 'How to use it', lines: [
+        'Verbs and i-adjectives always have okurigana. A noun such as 本 or 学校 usually has none.',
+        'The okurigana belongs to the word, so learn them with it. 行く and 行う use the same kanji and are read いく and おこなう. The okurigana tells you which one it is.',
+        'Some words can be written more than one way (行なう and 行う). The exam is happy with the standard one you are taught here.',
+      ] },
+    ],
+    checks: [
+      { label: 'Okurigana', prompt: '食べる', ask: 'Type the okurigana, the kana after the kanji', kind: 'kana', accept: ['べる'], show: 'べる' },
+      { label: 'Okurigana', prompt: '高い', ask: 'Type the okurigana', kind: 'kana', accept: ['い'], show: 'い' },
+      { label: 'Okurigana', prompt: '行く', ask: 'Type the okurigana', kind: 'kana', accept: ['く'], show: 'く' },
+      { label: 'Okurigana', prompt: '', ask: 'In 食べます, what changed from 食べる, the kanji or the okurigana?', kind: 'english', accept: ['okurigana', 'kana', 'ending'], show: 'the okurigana', loose: true },
+    ],
+  },
+  {
+    id: 'furigana', title: 'Furigana (振り仮名)', after: 20,
+    pages: [
+      { h: 'Small kana over a kanji', lines: [
+        'Furigana (振り仮名) are small kana printed above or beside a kanji to show how it is read. In books they are also called ruby.',
+        'They are a crutch, not something to rely on. Textbooks and graded readers use them; newspapers, novels and most real pages do not, and the test papers use them only sparingly.',
+        'In this extension, a word you do not know yet is shown in kana. A word you know is shown in kanji, with no furigana. That is the whole idea: you meet each kanji only after you have learned it.',
+      ], ex: [['漢字', 'かんじ: the furigana would sit above 漢字'], ['日本語', 'にほんご']] },
+    ],
+    checks: [
+      { label: 'Furigana', prompt: '', ask: 'Do furigana show the reading or the meaning? Type reading or meaning', kind: 'english', accept: ['reading'], show: 'reading', loose: true },
+      { label: 'Furigana', prompt: '', ask: 'Are furigana printed in kanji or in kana? Type kana or kanji', kind: 'english', accept: ['kana', 'hiragana'], show: 'kana', loose: true },
+    ],
+  },
+  {
+    id: 'ttpcrov', title: 'Sentence order: topic, time, place, companion, recipient, object, verb', after: 24,
+    pages: [
+      { h: 'The verb goes last', lines: [
+        'An English sentence runs subject, verb, object. A Japanese sentence ends with the verb, and the other parts come before it, each marked with a particle.',
+        'A good default order to remember is T T P C R O V: Topic, Time, Place, Companion, Recipient, Object, Verb.',
+      ], ex: [
+        ['Topic + は', 'who or what the sentence is about. わたしは (as for me)'],
+        ['Time', 'when. きのう (yesterday). Times such as 3じ take に.'],
+        ['Place + で', 'where the action happens. としょかんで (at the library)'],
+        ['Companion + と', 'who with. ともだちと (with a friend)'],
+        ['Recipient + に', 'who receives it. せんせいに (to the teacher)'],
+        ['Object + を', 'what the action is done to. ほんを (the book)'],
+        ['Verb', 'always last. かしました (lent)'],
+      ] },
+      { h: 'Put together', lines: ['Every piece is optional. Use the ones you need, in this order, and the sentence is almost always natural.'], ex: [
+        ['わたしは きのう としょかんで ともだちと ほんを よみました。', 'I read a book with a friend at the library yesterday.'],
+        ['わたしは あした せんせいに ほんを かします。', 'I will lend the teacher a book tomorrow.'],
+      ] },
+      { h: 'It is flexible, with one rule', lines: [
+        'The particles carry the meaning, so the pieces before the verb can move around for emphasis. The verb cannot. Japanese ends on the verb, and a sentence that ends on anything else has not finished.',
+        'When a piece is shown in a coloured box after a miss, the label tells you which job it does: topic, time, place, companion, recipient, object or verb.',
+      ] },
+    ],
+    checks: [
+      { label: 'Which particle?', prompt: 'ともだち ＿ いきます', ask: 'Type the particle that means "with" (companion)', kind: 'kana', accept: ['と'], show: 'と' },
+      { label: 'Which particle?', prompt: 'ほん ＿ よみます', ask: 'Type the particle that marks the object', kind: 'kana', accept: ['を', 'o', 'wo'], show: 'を' },
+      { label: 'Which particle?', prompt: 'がっこう ＿ べんきょうします', ask: 'Type the particle for the place of an action', kind: 'kana', accept: ['で'], show: 'で' },
+      { label: 'Which particle?', prompt: 'せんせい ＿ ほんを あげます', ask: 'Type the particle that marks who receives', kind: 'kana', accept: ['に'], show: 'に' },
+      { label: 'Which particle?', prompt: 'わたし ＿ がくせいです', ask: 'Type the topic particle (written は, read wa)', kind: 'kana', accept: ['は', 'わ', 'wa'], show: 'は' },
+      { label: 'Sentence order', prompt: '', ask: 'Which part of a Japanese sentence always comes last?', kind: 'english', accept: ['verb', 'doushi'], show: 'the verb', loose: true },
+    ],
+  },
+  {
+    id: 'settougo', title: 'Prefixes (接頭語, settougo)', after: 50,
+    pages: [
+      { h: 'Added to the front', lines: ['A prefix (接頭語, settougo) is stuck onto the front of a word and changes or adds to its meaning. Learning the common ones lets you read many words you have never met.'], ex: [
+        ['お / ご', 'polite or honorific. お水 (water), お金 (money), ご家族 (your family). お goes with native words, ご with Chinese-reading words.'],
+        ['不 (fu)', 'not, un-. 不便 (inconvenient), 不安 (anxiety).'],
+        ['無 (mu)', 'without. 無料 (free of charge), 無理 (impossible).'],
+        ['未 (mi)', 'not yet. 未来 (future), 未成年 (a minor).'],
+        ['再 (sai)', 'again. 再会 (meeting again), 再開 (reopening).'],
+        ['新 (shin)', 'new. 新年 (new year), 新学期 (new term).'],
+        ['大 (dai) / 小 (shou)', 'big and small. 大学生 (university student), 小学校 (primary school).'],
+        ['超 (chou)', 'super, extremely. 超高い (super expensive).'],
+      ] },
+    ],
+    checks: [
+      { label: 'Prefix', prompt: '不便', ask: 'What does the prefix 不 add? Type: not or very', kind: 'english', accept: ['not', 'un', 'negative'], show: 'not (un-)', loose: true },
+      { label: 'Prefix', prompt: '無料', ask: 'What does 無 add? Type: without or again', kind: 'english', accept: ['without', 'no'], show: 'without', loose: true },
+      { label: 'Prefix', prompt: '再会', ask: 'What does 再 add? Type: again or new', kind: 'english', accept: ['again', 're'], show: 'again', loose: true },
+      { label: 'Prefix', prompt: 'お水', ask: 'What does the お in front do? Type: polite or plural', kind: 'english', accept: ['polite', 'honorific', 'respect'], show: 'polite', loose: true },
+    ],
+  },
+  {
+    id: 'settsubi', title: 'Suffixes (接尾語, settsubi)', after: 60,
+    pages: [
+      { h: 'Added to the end', lines: ['A suffix (接尾語, settsubi) is attached to the end of a word. These are among the most useful pieces in the language, because each one works on hundreds of words.'], ex: [
+        ['さん / ちゃん / くん', 'attach to a name. たなかさん (Mr or Ms Tanaka). ちゃん is friendly, くん is for a boy or a junior. Never use さん for yourself.'],
+        ['〜たち', 'makes a person plural. わたしたち (we), ともだちたち.'],
+        ['〜人 (jin)', 'a person of a place. 日本人 (a Japanese person).'],
+        ['〜語 (go)', 'a language. 日本語 (Japanese), 英語 (English).'],
+        ['〜的 (teki)', '-ish, -like. 基本的 (basic), 個人的 (personal).'],
+        ['〜化 (ka)', 'becoming. 都市化 (urbanisation).'],
+        ['〜さ', 'turns an adjective into a noun. 高い → 高さ (height), 重い → 重さ (weight).'],
+        ['〜中 (chuu / juu)', 'in the middle of, or all through. 勉強中 (studying right now), 一日中 (all day).'],
+        ['〜屋 (ya)', 'a shop or a person who does it. 本屋 (bookshop).'],
+      ] },
+    ],
+    checks: [
+      { label: 'Suffix', prompt: 'わたしたち', ask: 'What does たち make? Type: plural or past', kind: 'english', accept: ['plural', 'we', 'more than one'], show: 'plural', loose: true },
+      { label: 'Suffix', prompt: '日本語', ask: 'What does 語 mean here? Type: language or country', kind: 'english', accept: ['language', 'word'], show: 'language', loose: true },
+      { label: 'Suffix', prompt: '高い → 高さ', ask: 'What does さ turn an adjective into? Type noun or verb', kind: 'english', accept: ['noun', 'meishi'], show: 'a noun', loose: true },
+      { label: 'Suffix', prompt: '本屋', ask: 'What does 屋 mean here? Type: shop or school', kind: 'english', accept: ['shop', 'store'], show: 'shop', loose: true },
+      { label: 'Suffix', prompt: '勉強中', ask: 'What does 中 mean here? Type: in the middle of, or all gone', kind: 'english', accept: ['middle', 'during', 'in the process', 'currently', 'ongoing'], show: 'in the middle of', loose: true },
+    ],
+  },
+]
+
+/** The lesson that should come next: the first one not done whose time has come. */
+export function nextLesson(done: string[], started: number): Lesson | undefined {
+  return LESSONS.find(l => !done.includes(l.id) && started >= l.after)
+}
+/* @arkzen:ext:script:lessons:end */
+
 /* @arkzen:ext:script:core */
 // The whole course runs from here: what is asked next, when websites open, points, debt and tests.
 // Nothing is configurable. Every number is in RULES.
@@ -430,6 +595,8 @@ import { browser } from 'wxt/browser'
 import type { Deck, Item } from '@ext/deck'
 import { toHiragana } from '@ext/kana'
 import { SENTENCES, VERBS, VERB_FORMS, PARTICLES } from '@ext/sentences'
+import { LESSONS, nextLesson, type Lesson } from '@ext/lessons'
+import { match } from '@ext/dict'
 
 export const MIN = 60_000
 export const DAY = 86_400_000
@@ -448,6 +615,8 @@ export const RULES = {
   activeMax: 5,                      // words and kanji being learned at once; no new one comes while this many are unfinished
   graduate: 3,                       // correct answers in a row, after the first look, before a word counts as known
   steps: [2, 6],                     // minutes until a word being learned comes back, after its first and second right answer
+  activeKanji: 2,                    // kanji being learned at once; the rest wait, so each one has time to settle
+  kanjiFirst: 3,                     // minutes until a new kanji is asked for the first time (a word gets one)
   yearDays: 365,
 }
 
@@ -462,7 +631,7 @@ export interface Question {
   listen?: boolean; seconds: number; context?: string; parts?: Part[]
 }
 export interface Sheet { index: number; order: string[]; seconds: number }
-export interface Task { q: Question; sheet?: Sheet; isNew: boolean; part?: string; passage?: { id: string; at: number } }
+export interface Task { q: Question; sheet?: Sheet; isNew: boolean; part?: string; passage?: { id: string; at: number }; lesson?: { id: string; at: number } }
 export interface Test { at: number; kind: 'weekly' | 'monthly'; level: number; score: number; total: number }
 export interface Running { kind: Test['kind']; level: number; list: { id: string; part: string; mode: Mode }[]; at: number; score: number }
 export interface State {
@@ -496,6 +665,7 @@ export interface State {
   focus: number | null  // an earlier stage being revisited, or null for the newest
   taught: number[]      // kana sheets already looked over before their first run
   reteach: number       // a sheet to look over again after a bad run, or -1
+  lessons: string[]     // the short lessons on how Japanese is built that are finished
 }
 
 export function dayKey(t = Date.now()): string {
@@ -506,7 +676,7 @@ export function fresh(now = Date.now()): State {
   return {
     v: 1, startedAt: now, cards: {}, days: {}, points: 0, pauseUntil: 0, openUntil: 0, toll: 0, immersionUntil: 0, immersionDay: '',
     lastBackup: now, emergencyAt: 0, mistakes: {}, read: {}, tests: [], test: null, task: null, recent: [], count: 0, debt: 0, debtDay: dayKey(now),
-    sheet: 0, rung: 0, passed: 0, best: 0, kanaTyped: 0, jlpt: 5, focus: null, taught: [], reteach: -1,
+    sheet: 0, rung: 0, passed: 0, best: 0, kanaTyped: 0, jlpt: 5, focus: null, taught: [], reteach: -1, lessons: [],
   }
 }
 /** Keeps the progress of any earlier version and drops what no longer exists. */
@@ -646,19 +816,55 @@ export const show = (s: State, t: string) => t.replace(/\{([^|}]+)\|([^}]+)\}/g,
 /** How many words in the writing still have to be shown as kana. */
 export const unknownWords = (s: State, t: string) => [...t.matchAll(/\{([^|}]+)\|([^}]+)\}/g)].filter(m => !wordKnown(s, m[1]!, m[2]!)).length
 
-const PARTICLE_ROLE: Record<string, string> = { は: 'topic', が: 'subject', を: 'object', に: 'target or time', へ: 'direction', で: 'place or means', の: 'of', と: 'and or with', や: 'and', も: 'also', か: 'question', から: 'from', まで: 'until', より: 'than', ね: 'ending', よ: 'ending' }
+const PARTICLE_ROLE: Record<string, string> = { は: 'topic', が: 'subject', を: 'object', に: 'target', へ: 'direction', で: 'place', の: 'of', と: 'companion', や: 'and', も: 'also', か: 'question', から: 'from', まで: 'until', より: 'than', ね: 'ending', よ: 'ending' }
 const VERB_END = /(ます|ました|ません|ませんでした|ています|ていました|たい|ください|ない|ました)$/
-/** What a piece of a sentence does. A bare particle is named for itself; a word with a particle on it is named for the particle. */
-export function roleOf(piece: string): string {
+const TIME_WORD = /\b(today|tomorrow|yesterday|morning|evening|night|every|week|month|year|o'clock|now|day|daytime|afternoon|weekday|sunday|monday|tuesday|wednesday|thursday|friday|saturday|time|hour|minute|season|spring|summer|autumn|winter)\b/i
+const TIME_FORM = /(時|分|曜日|日|月|年|朝|晩|夜|週|じ|ふん|ぷん|ようび|にち|がつ|ねん|あさ|ばん|よる|しゅう)$/
+const PLACE_WORD = /\b(school|house|home|room|store|shop|station|park|library|restaurant|city|town|country|hospital|company|office|bank|airport|university|kitchen|street|place|market|hotel|garden|classroom|building|toilet|bathroom|cafe|museum|shrine|temple|village|mountain|sea|river|beach|inside|outside)\b/i
+const NA_WORDS = new Set('きれい,ゆうめい,しずか,にぎやか,げんき,すき,きらい,べんり,ふべん,たいせつ,だいじ,じょうず,へた,ひま,しんせつ,りっぱ,かんたん,ざんねん,たいへん,だいじょうぶ,いろいろ,ほんとう,あんぜん,ていねい,せいかく,むり,だめ,じゆう,ふつう,とくべつ,しんぱい,ひつよう'.split(','))
+const PRONOUNS = new Set('これ,それ,あれ,どれ,ここ,そこ,あそこ,どこ,わたし,あなた,かれ,かのじょ,だれ,なに,なん,ぼく,わたくし,きみ,おれ,みなさん,この,その,あの,どの'.split(','))
+const ADVERBS = new Set('とても,すこし,よく,もう,まだ,いつも,ときどき,たくさん,ちょっと,ゆっくり,また,もっと,ぜんぜん,あまり,たぶん,すぐ,いちばん,とくに,だんだん,きっと,ずっと,やっと,はっきり,しっかり,ほとんど,かなり,けっこう,たいてい,ぜひ,そろそろ,もちろん,いっしょに'.split(','))
+/** The kind of word (hinshi) a deck entry is: noun, verb, adjective, adverb or pronoun. Worked out from the entry, so it is a best guess. */
+export function posOf(item?: Item): string {
+  if (!item || item.type !== 'word') return ''
+  const r = item.reading
+  if (PRONOUNS.has(r)) return 'pronoun'
+  if (ADVERBS.has(r)) return 'adverb'
+  if (/^to /.test(item.meaning)) return 'verb'
+  if (NA_WORDS.has(r)) return 'adjective'
+  if (!/^[ァ-ヶー]+$/.test(item.front) && /い$/.test(r) && /い$/.test(item.front) && r.length > 1 && !/(せかい|おかい)$/.test(r)) return 'adjective'
+  return 'noun'
+}
+const lookups = new WeakMap<Deck, Map<string, Item>>()
+function lookup(deck: Deck, text: string): Item | undefined {
+  let m = lookups.get(deck)
+  if (!m) {
+    m = new Map()
+    for (const i of deck.order) if (i.type === 'word') { if (!m.has(i.front)) m.set(i.front, i); if (!m.has(i.reading)) m.set(i.reading, i) }
+    lookups.set(deck, m)
+  }
+  return m.get(text)
+}
+/** What a piece of a sentence does. A bare particle is named for itself; a noun with a particle is named for the job that particle gives it. */
+export function roleOf(piece: string, deck?: Deck): string {
   const bare = unmark(piece)
   if (PARTICLE_ROLE[bare]) return PARTICLE_ROLE[bare]!
   if (/^(です|でした|だ|じゃありません|ではありません)$/.test(bare)) return 'is'
   if (VERB_END.test(bare)) return 'verb'
-  const tail = /\}([はがをにへでのとやも])$/.exec(piece)
-  if (tail) return PARTICLE_ROLE[tail[1]!]!
-  return 'word'
+  const find = (t: string) => (deck ? lookup(deck, t) : undefined)
+  let stem = bare, tail = ''
+  const m = /^(.+?)([はがをにへでのとやも])$/.exec(bare)
+  if (m && !find(bare) && (find(m[1]!) || /\}[はがをにへでのとやも]$/.test(piece) || /^[ぁ-ゖ]+$/.test(bare) && deck && m[1]!.length > 1)) { stem = m[1]!; tail = m[2]! }
+  const item = find(stem)
+  const timey = !!item && (TIME_WORD.test(item.meaning) || TIME_FORM.test(item.front)) || (!item && TIME_FORM.test(stem))
+  if (tail === 'に') return timey ? 'time' : 'target'
+  if (tail === 'で') return item && !PLACE_WORD.test(item.meaning) && posOf(item) === 'noun' && /\b(by|with|using)\b|bus|train|car|bike|pen|knife|chopsticks|spoon|fork|hand|computer|phone|rice/.test(item.meaning) ? 'means' : 'place'
+  if (tail) return PARTICLE_ROLE[tail]!
+  if (timey) return 'time'
+  const pos = posOf(item)
+  return pos
 }
-export const partsOf = (pieces: string[]): Part[] => pieces.map(t => ({ t: unmark(t), role: roleOf(t) }))
+export const partsOf = (pieces: string[], deck?: Deck): Part[] => pieces.map(t => ({ t: unmark(t), role: roleOf(t, deck) }))
 
 /** The next word or kanji. Nothing comes back while there is something else to show. */
 export function nextItem(s: State, deck: Deck, now = Date.now()): Item {
@@ -683,10 +889,48 @@ export function nextItem(s: State, deck: Deck, now = Date.now()): Item {
     return deck.byId.get(soonest[0])!
   }
   const unseen: Item[] = []
-  for (const i of deck.order) { if (!s.cards[i.id] && i.type !== 'kana' && i.level <= s.jlpt) unseen.push(i); if (unseen.length === 40) break }
+  const kanjiBusy = learn.filter(([id]) => id.startsWith('j:')).length >= RULES.activeKanji
+  for (const i of deck.order) { if (!s.cards[i.id] && i.type !== 'kana' && i.level <= s.jlpt && !(kanjiBusy && i.type === 'kanji')) unseen.push(i); if (unseen.length === 40) break }
   if (missed.length && Math.random() < 0.25) return any(missed)!
   if (due.length && (Math.random() < 0.6 || !unseen.length)) return any(due)!
   return any(unseen) ?? any(due) ?? deck.byId.get(any(known)![0])!
+}
+
+
+// ── how much of a line the learner has already met ───────────
+const GLUE = ['ありがとう', 'ございます', 'いかが', 'いいえ', 'さん', 'ちゃん', 'ませんでした', 'でしょう', 'ましょう', 'ください', 'ありません', 'ありました', 'ました', 'ません', 'でした', 'ている', 'ています', 'から', 'まで', 'です', 'ます', 'ので', 'のに', 'けど', 'より', 'など', 'じゃ', 'では', 'ない', 'たい']
+const GLUE1 = 'はがをにへでのともやかよねわてたいくなさーうるし'
+const KANJI_CH = /[一-鿿々]/
+const SKIP = /[。、！？「」・\s,.!?"'0-9０-９：:（）()]/
+export interface Coverage { known: number; unknown: number; unseen: string[]; stray: number }
+/** The share of a line (written with {漢字|かな} marks) made of words and kanji already met. A word never met counts as new. */
+export function coverage(s: State, deck: Deck, jp: string): Coverage {
+  const text = unmark(jp)
+  const out: Coverage = { known: 0, unknown: 0, unseen: [], stray: 0 }
+  const seen = (id: string) => (s.cards[id]?.reps ?? 0) >= 1 || !!s.cards[id] && isKnown(s.cards[id])
+  for (let i = 0; i < text.length;) {
+    const c = text[i]!
+    if (SKIP.test(c)) { i++; continue }
+    const hit = match(deck, text.slice(i, i + 12))
+    if (hit && hit.len >= 2) {
+      if (seen(hit.item.id)) out.known += hit.len; else { out.unknown += hit.len; out.unseen.push(hit.item.front) }
+      i += hit.len; continue
+    }
+    const glue = GLUE.find(g => text.startsWith(g, i))
+    if (glue) { out.known += glue.length; i += glue.length; continue }
+    if (GLUE1.includes(c) && !KANJI_CH.test(c)) { out.known++; i++; continue }
+    if (hit) {
+      if (seen(hit.item.id)) out.known++; else { out.unknown++; out.unseen.push(hit.item.front) }
+      i++; continue
+    }
+    out.unknown++; out.stray++; i++
+  }
+  return out
+}
+/** True when a line is made of what the learner has met: at most `fresh` new words and `stray` unplaced characters. */
+export function fits(s: State, deck: Deck, jp: string, fresh: number, stray: number): boolean {
+  const c = coverage(s, deck, jp)
+  return new Set(c.unseen).size <= fresh && c.stray <= stray && c.known / Math.max(1, c.known + c.unknown) >= 0.75
 }
 
 export const firstMeaning = (m: string) => m.split(/[;,]/)[0]!.trim()
@@ -718,7 +962,7 @@ export function grammarQuestion(deck: Deck, id: string, s?: State): Question {
 export function question(s: State, deck: Deck, item: Item, mode: Mode): Question {
   if (item.type === 'grammar') return grammarQuestion(deck, item.id, s)
   const speak = tidy(item.type === 'kana' ? item.front : item.reading)
-  const q: Question = { id: item.id, label: item.type === 'kanji' ? 'Kanji' : 'Word', prompt: item.front, steps: [], speak, seconds: 25 }
+  const q: Question = { id: item.id, label: item.type === 'kanji' ? 'Kanji' : 'Word', prompt: item.front, steps: [], speak, seconds: item.type === 'kanji' ? 45 : 25 }
   const sound: Step = { kind: 'kana', ask: 'Type the reading', accept: readings(item), show: item.type === 'kanji' ? readings(item).join('、') : tidy(item.reading) }
   const sense: Step = { kind: 'english', ask: 'Type what it means', accept: meanings(item.meaning), show: item.meaning }
   if (mode === 'listen') return { ...q, label: 'Listen', prompt: '', listen: true, steps: [{ ...sound, ask: 'Type what you hear', accept: [tidy(item.reading)] }] }
@@ -780,11 +1024,13 @@ export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): T
     const q = question(s, deck, deck.byId.get(t.id)!, voice ? t.mode : 'type')
     return set({ q, isNew: false, part: `${s.test.kind === 'monthly' ? 'Monthly mock' : 'Weekly test'}: ${t.part}, ${s.test.at + 1} of ${s.test.list.length}` })
   }
+  const lesson = s.focus === null ? nextLesson(s.lessons, studied) : undefined
+  if (lesson) return set(lessonTask(lesson, 0))
   const n = s.count + 1
   // sentences, readings and drills wait while the words being learned fill the pool
   const pool = s.focus === null && learning(s, deck).length >= RULES.activeMax
   if (n % 40 === 0 && !pool) {
-    const p = deck.passages.filter(x => x.level === level).sort((a, b) => (s.read[a.id] ?? 0) - (s.read[b.id] ?? 0) || unknownWords(s, a.lines.map(l => l.jp).join('')) - unknownWords(s, b.lines.map(l => l.jp).join('')))[0]
+    const p = deck.passages.filter(x => x.level === level && fits(s, deck, x.lines.map(l => l.jp).join(''), 3, 6)).sort((a, b) => (s.read[a.id] ?? 0) - (s.read[b.id] ?? 0) || unknownWords(s, a.lines.map(l => l.jp).join('')) - unknownWords(s, b.lines.map(l => l.jp).join('')))[0]
     if (p) return set(passageTask(s, deck, p.id, 0))
   }
   if (n % 20 === 0 && !pool) {
@@ -792,7 +1038,7 @@ export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): T
     if (g) return set({ q: grammarQuestion(deck, g.id, s), isNew: true, part: 'New grammar' })
   }
   if (n % 17 === 0 && !pool) {
-    const t = any(fewest(deck.talks.filter(x => x.level === level), x => unknownWords(s, x.lines.map(l => l.jp).join(''))))
+    const t = any(deck.talks.filter(x => x.level === level && fits(s, deck, x.lines.map(l => l.jp).join(''), 1, 2)))
     if (t) {
       const jp = t.lines.map(l => read(l.jp))
       return set({ isNew: false, part: 'Conversation', q: { id: `x:talk:${t.id}`, label: t.q, prompt: voice ? '' : t.lines.map(l => `${l.who}: ${show(s, l.jp)}`).join('\n'), listen: voice, speak: jp.join('。'), seconds: 60,
@@ -800,23 +1046,41 @@ export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): T
     }
   }
   if (n % 15 === 0 && !pool) {
-    const a = any(fewest(deck.arranges.filter(x => x.level === level), x => unknownWords(s, x.parts.join(''))))
+    const a = any(deck.arranges.filter(x => x.level === level && s.lessons.includes('ttpcrov') && fits(s, deck, x.parts.join(''), 0, 1)))
     if (a) {
       const full = a.parts.map(read).join('')
       const bare = full.replace(/[。、！？「」・]/g, '')
       let ways = [bare]
       for (const [from, to] of [['は', 'わ'], ['を', 'お'], ['へ', 'え']] as const) ways = ways.flatMap(w => (w.includes(from) ? [w, w.replace(new RegExp(from, 'g'), to)] : [w]))
-      return set({ isNew: false, part: 'Put in order', q: { id: `x:arrange:${a.id}`, label: a.en, prompt: shuffle(a.parts.map(x => show(s, x))).join('  /  '), speak: '', seconds: 90, parts: a.parts.map(x => ({ t: show(s, x), role: roleOf(x) })),
+      return set({ isNew: false, part: 'Put in order', q: { id: `x:arrange:${a.id}`, label: a.en, prompt: shuffle(a.parts.map(x => show(s, x))).join('  /  '), speak: '', seconds: 90, parts: a.parts.map(x => ({ t: show(s, x), role: roleOf(x, deck) })),
         steps: [{ kind: 'kana', ask: 'Type the sentence in the right order, in romaji', accept: ways, show: `${a.parts.map(x => show(s, x)).join('')}` }] } })
     }
   }
-  if (n % 13 === 0 && level === 5 && !pool) {
-    const one = any(SENTENCES)!
-    const text = one.tiles.join('')
-    return set({ isNew: false, part: 'Sentence', q: { id: 'x:sentence', label: 'Read the whole sentence', prompt: text, speak: text, seconds: 60, parts: partsOf(one.tiles),
+  // a real line from the conversations and readings with at most one word not yet met: read it out in kana, then see what it means
+  if (n % 7 === 3 && !pool && s.lessons.includes('ttpcrov')) {
+    const lines = [
+      ...deck.talks.map(t => ({ level: t.level, lines: t.lines })),
+      ...deck.passages.map(p => ({ level: p.level, lines: p.lines.map(l => ({ ...l, who: '' })) })),
+    ].filter(x => x.level >= level).flatMap(x => x.lines)
+    const fitting = lines.filter(l => unmark(l.jp).length >= 4 && fits(s, deck, l.jp, 1, 0))
+    const fresh = fitting.filter(l => new Set(coverage(s, deck, l.jp).unseen).size === 1)
+    const line = any(fresh.length ? fresh : fitting)
+    if (line) {
+      const text = line.jp.replace(/\{[^|}]+\|([^}]+)\}/g, '$1').replace(/[。、！？「」\s]/g, '')
+      return set({ isNew: false, part: 'Line', q: { id: 'x:line', label: 'Read the line', prompt: show(s, line.jp), speak: text, seconds: 60,
+        steps: [{ kind: 'kana', ask: 'Type it in romaji', accept: [text, text.replace(/は/g, 'わ').replace(/を/g, 'お')], show: `${text} (${line.en})` }] } })
+    }
+  }
+  if (n % 13 === 0 && level === 5 && !pool && s.lessons.includes('ttpcrov')) {
+    const one = any(SENTENCES.filter(x => fits(s, deck, x.tiles.join(''), 0, 0)))
+    const text = one?.tiles.join('') ?? ''
+    if (one) return set({ isNew: false, part: 'Sentence', q: { id: 'x:sentence', label: 'Read the whole sentence', prompt: text, speak: text, seconds: 60, parts: partsOf(one.tiles, deck),
       steps: [{ kind: 'kana', ask: 'Type it in romaji', accept: [text, text.replace(/は/g, 'わ').replace(/を/g, 'お')], show: `${text} (${one.en})` }] } })
   }
-  if (n % 9 === 0 && !pool) return set({ q: n % 18 === 0 ? verbQuestion() : particleQuestion(), isNew: false })
+  if (n % 9 === 0 && !pool && s.lessons.includes('ttpcrov')) {
+    const drill = n % 18 === 0 ? verbQuestion(deck, s) : particleQuestion(deck, s)
+    if (drill) return set({ q: drill, isNew: false })
+  }
   const dueGrammar = Object.entries(s.cards).filter(([id, c]) => id.startsWith('g:') && c.due <= now && deck.byId.has(id) && !s.recent.includes(id))
   if (n % 7 === 0 && dueGrammar.length && !pool) return set({ q: grammarQuestion(deck, any(dueGrammar)![0], s), isNew: false })
   const misses = Object.entries(s.mistakes).filter(([k]) => k.startsWith('x:'))
@@ -825,6 +1089,16 @@ export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): T
   const isNew = !s.cards[item.id]
   const q = question(s, deck, item, isNew ? 'type' : modeFor(s, item.id, voice))
   return set({ q: isNew ? { ...q, seconds: 0 } : q, isNew, part: isNew ? 'New' : undefined })
+}
+
+/** A lesson is read first, with no clock, and then checked one question at a time. */
+export function lessonTask(l: Lesson, at: number): Task {
+  if (at === 0) return { lesson: { id: l.id, at }, isNew: true, part: `Lesson: ${l.title}`, q: { id: `x:lesson:${l.id}:read`, label: l.title, prompt: '', steps: [], speak: '', seconds: 0 } }
+  const c = l.checks[at - 1]!
+  return { lesson: { id: l.id, at }, isNew: false, part: `Lesson check ${at} of ${l.checks.length}`, q: {
+    id: `x:lesson:${l.id}:${at}`, label: c.label, prompt: c.prompt, speak: '', seconds: 0,
+    steps: [{ kind: c.kind, ask: c.ask, accept: c.kind === 'english' ? c.accept.map(plainEnglish) : c.accept, show: c.show, loose: c.loose }],
+  } }
 }
 
 /** Reading is done line by line: type how the whole line is read. */
@@ -846,16 +1120,19 @@ function passageTask(s: State, deck: Deck, id: string, at: number): Task {
     steps: [{ kind: 'kana', ask: 'Type the whole line in romaji', accept: [kana, kana.replace(/は/g, 'わ').replace(/を/g, 'お').replace(/へ/g, 'え'), kana.replace(/は/g, 'わ').replace(/へ/g, 'え')], show: `${kana} (${line.en})` }],
   } }
 }
-function particleQuestion(): Question {
-  const one = any(SENTENCES.filter(s => s.tiles.some(t => PARTICLES.includes(t))))!
+function particleQuestion(deck: Deck, st: State): Question | null {
+  const pool = SENTENCES.filter(x => x.tiles.some(t => PARTICLES.includes(t)) && fits(st, deck, x.tiles.join(''), 0, 0))
+  const one = any(pool)
+  if (!one) return null
   const at = any(one.tiles.map((t, k) => (PARTICLES.includes(t) ? k : -1)).filter(k => k >= 0))!
   const right = one.tiles[at]!
   const also = right === 'は' ? ['わ'] : right === 'を' ? ['お'] : right === 'へ' ? ['え'] : []
-  return { id: 'x:particle', label: one.en, prompt: one.tiles.map((t, k) => (k === at ? '＿' : t)).join(' '), speak: '', seconds: 20, parts: partsOf(one.tiles),
+  return { id: 'x:particle', label: one.en, prompt: one.tiles.map((t, k) => (k === at ? '＿' : t)).join(' '), speak: '', seconds: 20, parts: partsOf(one.tiles, deck),
     steps: [{ kind: 'kana', ask: 'Type the missing particle', accept: [right, ...also], show: right }] }
 }
-function verbQuestion(): Question {
-  const v = any(VERBS)!
+function verbQuestion(deck: Deck, st: State): Question | null {
+  const v = any(VERBS.filter(x => fits(st, deck, x[0]!, 0, 0)))
+  if (!v) return null
   const f = Math.floor(Math.random() * VERB_FORMS.length)
   return { id: 'x:verb', label: `${v[1]}: ${VERB_FORMS[f]}`, prompt: v[0]!, speak: v[0]!, seconds: 30,
     steps: [{ kind: 'kana', ask: 'Type that form', accept: [v[f + 2]!], show: v[f + 2]! }] }
@@ -924,6 +1201,11 @@ export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { ope
   rollover(s, deck, now)
   if (task.sheet) return sheetAnswer(s, deck, r, now)
   const { q } = task
+  if (task.lesson && task.lesson.at === 0) {
+    const l = LESSONS.find(x => x.id === task.lesson!.id)!
+    s.task = lessonTask(l, 1)
+    return { opened: 0 }
+  }
   const day = (s.days[dayKey(now)] ??= emptyDay())
   day.seconds += Math.min(90, Math.max(1, Math.round(r.ms / 1000)))
   if (!q.id.startsWith('x:')) {
@@ -933,7 +1215,7 @@ export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { ope
     if (r.ok) {
       if (task.isNew && task.q.id.match(/^[wj]:/)) {
         // the first answer comes straight after being shown the word, so it proves nothing: it comes back in a minute
-        c.run = 0; c.iv = 0; c.due = now + MIN
+        c.run = 0; c.iv = 0; c.due = now + (q.id.startsWith('j:') ? RULES.kanjiFirst : 1) * MIN
       } else {
         c.run = base + 1
         if (c.run < RULES.graduate) { c.iv = 0; c.due = now + RULES.steps[Math.min(c.run - 1, RULES.steps.length - 1)]! * MIN }
@@ -970,6 +1252,10 @@ export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { ope
       if (s.test.score / s.test.list.length >= 0.6) s.points += s.test.kind === 'monthly' ? 100 : 50
       s.test = null
     }
+  } else if (task.lesson) {
+    const l = LESSONS.find(x => x.id === task.lesson!.id)!
+    if (task.lesson.at < l.checks.length) s.task = lessonTask(l, task.lesson.at + 1)
+    else if (!s.lessons.includes(l.id)) s.lessons = [...s.lessons, l.id]
   } else if (task.passage) {
     const p = deck.passages.find(x => x.id === task.passage!.id)!
     if (task.passage.at + 1 < p.lines.length + p.questions.length) s.task = passageTask(s, deck, p.id, task.passage.at + 1)
@@ -1137,6 +1423,17 @@ input[type=text] { width:100%; font-size:24px; text-align:center; background:var
 .main:hover:not(:disabled) { background:#fff; }
 .quiet { background:none; color:var(--mute); font-size:12px; min-height:28px; padding:2px 6px; }
 @media (max-width:620px) { .side { position:static; margin-top:6px; } .tape span { font-size:46px; } }
+.seg.r-time { --c:#8fd3ff; } .seg.r-place { --c:#b79cff; } .seg.r-companion { --c:#5fd6d6; } .seg.r-target { --c:#7cc4ff; } .seg.r-means { --c:#d9a7ff; }
+.seg.r-noun { --c:#c7d0e0; } .seg.r-adjective { --c:#ffd257; } .seg.r-adverb { --c:#ffb86b; } .seg.r-pronoun { --c:#f6a6c8; } .seg.r-copula { --c:#ff9f5a; }
+.reader { text-align:left; max-width:760px; margin:0 auto; padding:18px 22px; } .reader h3 { margin:2px 0 8px; font-size:22px; letter-spacing:-.01em; } .reader p { margin:6px 0; font-size:15px; line-height:1.6; }
+.exlist { display:grid; gap:6px; margin-top:12px; } .ex { display:grid; grid-template-columns:minmax(120px,220px) 1fr; gap:12px; background:rgba(255,255,255,.08); border-radius:12px; padding:8px 12px; align-items:baseline; }
+.ex b { font-weight:600; font-size:16px; } .ex span { font-size:14px; color:rgba(255,255,255,.82); }
+.reader, .reader p, .ex { text-align:left; } .ex b { text-align:left; }
+.kdetail { margin:10px auto 0; max-width:540px; text-align:left; font-size:14px; } .kdetail p { margin:3px 0; } .kdetail b { display:inline-block; min-width:190px; color:rgba(255,255,255,.7); font-weight:600; } .kdetail .eg b { min-width:0; color:inherit; font-size:17px; margin-right:6px; }
+.chips { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:10px; max-height:230px; overflow:auto; } .chips button { min-height:36px; padding:4px 12px; font-size:18px; border-radius:11px; } .chips button[aria-pressed=true] { background:rgba(255,210,87,.28); border-color:var(--sun); }
+.under .row { display:flex; gap:10px; justify-content:center; } .under button.main { min-height:42px; padding:8px 22px; border-radius:14px; background:rgba(255,210,87,.95); color:#2b2200; }
+.room .lane.before { max-height:calc(100vh - 380px); overflow:auto; }
+@media (max-width:620px) { .ex { grid-template-columns:1fr; gap:2px; } }
 @media (prefers-reduced-motion: reduce) { .tape { transition:none; } .widget, .stroke .ink { animation:none; stroke-dashoffset:0; } button, .bar i { transition:none; } }
 `
 /* @arkzen:ext:script:theme:end */
@@ -1264,6 +1561,7 @@ import { CSS } from '@ext/theme'
 import { romajiToHiragana, sameReading, spellings } from '@ext/kana'
 import { loadDeck, loadStrokes, plain, PARTS, type Deck, type Strokes } from '@ext/deck'
 import * as C from '@ext/core'
+import { LESSONS } from '@ext/lessons'
 
 const send = <T,>(type: string, payload?: unknown) => ext.messages.send<T>(type, payload)
 const framed = window.parent !== window
@@ -1326,6 +1624,7 @@ function TranslatorSetup() {
 }
 
 // ── what is shown after a miss ────────────────
+const firstOf = (m: string) => C.firstMeaning(m)
 function Teach({ q, deck }: { q: C.Question; deck: Deck }) {
   const [strokes, setStrokes] = useState<Strokes | null>(null)
   const item = deck.byId.get(q.id)
@@ -1335,7 +1634,15 @@ function Teach({ q, deck }: { q: C.Question; deck: Deck }) {
   return (
     <div className="lesson">
       {g && <><p><b>{g.pattern}</b>: {g.meaning}. {g.note}</p><p lang="ja">{plain(g.example)}</p><p className="mute">{g.exampleEn}</p></>}
-      {item && !g && <p style={{ textAlign: 'center' }} lang="ja"><b className="jp">{item.front}</b> {item.type === 'kana' ? item.reading : `${item.reading}: ${item.meaning}`}</p>}
+      {item && !g && <p style={{ textAlign: 'center' }} lang="ja"><b className="jp">{item.front}</b> {item.type === 'kana' ? item.reading : item.type === 'kanji' ? firstOf(item.meaning) : `${item.reading}: ${item.meaning}`}</p>}
+      {item?.type === 'kanji' && (
+        <div className="kdetail" lang="ja">
+          <p><b>Meaning</b> {item.meaning.replace(/, /g, ', ').toLowerCase()}</p>
+          <p><b>On (Chinese) reading</b> {item.on || 'none'}</p>
+          <p><b>Kun (Japanese) reading</b> {(item.kun || 'none').replace(/\./g, '・')} {item.kun?.includes('.') && <span className="mute">the dot marks where the okurigana start</span>}</p>
+          {deck.order.filter(i => i.type === 'word' && i.front.includes(item.front)).slice(0, 4).map(w => <p key={w.id} className="eg"><b>{w.front}</b> {w.reading} <span className="mute">{firstOf(w.meaning)}</span></p>)}
+        </div>
+      )}
       {strokes && (
         <svg className="stroke" viewBox="0 0 109 109" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" role="img" aria-label={`Stroke order of ${ch}`}>
           <path className="guide" d="M54.5 6V103M6 54.5H103" />
@@ -1364,10 +1671,14 @@ function Before({ label, look, children, onDone }: { label: string; look: number
   const [phase, setPhase] = useState<'look' | 'count'>('look')
   const [left, setLeft] = useState(look)
   const at = useRef(Date.now())
-  const go = () => { if (phase === 'look') { at.current = Date.now(); setLeft(2); setPhase('count') } else onDone() }
+  const opened = useRef(Date.now())
+  const manual = look === 0
+  const go = () => { if (manual) onDone(); else if (phase === 'look') { at.current = Date.now(); setLeft(2); setPhase('count') } else onDone() }
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); go() } }
+    // a key still held down from the last answer must not skip what has only just appeared
+    const key = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.repeat && Date.now() - opened.current > 700) { e.preventDefault(); go() } }
     window.addEventListener('keydown', key)
+    if (manual) return () => window.removeEventListener('keydown', key)
     const tick = setInterval(() => {
       const length = phase === 'look' ? look : 2
       const rest = length - (Date.now() - at.current) / 1000
@@ -1380,8 +1691,8 @@ function Before({ label, look, children, onDone }: { label: string; look: number
     <section className="line" aria-label={label}>
       <div className="lane before">{children}</div>
       <div className="under">
-        <button className="quiet" onClick={go}>{phase === 'look' ? 'Skip' : 'Start now'}</button>
-        <p className="note" aria-live="polite">{phase === 'look' ? `Look it over. Starting in ${Math.ceil(left)}s. Enter skips.` : `Ready in ${Math.max(1, Math.ceil(left))}`}</p>
+        {manual ? <button className="main" onClick={go}>I am ready</button> : <button className="quiet" onClick={go}>{phase === 'look' ? 'Skip' : 'Start now'}</button>}
+        <p className="note" aria-live="polite">{manual ? 'Nothing is timed. Take as long as you need, then press Enter.' : phase === 'look' ? `Look it over. Starting in ${Math.ceil(left)}s. Enter skips.` : `Ready in ${Math.max(1, Math.ceil(left))}`}</p>
       </div>
     </section>
   )
@@ -1399,16 +1710,79 @@ function SheetLook({ sheet, onDone }: { sheet: C.Sheet; onDone: () => void }) {
 }
 function LessonLook({ task, deck, onDone }: { task: C.Task; deck: Deck; onDone: () => void }) {
   return (
-    <Before label="Look over the lesson" look={15} onDone={onDone}>
-      <p className="mute">{task.q.id.startsWith('g:') ? 'New pattern' : task.q.id.startsWith('j:') ? 'New kanji. You will be asked in a minute.' : 'New word. You will be asked in a minute.'}</p>
+    <Before label="Look over the lesson" look={0} onDone={onDone}>
+      <p className="mute">{task.q.id.startsWith('g:') ? 'New pattern. Read the example, then say it to yourself.' : task.q.id.startsWith('j:') ? `New kanji. Trace the strokes, read the words it lives in. You will be asked in about ${C.RULES.kanjiFirst} minutes.` : 'New word. Say it out loud once. You will be asked in a minute.'}</p>
       <Teach q={task.q} deck={deck} />
     </Before>
   )
 }
+/** A lesson on how Japanese is built: pages read at your own speed, no clock. */
+function Reader({ id, onDone, finish = 'Start the questions' }: { id: string; onDone: () => void; finish?: string }) {
+  const lesson = LESSONS.find(l => l.id === id)!
+  const [at, setAt] = useState(0)
+  const page = lesson.pages[at]!
+  const last = at === lesson.pages.length - 1
+  const opened = useRef(Date.now())
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.repeat || Date.now() - opened.current < 700) return
+      if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); if (last) onDone(); else setAt(at + 1) }
+      if (e.key === 'ArrowLeft' && at > 0) setAt(at - 1)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [at, last])
+  return (
+    <section className="line" aria-label="Lesson">
+      <div className="lane before reader">
+        <p className="mute">{lesson.title}, page {at + 1} of {lesson.pages.length}</p>
+        <h3>{page.h}</h3>
+        {page.lines.map(l => <p key={l}>{l}</p>)}
+        {page.ex && <div className="exlist" lang="ja">{page.ex.map(([a, b]) => <div key={a} className="ex"><b>{a}</b><span>{b}</span></div>)}</div>}
+      </div>
+      <div className="under">
+        <div className="row">
+          <button className="quiet" disabled={at === 0} onClick={() => setAt(at - 1)}>Back</button>
+          <button className="main" onClick={() => (last ? onDone() : setAt(at + 1))}>{last ? finish : 'Next'}</button>
+        </div>
+        <p className="note">Nothing is timed. Enter or the arrow keys turn the page.</p>
+      </div>
+    </section>
+  )
+}
+
+/** Everything met so far, to look at again with no quiz and no clock. */
+function Room({ state, deck, onClose }: { state: C.State; deck: Deck; onClose: () => void }) {
+  const [tab, setTab] = useState<'kanji' | 'word' | 'grammar' | 'lesson'>('kanji')
+  const [pick, setPick] = useState<string | null>(null)
+  const [lesson, setLesson] = useState<string | null>(null)
+  if (lesson) return <Reader id={lesson} finish="Back to the room" onDone={() => setLesson(null)} />
+  const ids = Object.keys(state.cards).filter(id => deck.byId.get(id)?.type === tab).sort((a, b) => deck.order.indexOf(deck.byId.get(a)!) - deck.order.indexOf(deck.byId.get(b)!))
+  const tabs: [typeof tab, string][] = [['kanji', 'Kanji'], ['word', 'Words'], ['grammar', 'Grammar'], ['lesson', 'Lessons']]
+  return (
+    <>
+      <section className="line room" aria-label="Study room">
+        <div className="lane before">
+          <p className="mute">Study room. Nothing is timed and nothing is asked. Go back to the quiz when you are ready.</p>
+          <div className="stages">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => { setTab(k); setPick(null) }}>{name}</button>)}</div>
+          {tab === 'lesson'
+            ? <div className="chips">{LESSONS.map(l => <button key={l.id} onClick={() => setLesson(l.id)}>{l.title.split(' (')[0]}{state.lessons.includes(l.id) ? '' : ' (not met yet)'}</button>)}</div>
+            : ids.length
+              ? <div className="chips" lang="ja">{ids.map(id => { const i = deck.byId.get(id)!; return <button key={id} aria-pressed={pick === id} onClick={() => setPick(id)}>{i.front}</button> })}</div>
+              : <p className="mute">Nothing here yet.</p>}
+        </div>
+        <div className="under"><button className="main" onClick={onClose}>Back to the quiz</button></div>
+      </section>
+      {pick && tab !== 'lesson' && <div className="widget teach"><Teach q={{ id: pick, label: '', prompt: '', steps: [], speak: '', seconds: 0 }} deck={deck} /></div>}
+    </>
+  )
+}
+
 /** Decides whether a task opens with a look first, and keeps that choice for the whole task. */
 function Flow({ task, state, deck, onNext, onTyping }: { task: C.Task; state: C.State; deck: Deck; onNext: () => void; onTyping: (busy: boolean) => void }) {
   const wants = task.sheet ? !state.taught.includes(task.sheet.index) || state.reteach === task.sheet.index : task.isNew && /^[gwj]:/.test(task.q.id)
   const [looked, setLooked] = useState(!wants)
+  if (task.lesson?.at === 0) return <Reader id={task.lesson.id} onDone={() => void send('answer', { ok: true, typed: false, ms: 1000 }).then(onNext)} />
   if (!looked) return task.sheet ? <SheetLook sheet={task.sheet} onDone={() => setLooked(true)} /> : <LessonLook task={task} deck={deck} onDone={() => setLooked(true)} />
   return task.sheet ? <Sprint task={task} onNext={onNext} onTyping={onTyping} /> : <Quiz task={task} deck={deck} onNext={onNext} onTyping={onTyping} />
 }
@@ -1597,7 +1971,7 @@ function Quiz({ task, deck, onNext, onTyping }: { task: C.Task; deck: Deck; onNe
           {q.listen
             ? <div className="prompt"><button onClick={() => { say(q.speak); box.current?.focus() }}>Play it again</button></div>
             : <div className={[...q.prompt].length > 8 ? 'prompt long' : 'prompt'} lang="ja">{q.prompt}</div>}
-          {result === false && q.parts && <div className="segs" lang="ja" aria-label="The parts of the sentence">{q.parts.map((x, k) => <span key={k} className={`seg r-${x.role.replace(/[^a-z]/g, '')}`}><b>{x.t}</b><i>{x.role}</i></span>)}</div>}
+          {result === false && q.parts && <div className="segs" lang="ja" aria-label="The parts of the sentence">{q.parts.map((x, k) => <span key={k} className={`seg r-${x.role.replace(/[^a-z]/g, '')}`}><b>{x.t}</b>{x.role && <i>{x.role}</i>}</span>)}</div>}
           <p aria-live="assertive" className={result === false ? 'said no' : 'said'}>
             {result === true ? 'Correct' : result === false ? `It was ${q.steps.map(x => x.show).join(' / ')}` : at > 0 ? `${q.steps[at - 1]!.show} is right` : ''}
           </p>
@@ -1643,6 +2017,7 @@ export default function Gate() {
   const [msg, setMsg] = useState('')
   const [typing, setTyping] = useState(false)
   const [hide, setHide] = useState(false)
+  const [room, setRoom] = useState(false)
   useEffect(() => { void browser.storage.local.get('hideCards').then(r => setHide(!!r.hideCards)) }, [])
   const voice = useVoice()
   const translating = useTranslator()
@@ -1680,6 +2055,12 @@ export default function Gate() {
   const open = C.active(state, deck)
   const newest = C.frontier(state, deck)
   const lastTest = state.tests.at(-1)
+  const knownWords = Object.entries(state.cards).filter(([id, c]) => id.startsWith('w:') && C.isKnown(c)).length
+  const knownKanji = Object.entries(state.cards).filter(([id, c]) => id.startsWith('j:') && C.isKnown(c)).length
+  const dayNo = C.RULES.yearDays - C.daysLeft(state, now) + 1
+  const pace = knownWords / Math.max(1, dayNo)
+  const allWords = deck.order.filter(i => i.type === 'word').length
+  const finish = dayNo >= 3 && pace >= 0.5 ? Math.ceil((allWords - knownWords) / pace) : 0
   const act = async (type: string, payload?: unknown) => setMsg((await send<string>(type, payload)) || '')
   const close = () => (framed ? window.parent.postMessage('ns-close', '*') : window.close())
   const mission = [
@@ -1697,7 +2078,7 @@ export default function Gate() {
       <style>{CSS}</style>
       {openFor > 0 && <button className="x" aria-label="Close" title="Close (Esc)" onClick={close}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button>}
       <main className="stage">
-        <Flow key={task.n} task={task.t} state={state} deck={deck} onNext={() => void next()} onTyping={setTyping} />
+        {room ? <Room state={state} deck={deck} onClose={() => setRoom(false)} /> : <Flow key={task.n} task={task.t} state={state} deck={deck} onNext={() => void next()} onTyping={setTyping} />}
         <div className="below">
         <button className="toggle" onMouseDown={e => e.preventDefault()} onClick={toggle}>{shown ? 'Hide cards' : 'Show cards'}</button>
         {shown && <>
@@ -1747,6 +2128,7 @@ export default function Gate() {
                 <div className="big">{learned}<span className="mute"> / {inStage.length}</span></div>
                 <div className="bar"><i style={{ transform: `scaleX(${learned / inStage.length})` }} /></div>
                 <p className="mute">{lastTest ? `Last ${lastTest.kind} test: ${lastTest.score}/${lastTest.total}.` : 'Tests arrive on their own.'}</p>
+                <p className="mute">{knownWords} words and {knownKanji} kanji known{finish ? `. At ${pace.toFixed(1)} words a day the whole list needs ${finish} more days${finish > C.daysLeft(state, now) ? `, and ${C.daysLeft(state, now)} are left` : ''}.` : '.'}</p>
               </>
             )}
             {newest > 0 && <div className="stages">{C.STAGES.slice(0, newest + 1).map((name, i) => <button key={name} aria-pressed={i === open} onClick={async () => { await act('stage', i); await next() }}>{name.replace('Hiragana', 'Hira').replace('Katakana', 'Kata').replace('JLPT ', '')}</button>)}</div>}
@@ -1762,6 +2144,7 @@ export default function Gate() {
           </section>
         </div>
         <div className="foot">
+          <button className="quiet" onClick={() => setRoom(r => !r)}>{room ? 'Back to the quiz' : 'Study room'}</button>
           <LastResort state={state} deck={deck} />
           {voice === false && <p className="mute">No Japanese voice on this computer, so listening is off.</p>}
           {translating && <p className="mute">{translating}</p>}
@@ -15675,6 +16058,138 @@ path: public/data/reading.txt
 {考|かんが}える{間|ま}を{許|ゆる}さない{場|ば}からは、{浅|あさ}い{結論|けつろん}しか{生|う}まれまい。~A setting that allows no time to think will produce only shallow conclusions.
 ?How are silent people often seen?~no opinion|have no opinion|without opinion|nothing to say
 ?What kind of conclusions come without time to think?~shallow|superficial
+@5 {私|わたし}の{部屋|へや}
+{私|わたし}の{部屋|へや}は{小|ちい}さいです。~My room is small.
+ベッドと{机|つくえ}と{本棚|ほんだな}があります。~There is a bed, a desk and a bookshelf.
+{机|つくえ}の{上|うえ}に{時計|とけい}があります。~There is a clock on the desk.
+{窓|まど}から{公園|こうえん}が{見|み}えます。~I can see a park from the window.
+?What is on the desk?~clock|a clock|watch
+?What can be seen from the window?~park|a park
+@5 {日曜日|にちようび}
+{昨日|きのう}は{日曜日|にちようび}でした。~Yesterday was Sunday.
+{朝|あさ}は{友達|ともだち}と{公園|こうえん}で{走|はし}りました。~In the morning I ran in the park with a friend.
+{昼|ひる}は{家|いえ}でカレーを{作|つく}りました。~At noon I made curry at home.
+{夜|よる}は{映画|えいが}を{見|み}ました。~At night I watched a movie.
+?What did the writer do in the morning?~ran|run|running|jogging|ran in the park
+?What did the writer make?~curry
+@5 {買|か}い{物|もの}
+{今日|きょう}は{町|まち}へ{買|か}い{物|もの}に{行|い}きました。~Today I went shopping in town.
+{店|みせ}で{赤|あか}いかばんを{買|か}いました。~I bought a red bag at a shop.
+{少|すこ}し{高|たか}かったですが、とてもかわいいです。~It was a little expensive, but it is very cute.
+{明日|あした}{友達|ともだち}に{見|み}せます。~Tomorrow I will show it to a friend.
+?What colour is the bag?~red
+?When will the writer show it to a friend?~tomorrow
+@5 {猫|ねこ}
+うちに{猫|ねこ}がいます。{名前|なまえ}はミケです。~We have a cat. Its name is Mike.
+ミケは{三歳|さんさい}です。{魚|さかな}が{好|す}きです。~Mike is three years old. It likes fish.
+{毎晩|まいばん}、{私|わたし}のベッドで{寝|ね}ます。~Every night it sleeps in my bed.
+{朝|あさ}はいつも{私|わたし}を{起|お}こします。~In the morning it always wakes me up.
+?How old is the cat?~3|three|three years old
+?Where does the cat sleep?~writer's bed|bed|on the bed|in the bed|my bed
+@4 {京都|きょうと}{旅行|りょこう}
+{先月|せんげつ}、{家族|かぞく}と{京都|きょうと}へ{旅行|りょこう}に{行|い}きました。~Last month I travelled to Kyoto with my family.
+{新幹線|しんかんせん}で{二時間|にじかん}ぐらいかかりました。~It took about two hours by shinkansen.
+{有名|ゆうめい}なお{寺|てら}を{見|み}て、{写真|しゃしん}をたくさん{撮|と}りました。~We saw famous temples and took many photos.
+{人|ひと}が{多|おお}くて{疲|つか}れましたが、{楽|たの}しかったです。~There were many people and I got tired, but it was fun.
+?How did they travel?~shinkansen|bullet train|by shinkansen
+?How did the writer feel afterwards?~tired but happy|tired|happy|fun|it was fun
+@4 {健康|けんこう}
+{最近|さいきん}、{体|からだ}の{調子|ちょうし}が{悪|わる}かったので、{病院|びょういん}へ{行|い}きました。~Lately I felt unwell, so I went to the hospital.
+{医者|いしゃ}は「{運動|うんどう}が{足|た}りませんね」と{言|い}いました。~The doctor said, "You don't get enough exercise."
+それで、{毎朝|まいあさ}{三十分|さんじゅっぷん}{歩|ある}くことにしました。~So I decided to walk thirty minutes every morning.
+{一週間|いっしゅうかん}で、{少|すこ}し{元気|げんき}になりました。~In a week I felt a little better.
+?What did the doctor say?~not enough exercise|lack of exercise|need more exercise|you need more exercise
+?How long does the writer walk?~30 minutes|thirty minutes|half an hour|30 min
+@4 {約束|やくそく}
+{友達|ともだち}と{駅|えき}で{六時|ろくじ}に{会|あ}う{約束|やくそく}をしました。~I promised to meet a friend at the station at six.
+でも、{電車|でんしゃ}が{事故|じこ}で{止|と}まってしまいました。~But the train stopped because of an accident.
+{私|わたし}は{友達|ともだち}に{電話|でんわ}をして、{遅|おく}れると{伝|つた}えました。~I phoned my friend and said I would be late.
+{友達|ともだち}は{待|ま}っていてくれました。~My friend waited for me.
+?Why was the writer late?~train accident|accident|train stopped|the train stopped
+?What did the friend do?~waited|wait|waited for the writer
+@4 {料理|りょうり}の{練習|れんしゅう}
+{私|わたし}は{料理|りょうり}があまり{上手|じょうず}ではありません。~I am not very good at cooking.
+でも、{母|はは}に{教|おし}えてもらってから、{少|すこ}しずつ{作|つく}れるようになりました。~But since my mother taught me, I have gradually become able to cook.
+{先週|せんしゅう}は{初|はじ}めて{一人|ひとり}でカレーを{作|つく}りました。~Last week I made curry alone for the first time.
+{友達|ともだち}は「おいしい」と{言|い}ってくれました。~My friend said it was delicious.
+?Who taught the writer?~mother|mom|my mother
+?What did the writer make alone for the first time?~curry
+@3 {通勤|つうきん}{時間|じかん}
+{私|わたし}は{毎日|まいにち}{電車|でんしゃ}で{一時間|いちじかん}かけて{通勤|つうきん}している。~Every day I commute for an hour by train.
+{最初|さいしょ}は{退屈|たいくつ}だったが、{最近|さいきん}はその{時間|じかん}を{利用|りよう}して{英語|えいご}の{勉強|べんきょう}をしている。~At first it was boring, but lately I use that time to study English.
+おかげで{少|すこ}しずつ{聞|き}き{取|と}れるようになってきた。~Thanks to that, I have gradually become able to catch what is said.
+{無駄|むだ}な{時間|じかん}はないと{思|おも}う。~I think there is no wasted time.
+?How long is the commute?~one hour|1 hour|an hour
+?What does the writer study on the train?~english
+@3 {新居|しんきょ}
+{来月|らいげつ}、{会社|かいしゃ}の{近|ちか}くに{引|ひ}っ{越|こ}すことにした。~Next month I have decided to move near my company.
+{今|いま}の{家|いえ}は{駅|えき}から{遠|とお}く、{毎朝|まいあさ}{急|いそ}がなければならなかったからだ。~The present house is far from the station and I had to hurry every morning.
+{新|あたら}しい{部屋|へや}は{狭|せま}いが、{日当|ひあ}たりがよくて{気|き}に{入|い}っている。~The new room is small, but it gets good sun and I like it.
+{荷物|にもつ}を{減|へ}らすために、{古|ふる}い{本|ほん}を{売|う}るつもりだ。~To reduce my belongings, I plan to sell old books.
+?Why is the writer moving?~the house is far from the station|far from station|far from the station|had to rush every morning
+?What will the writer sell?~old books|books
+@3 {川|かわ}の{掃除|そうじ}
+{先週|せんしゅう}、{近|ちか}くの{川|かわ}の{掃除|そうじ}に{参加|さんか}した。~Last week I took part in cleaning a nearby river.
+{思|おも}ったよりごみが{多|おお}くて、{驚|おどろ}いた。~There was more rubbish than I expected, and I was surprised.
+{三時間|さんじかん}{働|はたら}いた{後|あと}は{体|からだ}が{痛|いた}かったが、{気持|きも}ちがよかった。~After working three hours my body ached, but it felt good.
+またやってみたいと{思|おも}っている。~I want to try it again.
+?What did the writer join?~river cleaning|cleaning a river|cleanup|clean-up|a river cleanup
+?What surprised the writer?~lots of rubbish|rubbish|garbage|amount of trash|more rubbish than expected
+@3 {本|ほん}との{出会|であ}い
+{私|わたし}は{子|こ}どもの{頃|ころ}、{本|ほん}をほとんど{読|よ}まなかった。~As a child I hardly read books.
+ところが、{大学|だいがく}で{先生|せんせい}に{勧|すす}められた{小説|しょうせつ}が{面白|おもしろ}くて、{読書|どくしょ}が{好|す}きになった。~But a novel my professor recommended at university was interesting and I came to like reading.
+{今|いま}では{月|つき}に{五冊|ごさつ}は{読|よ}む。~Now I read at least five books a month.
+{忙|いそが}しい{時|とき}ほど{本|ほん}を{開|ひら}きたくなるから{不思議|ふしぎ}だ。~Strangely, the busier I am the more I want to open a book.
+?Who recommended the novel?~teacher|a teacher|professor|the professor
+?How many books a month?~5|five|five books
+@2 {働|はたら}き{方|かた}の{変化|へんか}
+{近年|きんねん}、{在宅|ざいたく}{勤務|きんむ}を{導入|どうにゅう}する{企業|きぎょう}が{増|ふ}えている。~In recent years more companies are introducing working from home.
+{通勤|つうきん}の{負担|ふたん}が{減|へ}る{一方|いっぽう}で、{同僚|どうりょう}との{会話|かいわ}が{減|へ}り、{孤独|こどく}を{感|かん}じる{人|ひと}も{少|すく}なくない。~While the burden of commuting falls, talk with colleagues falls too, and not a few people feel lonely.
+{会社|かいしゃ}は{生産性|せいさんせい}だけでなく、{社員|しゃいん}の{心|こころ}の{健康|けんこう}にも{配慮|はいりょ}すべきだろう。~Companies should consider not only productivity but employees' mental health.
+?What is a benefit of working from home?~less commuting|commuting burden reduced|no commute|lighter commute
+?What problem do some people feel?~loneliness|lonely|feel lonely
+@2 {節約|せつやく}
+{物価|ぶっか}の{上昇|じょうしょう}を{受|う}けて、{食費|しょくひ}を{見直|みなお}す{家庭|かてい}が{目立|めだ}つ。~With rising prices, households reviewing food costs stand out.
+{安|やす}さだけを{追|お}うと{栄養|えいよう}が{偏|かたよ}る{恐|おそ}れがある、と{専門家|せんもんか}は{指摘|してき}する。~Experts point out that chasing only cheapness risks unbalanced nutrition.
+{無理|むり}のない{範囲|はんい}で{続|つづ}けることが{大切|たいせつ}だという。~They say it matters to continue within a reasonable range.
+?What are households reviewing?~food costs|food expenses|food
+?What is the risk of chasing cheapness?~unbalanced nutrition|poor nutrition|nutrition imbalance|bad nutrition
+@2 {和紙|わし}の{工房|こうぼう}
+{長野|ながの}の{小|ちい}さな{町|まち}には、{百年|ひゃくねん}{以上|いじょう}{続|つづ}く{和紙|わし}の{工房|こうぼう}がある。~In a small town in Nagano there is a washi workshop that has lasted over a hundred years.
+{後継者|こうけいしゃ}{不足|ぶそく}に{悩|なや}みながらも、{若|わか}い{職人|しょくにん}が{少|すこ}しずつ{育|そだ}っている。~Despite the shortage of successors, young craftsmen are gradually growing up.
+{海外|かいがい}からの{注文|ちゅうもん}も{増|ふ}え、{新|あたら}しい{希望|きぼう}が{見|み}えてきた。~Orders from abroad have increased too, and new hope has appeared.
+?What does the workshop make?~washi|japanese paper|paper
+?What is in short supply?~successors|successor|people to take over|heirs
+@2 {睡眠|すいみん}
+{睡眠|すいみん}{不足|ぶそく}は{集中力|しゅうちゅうりょく}を{低下|ていか}させるだけでなく、{病気|びょうき}の{原因|げんいん}にもなり{得|う}る。~Lack of sleep not only lowers concentration but can cause illness.
+{忙|いそが}しいからといって{睡眠|すいみん}を{削|けず}るのは、{結局|けっきょく}{効率|こうりつ}を{下|さ}げる{結果|けっか}になる。~Cutting sleep because you are busy ends up lowering efficiency.
+{毎日|まいにち}{同|おな}じ{時刻|じこく}に{寝|ね}ることが{勧|すす}められている。~Going to bed at the same time every day is recommended.
+?What does lack of sleep lower?~concentration|focus|ability to concentrate
+?What is recommended?~sleeping at the same time every day|same bedtime|regular sleep time|sleeping at same time|going to bed at the same time
+@1 {言語|げんご}と{思考|しこう}
+{言語|げんご}が{思考|しこう}を{規定|きてい}するという{仮説|かせつ}は、{長|なが}らく{議論|ぎろん}の{的|まと}であった。~The hypothesis that language determines thought has long been a subject of debate.
+{色|いろ}の{名称|めいしょう}が{少|すく}ない{言語|げんご}の{話者|わしゃ}は、{類似|るいじ}した{色|いろ}を{区別|くべつ}しにくいという{報告|ほうこく}もある。~There are reports that speakers of languages with few colour names find similar colours hard to tell apart.
+しかし、{差異|さい}はわずかであり、{思考|しこう}が{言語|げんご}に{縛|しば}られるとまでは{断言|だんげん}できない。~But the difference is slight, and one cannot go so far as to assert that thought is bound by language.
+?What has been debated for a long time?~whether language determines thought|language and thought|hypothesis that language shapes thought|language shapes thought
+?Can we assert that thought is bound by language?~no|cannot|not definitely|we cannot
+@1 {景観|けいかん}の{保全|ほぜん}
+{歴史的|れきしてき}な{街並|まちな}みを{守|まも}るため、{高|たか}い{建物|たてもの}を{制限|せいげん}する{自治体|じちたい}が{増|ふ}えている。~To protect historic streetscapes, more local governments restrict tall buildings.
+{一方|いっぽう}、{住民|じゅうみん}の{中|なか}には、{利便性|りべんせい}が{損|そこ}なわれると{不満|ふまん}を{抱|いだ}く{者|もの}もいる。~On the other hand, some residents are unhappy that convenience is harmed.
+{景観|けいかん}の{保全|ほぜん}と{生活|せいかつ}の{向上|こうじょう}をいかに{両立|りょうりつ}させるかが{問|と}われている。~How to reconcile preserving scenery with improving life is being questioned.
+?What do some local governments limit?~tall buildings|height of buildings|buildings|building height
+?What are some residents unhappy about?~convenience|loss of convenience|inconvenience|convenience being harmed
+@1 {技術|ぎじゅつ}{革新|かくしん}と{仕事|しごと}
+{人工|じんこう}{知能|ちのう}の{発達|はったつ}は、{私|わたし}たちの{働|はたら}き{方|かた}を{根本|こんぽん}から{変|か}えつつある。~The development of artificial intelligence is changing our way of working at the root.
+{単純|たんじゅん}な{作業|さぎょう}は{機械|きかい}に{任|まか}せ、{人間|にんげん}は{創造性|そうぞうせい}を{要|よう}する{仕事|しごと}に{注力|ちゅうりょく}すべきだという{意見|いけん}がある。~Some say simple tasks should be left to machines, and humans should focus on work needing creativity.
+ただし、{仕事|しごと}を{失|うしな}う{人々|ひとびと}への{支援|しえん}を{欠|か}いては、{社会|しゃかい}の{不安|ふあん}は{拭|ぬぐ}えまい。~However, without support for those who lose work, society's anxiety cannot be wiped away.
+?What should machines handle?~simple tasks|simple work|simple jobs
+?What is needed for people who lose their jobs?~support|assistance|help
+@1 {祭|まつ}りの{継承|けいしょう}
+{地方|ちほう}の{祭|まつ}りは、{担|にな}い{手|て}の{高齢化|こうれいか}により{存続|そんぞく}の{危機|きき}に{直面|ちょくめん}している。~Regional festivals face a crisis of survival because their bearers are ageing.
+{若者|わかもの}の{参加|さんか}を{促|うなが}そうと、{開催|かいさい}{日|び}を{週末|しゅうまつ}に{移|うつ}す{試|こころ}みも{始|はじ}まっている。~To encourage young people to take part, attempts to move the date to the weekend have begun.
+{形|かたち}を{変|か}えてでも{続|つづ}けることが、{伝統|でんとう}を{守|まも}ることにつながる{場合|ばあい}もある。~Continuing even by changing form can sometimes lead to protecting tradition.
+?Why are festivals in danger?~aging of those who carry them|bearers are aging|aging participants|aging|the people who carry them are getting old
+?What are some places moving to the weekend?~festival date|the festival|date|the date of the festival
 /* @arkzen:file:reading:end */
 
 /* @arkzen:file:listening
@@ -15770,6 +16285,126 @@ path: public/data/listening.txt
 @1 A: {調査|ちょうさ}の{結果|けっか}を{見|み}る{限|かぎ}り、{仮説|かせつ}は{覆|くつがえ}されたと{言|い}わざるを{得|え}ません。~From the survey results, I have to say the hypothesis was overturned.
 @1 B: {結論|けつろん}を{急|いそ}ぐのは{早計|そうけい}だろう。{標本|ひょうほん}が{偏|かたよ}っていた{可能性|かのうせい}もある。~It is too early to conclude. The sample may have been biased.
 ?What might have been wrong, according to B?~sample|biased sample|sampling|bias
+@5 A: {明日|あした}は{何時|なんじ}に{起|お}きますか。~What time will you get up tomorrow?
+@5 B: {七時|しちじ}に{起|お}きます。~I get up at seven.
+?What time does B get up? (in English or digits)~7|seven|7:00|7 o'clock
+@5 A: {昼|ひる}ごはんは{何|なに}を{食|た}べますか。~What will you eat for lunch?
+@5 B: {魚|さかな}を{食|た}べます。~I will eat fish.
+?What will B eat?~fish
+@5 A: {誕生日|たんじょうび}はいつですか。~When is your birthday?
+@5 B: {五月|ごがつ}{十日|とおか}です。~It is the tenth of May.
+?When is B's birthday?~may 10|10 may|may 10th|10th of may|tenth of may
+@5 A: {電車|でんしゃ}で{来|き}ましたか。~Did you come by train?
+@5 B: いいえ、バスで{来|き}ました。~No, I came by bus.
+?How did B come?~bus|by bus
+@5 A: これはいくらですか。~How much is this?
+@5 B: {三百円|さんびゃくえん}です。~It is 300 yen.
+?How much is it?~300|three hundred|300 yen|three hundred yen
+@5 A: {家|うち}に{犬|いぬ}がいますか。~Do you have a dog at home?
+@5 B: はい、{二匹|にひき}います。~Yes, I have two.
+?How many dogs does B have?~2|two
+@5 A: {今日|きょう}は{天気|てんき}がいいですね。~The weather is nice today.
+@5 B: ええ、でも{午後|ごご}は{雨|あめ}ですよ。~Yes, but it will rain this afternoon.
+?When will it rain?~afternoon|this afternoon|in the afternoon
+@5 A: {好|す}きな{食|た}べ{物|もの}は{何|なん}ですか。~What food do you like?
+@5 B: すしが{好|す}きです。~I like sushi.
+?What does B like?~sushi
+@4 A: {駅|えき}まで{歩|ある}いて{何分|なんぷん}ぐらいかかりますか。~About how many minutes does it take to walk to the station?
+@4 B: {十五分|じゅうごふん}ぐらいです。~About fifteen minutes.
+?How long does it take?~15 minutes|fifteen minutes|15|15 min
+@4 A: {風邪|かぜ}をひいたので、{今日|きょう}は{会社|かいしゃ}を{休|やす}みます。~I caught a cold, so I will take the day off work.
+@4 B: それはいけませんね。{早|はや}く{寝|ね}てください。~That's bad. Please go to bed early.
+?What does B advise?~sleep early|go to bed early|sleep|rest
+@4 A: {来週|らいしゅう}の{会議|かいぎ}に{出|で}られますか。~Can you attend next week's meeting?
+@4 B: すみません、その{日|ひ}は{出張|しゅっちょう}です。~Sorry, I am on a business trip that day.
+?Why can't B attend?~business trip|a business trip|trip
+@4 A: {日本語|にほんご}の{勉強|べんきょう}は{難|むずか}しいですか。~Is studying Japanese difficult?
+@4 B: {漢字|かんじ}は{難|むずか}しいですが、{面白|おもしろ}いです。~Kanji is hard, but it is interesting.
+?What does B find difficult?~kanji
+@4 A: {窓|まど}を{開|あ}けてもいいですか。~May I open the window?
+@4 B: ええ、どうぞ。{少|すこ}し{暑|あつ}いですね。~Yes, go ahead. It's a little hot.
+?Does B allow it? (yes or no)~yes
+@4 A: {財布|さいふ}をなくしてしまいました。~I have lost my wallet.
+@4 B: {交番|こうばん}へ{行|い}ったほうがいいですよ。~You should go to the police box.
+?Where should A go?~police box|police|koban|police station
+@4 A: {彼|かれ}は{来|こ}ないかもしれません。~He may not come.
+@4 B: {電話|でんわ}してみましょう。~Let's try calling him.
+?What will B do?~call him|phone him|call|phone
+@4 A: {旅行|りょこう}はどうでしたか。~How was the trip?
+@4 B: {天気|てんき}が{悪|わる}くて、どこにも{行|い}けませんでした。~The weather was bad and I couldn't go anywhere.
+?Why couldn't B go anywhere?~bad weather|weather|the weather
+@3 A: {資料|しりょう}はもう{準備|じゅんび}できましたか。~Have you prepared the materials yet?
+@3 B: はい、{先|さき}ほど{送|おく}っておきました。~Yes, I sent them a little while ago.
+?What did B do with the materials?~sent them|sent|emailed them|send
+@3 A: {最近|さいきん}、{忙|いそが}しそうですね。~You seem busy lately.
+@3 B: ええ、{来月|らいげつ}の{発表|はっぴょう}の{準備|じゅんび}で{寝|ね}る{時間|じかん}もありません。~Yes, with preparing for next month's presentation I have no time even to sleep.
+?Why is B busy?~preparing for a presentation|presentation|a presentation
+@3 A: {予約|よやく}を{変更|へんこう}したいのですが。~I would like to change my reservation.
+@3 B: かしこまりました。{何日|なんにち}に{変|か}えられますか。~Certainly. Which day would you like to change it to?
+?What does A want to do?~change a reservation|change the reservation|change booking|change his reservation
+@3 A: {道|みち}が{込|こ}んでいたせいで、{遅|おく}れてしまいました。~I was late because the road was crowded.
+@3 B: {気|き}にしないでください。まだ{始|はじ}まっていませんよ。~Don't worry. It hasn't started yet.
+?Why was A late?~traffic|heavy traffic|crowded road|the road was crowded
+@3 A: この{店|みせ}は{値段|ねだん}の{割|わり}においしいですね。~This shop is delicious for the price.
+@3 B: でしょう。{友達|ともだち}に{教|おし}えてもらったんです。~Right? A friend told me about it.
+?How did B learn about the shop?~a friend told him|from a friend|friend|a friend told her
+@3 A: {部長|ぶちょう}は{今|いま}{席|せき}を{外|はず}しております。~The manager is away from his seat now.
+@3 B: では、{戻|もど}りましたら{電話|でんわ}をお{願|ねが}いします。~Then please have him call when he returns.
+?What does B ask for?~a call back|call back|callback|phone call|a call
+@3 A: {試験|しけん}に{合格|ごうかく}できたのは{先生|せんせい}のおかげです。~I passed the exam thanks to you, teacher.
+@3 B: いいえ、{頑張|がんば}ったからですよ。~No, it's because you worked hard.
+?Whom does A thank?~teacher|the teacher|his teacher
+@3 A: {引|ひ}っ{越|こ}しの{手伝|てつだ}いに{行|い}きましょうか。~Shall I come and help with the move?
+@3 B: {助|たす}かります。{土曜日|どようび}にお{願|ねが}いできますか。~That would help. Could you come on Saturday?
+?When is the move?~saturday|on saturday
+@2 A: {新製品|しんせいひん}の{売|う}り{上|あ}げは{予想|よそう}を{上回|うわまわ}っているそうですね。~I hear sales of the new product are exceeding expectations.
+@2 B: ええ、{特|とく}に{若|わか}い{層|そう}に{人気|にんき}があるようです。~Yes, it seems especially popular with the young.
+?Who especially likes the product?~young people|the young|young|young customers
+@2 A: {契約|けいやく}の{内容|ないよう}について{確認|かくにん}させていただきたいのですが。~I would like to confirm the contents of the contract.
+@2 B: {承知|しょうち}いたしました。{担当者|たんとうしゃ}に{伝|つた}えておきます。~Understood. I will pass it on to the person in charge.
+?What will B do?~tell the person in charge|inform the person in charge|pass it on|tell the one in charge
+@2 A: {今回|こんかい}の{失敗|しっぱい}は{私|わたし}の{責任|せきにん}です。~This failure is my responsibility.
+@2 B: {一人|ひとり}で{抱|かか}え{込|こ}まないでください。みんなで{対策|たいさく}を{考|かんが}えましょう。~Please don't carry it alone. Let's think of countermeasures together.
+?What does B suggest?~think of countermeasures together|think together|work it out together|solve it together
+@2 A: {会議|かいぎ}の{時間|じかん}を{一時間|いちじかん}{早|はや}めることは{可能|かのう}でしょうか。~Would it be possible to move the meeting an hour earlier?
+@2 B: {他|ほか}の{出席者|しゅっせきしゃ}の{都合|つごう}を{聞|き}いてみないと{分|わ}かりません。~I can't say until I ask the other attendees about their schedules.
+?What must B check first?~others' schedules|attendees' schedules|other attendees' schedules|schedules|availability
+@2 A: {雨|あめ}のため、{運動会|うんどうかい}は{延期|えんき}になりました。~Because of the rain, the sports day was postponed.
+@2 B: {子|こ}どもたちはがっかりしているでしょうね。~The children must be disappointed.
+?What happened to the sports day?~postponed|it was postponed|delayed
+@2 A: {景気|けいき}が{回復|かいふく}したとはいえ、{給料|きゅうりょう}はあまり{上|あ}がっていません。~Even though the economy has recovered, salaries have not risen much.
+@2 B: {物価|ぶっか}も{上|あ}がっていますからね。~Prices are going up too.
+?What has not risen much?~salary|salaries|wages|pay
+@2 A: {彼|かれ}の{話|はなし}は{長|なが}いばかりで、{要点|ようてん}が{分|わ}かりません。~His talk is just long, and I can't tell the main point.
+@2 B: {確|たし}かに。{結論|けつろん}から{言|い}ってほしいですね。~True. I wish he would start with the conclusion.
+?What does B want?~the conclusion first|conclusion first|conclusion|to hear the conclusion first
+@2 A: {引|ひ}っ{越|こ}す{前|まえ}に{近所|きんじょ}の{様子|ようす}を{調|しら}べておくべきでした。~I should have checked out the neighbourhood before moving.
+@2 B: {夜|よる}の{騒音|そうおん}がひどいのですか。~Is the noise at night terrible?
+?What is the problem?~noise at night|night noise|noise|the noise
+@1 A: {議案|ぎあん}は{賛成|さんせい}{多数|たすう}で{可決|かけつ}されたものの、{反対派|はんたいは}の{不満|ふまん}は{根強|ねづよ}く{残|のこ}っています。~Although the bill passed by a majority, the opposition's discontent persists.
+@1 B: {今後|こんご}の{運営|うんえい}に{支障|ししょう}が{出|で}なければいいのですが。~I hope it doesn't hinder future operations.
+?How did the vote go?~passed|it passed|approved|carried
+@1 A: {彼|かれ}の{提案|ていあん}は{一見|いっけん}{魅力的|みりょくてき}ですが、{採算|さいさん}が{取|と}れるかどうかは{疑問|ぎもん}です。~His proposal looks attractive at first glance, but whether it will pay is doubtful.
+@1 B: {費用|ひよう}{対効果|たいこうか}を{慎重|しんちょう}に{見極|みきわ}める{必要|ひつよう}がありますね。~We need to weigh the cost-effectiveness carefully.
+?What is doubtful about the proposal?~profitability|whether it will pay|whether it is profitable|profit|whether it will make money
+@1 A: {長年|ながねん}{携|たずさ}わってきた{事業|じぎょう}から{身|み}を{引|ひ}くことにしました。~I have decided to withdraw from the business I have been engaged in for many years.
+@1 B: {惜|お}しむ{声|こえ}も{多|おお}いでしょうが、{後進|こうしん}にとってはよい{機会|きかい}になるはずです。~Many will regret it, but it should be a good opportunity for the next generation.
+?What has A decided?~to leave the business|withdraw|retire|step down|to withdraw from the business
+@1 A: {国際|こくさい}{情勢|じょうせい}の{緊迫|きんぱく}を{受|う}けて、{株価|かぶか}が{急落|きゅうらく}しました。~In response to rising international tension, stock prices plunged.
+@1 B: {投資家|とうしか}が{一斉|いっせい}に{売|う}りに{走|はし}ったのでしょう。~Investors probably all rushed to sell.
+?What happened to stock prices?~fell sharply|plunged|dropped|fell|dropped sharply
+@1 A: {先生|せんせい}のご{指摘|してき}がなければ、この{誤|あやま}りに{気|き}づかないままでした。~Without your pointing it out, teacher, I would have stayed unaware of this error.
+@1 B: {謙遜|けんそん}しなくていいですよ。{着眼点|ちゃくがんてん}は{見事|みごと}でした。~No need to be modest. Your point of view was excellent.
+?What does B praise?~viewpoint|point of view|insight|angle|where he looked
+@1 A: {環境|かんきょう}{規制|きせい}の{強化|きょうか}は{避|さ}けて{通|とお}れない{課題|かだい}です。~Stricter environmental regulation is an issue that can't be avoided.
+@1 B: {企業|きぎょう}{側|がわ}にも{相応|そうおう}の{負担|ふたん}が{求|もと}められるでしょう。~A fair burden will be asked of the companies too.
+?Who will bear a burden?~companies|businesses|firms|the companies
+@1 A: {不祥事|ふしょうじ}が{発覚|はっかく}した{以上|いじょう}、{社長|しゃちょう}は{責任|せきにん}を{免|まぬか}れません。~Now that the scandal has come to light, the president cannot escape responsibility.
+@1 B: {辞任|じにん}は{避|さ}けられないという{見方|みかた}が{大勢|たいせい}です。~The majority view is that resignation is unavoidable.
+?What is the common view?~resignation is unavoidable|president will resign|resign|resignation|he must resign
+@1 A: {新|あたら}しい{制度|せいど}は{現場|げんば}の{実情|じつじょう}を{踏|ふ}まえて{見直|みなお}されるべきです。~The new system should be reviewed in light of actual conditions on site.
+@1 B: {同感|どうかん}です。{机上|きじょう}の{議論|ぎろん}だけでは{限界|げんかい}があります。~I agree. Desk discussion alone has its limits.
+?What has limits?~desk discussion|arguing only at a desk|theory|discussion at a desk|desk theory
 /* @arkzen:file:listening:end */
 
 /* @arkzen:file:arrange
@@ -15807,6 +16442,30 @@ path: public/data/arrange.txt
 1~{経営|けいえい}の/{悪化|あっか}により/{工場|こうじょう}の{閉鎖|へいさ}を/{余儀|よぎ}なくされた~Worsening business forced the factory to close.
 1~{彼女|かのじょ}の/{勇気|ゆうき}ある{行動|こうどう}は/{称賛|しょうさん}に/{値|あたい}する~Her brave act deserves praise.
 1~{実際|じっさい}に/{経験|けいけん}した{者|もの}で/なければ/この{苦労|くろう}は{分|わ}かるまい~No one who has not been through it can understand this hardship.
+5~{私|わたし}は/{毎日|まいにち}/{水|みず}を/{飲|の}みます~I drink water every day.
+5~{今日|きょう}は/{友達|ともだち}と/{映画|えいが}を/{見|み}ます~Today I will watch a movie with a friend.
+5~{昨日|きのう}/{学校|がっこう}で/{日本語|にほんご}を/{勉強|べんきょう}しました~Yesterday I studied Japanese at school.
+5~{母|はは}は/{駅|えき}で/{私|わたし}を/{待|ま}っています~My mother is waiting for me at the station.
+5~{私|わたし}は/{朝|あさ}/パンを/{食|た}べました~I ate bread in the morning.
+5~{先生|せんせい}は/{図書館|としょかん}で/{本|ほん}を/{読|よ}みます~The teacher reads a book in the library.
+5~{弟|おとうと}は/{友達|ともだち}と/{公園|こうえん}で/{遊|あそ}びます~My younger brother plays with friends in the park.
+5~{明日|あした}/{私|わたし}は/{先生|せんせい}に/{会|あ}います~Tomorrow I will meet the teacher.
+4~{雨|あめ}が/{降|ふ}っていたので/{出|で}かけませんでした~Because it was raining, I didn't go out.
+4~{先生|せんせい}に/{言|い}われた/とおりに/{書|か}きました~I wrote it just as the teacher told me.
+4~{電車|でんしゃ}が/{遅|おく}れたために/{会議|かいぎ}に/{間|ま}に{合|あ}いませんでした~Because the train was late, I missed the meeting.
+4~{日本|にほん}の/{料理|りょうり}を/{作|つく}って/みたいです~I want to try making Japanese food.
+3~{彼|かれ}は/{忙|いそが}しい/にもかかわらず/{手伝|てつだ}ってくれた~Despite being busy, he helped.
+3~{先生|せんせい}の/おかげで/{試験|しけん}に/{合格|ごうかく}できた~Thanks to the teacher, I passed the exam.
+3~{読|よ}めば/{読|よ}むほど/{面白|おもしろ}く/なる~The more you read, the more interesting it gets.
+3~{彼女|かのじょ}は/{泣|な}きながら/{手紙|てがみ}を/{読|よ}んだ~She read the letter while crying.
+2~{結果|けっか}が/{出|で}るまでは/{安心|あんしん}/できない~I can't relax until the results come out.
+2~{先生|せんせい}の/{話|はなし}を/{聞|き}いて/はじめて/{事情|じじょう}が/{分|わ}かった~Only after hearing the teacher did I understand the situation.
+2~{彼|かれ}は/{年|とし}の/わりに/{若|わか}く/{見|み}える~He looks young for his age.
+2~{約束|やくそく}を/{破|やぶ}る/わけには/いかない~I cannot break the promise.
+1~{彼|かれ}の/{才能|さいのう}は/{疑|うたが}う/{余地|よち}も/ない~There is no room to doubt his talent.
+1~{結果|けっか}が/どうあれ/{全力|ぜんりょく}を/{尽|つ}くす/{所存|しょぞん}です~Whatever the result, I intend to do my utmost.
+1~{事態|じたい}は/{深刻|しんこく}さを/{増|ま}す/{一方|いっぽう}だ~The situation is only growing more serious.
+1~{彼|かれ}は/{親|おや}の/{反対|はんたい}を/{押|お}し{切|き}って/{留学|りゅうがく}した~He studied abroad, overriding his parents' opposition.
 /* @arkzen:file:arrange:end */
 
 /* @arkzen:file:mnemonics
