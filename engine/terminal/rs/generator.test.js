@@ -116,11 +116,26 @@ test('what the rs runtime cannot do yet is refused with the reason, not left out
     assert.ok(errors.some(e => pattern.test(e)), `expected ${pattern}, got ${JSON.stringify(errors)}`)
     assert.throws(() => generateRs(model, dir()), error => error instanceof GenerateError && pattern.test(error.message))
   }
-  await refuse(META + PROJECT('', 'tui') + '/* @arkzen:term:screen:main\ntitle: Main\npanes:\n  - widget: status\n*/\n', /mode: tui/)
-  await refuse(META + PROJECT('', 'hybrid') + CMD + HANDLER + '/* @arkzen:term:screen:main\ntitle: Main\npanes:\n  - widget: status\n*/\n', /mode: hybrid/)
+  await refuse(META + PROJECT('', 'tui') + '/* @arkzen:term:screen:main\ntitle: Main\npanes:\n  - widget: status\n*/\n', /screens read term:data/)
+  await refuse(META + PROJECT('', 'hybrid') + CMD + HANDLER + '/* @arkzen:term:screen:main\ntitle: Main\npanes:\n  - widget: status\n*/\n', /screens read term:data/)
   await refuse(MINIMAL + '/* @arkzen:term:data:items\nstorage: sqlite\nfields:\n  - name: title\n    type: string\n*/\n', /sqlite/)
   await refuse(META + PROJECT() + CMD + '/* @arkzen:term:handler:rs:run */\nfn run() {}\n/* @arkzen:term:handler:rs:run:end */\n', /pub fn handler\(ctx: &mut Ctx\)/)
   await refuse(META + PROJECT() + '/* @arkzen:term:runtime:rs\nframework: structopt\n*/\n' + CMD + HANDLER, /framework "structopt"/)
+})
+
+test('a terminal UI is generated: ratatui in Cargo.toml, the tui modules, and a main that opens it', async () => {
+  const data = '/* @arkzen:term:data:items\nstorage: json\nfile: items.json\nfields:\n  - name: title\n    type: string\n*/\n'
+  const screen = '/* @arkzen:term:screen:main\ntitle: Main\nlayout: rows\npanes:\n  - widget: table\n    data: items\n*/\n'
+  const model = await modelFromSource(META + PROJECT('', 'tui') + data + screen)
+  const out = dir()
+  const result = generateRs(model, out)
+  for (const f of ['src/tui/app.rs', 'src/tui/defs.rs', 'src/tui/run.rs', 'src/tui/mod.rs']) assert.ok(result.files.includes(f), f)
+  assert.match(fs.readFileSync(path.join(out, 'Cargo.toml'), 'utf8'), /ratatui = /)
+  assert.match(fs.readFileSync(path.join(out, 'src/cli.rs'), 'utf8'), /run_tui\(\)/)
+  assert.match(fs.readFileSync(path.join(out, 'src/lib.rs'), 'utf8'), /pub mod tui;/)
+  assert.ok(result.declared.includes('ratatui') && result.declared.includes('crossterm'))
+  const cli = await modelFromSource(MINIMAL)
+  assert.doesNotMatch(fs.readFileSync(path.join(generateRs(cli, dir()).outDir, 'Cargo.toml'), 'utf8'), /ratatui/)
 })
 
 test('a folder that is not ours is left alone, and the tatemono folder is never the output', async () => {

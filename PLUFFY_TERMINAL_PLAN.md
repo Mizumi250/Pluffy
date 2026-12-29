@@ -941,9 +941,9 @@ Verified here (Linux, Rust 1.75): `term-rs-data` builds and passes 14 checks; a 
 | `term:config` (json, yaml, toml) | yes | yes | yes |
 | completions and man page | yes | yes | yes |
 | scaffolders and `term:assets` | yes | yes | yes |
-| terminal UIs (Ink / Textual / Ratatui): `table`, `list`, `form`, `text`, `status`, keymaps, themes | yes | yes | no |
+| terminal UIs (Ink / Textual / Ratatui): `table`, `list`, `form`, `text`, `status`, keymaps, themes | yes | yes | yes |
 | games (`term:loop`, `term:view` of `kind: loop`) | yes | yes | no |
-| `mode: hybrid` | yes | yes | no |
+| `mode: hybrid` | yes | yes | yes |
 | `export` release files | yes | yes | yes (source, archive, single_binary, cargo_install) |
 
 ### Step 5 (rs), part 4: scaffolders and assets
@@ -972,4 +972,16 @@ Checks that ran: the source archive builds in a fresh target folder and prints i
 
 Not verified or not done: the compiler is not asked to give the same program twice, so the archive repeating is about the packing, not the build. Only the host target is built, so a Windows or macOS archive is never made here (a warning says so when `platforms` names one). Windows paths. A published crate (`cargo publish`) is never attempted.
 
-Left for rs: Ratatui terminal UIs and games, hybrid. Not started: `go`, `java`, `cs`, `php`.
+### Step 5 (rs), part 6: terminal UIs and hybrid (Ratatui)
+
+`mode: tui` and `mode: hybrid` now generate for `rs`, with the same screens, panes (`table`, `list`, `form`, `text`, `status`), layouts (`rows`, `columns`, `split`, `stack`), keymaps (with `vim`), themes (palette, roles, border, fallback), `min_size`, `alt_screen: false`, `refresh`, search, sort, delete confirmation and help as the Python program. The generated `src/tui/` holds `types.rs`, `keys.rs`, `theme.rs`, `panes.rs`, `app.rs` (plain state, `handle(key, text)` and `draw`), `run.rs` and a generated `defs.rs`. Cargo gets `ratatui` (`>=0.26, <0.27`, crossterm only) and `crossterm` (`>=0.27, <0.28`). With no terminal the program prints the first screen's lists as a table, as in Python. A hybrid program opens the UI with its flag (`--tui`), or with no arguments when it has no `default_command`.
+
+Without the alternate screen the picture is drawn over the visible screen after the old content is pushed into the scrollback (Ratatui's inline viewport asks the terminal where the cursor is, and a terminal that does not answer stops the program).
+
+The pseudo-terminal driver now turns the cursor moves of a program that redraws only what changed into spaces and line breaks, so the text a test waits for is what a person reads. The Python terminal tests still pass with it.
+
+Fixtures: `term-rs-notes` (two screens, form, search, delete, `alt_screen: false`) and `term-rs-hybrid` (commands and UI over the same data, `min_size`, alternate screen). Checks that ran: `build` passes both (8 and 13 checks, including "the first screen appears and q quits", the alternate screen being entered, left and the cursor shown again, and "terminal too small"); `rs/e2e-tui.test.js` (11 tests: typing a record into the form, validation errors, editing, delete, search, help, `NO_COLOR`, Ctrl+C, hybrid commands and `--tui`, the generated cargo tests and no Pluffy imports) passes; the other rs suites and the common, py and ts suites pass.
+
+Not verified: the builds used Rust 1.97, so the claim that ratatui 0.26 builds on Rust 1.74 rests on the crates' own `rust-version`, not on a run with 1.74. Colors were checked only with `NO_COLOR` and the default `TERM=xterm-256color`, not by looking at a real terminal. Resizing while running is handled by redrawing but was not driven in a test. The mouse is ignored.
+
+Left for rs: games (`term:loop`, `term:view`). Not started: `go`, `java`, `cs`, `php`.

@@ -18,7 +18,7 @@ import { splitArgs } from '../common/shell.js'
 import { COMPLETION_EXTENSION, commandArgs, shellsFor } from '../ts/options.js'
 import { completionScript } from '../common/completions.js'
 import { buildManPage } from '../common/man.js'
-import { GenerateError } from '../ts/generator.js'
+import { GenerateError, checkTui } from '../ts/generator.js'
 import { listFiles, matchGlobs, cleanAssetPath } from '../common/glob.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -35,6 +35,13 @@ export const CTRLC_REQUIREMENT = '>=3.4.0, <3.4.6'
 // Windows-only dependency (Unix hides a typed answer with stty), and cargo only fetches it when building for Windows.
 export const RPASSWORD_REQUIREMENT = '7'
 export const MIN_RUST = '1.74'
+// The terminal UI. ratatui 0.26 and crossterm 0.27 are the releases that build on Rust 1.74; newer ones move to 1.85.
+export const RATATUI_REQUIREMENT = '>=0.26.0, <0.27'
+export const CROSSTERM_REQUIREMENT = '>=0.27.0, <0.28'
+const hasTui = model => model.project.mode === 'tui' || model.project.mode === 'hybrid'
+const hasCommandsMode = model => model.project.mode === 'cli' || model.project.mode === 'hybrid'
+// A program that is only a terminal UI has no commands of its own, so the declared ones are left out.
+const forMode = model => (hasCommandsMode(model) ? model : { ...model, commands: [], commandTree: [] })
 // YAML and TOML settings files. Their newest releases, and the newest serde and indexmap under them, need Rust 1.85.
 export const YAML_REQUIREMENT = '0.9'
 export const TOML_REQUIREMENT = '>=0.8.0, <0.9'
@@ -100,6 +107,7 @@ export function runtimeCrates(model) {
     regex: steps.some(st => st.validate?.regex != null) || model.data.some(d => d.fields.some(f => f.validate?.regex != null)),
     yaml: format === 'yaml',
     toml: format === 'toml',
+    tui: hasTui(model),
   }
 }
 
@@ -115,11 +123,13 @@ export function checkSupportedRs(model) {
   const errors = [], warnings = []
   const runtime = model.runtimes.rs
   const later = what => errors.push(`${what} is not generated for rs yet. The rs runtime makes command line programs (mode: cli) with commands, arguments, flags, subcommands, prompts, built-ins and examples.`)
-  if (model.project.mode !== 'cli') later(`mode: ${model.project.mode} (terminal UIs and games)`)
-  if (model.views.some(v => v.lang === 'rs')) errors.push('term:view blocks are for games and custom screens, which are not generated for rs yet.')
-  const generated = model.commands.filter(c => isGenerated(model, c))
+  if (hasTui(model)) {
+    checkTui(model, errors, warnings)
+    if (model.loops.length) later('a game (term:loop)')
+  } else if (model.views.some(v => v.lang === 'rs')) errors.push('term:view blocks are for games and custom screens, which are not generated for rs yet.')
+  const generated = (hasCommandsMode(model) ? model.commands : []).filter(c => isGenerated(model, c))
   if (generated.length > 1) errors.push(`commands ${generated.map(c => `"${c.name}"`).join(' and ')} would both write the same templates. Give all but one of them a handler.`)
-  for (const c of model.commands) if (c.prompt && !c.builtin && !model.prompts.some(p => p.name === c.prompt)) errors.push(`command "${c.name}" uses prompt "${c.prompt}", which is not declared.`)
+  for (const c of hasCommandsMode(model) ? model.commands : []) if (c.prompt && !c.builtin && !model.prompts.some(p => p.name === c.prompt)) errors.push(`command "${c.name}" uses prompt "${c.prompt}", which is not declared.`)
   if (model.assets) {
     if (!model.sourceDir) errors.push('term:assets needs the tatemono folder to find its files (build the model with sourceDir).')
     if (/(^|[\\/])\.\.([\\/]|$)|^[\\/]|^[A-Za-z]:/.test(model.assets.dest)) errors.push(`term:assets dest "${model.assets.dest}" must be a folder inside the project.`)
@@ -129,15 +139,15 @@ export function checkSupportedRs(model) {
     if (d.softDelete && d.fields.some(f => f.name === 'deleted')) errors.push(`data "${d.name}" has soft_delete, so a field called "deleted" would collide with it.`)
     if (d.fields.some(f => f.display?.format)) warnings.push(`data "${d.name}": display.format is not generated yet and is ignored.`)
   }
-  if (runtime && runtime.framework && runtime.framework !== 'clap') errors.push(`rs framework "${runtime.framework}" is not supported. Use clap.`)
+  if (runtime && runtime.framework && !(hasTui(model) ? ['ratatui', 'clap'] : ['clap']).includes(runtime.framework)) errors.push(`rs framework "${runtime.framework}" is not supported. Use ${hasTui(model) ? 'ratatui' : 'clap'}.`)
   if (runtime && runtime.minVersion && !/^\d+(\.\d+){0,2}$/.test(runtime.minVersion)) errors.push(`rs min_version "${runtime.minVersion}" must be a Rust version like 1.74.`)
   const unused = []
-  if (model.declared.theme) unused.push('theme')
-  if (model.declared.keymaps) unused.push('keymaps')
-  if (model.declared.screens) unused.push('screens')
-  if (model.declared.loops) unused.push('loops')
+  if (model.declared.theme && !hasTui(model)) unused.push('theme')
+  if (model.declared.keymaps && !hasTui(model)) unused.push('keymaps')
+  if (model.declared.screens && !hasTui(model)) unused.push('screens')
+  if (model.declared.loops && !hasTui(model)) unused.push('loops')
   if (unused.length) warnings.push(`not used by a command line program: ${unused.join(', ')}.`)
-  for (const c of model.commands) {
+  for (const c of hasCommandsMode(model) ? model.commands : []) {
     if (c.builtin || isGenerated(model, c)) continue
     const handler = model.handlers.rs?.[c.name]
     if (!handler) errors.push(`command "${c.name}" has no @arkzen:term:handler:rs block`)
@@ -358,10 +368,14 @@ function buildCli(model, handlerModules) {
     '        .disable_version_flag(true)',
     '        .disable_help_subcommand(true)',
     '        .arg(Arg::new("version").short(\'V\').long("version").action(ArgAction::SetTrue).help("Print the version"))',
+    ...(model.project.mode === 'hybrid' ? [`        .arg(Arg::new("tui").long(${rs(model.project.tuiFlag.replace(/^--/, ''))}).action(ArgAction::SetTrue).help("Open the terminal UI"))`] : []),
     ...subcommands,
     '}',
     '',
     'pub fn main() -> i32 {',
+    ...(model.project.mode === 'tui' ? ['    let args: Vec<String> = std::env::args().skip(1).collect();', '    if args.is_empty() {', '        return crate::tui::run::run_tui();', '    }'] : []),
+    ...(model.project.mode === 'hybrid' ? ['    let args: Vec<String> = std::env::args().skip(1).take_while(|a| a != "--").collect();', `    if args.iter().any(|a| a == ${rs(model.project.tuiFlag)}) {`, '        return crate::tui::run::run_tui();', '    }'
+      , ...(!model.project.defaultCommand ? ['    if args.is_empty() {', '        return crate::tui::run::run_tui();', '    }'] : [])] : []),
     '    run(&App {',
     '        binary: BINARY,',
     '        version: VERSION,',
@@ -442,6 +456,56 @@ function dataDefsModule(model) {
   return ['// Generated from the data blocks of your tatemono.', 'use crate::data::*;', 'use crate::runtime::*;', '', 'pub fn def(name: &str) -> Option<DataDef> {', '    match name {', ...arms, '        _ => None,', '    }', '}', '', ...fns].join('\n')
 }
 
+const opt = (v, f = x => x) => (v === undefined || v === null ? 'None' : `Some(${f(v)})`)
+const float = n => (Number.isInteger(n) ? `${n}.0` : String(n))
+
+// The definitions the terminal UI is drawn from: the project, theme, keymaps and screens.
+function tuiDefs(model) {
+  const p = model.project
+  const roles = Object.entries(model.theme?.roles ?? {}).map(([name, raw]) => {
+    const r = typeof raw === 'string' ? { color: raw } : raw ?? {}
+    return `        (${rs(name)}, RoleDef { color: ${opt(r.color, rs)}, bold: ${r.bold === true}, dim: ${r.dim === true}, underline: ${r.underline === true}, inverse: ${r.inverse === true}, short: ${typeof raw === 'string'} }),`
+  })
+  const pairs = obj => Object.entries(obj ?? {}).map(([k, v]) => `(${rs(k)}, ${rs(String(v))})`).join(', ')
+  const keymaps = model.keymaps.map(k => `        Keymap { scope: ${rs(k.scope)}, actions: vec![${Object.entries(k.actions).map(([a, keys]) => `(${rs(a)}, vec![${[].concat(keys).map(x => rs(String(x))).join(', ')}])`).join(', ')}], vim: ${k.vim} },`)
+  const screens = model.screens.map(s => [
+    '        Screen {',
+    `            name: ${rs(s.name)}, title: ${rs(s.title)}, layout: ${rs(s.layout)}, size: vec![${(s.size ?? []).join(', ')}],`,
+    `            description: ${opt(s.description, rs)}, footer_hint: ${opt(s.footerHint, rs)},`,
+    '            panes: vec![',
+    ...s.panes.map(q => `                Pane { widget: ${rs(q.widget)}, data: ${opt(q.data, rs)}, columns: vec![${(q.columns ?? []).map(c => rs(c)).join(', ')}], bind: ${opt(q.bind, rs)}, focus: ${opt(q.focus)}, keymap: ${opt(q.keymap, rs)}, refresh: ${opt(q.refresh, float)} },`),
+    '            ],',
+    '        },',
+  ].join('\n'))
+  return [
+    '// Generated from the terminal blocks of your tatemono.',
+    'use super::types::*;',
+    'use crate::data::DataDef;',
+    '',
+    'pub fn project() -> Project {',
+    '    Project {',
+    `        binary: ${rs(p.binary)}, name: ${rs(p.name)}, version: ${rs(p.version)}, alt_screen: ${p.altScreen},`,
+    `        min_size: ${p.minSize ? `Some((${p.minSize.width}, ${p.minSize.height}))` : 'None'}, color: ${rs(p.color)}, unicode: ${rs(p.unicode)}, title: ${opt(p.title, rs)},`,
+    '    }',
+    '}',
+    '',
+    'pub fn theme() -> Theme {',
+    '    Theme {',
+    `        palette: vec![${pairs(model.theme?.palette)}],`,
+    '        roles: vec![', ...roles, '        ],',
+    `        border: ${rs(model.theme?.border ?? 'rounded')},`,
+    `        fallback: vec![${pairs(model.theme?.fallback)}],`,
+    '    }',
+    '}',
+    '',
+    'pub fn keymaps() -> Vec<Keymap> {', '    vec![', ...keymaps, '    ]', '}', '',
+    'pub fn screens() -> Vec<Screen> {', '    vec![', ...screens, '    ]', '}', '',
+    'pub fn datas() -> Vec<DataDef> {',
+    `    [${model.data.map(d => rs(d.name)).join(', ')}].iter().filter_map(|n| crate::data_defs::def(n)).collect()`,
+    '}', '',
+  ].join('\n')
+}
+
 function configDefModule(model) {
   const c = model.config
   const format = { json: 'Json', yaml: 'Yaml', toml: 'Toml' }[c.format] ?? 'Json'
@@ -501,6 +565,7 @@ function cargoToml(model, runtime, crate) {
     `clap = { version = ${rs(CLAP_REQUIREMENT)}, default-features = false, features = [${CLAP_FEATURES.map(f => rs(f)).join(', ')}] }`,
     ...(need.ctrlc ? [`ctrlc = ${rs(CTRLC_REQUIREMENT)}`] : []),
     ...(need.regex ? [`regex = ${rs(REGEX_REQUIREMENT)}`] : []),
+    ...(need.tui ? [`ratatui = { version = ${rs(RATATUI_REQUIREMENT)}, default-features = false, features = ["crossterm"] }`, `crossterm = ${rs(CROSSTERM_REQUIREMENT)}`] : []),
     ...(need.yaml ? [`serde_yaml = ${rs(YAML_REQUIREMENT)}`] : []),
     ...(need.toml ? [`toml = { version = ${rs(TOML_REQUIREMENT)}, features = ["preserve_order"] }`] : []),
     ...(need.yaml || need.toml ? [
@@ -653,13 +718,14 @@ export const builtBinary = (outDir, binary) => path.join(outDir, 'target', 'debu
 export function verifyContextRs(model, outDir) {
   return {
     outDir, files: [], warnings: [], crate: crateNameFor(model),
-    declared: ['clap', ...Object.entries(runtimeCrates(model)).filter(([, on]) => on).flatMap(([name]) => (name === 'yaml' ? ['serde_yaml', 'serde', 'indexmap'] : name === 'toml' ? ['toml', 'serde', 'indexmap'] : [name])), ...Object.keys(model.runtimes.rs?.dependencies ?? {}), ...Object.keys(model.runtimes.rs?.devDependencies ?? {}), ...(needsRegex(model) ? ['regex'] : [])],
+    declared: ['clap', ...Object.entries(runtimeCrates(model)).filter(([, on]) => on).flatMap(([name]) => (name === 'tui' ? ['ratatui', 'crossterm'] : name === 'yaml' ? ['serde_yaml', 'serde', 'indexmap'] : name === 'toml' ? ['toml', 'serde', 'indexmap'] : [name])), ...Object.keys(model.runtimes.rs?.dependencies ?? {}), ...Object.keys(model.runtimes.rs?.devDependencies ?? {}), ...(needsRegex(model) ? ['regex'] : [])],
     launch: { cmd: builtBinary(outDir, model.project.binary), prefix: [] },
   }
 }
 
 // Returns { outDir, files, warnings, launch, crate, declared } or throws GenerateError.
-export function generateRs(model, outDir) {
+export function generateRs(rawModel, outDir) {
+  const model = forMode(rawModel)
   const runtime = model.runtimes.rs
   if (!runtime) throw new GenerateError('this tatemono does not list rs in @arkzen:term:project runtimes')
   const { errors, warnings } = checkSupportedRs(model)
@@ -689,6 +755,7 @@ export function generateRs(model, outDir) {
     ...(model.assets ? ['pub mod assets;'] : []),
     ...(model.config ? ['pub mod config;', 'pub mod config_def;'] : []),
     ...(model.data.length ? ['pub mod data;', 'pub mod data_defs;'] : []),
+    ...(hasTui(model) ? ['pub mod tui;'] : []),
     ...(usedPrompts(model).length ? ['pub mod prompt_defs;', 'pub mod prompts;'] : []),
     'pub mod runtime;',
     ...(model.commands.some(c => isGenerated(model, c)) ? ['pub mod scaffold;'] : []),
@@ -717,6 +784,11 @@ export function generateRs(model, outDir) {
       fs.copyFileSync(f.abs, target)
       files.push(`${model.assets.dest.replace(/\\/g, '/')}/${f.rel}`)
     }
+  }
+  if (hasTui(model)) {
+    for (const f of ['types', 'keys', 'theme', 'panes', 'app', 'run']) write(outDir, `src/tui/${f}.rs`, fs.readFileSync(path.join(TEMPLATES, 'tui', `${f}.rs`), 'utf8'), files)
+    write(outDir, 'src/tui/defs.rs', tuiDefs(model), files)
+    write(outDir, 'src/tui/mod.rs', ['pub mod app;', 'pub mod defs;', 'pub mod keys;', 'pub mod panes;', 'pub mod run;', 'pub mod theme;', 'pub mod types;', ''].join('\n'), files)
   }
   if (model.commands.some(c => isGenerated(model, c))) write(outDir, 'src/scaffold.rs', fs.readFileSync(path.join(TEMPLATES, 'scaffold.rs'), 'utf8'), files)
   if (usedPrompts(model).length) {

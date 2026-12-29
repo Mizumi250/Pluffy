@@ -9,8 +9,44 @@ import os, sys, json, pty, re, select, time, fcntl, termios, struct, signal
 
 ANSI = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>]')
 
+TOKEN = re.compile(r'\x1b\[([0-9;?]*)[ -/]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>]|\r\n|\r|\n|.', re.S)
+
 def strip(text):
-    return ANSI.sub('', text).replace('\r\n', '\n').replace('\r', '\n')
+    """The text a person would read: escape codes removed. A program that redraws only what changed (it skips
+    blank cells by moving the cursor) leaves gaps, so a forward move on the same row becomes spaces and a move
+    to another row or back becomes a line break."""
+    out = []
+    row, col = None, 0
+    for m in TOKEN.finditer(text):
+        tok = m.group(0)
+        if m.group(2) is not None:
+            kind = m.group(2)
+            nums = [int(x) if x.isdigit() else 0 for x in m.group(1).replace('?', '').split(';')] if m.group(1) else []
+            if kind in 'Hf':
+                r = (nums[0] or 1) - 1 if nums else 0
+                c = (nums[1] or 1) - 1 if len(nums) > 1 else 0
+            elif kind == 'G':
+                r, c = row, (nums[0] or 1) - 1 if nums else 0
+            elif kind == 'C':
+                r, c = row, col + ((nums[0] or 1) if nums else 1)
+            else:
+                continue
+            if row is not None and r == row and c >= col:
+                out.append(' ' * (c - col))
+            elif out and out[-1] != '\n':
+                out.append('\n')
+            row, col = r, c
+        elif tok in ('\r\n', '\r', '\n'):
+            out.append('\n')
+            col = 0
+            if row is not None:
+                row += 1
+        elif tok[0] == '\x1b':
+            continue
+        else:
+            out.append(tok)
+            col += 1
+    return ''.join(out)
 
 def main():
     spec = json.loads(sys.argv[1])
