@@ -996,4 +996,17 @@ Fixture: `term-rs-snake`. Checks that ran: `build` passes it (9 checks, includin
 
 Not verified: release files (`archive`, `single_binary`, `cargo_install`) of a game were not run, only those of the other rs programs. Colors, resizing and the Rust 1.74 minimum are unverified as in part 6. A game that panics prints Rust's panic message and exits with code 101, not the code 1 the Python runtime uses.
 
-Left for rs: nothing in this step. Not started: `go`, `java`, `cs`, `php`.
+Left for rs: nothing in this step. Not started: `java`, `cs`, `php`. (`go` is in Step 5 (go) below.)
+
+### Step 5 (go), part 1: command line programs in Go
+
+`runtimes: [go]` with `mode: cli` now generates a Go module. Decision: the standard library only. The Go module proxy (`proxy.golang.org`) could not be reached from the build sandbox, so Cobra could not be fetched or tested; a program with no dependencies also builds anywhere, with no `go.sum`. A small argument parser, help printer, JSON writer and table formatter are generated into `term/` and follow the behavior and messages of the TypeScript, Python and Rust programs. The declared framework stays `cobra` (the validator's name for it); the generated program does not use it.
+
+Layout: `go.mod`, `main.go`, `term/` (runtime), `cli/app.go` (command table), `cli/completions.go`, `commands/<name>/handler.go` (one package per handler, so helper names never clash), `scripts/` (package `scripts`), `tests/` (your tests and `examples_test.go`, which runs every example in process). A handler is `func Handler(ctx *term.Ctx) (int, error)`; the generator adds the package line and the `term` import. The module path is the binary name, or `module_path`.
+
+Fixture: `term-go-features` (the same commands as `term-rs-features`). Files: `engine/terminal/go/{generator,build,checks}.js`, `go/templates/term/*.go`, `go/templates/examples_test.go`, `go/generator.test.js`, `go/e2e.test.js`; `model.js` now carries `modulePath`.
+
+Checks that ran: `node engine/terminal/cli.js build term-go-features` (go build, go vet, go test, 45 run checks, 3 unverified because zsh, fish and pwsh are not installed); `go/*.test.js` (21 tests, including panics, usage errors, switches, repeated flags, `--`, negative numbers, standard input, default command) and the common, ts, py and rs generator suites (218 tests).
+
+Not verified: Go 1.21 itself (only Go 1.24.7 was available; no newer language features were used on purpose), Windows, release files. Not built for go: prompts, data, config, assets, terminal UIs and games (a Go terminal UI needs a library such as Bubble Tea, which needs a dependency decision), `export`. Not started: `java`, `cs`, `php`.
+

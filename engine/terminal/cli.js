@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Pluffy terminal engine: builds, checks and verifies command line programs from @arkzen:term blocks.
 //
-//   node engine/terminal/cli.js build <tatemono> [--lang=ts|py|rs] [--out=<dir>] [--no-install] [--no-verify]
-//   node engine/terminal/cli.js verify <tatemono> [--lang=ts|py|rs] [--out=<dir>]
+//   node engine/terminal/cli.js build <tatemono> [--lang=ts|py|rs|go] [--out=<dir>] [--no-install] [--no-verify]
+//   node engine/terminal/cli.js verify <tatemono> [--lang=ts|py|rs|go] [--out=<dir>]
 //   node engine/terminal/cli.js check <tatemono>
 //   node engine/terminal/cli.js deps
 import path from 'node:path'
@@ -23,6 +23,9 @@ import { checkRsImports } from './rs/checks.js'
 import { EXPORT_FORMATS, exportTs, verifyExports } from './ts/export.js'
 import { EXPORT_FORMATS_PY, exportPy, verifyExportsPy } from './py/export.js'
 import { EXPORT_FORMATS_RS, exportRs, verifyExportsRs } from './rs/export.js'
+import { generateGo, verifyContextGo } from './go/generator.js'
+import { installAndBuildGo, testGo } from './go/build.js'
+import { checkGoImports } from './go/checks.js'
 
 const GENERATORS = {
   ts: {
@@ -51,6 +54,14 @@ const GENERATORS = {
     isBuilt: (outDir, result) => (result?.launch ? fs.existsSync(result.launch.cmd) : fs.existsSync(path.join(outDir, 'target'))),
     verifyContext: verifyContextRs,
     test: testRs,
+  },
+  go: {
+    generate: generateGo, build: installAndBuildGo,
+    imports: (outDir, result) => checkGoImports(outDir, { module: result.module }),
+    marker: 'go.mod',
+    isBuilt: outDir => fs.existsSync(path.join(outDir, 'bin')),
+    verifyContext: verifyContextGo,
+    test: testGo,
   },
 }
 
@@ -247,7 +258,7 @@ const HELP = `Pluffy terminal engine
   check <tatemono>    parse and validate only
   deps                install this engine's own dependencies
 
-  --lang=ts|py|rs     build one runtime (default: every runtime the project lists)
+  --lang=ts|py|rs|go  build one runtime (default: every runtime the project lists)
   --out=<dir>         write somewhere else (default: projects/terminal/<tatemono>/<lang>)
   --no-install        reuse node_modules (ts) or .venv (py) in the output folder
   --no-verify         build only

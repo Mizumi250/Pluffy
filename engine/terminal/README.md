@@ -11,9 +11,10 @@ Plan: `PLUFFY_TERMINAL_PLAN.md`.
 - Step 4: terminal UIs on Ink (`mode: tui`: the `table`, `list`, `form`, `text` and `status` widgets, `term:data`, keymaps, themes, `term:config`), games (`term:loop` with a `term:view` of `kind: loop`) and `mode: hybrid`.
 - Step 5, `py`: the same features in Python (Click for commands, Textual for terminal UIs and games), including prompts, data, config, scaffolders, games and release files. See `py/`.
 - Step 5, `rs` (so far): terminal UIs, games and hybrid programs in Rust (Ratatui, `mode: tui` and `mode: hybrid`, same screens as `py`, games with a Rust `term:view`), and command line programs in Rust (clap): commands, subcommands, aliases, arguments, flags, prompts (`term:prompt`), data (`term:data`) and settings (`term:config`), scaffolders and bundled assets (`term:assets`), built-ins (`help`, `version`, `completion`), completions, a man page, and your tests. See `rs/` and "Rust programs" below.
+- Step 5, `go` (so far): command line programs in Go with the standard library only (commands, subcommands, aliases, arguments, flags, built-ins, completions, man pages, examples and your tests). See "Go programs".
 - Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`, and (`source`, `archive`, `single_binary`, `cargo_install`) for `rs`.
 - Step 7: terminal integration in the starter and the editor support.
-- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; the languages `go`, `java`, `cs` and `php`.
+- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `go`: prompts, data, config, assets, terminal UIs, games and release files; the languages `java`, `cs` and `php`.
 
 ## Use
 
@@ -26,7 +27,7 @@ node engine/terminal/cli.js check <tatemono>        parse and validate only
 
 Output goes to `projects/terminal/<tatemono>/<lang>/`. Options: `--lang=ts|py|rs`, `--out=<dir>`, `--no-install`, `--no-verify`.
 
-`build` needs Node 22.12 or newer. The generated project is built with its own toolchain: npm for `ts`, a virtual environment and pip for `py`, cargo and the crates registry for `rs`.
+`build` needs Node 22.12 or newer. The generated project is built with its own toolchain: npm for `ts`, a virtual environment and pip for `py`, cargo and the crates registry for `rs`, the `go` tool for `go` (no downloads).
 
 Fixtures to try: `term-todo-cli`, `term-cli-features` (every command feature), `term-cli-prompts` (every question type), `term-create-site` (a scaffolder), `term-cli-data` (data and a yaml config in a command line program), `term-shelf` (a record manager on Ink), `term-tui-notes` (lists, text, two screens, ASCII borders, no alternate screen, soft delete), `term-snake` (a game), `term-hybrid-shelf` (commands and a terminal UI over one data file). Python has `term-py-*` fixtures of the same kinds, and `term-rs-features` covers every command feature in Rust.
 
@@ -227,3 +228,24 @@ pub fn draw(state: &State, frame: &mut Frame) { frame.text(0, 0, &format!("Score
 - `Frame` has `put(x, y, char, style)`, `text`, `center`, `fill`, `draw_box`, `clear`, `at`, `lines`, `width` and `height`; coordinates are `i32` and anything outside the grid is ignored. A style is `Style::NONE` with `.color("success")` (a theme role, a palette name, an ANSI name or a hex value), `.bold()`, `.dim()`, `.inverse()` or `.underline()`.
 - In your tests, `Api::new(width, height, seed, save_file)` makes an api without a session.
 - A panic in the game restores the terminal first, prints Rust's message and exits with code 101.
+
+## Go programs
+
+`runtimes: [go]` with `mode: cli` generates a Go module that uses the standard library only. Needs Go 1.21 or newer (`min_version` raises it). There is no cobra: the module proxy is not needed to build the program, and a small argument parser and help printer in `term/` stand in for it. `framework: cobra` is still the name the project declares.
+
+```
+go.mod  README.md  .gitignore  main.go
+term/                the runtime (generated): values, JSON, output, the parser, the help printer
+cli/app.go           the command table (generated), cli/completions.go
+commands/<name>/     one package per term:handler:go block, kept verbatim
+scripts/             one file per term:script:go block, all in package scripts
+tests/               term:test:go blocks, plus examples_test.go (generated from the examples)
+```
+
+A handler is written without a package line or the `term` import, which the generator adds. It defines `func Handler(ctx *term.Ctx) (int, error)`: it returns the exit code, or an error that is printed as `error: message` (exit code 1). The module path is the binary name (or `module_path`), so a handler reaches a script with `import "<module>/scripts"`.
+
+`ctx.Arg(name)` and `ctx.Flag(name)` return a value with `Str()`, `Int()`, `Float()`, `Bool()`, `Strs()`, `Ints()`, `Floats()`, `List()` and `IsSet()`. Output: `ctx.Out.Line`, `Write`, `JSON`, `Table(rows, columns...)` and `Data(v)` (which follows the command's `output`, and `--json` forces JSON); `ctx.Err.Line`; `ctx.Stdin.Read()` and `ctx.Stdin.IsTTY`; `ctx.Env(name)`; `return ctx.Exit(4)`. JSON values are `term.Obj("name", "Ada", "age", 36)` (keeps key order), `[]any`, strings, numbers and bools. A panic in a handler prints `error: message` and exits with 1 (set `DEBUG` to see the stack).
+
+Same behavior as the other runtimes: `-V/--version`, `-h/--help`, `--json` for commands with an `output`, `--no-<flag>` for a switch that is on by default, flags from the environment (`env`), `choice` lists, repeatable flags, variadic arguments, `--` and negative numbers, aliases, hidden and deprecated commands, `default_command`, and the usage messages (`error: unexpected argument '--x' found`, `required option not specified: --env <ENV>`, `invalid value 'x' for '[NUMBERS]...': Expected a whole number.`).
+
+Refused with the reason, not left out silently: prompts, `term:data`, `term:config`, `term:assets`, terminal UIs and games, and `dependencies` (the program builds without the module proxy). Release files (`export`) are not made for `go` yet. `build` runs `go build`, `go vet`, the generated example tests, your tests and the same run checks as the other runtimes. Fixture: `term-go-features`.

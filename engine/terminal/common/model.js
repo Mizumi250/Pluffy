@@ -85,6 +85,7 @@ export function buildModel(parsed, { sourceDir = null } = {}) {
       minVersion: d.min_version === undefined ? null : String(d.min_version),
       bundle: d.bundle ?? 'none',
       packageName: d.package_name ?? null,
+      modulePath: d.module_path ?? null,
       explicit: !!block,
     }
   }
