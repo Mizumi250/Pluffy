@@ -1,6 +1,6 @@
 /* @arkzen:meta
 name: ext-nihongo-sprint
-version: 10.1.0
+version: 11.3.0
 description: Japanese from zero toward JLPT N1, built into your browsing
 auth: false
 */
@@ -424,160 +424,93 @@ export const PARTS: Record<string, string> = {
 /* @arkzen:ext:script:deck:end */
 
 /* @arkzen:ext:script:lessons */
-// The short lessons that teach how Japanese is built: parts of speech, okurigana, furigana, how a sentence is ordered,
-// prefixes and suffixes. Each one is read at your own speed, with no clock, and then checked with a few questions.
+// Short reference lessons. Each is one or two pages, uses kana and English only (never a kanji the learner has not been taught),
+// and is followed by a few quick checks. They are the shortest useful version: the rest is learned by using the words.
 export interface LessonPage { h: string; lines: string[]; ex?: [string, string][] }
 export interface LessonCheck { label: string; prompt: string; ask: string; kind: 'kana' | 'english'; accept: string[]; show: string; loose?: boolean }
 export interface Lesson { id: string; title: string; after: number; pages: LessonPage[]; checks: LessonCheck[] }
 
-/** `after` is how many words and kanji must have been started before the lesson is offered. */
+/** `after` is how many words and kanji must have been taught before the lesson is offered. */
 export const LESSONS: Lesson[] = [
   {
-    id: 'hinshi', title: 'Parts of speech (品詞, hinshi)', after: 8,
+    id: 'hinshi', title: 'Kinds of word', after: 10,
     pages: [
-      { h: 'Every word has a job', lines: [
-        'Japanese grammar names a word by its job. The name is a hinshi (品詞), a "kind of word". Knowing the kind tells you where the word may go and how it changes.',
-        'The six you will use all the time:',
-      ], ex: [
-        ['名詞 meishi: noun', 'a thing, person or place. 本 (book), 学校 (school).'],
-        ['動詞 doushi: verb', 'an action or state. It ends in the u sound in its dictionary form. 食べる (eat), 行く (go).'],
-        ['形容詞 keiyoushi: i-adjective', 'describes a noun and ends in い. 高い (tall, expensive), 新しい (new).'],
-        ['形容動詞 keiyoudoushi: na-adjective', 'describes a noun and takes な. 静か (quiet), きれい (pretty, clean).'],
-        ['副詞 fukushi: adverb', 'describes a verb or an adjective. とても (very), ゆっくり (slowly).'],
-        ['助詞 joshi: particle', 'a small word that marks the job of the word before it. は, が, を, に, で, と.'],
-      ] },
-      { h: 'The rest of the family', lines: ['These come up a little later, but you should know their names now.'], ex: [
-        ['代名詞 daimeishi: pronoun', 'これ (this), わたし (I), あなた (you).'],
-        ['助動詞 jodoushi: auxiliary', 'attaches to a verb or an adjective to add meaning. ます (polite), ない (not), たい (want to).'],
-        ['接続詞 setsuzokushi: conjunction', 'joins sentences. そして (and then), でも (but).'],
-        ['感動詞 kandoushi: interjection', 'はい (yes), ああ (oh).'],
-        ['助数詞 josuushi: counter', 'goes with a number. 三人 (three people), 二つ (two things).'],
-      ] },
-      { h: 'Why it matters', lines: [
-        'A verb and an i-adjective both change their ending (たべる, たべます, たべない; たかい, たかくない). A noun and a na-adjective do not change; the little word after them does (です, じゃない).',
-        'When a new word is taught, check its kind first. It decides which endings you may put on it.',
+      { h: 'Six kinds, one line each', lines: ['Only what decides how a word behaves. Learn the rest when you meet it.'], ex: [
+        ['Noun', 'a thing, person or place. Never changes. ねこ, がっこう.'],
+        ['Verb', 'an action. Dictionary form ends in the u sound (たべる, いく). Changes its ending.'],
+        ['i-adjective', 'ends in い (たかい, あたらしい). Changes its ending, never takes な.'],
+        ['na-adjective', 'takes な before a noun (しずかな ひと). Does not change.'],
+        ['Adverb', 'describes a verb or adjective. とても, ゆっくり.'],
+        ['Particle', 'tiny word that marks the job of the word before it. は が を に で と.'],
       ] },
     ],
     checks: [
-      { label: 'Kind of word', prompt: '食べる', ask: 'Verb, noun or adjective? Type the English word', kind: 'english', accept: ['verb'], show: 'verb' },
-      { label: 'Kind of word', prompt: '高い', ask: 'Which kind is it? Type i-adjective, noun or verb', kind: 'english', accept: ['i adjective', 'adjective', 'iadjective', 'keiyoushi'], show: 'i-adjective', loose: true },
-      { label: 'Kind of word', prompt: 'を', ask: 'What kind of word is を? Type particle, noun or verb', kind: 'english', accept: ['particle', 'joshi'], show: 'particle', loose: true },
-      { label: 'Kind of word', prompt: '本', ask: 'Which kind is it? Type noun, verb or adverb', kind: 'english', accept: ['noun', 'meishi'], show: 'noun', loose: true },
-      { label: 'hinshi', prompt: '', ask: 'Which kind of word changes its ending: noun or verb?', kind: 'english', accept: ['verb', 'doushi'], show: 'verb', loose: true },
+      { label: 'Kind of word', prompt: 'たべる', ask: 'Verb, noun or adjective?', kind: 'english', accept: ['verb'], show: 'verb', loose: true },
+      { label: 'Kind of word', prompt: 'たかい', ask: 'i-adjective, noun or verb?', kind: 'english', accept: ['i adjective', 'adjective', 'iadjective'], show: 'i-adjective', loose: true },
+      { label: 'Kind of word', prompt: 'を', ask: 'Particle, noun or verb?', kind: 'english', accept: ['particle'], show: 'particle', loose: true },
+      { label: 'Changing', prompt: '', ask: 'Which one changes its ending: noun or verb?', kind: 'english', accept: ['verb'], show: 'verb', loose: true },
     ],
   },
   {
-    id: 'okurigana', title: 'Okurigana (送り仮名)', after: 14,
+    id: 'okurigana', title: 'Okurigana and furigana', after: 18,
     pages: [
-      { h: 'The kana that follow a kanji', lines: [
-        'Okurigana (送り仮名) are the hiragana written after a kanji. The kanji carries the meaning. The kana carry the ending, and the ending is what changes.',
-      ], ex: [
-        ['食べる', 'The kanji 食 is the stem. べる is okurigana. Say it: たべる.'],
-        ['食べます', 'The kanji stays the same. Only the okurigana changed: べる became べます.'],
-        ['高い → 高くない', 'The same with an adjective. 高 stays. い became くない.'],
+      { h: 'Kana after a kanji', lines: [
+        'Okurigana are the hiragana written after a kanji. The kanji carries the meaning. The kana carry the ending, and the ending is the part that changes.',
+        'Written as kanji + べる, kanji + べます, kanji + べない: the kanji stays, only the okurigana changes. Same with an adjective: kanji + い becomes kanji + くない.',
+        'The okurigana belong to the word, so learn them with it. The same kanji with different okurigana is a different word with a different reading.',
+        'In a kanji card the dot marks where the okurigana start: た.べる means the kanji is read た and べる is okurigana.',
       ] },
-      { h: 'How to use it', lines: [
-        'Verbs and i-adjectives always have okurigana. A noun such as 本 or 学校 usually has none.',
-        'The okurigana belongs to the word, so learn them with it. 行く and 行う use the same kanji and are read いく and おこなう. The okurigana tells you which one it is.',
-        'Some words can be written more than one way (行なう and 行う). The exam is happy with the standard one you are taught here.',
+      { h: 'Furigana', lines: [
+        'Furigana are small kana over a kanji showing its reading. Here you will not see them: a word is shown in kanji only after you were taught it, and in kana before that.',
       ] },
     ],
     checks: [
-      { label: 'Okurigana', prompt: '食べる', ask: 'Type the okurigana, the kana after the kanji', kind: 'kana', accept: ['べる'], show: 'べる' },
-      { label: 'Okurigana', prompt: '高い', ask: 'Type the okurigana', kind: 'kana', accept: ['い'], show: 'い' },
-      { label: 'Okurigana', prompt: '行く', ask: 'Type the okurigana', kind: 'kana', accept: ['く'], show: 'く' },
-      { label: 'Okurigana', prompt: '', ask: 'In 食べます, what changed from 食べる, the kanji or the okurigana?', kind: 'english', accept: ['okurigana', 'kana', 'ending'], show: 'the okurigana', loose: true },
+      { label: 'Okurigana', prompt: '', ask: 'Between kanji+ます and kanji+る, what changes: the kanji or the okurigana?', kind: 'english', accept: ['okurigana', 'kana', 'ending'], show: 'the okurigana', loose: true },
+      { label: 'Okurigana', prompt: 'た.べる', ask: 'Type the okurigana (the part after the dot)', kind: 'kana', accept: ['べる'], show: 'べる' },
+      { label: 'Furigana', prompt: '', ask: 'Do furigana show the reading or the meaning?', kind: 'english', accept: ['reading'], show: 'reading', loose: true },
     ],
   },
   {
-    id: 'furigana', title: 'Furigana (振り仮名)', after: 20,
-    pages: [
-      { h: 'Small kana over a kanji', lines: [
-        'Furigana (振り仮名) are small kana printed above or beside a kanji to show how it is read. In books they are also called ruby.',
-        'They are a crutch, not something to rely on. Textbooks and graded readers use them; newspapers, novels and most real pages do not, and the test papers use them only sparingly.',
-        'In this extension, a word you do not know yet is shown in kana. A word you know is shown in kanji, with no furigana. That is the whole idea: you meet each kanji only after you have learned it.',
-      ], ex: [['漢字', 'かんじ: the furigana would sit above 漢字'], ['日本語', 'にほんご']] },
-    ],
-    checks: [
-      { label: 'Furigana', prompt: '', ask: 'Do furigana show the reading or the meaning? Type reading or meaning', kind: 'english', accept: ['reading'], show: 'reading', loose: true },
-      { label: 'Furigana', prompt: '', ask: 'Are furigana printed in kanji or in kana? Type kana or kanji', kind: 'english', accept: ['kana', 'hiragana'], show: 'kana', loose: true },
-    ],
-  },
-  {
-    id: 'ttpcrov', title: 'Sentence order: topic, time, place, companion, recipient, object, verb', after: 24,
+    id: 'ttpcrov', title: 'Sentence order', after: 24,
     pages: [
       { h: 'The verb goes last', lines: [
-        'An English sentence runs subject, verb, object. A Japanese sentence ends with the verb, and the other parts come before it, each marked with a particle.',
-        'A good default order to remember is T T P C R O V: Topic, Time, Place, Companion, Recipient, Object, Verb.',
+        'A Japanese sentence ends with the verb. Everything else comes before it, each piece marked with a particle. A default order: Topic, Time, Place, Companion, Recipient, Object, Verb.',
       ], ex: [
-        ['Topic + は', 'who or what the sentence is about. わたしは (as for me)'],
-        ['Time', 'when. きのう (yesterday). Times such as 3じ take に.'],
-        ['Place + で', 'where the action happens. としょかんで (at the library)'],
-        ['Companion + と', 'who with. ともだちと (with a friend)'],
-        ['Recipient + に', 'who receives it. せんせいに (to the teacher)'],
-        ['Object + を', 'what the action is done to. ほんを (the book)'],
-        ['Verb', 'always last. かしました (lent)'],
+        ['Topic + は', 'わたしは (as for me)'],
+        ['Time', 'きのう (yesterday)'],
+        ['Place + で', 'としょかんで (at the library)'],
+        ['Companion + と', 'ともだちと (with a friend)'],
+        ['Recipient + に', 'せんせいに (to the teacher)'],
+        ['Object + を', 'ほんを (the book)'],
+        ['Verb', 'よみました (read)'],
       ] },
-      { h: 'Put together', lines: ['Every piece is optional. Use the ones you need, in this order, and the sentence is almost always natural.'], ex: [
+      { h: 'Put together', lines: ['Use only the pieces you need. The pieces before the verb can move for emphasis. The verb cannot.'], ex: [
         ['わたしは きのう としょかんで ともだちと ほんを よみました。', 'I read a book with a friend at the library yesterday.'],
-        ['わたしは あした せんせいに ほんを かします。', 'I will lend the teacher a book tomorrow.'],
-      ] },
-      { h: 'It is flexible, with one rule', lines: [
-        'The particles carry the meaning, so the pieces before the verb can move around for emphasis. The verb cannot. Japanese ends on the verb, and a sentence that ends on anything else has not finished.',
-        'When a piece is shown in a coloured box after a miss, the label tells you which job it does: topic, time, place, companion, recipient, object or verb.',
       ] },
     ],
     checks: [
-      { label: 'Which particle?', prompt: 'ともだち ＿ いきます', ask: 'Type the particle that means "with" (companion)', kind: 'kana', accept: ['と'], show: 'と' },
+      { label: 'Which particle?', prompt: 'ともだち ＿ いきます', ask: 'Type the particle for "with"', kind: 'kana', accept: ['と'], show: 'と' },
       { label: 'Which particle?', prompt: 'ほん ＿ よみます', ask: 'Type the particle that marks the object', kind: 'kana', accept: ['を', 'o', 'wo'], show: 'を' },
       { label: 'Which particle?', prompt: 'がっこう ＿ べんきょうします', ask: 'Type the particle for the place of an action', kind: 'kana', accept: ['で'], show: 'で' },
-      { label: 'Which particle?', prompt: 'せんせい ＿ ほんを あげます', ask: 'Type the particle that marks who receives', kind: 'kana', accept: ['に'], show: 'に' },
-      { label: 'Which particle?', prompt: 'わたし ＿ がくせいです', ask: 'Type the topic particle (written は, read wa)', kind: 'kana', accept: ['は', 'わ', 'wa'], show: 'は' },
-      { label: 'Sentence order', prompt: '', ask: 'Which part of a Japanese sentence always comes last?', kind: 'english', accept: ['verb', 'doushi'], show: 'the verb', loose: true },
+      { label: 'Sentence order', prompt: '', ask: 'Which part always comes last?', kind: 'english', accept: ['verb'], show: 'the verb', loose: true },
     ],
   },
   {
-    id: 'settougo', title: 'Prefixes (接頭語, settougo)', after: 50,
+    id: 'settougo', title: 'Prefixes and suffixes', after: 40,
     pages: [
-      { h: 'Added to the front', lines: ['A prefix (接頭語, settougo) is stuck onto the front of a word and changes or adds to its meaning. Learning the common ones lets you read many words you have never met.'], ex: [
-        ['お / ご', 'polite or honorific. お水 (water), お金 (money), ご家族 (your family). お goes with native words, ご with Chinese-reading words.'],
-        ['不 (fu)', 'not, un-. 不便 (inconvenient), 不安 (anxiety).'],
-        ['無 (mu)', 'without. 無料 (free of charge), 無理 (impossible).'],
-        ['未 (mi)', 'not yet. 未来 (future), 未成年 (a minor).'],
-        ['再 (sai)', 'again. 再会 (meeting again), 再開 (reopening).'],
-        ['新 (shin)', 'new. 新年 (new year), 新学期 (new term).'],
-        ['大 (dai) / 小 (shou)', 'big and small. 大学生 (university student), 小学校 (primary school).'],
-        ['超 (chou)', 'super, extremely. 超高い (super expensive).'],
+      { h: 'Pieces that attach', lines: ['A prefix goes on the front of a word, a suffix on the end. Each one works on many words.'], ex: [
+        ['お / ご (prefix)', 'polite. お (with native words), ご (with Chinese-reading words).'],
+        ['さん (suffix)', 'after a name: たなかさん. Never for yourself.'],
+        ['たち (suffix)', 'makes a person plural: わたしたち (we).'],
+        ['さ (suffix)', 'turns an adjective into a noun: たかい becomes たかさ (height).'],
+        ['ちゅう (suffix)', 'in the middle of: べんきょうちゅう (studying right now).'],
       ] },
     ],
     checks: [
-      { label: 'Prefix', prompt: '不便', ask: 'What does the prefix 不 add? Type: not or very', kind: 'english', accept: ['not', 'un', 'negative'], show: 'not (un-)', loose: true },
-      { label: 'Prefix', prompt: '無料', ask: 'What does 無 add? Type: without or again', kind: 'english', accept: ['without', 'no'], show: 'without', loose: true },
-      { label: 'Prefix', prompt: '再会', ask: 'What does 再 add? Type: again or new', kind: 'english', accept: ['again', 're'], show: 'again', loose: true },
-      { label: 'Prefix', prompt: 'お水', ask: 'What does the お in front do? Type: polite or plural', kind: 'english', accept: ['polite', 'honorific', 'respect'], show: 'polite', loose: true },
-    ],
-  },
-  {
-    id: 'settsubi', title: 'Suffixes (接尾語, settsubi)', after: 60,
-    pages: [
-      { h: 'Added to the end', lines: ['A suffix (接尾語, settsubi) is attached to the end of a word. These are among the most useful pieces in the language, because each one works on hundreds of words.'], ex: [
-        ['さん / ちゃん / くん', 'attach to a name. たなかさん (Mr or Ms Tanaka). ちゃん is friendly, くん is for a boy or a junior. Never use さん for yourself.'],
-        ['〜たち', 'makes a person plural. わたしたち (we), ともだちたち.'],
-        ['〜人 (jin)', 'a person of a place. 日本人 (a Japanese person).'],
-        ['〜語 (go)', 'a language. 日本語 (Japanese), 英語 (English).'],
-        ['〜的 (teki)', '-ish, -like. 基本的 (basic), 個人的 (personal).'],
-        ['〜化 (ka)', 'becoming. 都市化 (urbanisation).'],
-        ['〜さ', 'turns an adjective into a noun. 高い → 高さ (height), 重い → 重さ (weight).'],
-        ['〜中 (chuu / juu)', 'in the middle of, or all through. 勉強中 (studying right now), 一日中 (all day).'],
-        ['〜屋 (ya)', 'a shop or a person who does it. 本屋 (bookshop).'],
-      ] },
-    ],
-    checks: [
-      { label: 'Suffix', prompt: 'わたしたち', ask: 'What does たち make? Type: plural or past', kind: 'english', accept: ['plural', 'we', 'more than one'], show: 'plural', loose: true },
-      { label: 'Suffix', prompt: '日本語', ask: 'What does 語 mean here? Type: language or country', kind: 'english', accept: ['language', 'word'], show: 'language', loose: true },
-      { label: 'Suffix', prompt: '高い → 高さ', ask: 'What does さ turn an adjective into? Type noun or verb', kind: 'english', accept: ['noun', 'meishi'], show: 'a noun', loose: true },
-      { label: 'Suffix', prompt: '本屋', ask: 'What does 屋 mean here? Type: shop or school', kind: 'english', accept: ['shop', 'store'], show: 'shop', loose: true },
-      { label: 'Suffix', prompt: '勉強中', ask: 'What does 中 mean here? Type: in the middle of, or all gone', kind: 'english', accept: ['middle', 'during', 'in the process', 'currently', 'ongoing'], show: 'in the middle of', loose: true },
+      { label: 'Suffix', prompt: 'わたしたち', ask: 'What does たち make?', kind: 'english', accept: ['plural', 'we', 'more than one'], show: 'plural', loose: true },
+      { label: 'Suffix', prompt: 'たかい → たかさ', ask: 'What does さ turn an adjective into?', kind: 'english', accept: ['noun'], show: 'a noun', loose: true },
+      { label: 'Suffix', prompt: 'べんきょうちゅう', ask: 'What does ちゅう mean here?', kind: 'english', accept: ['middle', 'during', 'in the process', 'currently', 'ongoing', 'right now'], show: 'in the middle of', loose: true },
+      { label: 'Prefix', prompt: 'お', ask: 'What does a prefix like お add?', kind: 'english', accept: ['polite', 'honorific', 'respect'], show: 'politeness', loose: true },
     ],
   },
 ]
@@ -593,7 +526,7 @@ export function nextLesson(done: string[], started: number): Lesson | undefined 
 // Nothing is configurable. Every number is in RULES.
 import { browser } from 'wxt/browser'
 import type { Deck, Item } from '@ext/deck'
-import { toHiragana } from '@ext/kana'
+import { toHiragana, sameReading } from '@ext/kana'
 import { SENTENCES, VERBS, VERB_FORMS, PARTICLES } from '@ext/sentences'
 import { LESSONS, nextLesson, type Lesson } from '@ext/lessons'
 import { match } from '@ext/dict'
@@ -612,18 +545,20 @@ export const RULES = {
   passes: 2,                         // clean runs needed at each time
   slips: 3,                          // most wrong characters for a run to still pass
   kanaToll: 100,                     // typed kana that open the web without a pass
-  activeMax: 5,                      // words and kanji being learned at once; no new one comes while this many are unfinished
-  graduate: 3,                       // correct answers in a row, after the first look, before a word counts as known
-  steps: [2, 6],                     // minutes until a word being learned comes back, after its first and second right answer
-  activeKanji: 2,                    // kanji being learned at once; the rest wait, so each one has time to settle
-  kanjiFirst: 3,                     // minutes until a new kanji is asked for the first time (a word gets one)
+  activeMax: 5,                      // words and kanji in the stack at once; a new one is taught only when there is room
+  graduate: 3,                       // clean runs through the stack before an item leaves it and counts as known
+  steps: [2, 6],                     // minutes until a grammar pattern being learned comes back
+  activeKanji: 2,                    // kanji in the stack at once, so each one has company from words
+  reviewBlock: 4,                    // known items asked again after every clean run through the stack
+  milestone: 15,                     // newly taught items between two milestone quizzes
+  milestonePass: 0.85,               // share right that passes a milestone quiz or a quiz of everything known
   yearDays: 365,
 }
 
-export interface Card { iv: number; due: number; ease: number; reps: number; lapses: number; run?: number }
+export interface Card { iv: number; due: number; ease: number; reps: number; lapses: number; run?: number; at?: number }
 export interface Day { correct: number; wrong: number; seconds: number; fresh: number; listen?: number; grammar?: number; reading?: number; bonus?: boolean; goal?: number }
 /** One thing to type. `accept` holds every answer that counts, `show` is what is revealed after a miss. */
-export interface Step { kind: 'kana' | 'english'; ask: string; accept: string[]; show: string; loose?: boolean }
+export interface Step { kind: 'kana' | 'english'; ask: string; accept: string[]; show: string; loose?: boolean; also?: string[]; hint?: string }
 /** A piece of a sentence and the job it does, shown in colour after a miss. */
 export interface Part { t: string; role: string }
 export interface Question {
@@ -631,9 +566,10 @@ export interface Question {
   listen?: boolean; seconds: number; context?: string; parts?: Part[]
 }
 export interface Sheet { index: number; order: string[]; seconds: number }
-export interface Task { q: Question; sheet?: Sheet; isNew: boolean; part?: string; passage?: { id: string; at: number }; lesson?: { id: string; at: number } }
-export interface Test { at: number; kind: 'weekly' | 'monthly'; level: number; score: number; total: number }
-export interface Running { kind: Test['kind']; level: number; list: { id: string; part: string; mode: Mode }[]; at: number; score: number }
+export interface Task { q: Question; sheet?: Sheet; isNew: boolean; part?: string; passage?: { id: string; at: number }; lesson?: { id: string; at: number }; intro?: string; chain?: boolean; review?: boolean; result?: { title: string; score: number; total: number; passed: boolean; missed: string[]; kind: TestKind } }
+export type TestKind = 'weekly' | 'monthly' | 'milestone' | 'all'
+export interface Test { at: number; kind: TestKind; level: number; score: number; total: number; title?: string }
+export interface Running { kind: TestKind; level: number; list: { id: string; part: string; mode: Mode }[]; at: number; score: number; title?: string; missed?: string[] }
 export interface State {
   v: 1
   startedAt: number
@@ -666,6 +602,14 @@ export interface State {
   taught: number[]      // kana sheets already looked over before their first run
   reteach: number       // a sheet to look over again after a bad run, or -1
   lessons: string[]     // the short lessons on how Japanese is built that are finished
+  chain: string[]       // the stack: words and kanji taught and not yet known, in the order they were taught
+  pass: number          // where the current run through the stack has got to
+  boundary: boolean     // a clean run is done and the reviews and the one extra task that follow it are being served
+  rev: number           // reviews asked in this pause
+  extra: number         // how many pauses have had an extra task, to rotate through the kinds
+  extraDone: boolean
+  introduced: number    // words and kanji taught so far
+  mileAt: number        // `introduced` when the last milestone quiz was set
 }
 
 export function dayKey(t = Date.now()): string {
@@ -677,6 +621,7 @@ export function fresh(now = Date.now()): State {
     v: 1, startedAt: now, cards: {}, days: {}, points: 0, pauseUntil: 0, openUntil: 0, toll: 0, immersionUntil: 0, immersionDay: '',
     lastBackup: now, emergencyAt: 0, mistakes: {}, read: {}, tests: [], test: null, task: null, recent: [], count: 0, debt: 0, debtDay: dayKey(now),
     sheet: 0, rung: 0, passed: 0, best: 0, kanaTyped: 0, jlpt: 5, focus: null, taught: [], reteach: -1, lessons: [],
+    chain: [], pass: 0, boundary: false, rev: 0, extra: 0, extraDone: false, introduced: 0, mileAt: 0,
   }
 }
 /** Keeps the progress of any earlier version and drops what no longer exists. */
@@ -692,6 +637,12 @@ export function repair(raw: unknown): State {
   // a question saved by an earlier version may still carry choices
   if (state.task && !state.task.q?.steps) state.task = null
   state.rung = Math.min(state.rung, RULES.times.length - 1)
+  // progress saved before the stack existed: the words and kanji still being learned form the stack
+  if (!Array.isArray((raw as Record<string, unknown>).chain)) {
+    state.chain = Object.entries(state.cards).filter(([id, c]) => /^[wj]:/.test(id) && !((c.run ?? (c.iv >= 1 ? RULES.graduate : 0)) >= RULES.graduate)).sort((a, b) => (a[1].at ?? 0) - (b[1].at ?? 0)).map(([id]) => id).slice(0, RULES.activeMax + 2)
+    state.introduced = Object.keys(state.cards).filter(id => /^[wj]:/.test(id)).length
+    state.mileAt = state.introduced
+  }
   if (state.test && !state.test.list) state.test = null
   return state
 }
@@ -806,11 +757,10 @@ export const isKnown = (c?: Card) => !!c && (c.run ?? (c.iv >= 1 ? RULES.graduat
 export function learning(s: State, deck: Deck): [string, Card][] {
   return Object.entries(s.cards).filter(([id, c]) => deck.byId.has(id) && !id.startsWith('g:') && !id.startsWith('k:') && !isKnown(c))
 }
-/** Writing with {漢字|かな} marks: a word shows its kanji only once the word or all its kanji are known, otherwise its kana. */
+/** Writing with {漢字|かな} marks: a word shows its kanji only once that word has been taught. Knowing its kanji is not enough: the same kanji
+ *  appear in words with other readings and other endings, and those words have to be taught one by one. Otherwise the kana is shown. */
 export function wordKnown(s: State, kanji: string, kana: string): boolean {
-  if (isKnown(s.cards[`w:${kanji}|${kana}`])) return true
-  const chars = [...kanji].filter(c => /[一-鿿々]/.test(c))
-  return chars.every(c => isKnown(s.cards[`j:${c}`]))
+  return !!s.cards[`w:${kanji}|${kana}`]
 }
 export const show = (s: State, t: string) => t.replace(/\{([^|}]+)\|([^}]+)\}/g, (_, k: string, r: string) => (wordKnown(s, k, r) ? k : r))
 /** How many words in the writing still have to be shown as kana. */
@@ -943,11 +893,74 @@ const tidy = (t: string) => t.replace(/[～〜]/g, '')
 export function plainEnglish(t: string): string {
   return t.toLowerCase().replace(/\([^)]*\)/g, '').replace(/[^a-z0-9 ]+/g, ' ').trim().replace(/^(to|a|an|the) /, '').replace(/\s+/g, ' ')
 }
-const meanings = (m: string) => [...new Set(m.split(/[;,]/).map(plainEnglish).filter(Boolean))]
+/** The same, keeping what is in brackets: "afterwards (later)" is "afterwards later". */
+const flat = (t: string) => t.toLowerCase().replace(/[()]/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').trim().replace(/^(to|a|an|the) /, '').replace(/\s+/g, ' ')
+const STOP = new Set('the and for with from that this into over under about not are was were has have had its his her their our your you who what when where which than then them they one two some any all can will may out off per via got get make made'.split(' '))
+/**
+ * Every way of writing a meaning that counts: each gloss, what is inside its brackets, the gloss without them, and a single
+ * main word of a short gloss. "afterwards (later); in the future; the rest" accepts later, afterwards, in the future, future, rest.
+ */
+export function meanings(m: string): string[] {
+  const out = new Set<string>()
+  for (const gloss of m.split(/[;,\/]/)) {
+    const g = gloss.trim()
+    if (!g) continue
+    const inside = [...g.matchAll(/\(([^)]*)\)/g)].flatMap(x => x[1]!.split(/[;,\/]|\bor\b/))
+    for (const v of [g, g.replace(/\([^)]*\)/g, ' '), ...inside]) {
+      const a = plainEnglish(v), b = flat(v)
+      if (a) out.add(a)
+      if (b) out.add(b)
+      const words = (a || b).split(' ').filter(Boolean)
+      if (words.length >= 2 && words.length <= 3) for (const w of words) if (w.length >= 3 && !STOP.has(w)) out.add(w)
+      if (/^(be|being) /.test(a)) out.add(a.replace(/^(be|being) /, ''))
+    }
+  }
+  return [...out].filter(Boolean)
+}
+const edits = (a: string, b: string): number => {
+  if (Math.abs(a.length - b.length) > 2) return 3
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
+  for (let j = 1; j <= b.length; j++) d[0]![j] = j
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i]![j] = Math.min(d[i]![j]!, d[i - 2]![j - 2]! + 1)
+  }
+  return d[a.length]![b.length]!
+}
+/** Does what was typed count for this step? A meaning may be any of its glosses, a word of one, or one slip of the keys away. */
+export function checks(step: Step, typed: string): 'yes' | 'also' | 'no' {
+  if (step.kind === 'english') {
+    const t = plainEnglish(typed), f = flat(typed)
+    if (!t && !f) return 'no'
+    if (step.loose) return step.accept.some(a => a && (` ${t} `.includes(` ${a} `) || ` ${f} `.includes(` ${a} `))) ? 'yes' : 'no'
+    if (step.accept.includes(t) || step.accept.includes(f)) return 'yes'
+    // one slip of the keys, only in words long enough for that to be a typing slip and not another word
+    if (f.length >= 5 && step.accept.some(a => a.length >= 5 && edits(a, f) <= 1)) return 'yes'
+    return 'no'
+  }
+  const clean = typed.replace(/[.,!?。、！？"]/g, '')
+  if (step.accept.some(a => sameReading(clean, a))) return 'yes'
+  if (step.also?.some(a => sameReading(clean, a))) return 'also'
+  return 'no'
+}
+/** The readings of a kanji that are taught and asked for: the main on reading and the main kun reading. The rest are listed after them. */
+export function coreReadings(item: Item): { on?: string; kun?: string; stem?: string; okuri?: string; others: string[] } {
+  const split = (t?: string) => (t ?? '').split('、').map(x => x.replace(/-/g, '').replace(/[()（）]/g, '').trim()).filter(Boolean)
+  const ons = split(item.on), kuns = split(item.kun)
+  const kun = kuns[0]
+  const [stem, okuri] = kun ? kun.split('.') : [undefined, undefined]
+  return { on: ons[0], kun: kun?.replace('.', ''), stem, okuri, others: [...ons.slice(1), ...kuns.slice(1).map(k => k.replace('.', ''))] }
+}
 const readings = (item: Item) => {
   if (item.type !== 'kanji') return [tidy(item.reading)]
-  const all = `${item.on ?? ''}、${item.kun ?? ''}`.split('、').map(r => r.replace(/-/g, '').trim()).filter(Boolean)
-  return [...new Set(all.flatMap(r => [r.replace('.', ''), r.split('.')[0]!]))]
+  const c = coreReadings(item)
+  return [...new Set([c.on, c.kun, c.stem].filter(Boolean) as string[])]
+}
+/** Valid readings of the kanji that have not been taught yet. They are never marked wrong: the learner is asked again. */
+const otherReadings = (item: Item) => {
+  const core = readings(item)
+  const all = `${item.on ?? ''}、${item.kun ?? ''}`.split('、').map(r => r.replace(/-/g, '').replace(/[()（）]/g, '').trim()).filter(Boolean)
+  return [...new Set(all.flatMap(r => [r.replace('.', ''), r.split('.')[0]!]))].filter(r => r && !core.includes(r))
 }
 
 export function grammarQuestion(deck: Deck, id: string, s?: State): Question {
@@ -963,8 +976,10 @@ export function question(s: State, deck: Deck, item: Item, mode: Mode): Question
   if (item.type === 'grammar') return grammarQuestion(deck, item.id, s)
   const speak = tidy(item.type === 'kana' ? item.front : item.reading)
   const q: Question = { id: item.id, label: item.type === 'kanji' ? 'Kanji' : 'Word', prompt: item.front, steps: [], speak, seconds: item.type === 'kanji' ? 45 : 25 }
-  const sound: Step = { kind: 'kana', ask: 'Type the reading', accept: readings(item), show: item.type === 'kanji' ? readings(item).join('、') : tidy(item.reading) }
-  const sense: Step = { kind: 'english', ask: 'Type what it means', accept: meanings(item.meaning), show: item.meaning }
+  const sound: Step = item.type === 'kanji'
+    ? { kind: 'kana', ask: 'Type its main reading (on or kun)', accept: readings(item), also: otherReadings(item), show: readings(item).join('、') }
+    : { kind: 'kana', ask: 'Type the reading', accept: readings(item), show: tidy(item.reading) }
+  const sense: Step = { kind: 'english', ask: 'Type what it means', accept: meanings(item.meaning), show: item.meaning.replace(/\s*;\s*/g, '; ') }
   if (mode === 'listen') return { ...q, label: 'Listen', prompt: '', listen: true, steps: [{ ...sound, ask: 'Type what you hear', accept: [tidy(item.reading)] }] }
   // from English back to Japanese, once a word is familiar
   if (item.type === 'word' && (s.cards[item.id]?.reps ?? 0) >= 2 && Math.random() < 0.35) {
@@ -997,9 +1012,159 @@ function fewest<T>(list: T[], unknown: (x: T) => number): T[] {
   return list.filter(x => unknown(x) <= best + 1)
 }
 
+/** A word or kanji is taught before it is ever asked: it is read at the learner's own speed, then joins the stack. */
+function introTask(item: Item): Task {
+  return { isNew: true, intro: item.id, part: item.type === 'kanji' ? 'New kanji' : 'New word', q: { id: item.id, label: item.type === 'kanji' ? 'Kanji' : 'Word', prompt: item.front, steps: [], speak: tidy(item.reading), seconds: 0 } }
+}
+
+/**
+ * The next thing to teach. Kanji come a few at a time, and a word only after every kanji in it has been taught, so nothing
+ * on the screen is a character the learner has not met. Words that use the newest kanji come first.
+ */
+export function pickNew(s: State, deck: Deck): Item | undefined {
+  // the level is the easiest one that still has something to teach, and goes one step harder only when nothing there can be shown yet
+  const untaken = (i: Item) => i.type !== 'kana' && i.type !== 'grammar' && !s.cards[i.id] && !/[〜～]/.test(i.front)
+  const kanjiIn = s.chain.filter(id => id.startsWith('j:')).length
+  const learnt = new Set(Object.keys(s.cards).filter(id => id.startsWith('j:')).map(id => id.slice(2)))
+  const readable = (i: Item) => [...i.front].every(c => !KANJI_CH.test(c) || learnt.has(c))
+  const newestKanji = Object.entries(s.cards).filter(([id]) => id.startsWith('j:')).sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0)).slice(0, 3).map(([id]) => id.slice(2))
+  for (let lvl = 5; lvl >= 1; lvl--) {
+    const open = (i: Item) => untaken(i) && i.level >= lvl
+    const words = deck.order.filter(i => i.type === 'word' && open(i) && readable(i))
+    const kanji = deck.order.find(i => i.type === 'kanji' && open(i))
+    if (!words.length && !kanji) continue
+    const withNewest = words.find(w => newestKanji.some(k => w.front.includes(k)))
+    // every fourth thing taught is a katakana word, so loanwords are met all along and not left to the end
+    const kataWord = s.introduced % 4 === 3 ? words.find(w => /^[ァ-ヶー]+$/.test(w.front)) : undefined
+    if (kataWord) return kataWord
+    if (kanji && kanjiIn < RULES.activeKanji && (s.chain.length === 0 || kanjiIn === 0 || !words.length)) return kanji
+    return withNewest ?? words[0] ?? kanji
+  }
+  return undefined
+}
+
+/** Taught and known, due for another look, and not in the stack: the oldest first. */
+function dueReview(s: State, deck: Deck, now: number): Item | undefined {
+  const justNow = new Set(s.recent.slice(0, 8))
+  const due = Object.entries(s.cards).filter(([id, c]) => /^[wj]:/.test(id) && deck.byId.has(id) && c.due <= now && isKnown(c) && !s.chain.includes(id) && !justNow.has(id)).sort((a, b) => a[1].due - b[1].due)
+  return due.length ? deck.byId.get(due[0]![0]) : undefined
+}
+
+/** One milestone quiz: the newest items, and as many older ones, so what was learned first is kept too. */
+function buildMilestone(s: State, deck: Deck, voice: boolean): Running {
+  const mine = Object.entries(s.cards).filter(([id]) => deck.byId.has(id) && /^[wjg]:/.test(id))
+  const newest = [...mine].sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0)).slice(0, RULES.milestone).map(([id]) => id)
+  const older = shuffle(mine.map(([id]) => id).filter(id => !newest.includes(id))).slice(0, RULES.milestone)
+  const n = Math.round(s.introduced / RULES.milestone)
+  const list = shuffle([...newest, ...older]).map(id => ({ id, part: id.startsWith('j:') ? 'Kanji' : id.startsWith('g:') ? 'Grammar' : 'Word', mode: (voice && id.startsWith('w:') && Math.random() < 0.2 ? 'listen' : 'type') as Mode }))
+  return { kind: 'milestone', level: levelOf(stage(s, deck)), list, at: 0, score: 0, title: `Milestone quiz ${n}`, missed: [] }
+}
+export type QuizScope = 'kanji' | 'words' | 'grammar' | 'all' | 'level'
+/** Starts a quiz of everything taught so far (or one kind, or this level). Every item is asked once, in a new order. */
+export function startQuiz(s: State, deck: Deck, scope: QuizScope, voice = false): string {
+  const level = levelOf(stage(s, deck))
+  const ids = Object.keys(s.cards).filter(id => {
+    const i = deck.byId.get(id)
+    if (!i || i.type === 'kana') return false
+    if (scope === 'kanji') return i.type === 'kanji'
+    if (scope === 'words') return i.type === 'word'
+    if (scope === 'grammar') return i.type === 'grammar'
+    if (scope === 'level') return i.level === level
+    return true
+  })
+  if (!ids.length) return 'Nothing has been taught yet in that group.'
+  const names: Record<QuizScope, string> = { kanji: 'All kanji', words: 'All words', grammar: 'All grammar', all: 'Everything known', level: `All of N${level}` }
+  const list = shuffle(ids).map(id => ({ id, part: deck.byId.get(id)!.type === 'kanji' ? 'Kanji' : deck.byId.get(id)!.type === 'grammar' ? 'Grammar' : 'Word', mode: (voice && id.startsWith('w:') && Math.random() < 0.15 ? 'listen' : 'type') as Mode }))
+  s.test = { kind: 'all', level, list, at: 0, score: 0, title: names[scope], missed: [] }
+  s.task = null
+  s.focus = null
+  return ''
+}
+/** Leaves a quiz of everything without finishing it. Nothing is recorded for the questions not asked. */
+export function stopQuiz(s: State): string {
+  if (s.test?.kind === 'all') { s.test = null; s.task = null }
+  return ''
+}
+
+const KINDS = ['drill', 'line', 'talk', 'grammar', 'arrange', 'passage', 'mistake', 'sentence'] as const
+/** One extra task for the pause after a clean run: the kinds take turns, and one that has nothing to offer is skipped. */
+function extraTask(s: State, deck: Deck, voice: boolean, now: number): Task | null {
+  const level = levelOf(stage(s, deck))
+  const calm = s.lessons.includes('ttpcrov')
+  const make: Record<(typeof KINDS)[number], () => Task | null> = {
+    drill: () => {
+      if (!calm) return null
+      const q = s.extra % 2 === 0 ? verbQuestion(deck, s) : particleQuestion(deck, s)
+      return q ? { q, isNew: false } : null
+    },
+    line: () => {
+      if (!calm) return null
+      const lines = [
+        ...deck.talks.map(t => ({ level: t.level, lines: t.lines })),
+        ...deck.passages.map(p => ({ level: p.level, lines: p.lines.map(l => ({ ...l, who: '' })) })),
+      ].filter(x => x.level >= level).flatMap(x => x.lines)
+      const fitting = lines.filter(l => unmark(l.jp).length >= 4 && fits(s, deck, l.jp, 1, 0))
+      const fresh = fitting.filter(l => new Set(coverage(s, deck, l.jp).unseen).size === 1)
+      const line = any(fresh.length ? fresh : fitting)
+      if (!line) return null
+      const text = line.jp.replace(/\{[^|}]+\|([^}]+)\}/g, '$1').replace(/[。、！？「」\s]/g, '')
+      return { isNew: false, part: 'Line', q: { id: 'x:line', label: 'Read the line', prompt: show(s, line.jp), speak: text, seconds: 60,
+        steps: [{ kind: 'kana', ask: 'Type it in romaji', accept: [text, text.replace(/は/g, 'わ').replace(/を/g, 'お')], show: `${text} (${line.en})` }] } }
+    },
+    talk: () => {
+      const t = any(deck.talks.filter(x => x.level === level && fits(s, deck, x.lines.map(l => l.jp).join(''), 1, 2)))
+      if (!t) return null
+      const jp = t.lines.map(l => read(l.jp))
+      return { isNew: false, part: 'Conversation', q: { id: `x:talk:${t.id}`, label: t.q, prompt: voice ? '' : t.lines.map(l => `${l.who}: ${show(s, l.jp)}`).join('\n'), listen: voice, speak: jp.join('。'), seconds: 60,
+        steps: [{ kind: 'english', ask: voice ? 'Listen, then type the answer in English' : 'Type the answer in English', accept: t.right.split('|').map(plainEnglish), show: t.right.split('|')[0]!, loose: true }] } }
+    },
+    grammar: () => {
+      const due = Object.entries(s.cards).filter(([id, c]) => id.startsWith('g:') && c.due <= now && deck.byId.has(id) && !s.recent.includes(id))
+      if (due.length) return { q: grammarQuestion(deck, any(due)![0], s), isNew: false, part: 'Grammar' }
+      const g = deck.grammar.find(x => x.level === level && !s.cards[x.id])
+      return g ? { q: grammarQuestion(deck, g.id, s), isNew: true, part: 'New grammar' } : null
+    },
+    arrange: () => {
+      if (!calm) return null
+      const a = any(deck.arranges.filter(x => x.level === level && fits(s, deck, x.parts.join(''), 0, 1)))
+      if (!a) return null
+      const full = a.parts.map(read).join('')
+      const bare = full.replace(/[。、！？「」・]/g, '')
+      let ways = [bare]
+      for (const [from, to] of [['は', 'わ'], ['を', 'お'], ['へ', 'え']] as const) ways = ways.flatMap(w => (w.includes(from) ? [w, w.replace(new RegExp(from, 'g'), to)] : [w]))
+      return { isNew: false, part: 'Put in order', q: { id: `x:arrange:${a.id}`, label: a.en, prompt: shuffle(a.parts.map(x => show(s, x))).join('  /  '), speak: '', seconds: 90, parts: a.parts.map(x => ({ t: show(s, x), role: roleOf(x, deck) })),
+        steps: [{ kind: 'kana', ask: 'Type the sentence in the right order, in romaji', accept: ways, show: `${a.parts.map(x => show(s, x)).join('')}` }] } }
+    },
+    passage: () => {
+      const p = deck.passages.filter(x => x.level === level && fits(s, deck, x.lines.map(l => l.jp).join(''), 3, 6)).sort((a, b) => (s.read[a.id] ?? 0) - (s.read[b.id] ?? 0))[0]
+      return p ? passageTask(s, deck, p.id, 0) : null
+    },
+    mistake: () => {
+      const misses = Object.entries(s.mistakes).filter(([k]) => k.startsWith('x:'))
+      return misses.length ? { q: any(misses)![1].q, isNew: false, part: 'You missed this before' } : null
+    },
+    sentence: () => {
+      if (!calm || level !== 5) return null
+      const one = any(SENTENCES.filter(x => fits(s, deck, x.tiles.join(''), 0, 0)))
+      if (!one) return null
+      const text = one.tiles.join('')
+      return { isNew: false, part: 'Sentence', q: { id: 'x:sentence', label: 'Read the whole sentence', prompt: text, speak: text, seconds: 60, parts: partsOf(one.tiles, deck),
+        steps: [{ kind: 'kana', ask: 'Type it in romaji', accept: [text, text.replace(/は/g, 'わ').replace(/を/g, 'お')], show: `${text} (${one.en})` }] } }
+    },
+  }
+  for (let k = 0; k < KINDS.length; k++) {
+    const t = make[KINDS[(s.extra + k) % KINDS.length]!]()
+    if (t) return t
+  }
+  return null
+}
+
 /**
  * The task in front of the learner. It stays until answered, so reloading does not deal a different one.
- * Tests, new grammar, readings, sentences, particles, verbs and old mistakes all arrive on their own.
+ *
+ * New words and kanji are taught one at a time and join a stack of at most RULES.activeMax. The stack is asked from its
+ * first item to its last. A miss sends the learner back to the start of the stack; a clean run counts toward knowing every
+ * item in it. After a clean run come a few reviews and one extra task, and then the next item is taught.
  */
 export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): Task {
   if (s.task && (voice || !s.task.q.listen)) return s.task
@@ -1022,73 +1187,57 @@ export function serve(s: State, deck: Deck, voice: boolean, now = Date.now()): T
   if (s.test && s.focus === null) {
     const t = s.test.list[s.test.at]!
     const q = question(s, deck, deck.byId.get(t.id)!, voice ? t.mode : 'type')
-    return set({ q, isNew: false, part: `${s.test.kind === 'monthly' ? 'Monthly mock' : 'Weekly test'}: ${t.part}, ${s.test.at + 1} of ${s.test.list.length}` })
+    return set({ q, isNew: false, part: `${s.test.title ?? (s.test.kind === 'monthly' ? 'Monthly mock' : 'Weekly test')}: ${t.part}, ${s.test.at + 1} of ${s.test.list.length}` })
   }
   const lesson = s.focus === null ? nextLesson(s.lessons, studied) : undefined
   if (lesson) return set(lessonTask(lesson, 0))
-  const n = s.count + 1
-  // sentences, readings and drills wait while the words being learned fill the pool
-  const pool = s.focus === null && learning(s, deck).length >= RULES.activeMax
-  if (n % 40 === 0 && !pool) {
-    const p = deck.passages.filter(x => x.level === level && fits(s, deck, x.lines.map(l => l.jp).join(''), 3, 6)).sort((a, b) => (s.read[a.id] ?? 0) - (s.read[b.id] ?? 0) || unknownWords(s, a.lines.map(l => l.jp).join('')) - unknownWords(s, b.lines.map(l => l.jp).join('')))[0]
-    if (p) return set(passageTask(s, deck, p.id, 0))
+  // revisiting an earlier level: only that level, what was taught first
+  if (s.focus !== null) {
+    const justNow = new Set(s.recent.slice(0, 6))
+    const here = deck.order.filter(i => i.type !== 'kana' && i.type !== 'grammar' && i.level === level && !justNow.has(i.id))
+    const item = any(here.filter(i => s.cards[i.id])) ?? any(here) ?? deck.order.find(i => i.type === 'word')!
+    const isNew = !s.cards[item.id]
+    const q = question(s, deck, item, isNew ? 'type' : modeFor(s, item.id, voice))
+    return set({ q: isNew ? { ...q, seconds: 0 } : q, isNew, part: isNew ? 'New' : undefined })
   }
-  if (n % 20 === 0 && !pool) {
-    const g = deck.grammar.find(x => x.level === level && !s.cards[x.id])
-    if (g) return set({ q: grammarQuestion(deck, g.id, s), isNew: true, part: 'New grammar' })
-  }
-  if (n % 17 === 0 && !pool) {
-    const t = any(deck.talks.filter(x => x.level === level && fits(s, deck, x.lines.map(l => l.jp).join(''), 1, 2)))
-    if (t) {
-      const jp = t.lines.map(l => read(l.jp))
-      return set({ isNew: false, part: 'Conversation', q: { id: `x:talk:${t.id}`, label: t.q, prompt: voice ? '' : t.lines.map(l => `${l.who}: ${show(s, l.jp)}`).join('\n'), listen: voice, speak: jp.join('。'), seconds: 60,
-        steps: [{ kind: 'english', ask: voice ? 'Listen, then type the answer in English' : 'Type the answer in English', accept: t.right.split('|').map(plainEnglish), show: t.right.split('|')[0]!, loose: true }] } })
+  s.chain = s.chain.filter(id => deck.byId.has(id) && s.cards[id])
+  // a new item is taught only when a clean run of the stack has just ended, or the stack is empty; otherwise the stack is asked
+  let teach = s.chain.length === 0
+  if (s.boundary) {
+    if (s.rev < RULES.reviewBlock) {
+      const item = dueReview(s, deck, now)
+      if (item) return set({ q: question(s, deck, item, modeFor(s, item.id, voice)), isNew: false, review: true, part: 'Review' })
+      s.rev = RULES.reviewBlock
+    }
+    if (!s.extraDone) {
+      s.extraDone = true
+      const extra = extraTask(s, deck, voice, now)
+      if (extra) return set(extra)
+    }
+    s.boundary = false; s.rev = 0; s.extraDone = false; s.extra++
+    teach = true
+    // what has been answered clean enough times is known and leaves the stack
+    s.chain = s.chain.filter(id => !isKnown(s.cards[id]))
+    s.pass = 0
+    if (s.introduced - s.mileAt >= RULES.milestone) {
+      s.mileAt = s.introduced
+      s.test = buildMilestone(s, deck, voice)
+      return serve(s, deck, voice, now)
     }
   }
-  if (n % 15 === 0 && !pool) {
-    const a = any(deck.arranges.filter(x => x.level === level && s.lessons.includes('ttpcrov') && fits(s, deck, x.parts.join(''), 0, 1)))
-    if (a) {
-      const full = a.parts.map(read).join('')
-      const bare = full.replace(/[。、！？「」・]/g, '')
-      let ways = [bare]
-      for (const [from, to] of [['は', 'わ'], ['を', 'お'], ['へ', 'え']] as const) ways = ways.flatMap(w => (w.includes(from) ? [w, w.replace(new RegExp(from, 'g'), to)] : [w]))
-      return set({ isNew: false, part: 'Put in order', q: { id: `x:arrange:${a.id}`, label: a.en, prompt: shuffle(a.parts.map(x => show(s, x))).join('  /  '), speak: '', seconds: 90, parts: a.parts.map(x => ({ t: show(s, x), role: roleOf(x, deck) })),
-        steps: [{ kind: 'kana', ask: 'Type the sentence in the right order, in romaji', accept: ways, show: `${a.parts.map(x => show(s, x)).join('')}` }] } })
-    }
+  if (teach && s.chain.length < RULES.activeMax) {
+    const fresh = pickNew(s, deck)
+    if (fresh) return set(introTask(fresh))
   }
-  // a real line from the conversations and readings with at most one word not yet met: read it out in kana, then see what it means
-  if (n % 7 === 3 && !pool && s.lessons.includes('ttpcrov')) {
-    const lines = [
-      ...deck.talks.map(t => ({ level: t.level, lines: t.lines })),
-      ...deck.passages.map(p => ({ level: p.level, lines: p.lines.map(l => ({ ...l, who: '' })) })),
-    ].filter(x => x.level >= level).flatMap(x => x.lines)
-    const fitting = lines.filter(l => unmark(l.jp).length >= 4 && fits(s, deck, l.jp, 1, 0))
-    const fresh = fitting.filter(l => new Set(coverage(s, deck, l.jp).unseen).size === 1)
-    const line = any(fresh.length ? fresh : fitting)
-    if (line) {
-      const text = line.jp.replace(/\{[^|}]+\|([^}]+)\}/g, '$1').replace(/[。、！？「」\s]/g, '')
-      return set({ isNew: false, part: 'Line', q: { id: 'x:line', label: 'Read the line', prompt: show(s, line.jp), speak: text, seconds: 60,
-        steps: [{ kind: 'kana', ask: 'Type it in romaji', accept: [text, text.replace(/は/g, 'わ').replace(/を/g, 'お')], show: `${text} (${line.en})` }] } })
-    }
+  if (!s.chain.length) {
+    // nothing new is left to teach: whatever is due, or anything known
+    const item = dueReview(s, deck, now) ?? any(Object.keys(s.cards).filter(id => /^[wj]:/.test(id) && deck.byId.has(id)).map(id => deck.byId.get(id)!))
+    if (!item) return set({ q: question(s, deck, deck.order.find(i => i.type === 'word')!, 'type'), isNew: true })
+    return set({ q: question(s, deck, item, modeFor(s, item.id, voice)), isNew: false, review: true, part: 'Review' })
   }
-  if (n % 13 === 0 && level === 5 && !pool && s.lessons.includes('ttpcrov')) {
-    const one = any(SENTENCES.filter(x => fits(s, deck, x.tiles.join(''), 0, 0)))
-    const text = one?.tiles.join('') ?? ''
-    if (one) return set({ isNew: false, part: 'Sentence', q: { id: 'x:sentence', label: 'Read the whole sentence', prompt: text, speak: text, seconds: 60, parts: partsOf(one.tiles, deck),
-      steps: [{ kind: 'kana', ask: 'Type it in romaji', accept: [text, text.replace(/は/g, 'わ').replace(/を/g, 'お')], show: `${text} (${one.en})` }] } })
-  }
-  if (n % 9 === 0 && !pool && s.lessons.includes('ttpcrov')) {
-    const drill = n % 18 === 0 ? verbQuestion(deck, s) : particleQuestion(deck, s)
-    if (drill) return set({ q: drill, isNew: false })
-  }
-  const dueGrammar = Object.entries(s.cards).filter(([id, c]) => id.startsWith('g:') && c.due <= now && deck.byId.has(id) && !s.recent.includes(id))
-  if (n % 7 === 0 && dueGrammar.length && !pool) return set({ q: grammarQuestion(deck, any(dueGrammar)![0], s), isNew: false })
-  const misses = Object.entries(s.mistakes).filter(([k]) => k.startsWith('x:'))
-  if (n % 11 === 0 && misses.length && !pool) return set({ q: any(misses)![1].q, isNew: false, part: 'You missed this before' })
-  const item = nextItem(s, deck, now)
-  const isNew = !s.cards[item.id]
-  const q = question(s, deck, item, isNew ? 'type' : modeFor(s, item.id, voice))
-  return set({ q: isNew ? { ...q, seconds: 0 } : q, isNew, part: isNew ? 'New' : undefined })
+  if (s.pass >= s.chain.length) s.pass = 0
+  const item = deck.byId.get(s.chain[s.pass]!)!
+  return set({ q: question(s, deck, item, s.pass > 0 || s.cards[item.id]!.reps > 0 ? modeFor(s, item.id, voice) : 'type'), isNew: false, chain: true, part: `Stack ${s.pass + 1} of ${s.chain.length}` })
 }
 
 /** A lesson is read first, with no clock, and then checked one question at a time. */
@@ -1208,14 +1357,31 @@ export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { ope
   }
   const day = (s.days[dayKey(now)] ??= emptyDay())
   day.seconds += Math.min(90, Math.max(1, Math.round(r.ms / 1000)))
+  if (task.result) { s.task = null; return { opened: 0 } }
+  if (task.intro) {
+    // taught: it joins the end of the stack and the run starts again from the first item
+    if (!s.cards[task.intro]) { s.cards[task.intro] = { iv: 0, due: now, ease: 2.3, reps: 0, lapses: 0, run: 0, at: now }; s.introduced++; day.fresh++ }
+    if (!s.chain.includes(task.intro)) s.chain.push(task.intro)
+    s.pass = 0; s.boundary = false
+    s.task = null
+    return { opened: 0 }
+  }
   if (!q.id.startsWith('x:')) {
     let c = s.cards[q.id]
-    if (!c) { c = s.cards[q.id] = { iv: 0, due: now, ease: 2.3, reps: 0, lapses: 0 }; day.fresh++; if (q.id.startsWith('g:')) day.grammar = (day.grammar ?? 0) + 1 }
+    if (!c) { c = s.cards[q.id] = { iv: 0, due: now, ease: 2.3, reps: 0, lapses: 0, at: now }; day.fresh++; if (q.id.startsWith('g:')) day.grammar = (day.grammar ?? 0) + 1 }
     const base = c.run ?? (c.iv >= 1 ? RULES.graduate : 0)
-    if (r.ok) {
+    if (task.chain) {
+      // a run through the stack: right moves on to the next item, wrong goes back to the first
+      if (r.ok) {
+        c.run = base + 1; c.reps++
+        if (c.run >= RULES.graduate) { c.iv = 1; c.due = now + DAY } else { c.iv = 0; c.due = now + 60 * MIN }
+        s.pass++
+        if (s.pass >= s.chain.length) { s.boundary = true; s.rev = 0; s.extraDone = false }
+      } else { c.run = 0; c.iv = 0; c.due = now + MIN; c.ease = Math.max(1.3, c.ease - 0.2); c.lapses++; s.pass = 0 }
+    } else if (r.ok) {
       if (task.isNew && task.q.id.match(/^[wj]:/)) {
-        // the first answer comes straight after being shown the word, so it proves nothing: it comes back in a minute
-        c.run = 0; c.iv = 0; c.due = now + (q.id.startsWith('j:') ? RULES.kanjiFirst : 1) * MIN
+        // an item met for the first time in an earlier level: it comes back in a minute
+        c.run = 0; c.iv = 0; c.due = now + MIN
       } else {
         c.run = base + 1
         if (c.run < RULES.graduate) { c.iv = 0; c.due = now + RULES.steps[Math.min(c.run - 1, RULES.steps.length - 1)]! * MIN }
@@ -1225,7 +1391,12 @@ export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { ope
         }
       }
       c.reps++
-    } else { c.run = 0; c.iv = 0; c.due = now + MIN; c.ease = Math.max(1.3, c.ease - 0.2); c.lapses++ }
+    } else {
+      c.run = 0; c.iv = 0; c.due = now + MIN; c.ease = Math.max(1.3, c.ease - 0.2); c.lapses++
+      // an item that was known and was missed goes back into the stack until it is known again
+      if (/^[wj]:/.test(q.id) && !s.chain.includes(q.id) && !task.isNew) s.chain.push(q.id)
+    }
+    if (task.review) s.rev++
   }
   const key = q.id.startsWith('x:') && !q.id.startsWith('x:read') ? `${q.id}:${q.prompt}` : q.id
   if (r.ok) {
@@ -1247,10 +1418,15 @@ export function answer(s: State, deck: Deck, r: Result, now = Date.now()): { ope
   s.task = null
   if (s.test && s.focus === null) {
     if (r.ok) s.test.score++
+    else (s.test.missed ??= []).push(q.id)
     if (++s.test.at >= s.test.list.length) {
-      s.tests = [...s.tests, { at: now, kind: s.test.kind, level: s.test.level, score: s.test.score, total: s.test.list.length }].slice(-100)
-      if (s.test.score / s.test.list.length >= 0.6) s.points += s.test.kind === 'monthly' ? 100 : 50
+      const t = s.test
+      const need = t.kind === 'milestone' || t.kind === 'all' ? RULES.milestonePass : 0.6
+      const passed = t.score / t.list.length >= need
+      s.tests = [...s.tests, { at: now, kind: t.kind, level: t.level, score: t.score, total: t.list.length, title: t.title }].slice(-100)
+      if (passed && (t.kind === 'weekly' || t.kind === 'monthly')) s.points += t.kind === 'monthly' ? 100 : 50
       s.test = null
+      s.task = { isNew: false, q: { id: 'x:result', label: 'Result', prompt: '', steps: [], speak: '', seconds: 0 }, result: { title: t.title ?? (t.kind === 'monthly' ? 'Monthly mock' : 'Weekly test'), score: t.score, total: t.list.length, passed, missed: t.missed ?? [], kind: t.kind } }
     }
   } else if (task.lesson) {
     const l = LESSONS.find(x => x.id === task.lesson!.id)!
@@ -1307,134 +1483,121 @@ export function clock(ms: number): string {
 /* @arkzen:ext:script:core:end */
 
 /* @arkzen:ext:script:theme */
-// Glass widgets: separate, translucent cards floating over whatever is behind them. No panel holds them.
+// Calm, low-saturation dark theme taken from traditional Japanese colours: sumi (ink) ground, kinari (unbleached silk) text,
+// asagi (pale indigo-teal) for action, moegi (young green) for right, a softened shu (vermilion) for wrong. No yellow, no alarm red.
 export const CSS = `
-:root { color-scheme:normal; --ink:#f5f6fa; --mute:rgba(235,238,248,.62); --glass:rgba(32,37,50,.62); --glass2:rgba(255,255,255,.09);
-  --hover:rgba(255,255,255,.17); --edge:rgba(255,255,255,.13); --sun:#ffd257; --leaf:#6ee7a8; --bad:#ff8f96; }
+:root { --bg:#101319; --surface:#171c24; --raised:#1e242e; --line:#2b3340; --ink:#ece6d8; --mute:#9ca295; --accent:#5aa9a8; --accent-ink:#0b1514;
+  --ok:#8db187; --bad:#d9715a; --hover:#262e3a; }
 * { box-sizing:border-box; }
 html, body { margin:0; background:transparent; }
-body { min-height:100vh; color:var(--ink); font:500 14px/1.45 -apple-system,BlinkMacSystemFont,'SF Pro Rounded','Segoe UI Variable Display','Segoe UI',system-ui,'Hiragino Maru Gothic ProN','Yu Gothic UI','Noto Sans JP',sans-serif; -webkit-font-smoothing:antialiased; }
-body.alone { background:#10121a; }
+body.alone { background:var(--bg); }
+body { min-height:100vh; color:var(--ink); font:400 15px/1.55 'Noto Sans JP','Hiragino Sans','Yu Gothic UI','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif; -webkit-font-smoothing:antialiased; }
 button, input { font:inherit; color:inherit; }
-button { cursor:pointer; border:1px solid transparent; border-radius:14px; background:var(--glass2); padding:8px 14px; min-height:38px; font-weight:600; transition:background .15s, transform .12s; }
-button:hover:not(:disabled) { background:var(--hover); }
-button:active:not(:disabled) { transform:scale(.97); }
-button:focus-visible, input:focus-visible { outline:2px solid var(--sun); outline-offset:2px; }
+button { cursor:pointer; border:1px solid var(--line); border-radius:8px; background:var(--raised); padding:7px 14px; min-height:36px; font-weight:500; transition:background .12s, border-color .12s; }
+button:hover:not(:disabled) { background:var(--hover); border-color:#3a4454; }
+button:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 button:disabled { opacity:.45; cursor:default; }
-.stage { height:100vh; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto minmax(0,1fr); }
-.stage > .line { grid-row:2; transform:translateY(52px); }
-.stage > .teach, .stage > .below { grid-row:3; grid-column:1; align-self:start; margin-top:62px; }
-.below { display:flex; flex-direction:column; gap:18px; }
-.toggle { align-self:center; min-height:30px; padding:4px 14px; font-size:12px; border-radius:999px; background:rgba(75,84,101,.92); color:rgba(255,255,255,.75); }
-.cards { display:grid; grid-template-columns:repeat(4,240px); justify-content:center; align-items:stretch; gap:14px; padding:0 16px; }
-.cards .widget { display:flex; flex-direction:column; margin:0; padding:18px; border-radius:16px; background:rgba(75,84,101,.94); border-color:rgba(255,255,255,.1); box-shadow:0 10px 28px rgba(0,0,0,.24); --glass2:rgba(255,255,255,.12); --mute:rgba(255,255,255,.66); }
-.cards .big { font-size:30px; }
-.cards .end { margin-top:auto; padding-top:10px; }
-.cards .row { flex-direction:column; align-items:stretch; }
-.cards .row button { width:100%; }
-.foot { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px 18px; padding:0 16px; }
-.foot p { margin:0; }
-.foot > div, .foot > label { text-align:center; padding:6px 14px; border-radius:14px; background:rgba(75,84,101,.92); }
-.foot .mute { color:rgba(255,255,255,.75); }
-.foot button.quiet { color:rgba(255,255,255,.85); }
-.foot .widget { max-width:420px; }
-@media (max-width:1060px) { .cards { grid-template-columns:repeat(2,240px); } }
-@media (max-width:540px) { .cards { grid-template-columns:minmax(0,1fr); } }
-.teach { width:min(560px, calc(100% - 32px)); margin:0 auto; }
-.teach .lesson { margin:0; background:none; padding:0; }
-.line { width:100%; box-shadow:0 18px 46px rgba(0,0,0,.3); }
-.lane { position:relative; height:148px; overflow:hidden; background:rgba(75,84,101,.96); }
-.under { position:relative; height:104px; background:rgba(107,114,128,.96); padding:12px 16px 10px; display:flex; flex-direction:column; align-items:center; }
-.note { min-height:20px; margin:6px 0 0; font-size:13px; color:rgba(255,255,255,.78); text-align:center; }
-.side { position:absolute; right:16px; bottom:10px; display:flex; gap:12px; align-items:baseline; font-size:12px; color:rgba(255,255,255,.55); }
-.count { font-size:14px; font-variant-numeric:tabular-nums; }
+.stage { min-height:100vh; width:min(760px,100%); margin:0 auto; padding:20px 16px 48px; display:flex; flex-direction:column; gap:14px; }
+.wrap { display:block; }
+.main-col { min-width:0; display:flex; flex-direction:column; gap:14px; }
+.side-col { display:flex; flex-direction:column; gap:10px; position:absolute; right:0; top:calc(100% + 8px); width:min(320px,100%); z-index:6; }
+.side-col .panel { padding:14px; background:rgb(23,28,36); box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.side-col .row { justify-content:flex-start; }
+.glass { background:rgba(23,28,36,.84); -webkit-backdrop-filter:blur(20px) saturate(1.2); backdrop-filter:blur(20px) saturate(1.2); }
+.hud { position:relative; z-index:6; display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; padding:8px 14px; border:1px solid var(--line); border-radius:12px; background:rgba(23,28,36,.84); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); font-size:13px; color:var(--mute); }
+.hud b { color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; }
+.hud .grow { flex:1; }
+.hud button { min-height:30px; padding:3px 12px; font-size:13px; }
+.hud .go { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:600; }
+.hud .go:hover:not(:disabled) { background:#6fbab9; }
+.x { background:rgba(23,28,36,.84); position:fixed; top:14px; right:14px; z-index:5; width:38px; height:38px; padding:0; display:grid; place-items:center; border-radius:50%; }
+.line { background:rgba(23,28,36,.84); -webkit-backdrop-filter:blur(20px) saturate(1.2); backdrop-filter:blur(20px) saturate(1.2); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.lane { position:relative; padding:20px 20px 12px; text-align:center; min-height:150px; }
+.lane.ask { min-height:0; }
+.lane.before { text-align:center; }
+.under { position:relative; padding:12px 20px 18px; display:flex; flex-direction:column; align-items:center; border-top:1px solid var(--line); background:rgba(30,36,46,.6); }
+.teachbox { padding:14px 20px 20px; border-top:1px solid var(--line); }
+.stack { display:flex; flex-wrap:wrap; justify-content:center; gap:5px; margin:0 0 12px; }
+.stack span { min-width:34px; padding:1px 9px; border-radius:6px; border:1px solid var(--line); font-size:15px; color:var(--mute); }
+.stack span.done { color:var(--ok); border-color:#3d5139; }
+.stack span.now { color:var(--ink); border-color:var(--accent); background:#16282a; }
+.meta { margin:0 0 6px; font-size:12.5px; color:var(--mute); letter-spacing:.02em; }
+.pill { align-self:center; padding:4px 14px; border-radius:999px; background:rgba(23,28,36,.84); border:1px solid var(--line); }
+.note { min-height:20px; margin:8px 0 0; font-size:13px; color:var(--mute); text-align:center; }
+.note.warn { color:#e0a58f; }
+.side { margin-top:6px; display:flex; gap:12px; align-items:baseline; font-size:12px; color:var(--mute); }
+.count { font-variant-numeric:tabular-nums; }
 .tape { position:absolute; left:calc(50% - 31px); top:0; height:100%; display:flex; align-items:center; white-space:nowrap; transition:transform .14s ease-out; }
-.tape, .lane .prompt, .missed b { font-family:'Noto Sans JP','Yu Gothic UI','Hiragino Sans','Meiryo',sans-serif; font-weight:400; }
-.tape span { flex:none; padding:0 2px; font-size:58px; line-height:1.3; color:rgba(255,255,255,.34); }
-.tape span.now { color:#fff; }
-.tape span.ok { color:rgba(190,235,205,.6); } .tape span.no { color:rgba(255,170,175,.85); }
-.result { height:100%; overflow:auto; text-align:center; padding:10px 16px; }
-.lane.before { height:auto; min-height:148px; overflow:visible; text-align:center; padding:12px 16px; }
-.look { display:flex; flex-wrap:wrap; gap:6px 8px; justify-content:center; max-width:1000px; margin:6px auto; font-family:'Noto Sans JP','Yu Gothic UI','Hiragino Sans','Meiryo',sans-serif; }
-.look span { display:flex; flex-direction:column; align-items:center; width:40px; }
-.look b { font-size:26px; font-weight:400; line-height:1.2; }
-.look i { font-style:normal; font-size:11px; color:rgba(255,255,255,.6); }
-.under button.quiet { color:rgba(255,255,255,.85); }
-.lane.ask { height:auto; min-height:148px; text-align:center; padding:12px 16px; }
-.said { min-height:22px; margin:0; font-weight:600; color:rgba(190,235,205,.95); } .said.no { color:rgba(255,185,190,.95); }
-.widget { background:var(--glass); border:1px solid var(--edge); border-radius:28px; padding:18px; backdrop-filter:blur(30px) saturate(1.6); -webkit-backdrop-filter:blur(30px) saturate(1.6); box-shadow:0 1px 0 rgba(255,255,255,.08) inset, 0 18px 46px rgba(0,0,0,.34); animation:rise .35s cubic-bezier(.2,.8,.2,1) both; }
-.widget.blue { background:linear-gradient(155deg, rgba(56,170,240,.9), rgba(26,118,214,.88)); }
-.widget.paper { background:rgba(248,249,253,.9); color:#1b2030; --mute:#5d667d; --glass2:rgba(20,30,60,.07); --hover:rgba(20,30,60,.13); }
-.tilt { transform:rotate(-2.2deg); animation:none; }
-@keyframes rise { from { opacity:0; transform:translateY(10px) scale(.985); } }
-h2 { margin:0 0 8px; font-size:13px; font-weight:700; }
-p { margin:4px 0; }
-.mute { color:var(--mute); font-size:12.5px; }
-.big { font-size:34px; font-weight:750; letter-spacing:-.02em; line-height:1.05; font-variant-numeric:tabular-nums; }
-.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.tape span { flex:none; padding:0 2px; font-size:58px; line-height:1.3; color:#4a5463; }
+.tape span.now { color:var(--ink); } .tape span.ok { color:#6f8d6b; } .tape span.no { color:var(--bad); }
+.lane:has(.tape) { height:150px; padding:0; overflow:hidden; }
+.result { text-align:center; padding:6px 0; }
+.verdict { font-size:24px; font-weight:600; margin:4px 0 8px; } .verdict.pass { color:var(--ok); } .verdict.fail { color:var(--bad); }
+.missed { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:10px 0 0; } .missed span { background:var(--raised); border:1px solid var(--line); border-radius:6px; padding:2px 10px; font-size:14px; } .missed b { font-size:19px; font-weight:500; }
+.look { display:flex; flex-wrap:wrap; gap:6px 8px; justify-content:center; margin:8px auto; }
+.look span { display:flex; flex-direction:column; align-items:center; width:40px; } .look b { font-size:26px; font-weight:400; line-height:1.2; } .look i { font-style:normal; font-size:11px; color:var(--mute); }
+.said { min-height:22px; margin:6px 0 0; font-weight:500; color:var(--ok); } .said.no { color:var(--bad); }
+.prompt { font-size:clamp(46px,8vw,64px); text-align:center; line-height:1.3; margin:6px 0; overflow-wrap:anywhere; font-weight:400; }
+.prompt.long { font-size:26px; line-height:1.6; }
+.context { white-space:pre-line; font-size:17px; line-height:1.9; background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-top:12px; text-align:left; }
+input[type=text] { width:100%; font-size:22px; text-align:center; background:rgba(12,15,20,.7); border:1px solid var(--line); border-radius:8px; padding:9px 12px; caret-color:var(--accent); }
+input[type=text]:focus { border-color:var(--accent); }
+.under form { width:min(440px,100%); }
+.under input.typed[type=text] { width:220px; height:48px; padding:0 10px; font-size:26px; letter-spacing:.04em; }
+.under input.typed::placeholder, input::placeholder { color:#6c7468; font-size:15px; }
+.under input.typed.bad { border-color:var(--bad); color:#ecb4a6; }
+.main { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:600; }
+.main:hover:not(:disabled) { background:#6fbab9; border-color:#6fbab9; }
+.quiet { background:none; border-color:transparent; color:var(--mute); font-size:13px; min-height:28px; padding:2px 8px; }
+.quiet:hover:not(:disabled) { background:none; color:var(--ink); border-color:transparent; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:center; }
 .split { display:flex; justify-content:space-between; gap:8px; align-items:center; }
-.bar { height:6px; border-radius:6px; background:rgba(255,255,255,.24); overflow:hidden; margin:10px 0 6px; }
-.bar i { display:block; height:100%; background:#fff; transform-origin:left; transition:transform .3s; }
-.dots { display:grid; grid-template-columns:repeat(10,1fr); gap:4px; margin:10px 0 4px; }
-.dots i { height:8px; border-radius:5px; background:var(--glass2); } .dots i.on { background:var(--leaf); }
-.tick { display:flex; gap:9px; align-items:center; margin:7px 0; font-size:13px; }
-.tick i { width:15px; height:15px; border-radius:5px; border:1.5px solid rgba(255,255,255,.7); flex:none; }
-.tick.ok i { background:#fff; } .tick.ok span { opacity:.65; text-decoration:line-through; }
-.prompt { font-size:clamp(50px,8vw,66px); text-align:center; line-height:1.3; margin:4px 0; overflow-wrap:anywhere; }
-.prompt.long { font-size:26px; line-height:1.55; }
-.context { white-space:pre-line; font-size:17px; line-height:1.95; background:var(--glass2); border-radius:18px; padding:12px 14px; margin-top:12px; }
-.opts { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
-.opts button { font-size:18px; min-height:62px; border-radius:20px; overflow-wrap:anywhere; }
-.opts button.right { background:rgba(60,200,130,.34); border-color:var(--leaf); opacity:1; }
-.opts button.wrong { background:rgba(255,90,100,.3); border-color:var(--bad); opacity:1; }
-input[type=text] { width:100%; font-size:24px; text-align:center; background:var(--glass2); border:1px solid var(--edge); border-radius:18px; padding:12px; margin-top:12px; caret-color:var(--sun); }
-.verdict { font-size:24px; font-weight:600; margin:4px 0; }
-.lane .mute, .under .mute { color:rgba(255,255,255,.66); }
-.missed { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:6px 0 0; } .missed span { background:rgba(255,255,255,.1); border-radius:10px; padding:2px 9px; } .missed b { font-size:19px; }
-.under input.typed[type=text] { width:220px; margin:0; height:48px; padding:0 10px; font-size:26px; letter-spacing:.04em; border-radius:10px; }
-.under input.typed::placeholder { font-size:14px; }
-.under input.typed.bad { border-color:rgba(255,150,155,1); color:#ffc2c6; background:rgba(255,120,130,.2); }
-.under form { width:min(420px,100%); }
-.under input[type=text] { margin:0; font-size:22px; padding:8px 12px; border-radius:10px; background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.28); caret-color:#fff; }
-.under input::placeholder { color:rgba(255,255,255,.5); font-size:15px; }
-.under input:focus-visible { outline-color:rgba(255,255,255,.7); }
-.x { position:fixed; top:16px; right:16px; z-index:5; width:44px; height:44px; padding:0; display:grid; place-items:center; border-radius:50%; background:var(--glass); border-color:var(--edge); backdrop-filter:blur(20px); }
-.stages { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; }
-.stages button { min-height:28px; padding:2px 9px; font-size:12px; border-radius:9px; }
-.stages button[aria-pressed=true] { background:var(--ink); color:#161a26; }
-.unlock { width:100%; margin-top:10px; font-size:12.5px; }
-.rungs { display:flex; gap:6px; margin-top:10px; } .rungs i { flex:1; text-align:center; font-style:normal; font-size:12px; border-radius:10px; padding:5px 0; background:var(--glass2); color:var(--mute); }
-.rungs i.on { background:var(--ink); color:#161a26; font-weight:700; } .rungs i.past { background:rgba(60,200,130,.34); color:var(--ink); }
-.answerline { display:flex; flex-wrap:wrap; gap:8px; min-height:56px; border-bottom:1px solid var(--edge); padding:8px 0; }
-.segs { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:2px 0 4px; }
-.seg { --c:#9aa3b5; display:inline-flex; flex-direction:column; align-items:center; padding:2px 8px 1px; border:2px solid var(--c); border-radius:10px; line-height:1.25; }
-.seg b { font-weight:500; font-size:18px; }
-.seg i { font-style:normal; font-size:10px; color:var(--c); }
-.seg.r-topic { --c:#ffb199; } .seg.r-subject { --c:#ffd257; } .seg.r-object { --c:#6ee7a8; } .seg.r-targetortime, .seg.r-direction { --c:#7cc4ff; }
-.seg.r-placeormeans { --c:#b79cff; } .seg.r-of { --c:#f19cd1; } .seg.r-andorwith, .seg.r-and, .seg.r-also, .seg.r-from, .seg.r-until, .seg.r-than { --c:#5fd6d6; }
-.seg.r-question, .seg.r-ending { --c:#c9c9c9; } .seg.r-verb { --c:#ff8f96; } .seg.r-is { --c:#ff9f5a; }
-.lesson { margin-top:14px; background:var(--glass2); border-radius:20px; padding:14px; }
-.lesson b.jp { font-size:30px; }
-.stroke { width:132px; height:132px; display:block; margin:6px auto; background:var(--glass2); border-radius:20px; }
-.stroke .guide { stroke:var(--edge); stroke-width:1; stroke-dasharray:4 4; }
+h2 { margin:0 0 8px; font-size:13px; font-weight:600; color:var(--mute); letter-spacing:.04em; }
+h3 { margin:2px 0 8px; font-size:20px; font-weight:600; }
+p { margin:4px 0; }
+.mute { color:var(--mute); font-size:13px; }
+.widget { background:rgba(23,28,36,.84); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); border:1px solid var(--line); border-radius:12px; padding:16px; }
+.panel { background:rgba(23,28,36,.84); -webkit-backdrop-filter:blur(20px) saturate(1.2); backdrop-filter:blur(20px) saturate(1.2); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+.tabs { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--line); margin-bottom:14px; }
+.tabs button { border:none; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--mute); padding:8px 12px; min-height:38px; }
+.tabs button[aria-pressed=true] { color:var(--ink); border-bottom-color:var(--accent); }
+.stages { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+.stages button { min-height:28px; padding:2px 10px; font-size:13px; }
+.stages button[aria-pressed=true] { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; }
+.grid .widget { padding:12px 14px; }
+.big { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.15; }
+.bar { height:5px; border-radius:3px; background:var(--line); overflow:hidden; margin:8px 0 4px; }
+.bar i { display:block; height:100%; background:var(--accent); transform-origin:left; transition:transform .3s; }
+.bar i.k { background:var(--ok); }
+table { width:100%; border-collapse:collapse; font-size:13.5px; } th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; } th { color:var(--mute); font-weight:500; }
+.pass { color:var(--ok); } .fail { color:var(--bad); }
+.chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; max-height:300px; overflow:auto; }
+.chips button { min-height:36px; padding:3px 11px; font-size:18px; border-radius:7px; }
+.chips button.k { border-color:#3d5139; } .chips button[aria-pressed=true] { border-color:var(--accent); background:#16282a; }
+.quizrow { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:8px; margin-top:8px; }
+.quizrow button { text-align:left; padding:10px 12px; }
+.quizrow small { display:block; color:var(--mute); font-weight:400; }
+.lesson { margin:0; }
+.lesson b.jp { font-size:30px; font-weight:500; }
+.stroke { width:120px; height:120px; display:block; margin:8px auto; background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+.stroke .guide { stroke:var(--line); stroke-width:1; stroke-dasharray:4 4; }
 .stroke .ink { stroke:var(--ink); stroke-dasharray:1; stroke-dashoffset:1; animation:draw .6s ease forwards; }
 @keyframes draw { to { stroke-dashoffset:0; } }
-.main { background:#f5f6fa; color:#161a26; }
-.main:hover:not(:disabled) { background:#fff; }
-.quiet { background:none; color:var(--mute); font-size:12px; min-height:28px; padding:2px 6px; }
-@media (max-width:620px) { .side { position:static; margin-top:6px; } .tape span { font-size:46px; } }
-.seg.r-time { --c:#8fd3ff; } .seg.r-place { --c:#b79cff; } .seg.r-companion { --c:#5fd6d6; } .seg.r-target { --c:#7cc4ff; } .seg.r-means { --c:#d9a7ff; }
-.seg.r-noun { --c:#c7d0e0; } .seg.r-adjective { --c:#ffd257; } .seg.r-adverb { --c:#ffb86b; } .seg.r-pronoun { --c:#f6a6c8; } .seg.r-copula { --c:#ff9f5a; }
-.reader { text-align:left; max-width:760px; margin:0 auto; padding:18px 22px; } .reader h3 { margin:2px 0 8px; font-size:22px; letter-spacing:-.01em; } .reader p { margin:6px 0; font-size:15px; line-height:1.6; }
-.exlist { display:grid; gap:6px; margin-top:12px; } .ex { display:grid; grid-template-columns:minmax(120px,220px) 1fr; gap:12px; background:rgba(255,255,255,.08); border-radius:12px; padding:8px 12px; align-items:baseline; }
-.ex b { font-weight:600; font-size:16px; } .ex span { font-size:14px; color:rgba(255,255,255,.82); }
-.reader, .reader p, .ex { text-align:left; } .ex b { text-align:left; }
-.kdetail { margin:10px auto 0; max-width:540px; text-align:left; font-size:14px; } .kdetail p { margin:3px 0; } .kdetail b { display:inline-block; min-width:190px; color:rgba(255,255,255,.7); font-weight:600; } .kdetail .eg b { min-width:0; color:inherit; font-size:17px; margin-right:6px; }
-.chips { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:10px; max-height:230px; overflow:auto; } .chips button { min-height:36px; padding:4px 12px; font-size:18px; border-radius:11px; } .chips button[aria-pressed=true] { background:rgba(255,210,87,.28); border-color:var(--sun); }
-.under .row { display:flex; gap:10px; justify-content:center; } .under button.main { min-height:42px; padding:8px 22px; border-radius:14px; background:rgba(255,210,87,.95); color:#2b2200; }
-.room .lane.before { max-height:calc(100vh - 380px); overflow:auto; }
-@media (max-width:620px) { .ex { grid-template-columns:1fr; gap:2px; } }
-@media (prefers-reduced-motion: reduce) { .tape { transition:none; } .widget, .stroke .ink { animation:none; stroke-dashoffset:0; } button, .bar i { transition:none; } }
+.kdetail { margin:10px auto 0; max-width:540px; text-align:left; font-size:14.5px; } .kdetail p { margin:3px 0; } .kdetail b { display:inline-block; min-width:170px; color:var(--mute); font-weight:500; } .kdetail .eg b { min-width:0; color:var(--ink); font-size:17px; font-weight:500; margin-right:6px; }
+.big-jp { text-align:center; font-size:15px; } .big-jp b.jp { font-size:44px; font-weight:400; display:block; line-height:1.3; }
+.reader { text-align:left; max-width:680px; margin:0 auto; } .reader p { font-size:15px; line-height:1.65; }
+.exlist { display:grid; gap:6px; margin-top:12px; } .ex { display:grid; grid-template-columns:minmax(120px,220px) 1fr; gap:12px; background:var(--raised); border:1px solid var(--line); border-radius:8px; padding:7px 12px; align-items:baseline; text-align:left; }
+.ex b { font-weight:500; font-size:16px; } .ex span { font-size:14px; color:var(--mute); }
+.segs { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin:8px 0 4px; }
+.seg { --c:#9ca295; display:inline-flex; flex-direction:column; align-items:center; padding:2px 8px 1px; border:1.5px solid var(--c); border-radius:7px; line-height:1.25; }
+.seg b { font-weight:400; font-size:18px; } .seg i { font-style:normal; font-size:10px; color:var(--c); }
+.seg.r-topic { --c:#d9a07e; } .seg.r-subject { --c:#c9b27c; } .seg.r-object { --c:#8db187; } .seg.r-targetortime, .seg.r-direction, .seg.r-time, .seg.r-target { --c:#7fb0c9; }
+.seg.r-placeormeans, .seg.r-place { --c:#a597c4; } .seg.r-of { --c:#c493aa; } .seg.r-andorwith, .seg.r-and, .seg.r-also, .seg.r-from, .seg.r-until, .seg.r-than, .seg.r-companion { --c:#5aa9a8; }
+.seg.r-question, .seg.r-ending { --c:#b8b6ac; } .seg.r-verb { --c:#d9715a; } .seg.r-is, .seg.r-copula { --c:#d99a6c; } .seg.r-means { --c:#b79ccf; }
+.seg.r-noun { --c:#b5bdc7; } .seg.r-adjective { --c:#c9b27c; } .seg.r-adverb { --c:#d1ac86; } .seg.r-pronoun { --c:#c99bb0; }
+@media (max-width:620px) { .ex { grid-template-columns:1fr; gap:2px; } .tape span { font-size:46px; } }
+@media (prefers-reduced-motion: reduce) { .tape { transition:none; } .stroke .ink { animation:none; stroke-dashoffset:0; } button, .bar i { transition:none; } }
 `
 /* @arkzen:ext:script:theme:end */
 
@@ -1623,37 +1786,6 @@ function TranslatorSetup() {
   return <div className="widget"><p className="mute">Japanese sentences on websites need Chrome's translator. It downloads once.</p><button onClick={() => void send('setup')}>Get it</button></div>
 }
 
-// ── what is shown after a miss ────────────────
-const firstOf = (m: string) => C.firstMeaning(m)
-function Teach({ q, deck }: { q: C.Question; deck: Deck }) {
-  const [strokes, setStrokes] = useState<Strokes | null>(null)
-  const item = deck.byId.get(q.id)
-  const ch = item && item.front.length === 1 ? item.front : item?.type === 'word' ? [...item.front].find(c => deck.byId.has(`j:${c}`)) : undefined
-  useEffect(() => { if (ch) void loadStrokes().then(m => setStrokes(m.get(ch) ?? null)) }, [ch])
-  const g = deck.grammar.find(x => x.id === q.id)
-  return (
-    <div className="lesson">
-      {g && <><p><b>{g.pattern}</b>: {g.meaning}. {g.note}</p><p lang="ja">{plain(g.example)}</p><p className="mute">{g.exampleEn}</p></>}
-      {item && !g && <p style={{ textAlign: 'center' }} lang="ja"><b className="jp">{item.front}</b> {item.type === 'kana' ? item.reading : item.type === 'kanji' ? firstOf(item.meaning) : `${item.reading}: ${item.meaning}`}</p>}
-      {item?.type === 'kanji' && (
-        <div className="kdetail" lang="ja">
-          <p><b>Meaning</b> {item.meaning.replace(/, /g, ', ').toLowerCase()}</p>
-          <p><b>On (Chinese) reading</b> {item.on || 'none'}</p>
-          <p><b>Kun (Japanese) reading</b> {(item.kun || 'none').replace(/\./g, '・')} {item.kun?.includes('.') && <span className="mute">the dot marks where the okurigana start</span>}</p>
-          {deck.order.filter(i => i.type === 'word' && i.front.includes(item.front)).slice(0, 4).map(w => <p key={w.id} className="eg"><b>{w.front}</b> {w.reading} <span className="mute">{firstOf(w.meaning)}</span></p>)}
-        </div>
-      )}
-      {strokes && (
-        <svg className="stroke" viewBox="0 0 109 109" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" role="img" aria-label={`Stroke order of ${ch}`}>
-          <path className="guide" d="M54.5 6V103M6 54.5H103" />
-          {strokes.paths.map((d, i) => <path key={i} className="ink" d={d} pathLength={1} style={{ animationDelay: `${i * 0.6}s` }} />)}
-        </svg>
-      )}
-      {strokes && item?.type === 'kanji' && strokes.parts.length > 0 && <p className="mute" style={{ textAlign: 'center' }}>Built from {strokes.parts.map(p => { const k = deck.byId.get(`j:${p}`); const name = k ? C.firstMeaning(k.meaning).toLowerCase() : PARTS[p]; return name ? `${p} (${name})` : p }).join(' + ')}</p>}
-      {item && deck.mnemonics.get(item.front) && <p className="mute" style={{ textAlign: 'center' }}>Picture {deck.mnemonics.get(item.front)}.</p>}
-    </div>
-  )
-}
 
 // ── a short look before a challenge ───────────
 const LOOKALIKES: Array<{ set: string; tip: string }> = [
@@ -1708,14 +1840,7 @@ function SheetLook({ sheet, onDone }: { sheet: C.Sheet; onDone: () => void }) {
     </Before>
   )
 }
-function LessonLook({ task, deck, onDone }: { task: C.Task; deck: Deck; onDone: () => void }) {
-  return (
-    <Before label="Look over the lesson" look={0} onDone={onDone}>
-      <p className="mute">{task.q.id.startsWith('g:') ? 'New pattern. Read the example, then say it to yourself.' : task.q.id.startsWith('j:') ? `New kanji. Trace the strokes, read the words it lives in. You will be asked in about ${C.RULES.kanjiFirst} minutes.` : 'New word. Say it out loud once. You will be asked in a minute.'}</p>
-      <Teach q={task.q} deck={deck} />
-    </Before>
-  )
-}
+
 /** A lesson on how Japanese is built: pages read at your own speed, no clock. */
 function Reader({ id, onDone, finish = 'Start the questions' }: { id: string; onDone: () => void; finish?: string }) {
   const lesson = LESSONS.find(l => l.id === id)!
@@ -1751,40 +1876,195 @@ function Reader({ id, onDone, finish = 'Start the questions' }: { id: string; on
   )
 }
 
-/** Everything met so far, to look at again with no quiz and no clock. */
-function Room({ state, deck, onClose }: { state: C.State; deck: Deck; onClose: () => void }) {
-  const [tab, setTab] = useState<'kanji' | 'word' | 'grammar' | 'lesson'>('kanji')
-  const [pick, setPick] = useState<string | null>(null)
-  const [lesson, setLesson] = useState<string | null>(null)
-  if (lesson) return <Reader id={lesson} finish="Back to the room" onDone={() => setLesson(null)} />
-  const ids = Object.keys(state.cards).filter(id => deck.byId.get(id)?.type === tab).sort((a, b) => deck.order.indexOf(deck.byId.get(a)!) - deck.order.indexOf(deck.byId.get(b)!))
-  const tabs: [typeof tab, string][] = [['kanji', 'Kanji'], ['word', 'Words'], ['grammar', 'Grammar'], ['lesson', 'Lessons']]
+
+// ── what is shown for an item: all of it, in one place ────────────────
+const firstOf = (m: string) => C.firstMeaning(m)
+const KANJI = /[一-鿿々]/
+function Teach({ id, deck, known }: { id: string; deck: Deck; known: (c: string) => boolean }) {
+  const [strokes, setStrokes] = useState<Strokes | null>(null)
+  const item = deck.byId.get(id)
+  const ch = item && item.front.length === 1 ? item.front : item?.type === 'word' ? [...item.front].find(c => deck.byId.has(`j:${c}`)) : undefined
+  useEffect(() => { setStrokes(null); if (ch) void loadStrokes().then(m => setStrokes(m.get(ch) ?? null)) }, [ch])
+  const g = deck.grammar.find(x => x.id === id)
+  const eg = item?.type === 'kanji' ? deck.order.filter(i => i.type === 'word' && !/[〜～]/.test(i.front) && i.front.includes(item.front) && [...i.front].every(c => !KANJI.test(c) || c === item.front || known(c))).slice(0, 4) : []
   return (
-    <>
-      <section className="line room" aria-label="Study room">
-        <div className="lane before">
-          <p className="mute">Study room. Nothing is timed and nothing is asked. Go back to the quiz when you are ready.</p>
-          <div className="stages">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => { setTab(k); setPick(null) }}>{name}</button>)}</div>
-          {tab === 'lesson'
-            ? <div className="chips">{LESSONS.map(l => <button key={l.id} onClick={() => setLesson(l.id)}>{l.title.split(' (')[0]}{state.lessons.includes(l.id) ? '' : ' (not met yet)'}</button>)}</div>
-            : ids.length
-              ? <div className="chips" lang="ja">{ids.map(id => { const i = deck.byId.get(id)!; return <button key={id} aria-pressed={pick === id} onClick={() => setPick(id)}>{i.front}</button> })}</div>
-              : <p className="mute">Nothing here yet.</p>}
+    <div className="lesson">
+      {g && <><p><b>{g.pattern}</b>: {g.meaning}. {g.note}</p><p lang="ja">{plain(g.example)}</p><p className="mute">{g.exampleEn}</p></>}
+      {item && !g && (
+        <p className="big-jp" lang="ja"><b className="jp">{item.front}</b>{item.type === 'kana' ? item.reading : item.type === 'kanji' ? firstOf(item.meaning) : `${item.reading}  ·  ${item.meaning}`}</p>
+      )}
+      {item?.type === 'kanji' && (
+        <div className="kdetail" lang="ja">
+          <p><b>Meaning</b> {item.meaning.toLowerCase()}</p>
+          <p><b>On reading (Chinese)</b> {item.on || 'none'}</p>
+          <p><b>Kun reading (Japanese)</b> {(item.kun || 'none').replace(/\./g, '・')} {item.kun?.includes('.') && <span className="mute">the dot marks where the okurigana start</span>}</p>
+          {eg.map(w => <p key={w.id} className="eg"><b>{w.front}</b> {w.reading} <span className="mute">{firstOf(w.meaning)}</span></p>)}
         </div>
-        <div className="under"><button className="main" onClick={onClose}>Back to the quiz</button></div>
-      </section>
-      {pick && tab !== 'lesson' && <div className="widget teach"><Teach q={{ id: pick, label: '', prompt: '', steps: [], speak: '', seconds: 0 }} deck={deck} /></div>}
-    </>
+      )}
+      {strokes && (
+        <svg className="stroke" viewBox="0 0 109 109" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" role="img" aria-label={`Stroke order of ${ch}`}>
+          <path className="guide" d="M54.5 6V103M6 54.5H103" />
+          {strokes.paths.map((d, i) => <path key={i} className="ink" d={d} pathLength={1} style={{ animationDelay: `${i * 0.6}s` }} />)}
+        </svg>
+      )}
+      {strokes && item?.type === 'kanji' && strokes.parts.length > 0 && <p className="mute" style={{ textAlign: 'center' }}>Built from {strokes.parts.map(p => { const k = deck.byId.get(`j:${p}`); const name = k ? C.firstMeaning(k.meaning).toLowerCase() : PARTS[p]; return name ? `${p} (${name})` : p }).join(' + ')}</p>}
+      {item && deck.mnemonics.get(item.front) && <p className="mute" style={{ textAlign: 'center' }}>Picture {deck.mnemonics.get(item.front)}.</p>}
+    </div>
+  )
+}
+const knownIn = (s: C.State) => (c: string) => !!s.cards[`j:${c}`]
+const frontOf = (deck: Deck, id: string) => deck.byId.get(id)?.front ?? id.slice(2)
+
+/** The stack: what is being drilled from the start until a new item is added. */
+function StackStrip({ state, deck }: { state: C.State; deck: Deck }) {
+  if (!state.chain.length) return null
+  return (
+    <div className="stack" lang="ja" aria-label={`Stack, ${state.chain.length} items`}>
+      {state.chain.map((id, i) => <span key={id} className={i < state.pass ? 'done' : i === state.pass ? 'now' : ''}>{frontOf(deck, id)}</span>)}
+    </div>
   )
 }
 
-/** Decides whether a task opens with a look first, and keeps that choice for the whole task. */
+// ── a new item is taught, then the learner says when they are ready ──
+function Intro({ task, state, deck, onNext }: { task: C.Task; state: C.State; deck: Deck; onNext: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const item = deck.byId.get(task.q.id)
+  const go = () => { if (busy) return; setBusy(true); void send('answer', { ok: true, typed: false, ms: 1000 }).then(onNext) }
+  useEffect(() => {
+    if (item?.type === 'word') say(item.reading)
+    const at = Date.now()
+    const key = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.repeat && Date.now() - at > 600) { e.preventDefault(); go() } }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  const kind = task.q.id.startsWith('j:') ? 'New kanji' : task.q.id.startsWith('g:') ? 'New pattern' : 'New word'
+  return (
+    <section className="line" aria-label="New item">
+      <div className="lane before">
+        <p className="meta">{kind}. It joins the stack ({state.chain.length} in it now) and is asked from the start until it is known.</p>
+        <Teach id={task.q.id} deck={deck} known={knownIn(state)} />
+      </div>
+      <div className="under"><button className="main" onClick={go}>I am ready</button><p className="note">Nothing is timed. Press Enter when you have it.</p></div>
+    </section>
+  )
+}
+
+// ── the end of a quiz ─────────────────────────
+function Result({ task, deck, onNext }: { task: C.Task; deck: Deck; onNext: () => void }) {
+  const r = task.result!
+  const go = () => void send('answer', { ok: true, typed: false, ms: 0 }).then(onNext)
+  useEffect(() => {
+    const at = Date.now()
+    const key = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.repeat && Date.now() - at > 700) { e.preventDefault(); go() } }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  return (
+    <section className="line" aria-label="Quiz result">
+      <div className="lane before">
+        <p className="meta">{r.title}</p>
+        <p className={r.passed ? 'verdict pass' : 'verdict fail'}>{r.score} of {r.total}, {Math.round((r.score / Math.max(1, r.total)) * 100)}%</p>
+        <p className="mute">{r.passed ? 'Passed.' : r.kind === 'milestone' || r.kind === 'all' ? `Not passed. ${Math.round(C.RULES.milestonePass * 100)}% is needed. The ones missed come back in the stack.` : 'Not passed.'}</p>
+        {r.missed.length > 0 && <div className="missed" lang="ja">{r.missed.map(id => <span key={id}><b>{frontOf(deck, id)}</b> {deck.byId.get(id)?.reading ?? ''}</span>)}</div>}
+      </div>
+      <div className="under"><button className="main" onClick={go}>Continue</button></div>
+    </section>
+  )
+}
+
+// ── everything else is typed ──────────────────
+function Quiz({ task, state, deck, onNext }: { task: C.Task; state: C.State; deck: Deck; onNext: () => void }) {
+  const { q } = task
+  const [at, setAt] = useState(0)
+  const [typed, setTyped] = useState('')
+  const [result, setResult] = useState<boolean | null>(null)
+  const [left, setLeft] = useState(q.seconds)
+  const [nudge, setNudge] = useState('')
+  const [warn, setWarn] = useState(false)
+  const box = useRef<HTMLInputElement>(null)
+  const started = useRef(Date.now())
+  const answered = useRef(false)
+  const sent = useRef<Promise<unknown>>(Promise.resolve())
+  const step = q.steps[at]!
+
+  function finish(ok: boolean) {
+    if (answered.current) return
+    answered.current = true
+    setResult(ok)
+    setTyped('')
+    if (q.speak) say(q.speak)
+    // sent at once, so closing or reloading does not undo a miss
+    sent.current = send('answer', { ok, typed: true, ms: Date.now() - started.current })
+    if (ok) setTimeout(() => void sent.current.then(onNext), 600)
+  }
+  function enter() {
+    const value = typed.trim()
+    if (result === true) return
+    // after a miss the right answer is typed once, so the eye and the hand both meet it
+    if (result === false) {
+      if (C.checks(step, value) === 'yes') void sent.current.then(onNext)
+      else { setWarn(true); setNudge('Type the answer shown to go on.') }
+      return
+    }
+    if (!value && q.listen) { say(q.speak); return }
+    const r = value ? C.checks(step, value) : 'no'
+    if (r === 'also') { setWarn(true); setNudge(`That is a real reading, but this card asks for the taught one: ${step.show}.`); setTyped(''); return }
+    if (r === 'no') finish(false)
+    else if (at + 1 < q.steps.length) { setAt(at + 1); setTyped(''); setNudge(''); setWarn(false) }
+    else finish(true)
+  }
+  const giveUp = useRef(finish)
+  giveUp.current = finish
+  useEffect(() => {
+    if (q.listen) say(q.speak)
+    box.current?.focus()
+    const again = () => box.current?.focus()
+    window.addEventListener('focus', again)
+    const tick = setInterval(() => {
+      if (!q.seconds || answered.current) return
+      const rest = q.seconds - (Date.now() - started.current) / 1000
+      setLeft(Math.max(0, rest))
+      if (rest <= 0) giveUp.current(false)
+    }, 250)
+    return () => { window.removeEventListener('focus', again); clearInterval(tick) }
+  }, [])
+
+  const t = state.test
+  return (
+    <section className="line" aria-label="Question">
+      <div className="lane ask">
+        {task.chain && <StackStrip state={state} deck={deck} />}
+        <p className="meta">{t ? `${t.title ?? 'Quiz'}: ${t.at + 1} of ${t.list.length}. ` : ''}{q.label}{task.part && !t ? `, ${task.part}` : ''}</p>
+        {q.context && <div className="context" lang="ja">{q.context}</div>}
+        {q.listen
+          ? <div className="prompt"><button onClick={() => { say(q.speak); box.current?.focus() }}>Play it again</button></div>
+          : <div className={[...q.prompt].length > 8 ? 'prompt long' : 'prompt'} lang="ja">{q.prompt}</div>}
+        {result === false && q.parts && <div className="segs" lang="ja" aria-label="The parts of the sentence">{q.parts.map((x, k) => <span key={k} className={`seg r-${x.role.replace(/[^a-z]/g, '')}`}><b>{x.t}</b>{x.role && <i>{x.role}</i>}</span>)}</div>}
+        <p aria-live="assertive" className={result === false ? 'said no' : 'said'}>
+          {result === true ? 'Correct' : result === false ? `It was ${q.steps.map(x => x.show).join(' / ')}` : at > 0 ? `${q.steps[at - 1]!.show} is right` : ''}
+        </p>
+      </div>
+      <div className="under">
+        <form onSubmit={e => { e.preventDefault(); enter() }}>
+          <input ref={box} type="text" aria-label="Your answer" placeholder={result === false ? 'Type it to go on' : step.ask} value={typed} onChange={e => { setTyped(e.target.value); setNudge(''); setWarn(false) }} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+        </form>
+        <p className={warn ? 'note warn' : 'note'} lang="ja" aria-live="polite">{nudge || (step.kind === 'kana' && typed ? romajiToHiragana(typed) : result === false ? 'Type it to go on' : typed ? '' : at > 0 ? step.ask : 'Enter on an empty box if you do not know it.')}</p>
+        {q.seconds > 0 && result === null && left <= 15 && <div className="side"><span className="count">{Math.ceil(left)}s</span></div>}
+      </div>
+      {result === false && <div className="teachbox"><Teach id={q.id} deck={deck} known={knownIn(state)} /></div>}
+    </section>
+  )
+}
+
+/** Decides what a task opens with. */
 function Flow({ task, state, deck, onNext, onTyping }: { task: C.Task; state: C.State; deck: Deck; onNext: () => void; onTyping: (busy: boolean) => void }) {
-  const wants = task.sheet ? !state.taught.includes(task.sheet.index) || state.reteach === task.sheet.index : task.isNew && /^[gwj]:/.test(task.q.id)
+  const wants = !!task.sheet && (!state.taught.includes(task.sheet.index) || state.reteach === task.sheet.index)
   const [looked, setLooked] = useState(!wants)
+  if (task.result) return <Result task={task} deck={deck} onNext={onNext} />
+  if (task.intro) return <Intro task={task} state={state} deck={deck} onNext={onNext} />
   if (task.lesson?.at === 0) return <Reader id={task.lesson.id} onDone={() => void send('answer', { ok: true, typed: false, ms: 1000 }).then(onNext)} />
-  if (!looked) return task.sheet ? <SheetLook sheet={task.sheet} onDone={() => setLooked(true)} /> : <LessonLook task={task} deck={deck} onDone={() => setLooked(true)} />
-  return task.sheet ? <Sprint task={task} onNext={onNext} onTyping={onTyping} /> : <Quiz task={task} deck={deck} onNext={onNext} onTyping={onTyping} />
+  if (!looked) return <SheetLook sheet={task.sheet!} onDone={() => setLooked(true)} />
+  return task.sheet ? <Sprint task={task} onNext={onNext} onTyping={onTyping} /> : <Quiz task={task} state={state} deck={deck} onNext={onNext} />
 }
 
 // ── kana, as fast as you can type ─────────────
@@ -1904,108 +2184,93 @@ function Sprint({ task, onNext, onTyping }: { task: C.Task; onNext: () => void; 
   )
 }
 
-// ── everything else is typed too ──────────────
-const fits = (step: C.Step, typed: string) => step.kind === 'english'
-  ? step.loose ? step.accept.some(a => a && new RegExp(`(^| )${a}( |$)`).test(C.plainEnglish(typed))) : step.accept.includes(C.plainEnglish(typed))
-  : step.accept.some(a => sameReading(typed.replace(/[.,!?。、！？"]/g, ''), a))
 
-function Quiz({ task, deck, onNext, onTyping }: { task: C.Task; deck: Deck; onNext: () => void; onTyping: (busy: boolean) => void }) {
-  const { q } = task
-  const [at, setAt] = useState(0)
-  const [typed, setTyped] = useState('')
-  const [result, setResult] = useState<boolean | null>(null)
-  const [left, setLeft] = useState(q.seconds)
-  const [nudge, setNudge] = useState('')
-  const box = useRef<HTMLInputElement>(null)
-  const started = useRef(Date.now())
-  const answered = useRef(false)
-  const sent = useRef<Promise<unknown>>(Promise.resolve())
-  const step = q.steps[at]!
-
-  function finish(ok: boolean) {
-    if (answered.current) return
-    answered.current = true
-    setResult(ok)
-    setTyped('')
-    if (q.speak) say(q.speak)
-    // sent at once, so closing or reloading does not undo a miss
-    sent.current = send('answer', { ok, typed: true, ms: Date.now() - started.current })
-    if (ok) setTimeout(() => void sent.current.then(onNext), 700)
-  }
-  function enter() {
-    const value = typed.trim()
-    if (result === true) return
-    // after a miss the right answer has to be typed before anything else happens
-    if (result === false) {
-      if (fits(step, value)) void sent.current.then(onNext)
-      else setNudge('Type the answer shown to go on.')
-      return
-    }
-    if (!value && q.listen) { say(q.speak); return }
-    if (!fits(step, value)) finish(false)
-    else if (at + 1 < q.steps.length) { setAt(at + 1); setTyped('') }
-    else finish(true)
-  }
-  const giveUp = useRef(finish)
-  giveUp.current = finish
-  useEffect(() => {
-    if (q.listen) say(q.speak)
-    box.current?.focus()
-    const again = () => box.current?.focus()
-    window.addEventListener('focus', again)
-    const tick = setInterval(() => {
-      if (!q.seconds || answered.current) return
-      const rest = q.seconds - (Date.now() - started.current) / 1000
-      setLeft(Math.max(0, rest))
-      if (rest <= 0) giveUp.current(false)
-    }, 200)
-    return () => { window.removeEventListener('focus', again); clearInterval(tick) }
-  }, [])
-
+// ── the study room: progress, everything learned, quizzes, settings ──
+type Tab = 'progress' | 'kanji' | 'word' | 'grammar' | 'lesson' | 'quiz'
+function Study({ state, deck, now, onClose, onChange }: { state: C.State; deck: Deck; now: number; onClose: () => void; onChange: () => void }) {
+  const [tab, setTab] = useState<Tab>('progress')
+  const [pick, setPick] = useState<string | null>(null)
+  const [lesson, setLesson] = useState<string | null>(null)
+  const [msg, setMsg] = useState('')
+  const act = async (type: string, payload?: unknown) => { setMsg((await send<string>(type, payload)) || ''); onChange() }
+  if (lesson) return <Reader id={lesson} finish="Back" onDone={() => setLesson(null)} />
+  const tabs: [Tab, string][] = [['progress', 'Progress'], ['kanji', 'Kanji'], ['word', 'Words'], ['grammar', 'Grammar'], ['lesson', 'Lessons'], ['quiz', 'Quiz']]
+  const ids = (t: string) => Object.keys(state.cards).filter(id => deck.byId.get(id)?.type === t).sort((a, b) => deck.order.indexOf(deck.byId.get(a)!) - deck.order.indexOf(deck.byId.get(b)!))
+  const levels = [5, 4, 3, 2, 1].filter(l => l >= state.jlpt || deck.order.some(i => i.level === l && state.cards[i.id]))
+  const count = (l: number, type: string) => { const all = deck.order.filter(i => i.type === type && i.level === l); const taught = all.filter(i => state.cards[i.id]); return { all: all.length, taught: taught.length, known: taught.filter(i => C.isKnown(state.cards[i.id])).length } }
+  const toNext = Math.max(0, C.RULES.milestone - (state.introduced - state.mileAt))
+  const quizzes: [C.QuizScope, string, string][] = [['all', 'Everything known', 'Every kanji, word and pattern taught so far'], ['kanji', 'All kanji', 'Every kanji taught'], ['words', 'All words', 'Every word taught'], ['grammar', 'All grammar', 'Every pattern taught'], ['level', `All of N${C.levelOf(C.stage(state, deck))}`, 'Everything taught at this level']]
+  const day = C.today(state, now)
   return (
-    <>
-      <section className="line" aria-label="Question">
-        <div className="lane ask">
-          <p className="mute">{q.label}{task.part ? `, ${task.part}` : ''}</p>
-          {q.context && <div className="context" lang="ja">{q.context}</div>}
-          {q.listen
-            ? <div className="prompt"><button onClick={() => { say(q.speak); box.current?.focus() }}>Play it again</button></div>
-            : <div className={[...q.prompt].length > 8 ? 'prompt long' : 'prompt'} lang="ja">{q.prompt}</div>}
-          {result === false && q.parts && <div className="segs" lang="ja" aria-label="The parts of the sentence">{q.parts.map((x, k) => <span key={k} className={`seg r-${x.role.replace(/[^a-z]/g, '')}`}><b>{x.t}</b>{x.role && <i>{x.role}</i>}</span>)}</div>}
-          <p aria-live="assertive" className={result === false ? 'said no' : 'said'}>
-            {result === true ? 'Correct' : result === false ? `It was ${q.steps.map(x => x.show).join(' / ')}` : at > 0 ? `${q.steps[at - 1]!.show} is right` : ''}
-          </p>
-        </div>
-        <div className="under">
-          <form onSubmit={e => { e.preventDefault(); enter() }}>
-            <input ref={box} type="text" aria-label="Your answer" placeholder={result === false ? 'Type it to go on' : step.ask} value={typed} onChange={e => { setTyped(e.target.value); setNudge(''); onTyping(true) }} autoComplete="off" autoCapitalize="off" spellCheck={false} />
-          </form>
-          <p className="note" lang="ja">{nudge || (step.kind === 'kana' && typed ? romajiToHiragana(typed) : result === false ? 'Type it to go on' : typed ? '' : at > 0 ? step.ask : 'Enter on an empty box if you do not know it.')}</p>
-          <div className="side">{q.seconds > 0 && result === null && <span className="count">{Math.ceil(left)}s</span>}</div>
-        </div>
-      </section>
-      {result === false && <div className="widget teach"><Teach q={q} deck={deck} /></div>}
-    </>
+    <section className="panel" aria-label="Study room">
+      <div className="tabs" role="tablist">{tabs.map(([k, name]) => <button key={k} aria-pressed={tab === k} onClick={() => { setTab(k); setPick(null); setMsg('') }}>{name}</button>)}</div>
+      {tab === 'progress' && (
+        <>
+          <div className="grid">
+            <div className="widget"><h2>Taught</h2><div className="big">{state.introduced}</div><p className="mute">{state.chain.length} in the stack, {Object.keys(state.cards).filter(id => /^[wj]:/.test(id) && C.isKnown(state.cards[id])).length} known</p></div>
+            <div className="widget"><h2>Next milestone quiz</h2><div className="big">{toNext}</div><p className="mute">more items to teach. Each one asks the newest items and as many older ones.</p></div>
+            <div className="widget"><h2>Today</h2><div className="big">{day.correct}</div><p className="mute">correct answers, {day.wrong} missed</p></div>
+          </div>
+          <h2 style={{ marginTop: 18 }}>By level</h2>
+          <table>
+            <thead><tr><th>Level</th><th>Kanji known / taught / all</th><th>Words known / taught / all</th></tr></thead>
+            <tbody>{levels.map(l => { const k = count(l, 'kanji'), w = count(l, 'word'); return <tr key={l}><td>N{l}</td><td>{k.known} / {k.taught} / {k.all}</td><td>{w.known} / {w.taught} / {w.all}</td></tr> })}</tbody>
+          </table>
+          <h2 style={{ marginTop: 18 }}>Quiz history</h2>
+          {state.tests.length === 0 ? <p className="mute">No quiz has been finished yet.</p> : (
+            <table>
+              <thead><tr><th>When</th><th>Quiz</th><th>Score</th></tr></thead>
+              <tbody>{[...state.tests].reverse().slice(0, 10).map((t, i) => { const ok = t.score / Math.max(1, t.total) >= (t.kind === 'milestone' || t.kind === 'all' ? C.RULES.milestonePass : 0.6); return <tr key={i}><td>{new Date(t.at).toLocaleDateString()}</td><td>{t.title ?? t.kind}</td><td className={ok ? 'pass' : 'fail'}>{t.score} / {t.total}</td></tr> })}</tbody>
+            </table>
+          )}
+        </>
+      )}
+      {(tab === 'kanji' || tab === 'word' || tab === 'grammar') && (
+        <>
+          <p className="mute">Only what has been taught. Nothing here is timed or asked.</p>
+          {ids(tab).length ? <div className="chips" lang="ja">{ids(tab).map(id => { const i = deck.byId.get(id)!; return <button key={id} className={C.isKnown(state.cards[id]) ? 'k' : ''} aria-pressed={pick === id} onClick={() => setPick(id)}>{tab === 'grammar' ? (i as { pattern?: string }).pattern ?? i.front : i.front}</button> })}</div> : <p className="mute">Nothing taught yet.</p>}
+          {pick && <div className="teachbox" style={{ borderTop: '1px solid var(--line)', marginTop: 12 }}><Teach id={pick} deck={deck} known={knownIn(state)} /></div>}
+        </>
+      )}
+      {tab === 'lesson' && <div className="chips">{LESSONS.map(l => <button key={l.id} style={{ fontSize: 15 }} onClick={() => setLesson(l.id)}>{l.title}{state.lessons.includes(l.id) ? '' : ' (not read yet)'}</button>)}</div>}
+      {tab === 'quiz' && (
+        <>
+          <p className="mute">Every item is asked once, in a new order. 85% passes, and what is missed goes back into the stack.</p>
+          {state.test?.kind === 'all' && <div className="row" style={{ justifyContent: 'flex-start', margin: '10px 0' }}><span>{state.test.title}: {state.test.at} of {state.test.list.length} done.</span><button onClick={async () => { await act('endquiz'); onClose() }}>Stop this quiz</button></div>}
+          <div className="quizrow">{quizzes.map(([scope, name, sub]) => <button key={scope} onClick={async () => { const r = await send<string>('quiz', scope); if (r) setMsg(r); else { onChange(); onClose() } }}>{name}<small>{sub}</small></button>)}</div>
+          <p className="mute" aria-live="polite">{msg}</p>
+        </>
+      )}
+      <div className="row" style={{ marginTop: 16 }}><button className="main" onClick={onClose}>Back to studying</button></div>
+    </section>
   )
 }
 
-// ── help of last resort ───────────────────────
-function LastResort({ state, deck }: { state: C.State; deck: Deck }) {
-  const [until, setUntil] = useState(0)
-  const [find, setFind] = useState('')
+function Side({ state, deck, now, onChange }: { state: C.State; deck: Deck; now: number; onChange: () => void }) {
   const [msg, setMsg] = useState('')
-  const open = until > Date.now()
-  useEffect(() => { if (!until) return; const t = setTimeout(() => setUntil(0), until - Date.now()); return () => clearTimeout(t) }, [until])
-  const f = find.trim().toLowerCase()
-  const hits = open && f.length > 1 ? deck.order.filter(i => i.type !== 'kana' && (i.front === f || i.reading === romajiToHiragana(f) || C.firstMeaning(i.meaning).toLowerCase() === f)).slice(0, 4) : []
-  if (!open) return <div style={{ textAlign: 'center' }}><button className="quiet" onClick={async () => { if (await send<boolean>('pay', 'lookup')) { setMsg(''); setFind(''); setUntil(Date.now() + 60_000) } else setMsg(`A lookup costs ${C.RULES.lookup} points. You have ${state.points}.`) }}>No choice? Look one word up ({C.RULES.lookup} pts)</button><p className="mute">{msg}</p></div>
+  const act = async (type: string, payload?: unknown) => { setMsg((await send<string>(type, payload)) || ''); onChange() }
+  const newest = C.frontier(state, deck)
   return (
-    <section className="widget">
-      <h2>Lookup closes in a minute</h2>
-      <input type="text" autoFocus aria-label="Word to look up" value={find} onChange={e => setFind(e.target.value)} />
-      {hits.map(i => <p key={i.id} lang="ja">{i.front} {i.reading}: {i.meaning}</p>)}
-      {f.length > 1 && !hits.length && <p className="mute">Type the whole word, or its whole meaning.</p>}
-    </section>
+    <aside className="side-col" aria-label="Settings">
+      <div className="panel">
+        <h2>Time on the web</h2>
+        <p className="mute">{state.points} points. Points buy a pause from the lock.</p>
+        <div className="row" style={{ marginTop: 8 }}>
+          {!C.paused(state, now) && C.PAUSES.map(p => <button key={p.id} disabled={state.points < p.cost} onClick={() => act('pause', p.id)}>{p.label}, {p.cost}</button>)}
+          {C.paused(state, now) && <button onClick={() => act('resume')}>Lock again</button>}
+        </div>
+        <button className="quiet" style={{ marginTop: 6 }} onClick={() => act('emergency')}>Emergency 10 min, once a week</button>
+        {newest < C.STAGES.length - 1 && <button style={{ marginTop: 6 }} disabled={state.points < C.RULES.unlock} onClick={() => act('unlock')}>Skip ahead to {C.STAGES[newest + 1]}, {C.RULES.unlock} points</button>}
+      </div>
+      <div className="panel">
+        <h2>Backup</h2>
+        <div className="row">
+          <button onClick={async () => setMsg((await send<string>('backup')) || 'Backup saved to your Downloads folder.')}>Back up now</button>
+        </div>
+        {state.count === 0 && <p className="mute" style={{ marginTop: 8 }}>Restore a backup<br /><input type="file" accept="application/json" onChange={async e => { const f = e.target.files?.[0]; if (f) setMsg((await send<string>('import', await f.text())) || 'Restored.'); onChange() }} /></p>}
+        <p className="mute" aria-live="polite" style={{ marginTop: 6 }}>{msg}</p>
+      </div>
+    </aside>
   )
 }
 
@@ -2014,11 +2279,8 @@ export default function Gate() {
   const [deck, setDeck] = useState<Deck | null>(null)
   const [task, setTask] = useState<{ t: C.Task; n: number } | null>(null)
   const [now, setNow] = useState(Date.now())
-  const [msg, setMsg] = useState('')
-  const [typing, setTyping] = useState(false)
-  const [hide, setHide] = useState(false)
-  const [room, setRoom] = useState(false)
-  useEffect(() => { void browser.storage.local.get('hideCards').then(r => setHide(!!r.hideCards)) }, [])
+  const [study, setStudy] = useState(false)
+  const [menu, setMenu] = useState(false)
   const voice = useVoice()
   const translating = useTranslator()
   const turn = useRef(0)
@@ -2045,117 +2307,41 @@ export default function Gate() {
   if (!state || !deck || !task) return <><style>{CSS}</style></>
   const day = C.today(state, now)
   const goal = C.quota(state, deck, now)
-  const met = day.correct >= goal
   const st = C.stage(state, deck)
   const inKana = st === 'hira' || st === 'kata'
-  const [needToll, minutes] = met ? [C.RULES.tollDone, C.RULES.windowDone] : [C.RULES.toll, C.RULES.window]
+  const met = day.correct >= goal
+  const needToll = met ? C.RULES.tollDone : C.RULES.toll
+  const minutes = met ? C.RULES.windowDone : C.RULES.window
   const openFor = Math.max(state.openUntil, state.pauseUntil) - now
-  const inStage = inKana ? [] : deck.order.filter(i => i.type !== 'kana' && i.level === C.levelOf(st))
-  const learned = inStage.filter(i => (state.cards[i.id]?.reps ?? 0) >= 1).length
-  const open = C.active(state, deck)
-  const newest = C.frontier(state, deck)
-  const lastTest = state.tests.at(-1)
-  const knownWords = Object.entries(state.cards).filter(([id, c]) => id.startsWith('w:') && C.isKnown(c)).length
-  const knownKanji = Object.entries(state.cards).filter(([id, c]) => id.startsWith('j:') && C.isKnown(c)).length
-  const dayNo = C.RULES.yearDays - C.daysLeft(state, now) + 1
-  const pace = knownWords / Math.max(1, dayNo)
-  const allWords = deck.order.filter(i => i.type === 'word').length
-  const finish = dayNo >= 3 && pace >= 0.5 ? Math.ceil((allWords - knownWords) / pace) : 0
-  const act = async (type: string, payload?: unknown) => setMsg((await send<string>(type, payload)) || '')
   const close = () => (framed ? window.parent.postMessage('ns-close', '*') : window.close())
-  const mission = [
-    { ok: met, label: `${day.correct} of ${goal} correct` },
-    { ok: (day.listen ?? 0) >= 10, label: 'Listening, 10 answers', hide: inKana },
-    { ok: (day.grammar ?? 0) >= 1, label: 'New grammar', hide: C.levelOf(st) > 5 },
-    { ok: (day.reading ?? 0) >= 1, label: 'One reading', hide: C.levelOf(st) > 5 },
-  ].filter(m => !m.hide && !(m.label.startsWith('Listening') && !voice))
-
-  const shown = !hide && !typing
-  const toggle = () => { setTyping(false); setHide(shown); void browser.storage.local.set({ hideCards: shown }) }
+  const t = state.test
 
   return (
     <>
       <style>{CSS}</style>
       {openFor > 0 && <button className="x" aria-label="Close" title="Close (Esc)" onClick={close}><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button>}
       <main className="stage">
-        {room ? <Room state={state} deck={deck} onClose={() => setRoom(false)} /> : <Flow key={task.n} task={task.t} state={state} deck={deck} onNext={() => void next()} onTyping={setTyping} />}
-        <div className="below">
-        <button className="toggle" onMouseDown={e => e.preventDefault()} onClick={toggle}>{shown ? 'Hide cards' : 'Show cards'}</button>
-        {shown && <>
-        <div className="cards">
-          <section className="widget">
-            <h2>Today</h2>
-            <div className="big">{Math.max(0, goal - day.correct)}</div>
-            <p className="mute">{met ? 'Quota done. Anything more is a head start.' : 'correct answers to go'}</p>
-            <div className="bar"><i style={{ transform: `scaleX(${Math.min(1, day.correct / goal)})` }} /></div>
-            {mission.map(m => <div key={m.label} className={m.ok ? 'tick ok' : 'tick'}><i /><span>{m.label}</span></div>)}
-            {state.debt > 0 && <p className="mute">{state.debt} carried over from missed days.</p>}
-            <p className="mute end">Day {C.RULES.yearDays - C.daysLeft(state, now) + 1}. {C.daysLeft(state, now)} days left. Streak {C.streak(state, now)}.</p>
-          </section>
-          <section className="widget">
-            {openFor > 0 ? (
-              <>
-                <h2>{C.paused(state, now) ? 'Lock paused' : 'The web is open'}</h2>
-                <div className="big">{C.clock(openFor)}</div>
-                <div className="row" style={{ marginTop: 10 }}><button className="main" onClick={close}>Go</button>{C.paused(state, now) && <button onClick={() => act('resume')}>Lock again</button>}</div>
-              </>
-            ) : inKana ? (
-              <>
-                <h2>Web locked</h2>
-                <div className="big">{Math.max(0, C.RULES.kanaToll - state.kanaTyped)}</div>
-                <p className="mute">more kana, or one passed run, opens every site for {minutes} minutes.</p>
-              </>
-            ) : (
-              <>
-                <h2>Web locked</h2>
-                <div className="big">{needToll - state.toll}</div>
-                <p className="mute">more correct opens every site for {minutes} minutes.</p>
-                <div className="dots" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${needToll},1fr)` }}>{Array.from({ length: needToll }, (_, i) => <i key={i} className={i < state.toll ? 'on' : ''} />)}</div>
-              </>
-            )}
-          </section>
-          <section className="widget">
-            <h2>{C.STAGES[open]}</h2>
-            {inKana ? (
-              open < state.sheet
-                ? <p className="mute">Going back over it, at {C.RULES.times.at(-1)}s. Half points.</p>
-                : <>
-                    <p className="mute">Pass {state.passed} of {C.RULES.passes} at this time.</p>
-                    <div className="rungs">{C.RULES.times.map((t, i) => <i key={t} className={i === state.rung ? 'on' : i < state.rung ? 'past' : ''}>{t}s</i>)}</div>
-                  </>
-            ) : (
-              <>
-                <div className="big">{learned}<span className="mute"> / {inStage.length}</span></div>
-                <div className="bar"><i style={{ transform: `scaleX(${learned / inStage.length})` }} /></div>
-                <p className="mute">{lastTest ? `Last ${lastTest.kind} test: ${lastTest.score}/${lastTest.total}.` : 'Tests arrive on their own.'}</p>
-                <p className="mute">{knownWords} words and {knownKanji} kanji known{finish ? `. At ${pace.toFixed(1)} words a day the whole list needs ${finish} more days${finish > C.daysLeft(state, now) ? `, and ${C.daysLeft(state, now)} are left` : ''}.` : '.'}</p>
-              </>
-            )}
-            {newest > 0 && <div className="stages">{C.STAGES.slice(0, newest + 1).map((name, i) => <button key={name} aria-pressed={i === open} onClick={async () => { await act('stage', i); await next() }}>{name.replace('Hiragana', 'Hira').replace('Katakana', 'Kata').replace('JLPT ', '')}</button>)}</div>}
-            {newest < C.STAGES.length - 1 && <button className="unlock" disabled={state.points < C.RULES.unlock} onClick={async () => { await act('unlock'); await next() }}>Unlock {C.STAGES[newest + 1]}, {C.RULES.unlock} pts</button>}
-          </section>
-          <section className="widget">
-            <div className="split"><h2 style={{ margin: 0 }}>Points</h2><b>{state.points}</b></div>
-            <div className="row" style={{ marginTop: 10 }}>
-              {!C.paused(state, now) && C.PAUSES.map(p => <button key={p.id} disabled={state.points < p.cost} onClick={() => act('pause', p.id)}>{p.label}, {p.cost}</button>)}
-              <button className="quiet" onClick={() => act('emergency')}>Emergency 10 min, once a week</button>
-            </div>
-            <p className="mute" aria-live="polite">{msg}</p>
-          </section>
-        </div>
-        <div className="foot">
-          <button className="quiet" onClick={() => setRoom(r => !r)}>{room ? 'Back to the quiz' : 'Study room'}</button>
-          <LastResort state={state} deck={deck} />
-          {voice === false && <p className="mute">No Japanese voice on this computer, so listening is off.</p>}
-          {translating && <p className="mute">{translating}</p>}
-          <TranslatorSetup />
-          <button className="quiet" onClick={async () => setMsg((await send<string>('backup')) || 'Backup saved to your Downloads folder.')}>Back up now</button>
-          {state.count === 0 && (
-            <label className="mute" style={{ textAlign: 'center' }}>Have a backup? Restore it <input type="file" accept="application/json" onChange={async e => { const f = e.target.files?.[0]; if (f) { setMsg((await send<string>('import', await f.text())) || 'Restored.'); void next() } }} /></label>
-          )}
-        </div>
-        </>}
-        </div>
+        <header className="hud">
+          <span>{C.STAGES[C.active(state, deck)]}</span>
+          <span>Today <b>{day.correct}</b> / {goal}</span>
+          {!inKana && <span>{state.chain.length > 0 ? <>Stack <b>{state.chain.length}</b></> : null}</span>}
+          <span className="grow" />
+          {openFor > 0
+            ? <><span>Open <b>{C.clock(openFor)}</b></span><button className="go" onClick={close}>Go</button></>
+            : <span>{inKana ? <>Web locked, <b>{Math.max(0, C.RULES.kanaToll - state.kanaTyped)}</b> kana to open</> : <>Web locked, <b>{Math.max(0, needToll - state.toll)}</b> correct opens it for {minutes} min</>}</span>}
+          <button onClick={() => setStudy(v => !v)}>{study ? 'Back to studying' : 'Study room'}</button>
+          <button aria-expanded={menu} onClick={() => setMenu(v => !v)}>Settings</button>
+          {menu && <Side state={state} deck={deck} now={now} onChange={() => void C.load().then(setState)} />}
+        </header>
+        <div className="wrap"><div className="main-col">
+        {study
+          ? <Study state={state} deck={deck} now={now} onClose={() => { setStudy(false); void next() }} onChange={() => void C.load().then(setState)} />
+          : <Flow key={task.n} task={task.t} state={state} deck={deck} onNext={() => void next()} onTyping={() => {}} />}
+        {t?.kind === 'all' && !study && <p className="mute pill">{t.title}. <button className="quiet" onClick={async () => { await send('endquiz'); await next() }}>Stop this quiz</button></p>}
+        {voice === false && <p className="mute pill">No Japanese voice on this computer, so listening is off.</p>}
+        {translating && <p className="mute pill">{translating}</p>}
+        <TranslatorSetup />
+        </div></div>
       </main>
     </>
   )
@@ -2296,7 +2482,7 @@ function mount() {
   style.textContent = `
     :host { all: initial; }
     * { box-sizing: border-box; font-family: -apple-system,BlinkMacSystemFont,'SF Pro Rounded','Segoe UI',system-ui,'Hiragino Maru Gothic ProN','Yu Gothic UI','Noto Sans JP',sans-serif; }
-    .veil { position: fixed; inset: 0; z-index: 2147483646; background: rgba(8,10,18,.18); backdrop-filter: blur(9px) saturate(1.3); -webkit-backdrop-filter: blur(9px) saturate(1.3); }
+    .veil { position: fixed; inset: 0; width: 100vw; height: 100vh; margin: 0; padding: 0; border: 0; overflow: hidden; max-width: none; max-height: none; z-index: 2147483646; background: rgba(8,10,18,.18); backdrop-filter: blur(9px) saturate(1.3); -webkit-backdrop-filter: blur(9px) saturate(1.3); }
     .veil iframe { width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
     .chip { position: fixed; right: 16px; bottom: 16px; z-index: 2147483645; display: flex; gap: 8px; align-items: center; cursor: pointer; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 8px 14px; background: rgba(32,37,50,.72); color: #f5f6fa; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 10px 28px rgba(0,0,0,.3); }
     .bubble { position: fixed; z-index: 2147483647; max-width: 320px; background: rgba(32,37,50,.86); color: #f5f6fa; border: 1px solid rgba(255,255,255,.13); border-radius: 18px; padding: 10px 14px; font-size: 14px; line-height: 1.45; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 14px 34px rgba(0,0,0,.4); }
@@ -2331,8 +2517,22 @@ function gate() {
   frame.setAttribute('allow', 'translator; autoplay')
   frame.onload = () => frame.focus()
   veil.append(frame)
+  veil.setAttribute('popover', 'manual')
   ui.append(veil)
+  raise()
   if (document.fullscreenElement) void document.exitFullscreen()
+}
+/** The top layer sits above every z-index, so page pop-ups and ads (which use it) cannot cover the lock. Our overlay is moved to the end of the top layer whenever the page adds another entry to it. */
+let layers = -1
+function raise() {
+  if (!veil) { layers = -1; return }
+  try {
+    const v = veil as HTMLElement & { showPopover?: () => void; hidePopover?: () => void }
+    if (!v.showPopover) return
+    const now = document.querySelectorAll(':modal, :popover-open').length
+    if (!v.matches(':popover-open')) { v.showPopover(); layers = now; return }
+    if (now !== layers) { layers = now; v.hidePopover?.(); v.showPopover() }
+  } catch { /* a page that forbids it keeps the plain overlay */ }
 }
 function close() {
   if (C.locked(state)) return
@@ -2672,6 +2872,7 @@ void (async () => {
     const now = shape(state)
     if (now !== seen) { seen = now; void apply() }
     gate()
+    raise()
     countdown()
     if (veil) document.querySelectorAll('video,audio').forEach(v => (v as HTMLMediaElement).pause())
     else if (++beat % 15 === 0 && !immersing && !C.paused(state)) void annotate()
@@ -2742,6 +2943,8 @@ const m = ext.messages
 m.on<{ voice: boolean }>('task', ({ voice }) => change((s, deck) => C.serve(s, deck, voice)))
 m.on<C.Result>('answer', (r) => changed((s, deck) => C.answer(s, deck, r)))
 m.on<string>('pause', (id) => changed(s => C.buyPause(s, id)))
+m.on<C.QuizScope>('quiz', (scope) => changed((s, deck) => C.startQuiz(s, deck, scope)))
+m.on('endquiz', () => changed(s => C.stopQuiz(s)))
 m.on('resume', () => changed(s => { s.pauseUntil = 0; s.openUntil = 0; return '' }))
 m.on<number>('stage', (index) => changed((s, deck) => C.pick(s, deck, index)))
 m.on('unlock', () => changed((s, deck) => C.unlock(s, deck)))
