@@ -984,4 +984,16 @@ Fixtures: `term-rs-notes` (two screens, form, search, delete, `alt_screen: false
 
 Not verified: the builds used Rust 1.97, so the claim that ratatui 0.26 builds on Rust 1.74 rests on the crates' own `rust-version`, not on a run with 1.74. Colors were checked only with `NO_COLOR` and the default `TERM=xterm-256color`, not by looking at a real terminal. Resizing while running is handled by redrawing but was not driven in a test. The mouse is ignored.
 
-Left for rs: games (`term:loop`, `term:view`). Not started: `go`, `java`, `cs`, `php`.
+Left for rs: games (`term:loop`, `term:view`); see part 7. Not started: `go`, `java`, `cs`, `php`.
+
+### Step 5 (rs), part 7: games (Ratatui)
+
+A `term:loop` with a `@arkzen:term:view:rs:<name>` block of `kind: loop` now generates for `rs`, in `mode: tui` and `mode: hybrid`, with the same loop block as `ts` and `py` (`tick_rate`, `render`, `size`, `input: events | poll`, `seed`, `pause_key`, `save_file`, `fixed_timestep`). The view is Rust and must define `pub struct State`, `pub fn init(api: &mut Api) -> State`, `pub fn update(state: &mut State, input: &Input, dt: f64, api: &mut Api)` and `pub fn draw(state: &State, frame: &mut Frame)`; `build` refuses a view without them. `Api` has `width`, `height`, `ticks`, `random()`, `quit(code)`, `save(&Json)` and `load() -> Option<Json>`; `Frame` has `put`, `text`, `center`, `fill`, `draw_box`, `clear`, `at`, `lines` and `runs`, drawn with `Style::NONE.color("success").bold()`. `Api::new(width, height, seed, save_file)` makes an api for unit tests.
+
+The generated `src/tui/` for a game holds `types.rs`, `keys.rs`, `theme.rs`, `frame.rs`, `rng.rs` (mulberry32, the same numbers as the TypeScript and Python generators), `game_core.rs` (no terminal in it), `game.rs` (the Ratatui renderer and timer), `defs.rs` and `run.rs`. The view is kept verbatim in `src/views/`. A game program has no `data.rs` unless the tatemono declares data.
+
+Fixture: `term-rs-snake`. Checks that ran: `build` passes it (9 checks, including "without a terminal it prints the first picture" and the alternate screen being entered and left); `rs/e2e-game.test.js` (9 tests: the verifier, the first picture with seed 42 matching the TypeScript and Python ones, pausing and quitting, hitting the wall then restarting, the random numbers against the JavaScript ones, `api.quit(3)` giving exit code 3, a panic leaving the alternate screen, a terminal that is too small, and a view missing its functions being refused) and the six unit tests in the tatemono; `rs/e2e-tui.test.js`, `rs/generator.test.js`, `rs/e2e-export.test.js` and the common suites still pass.
+
+Not verified: release files (`archive`, `single_binary`, `cargo_install`) of a game were not run, only those of the other rs programs. Colors, resizing and the Rust 1.74 minimum are unverified as in part 6. A game that panics prints Rust's panic message and exits with code 101, not the code 1 the Python runtime uses.
+
+Left for rs: nothing in this step. Not started: `go`, `java`, `cs`, `php`.

@@ -125,8 +125,17 @@ export function checkSupportedRs(model) {
   const later = what => errors.push(`${what} is not generated for rs yet. The rs runtime makes command line programs (mode: cli) with commands, arguments, flags, subcommands, prompts, built-ins and examples.`)
   if (hasTui(model)) {
     checkTui(model, errors, warnings)
-    if (model.loops.length) later('a game (term:loop)')
-  } else if (model.views.some(v => v.lang === 'rs')) errors.push('term:view blocks are for games and custom screens, which are not generated for rs yet.')
+    const loop = model.loops[0]
+    if (loop) {
+      const view = model.views.find(v => v.lang === 'rs' && v.kind === 'loop' && v.name === loop.name)
+      if (!view) errors.push(`loop "${loop.name}" needs a @arkzen:term:view:rs:${loop.name} block with kind: loop.`)
+      else {
+        if (!/\bpub\s+(struct|enum|type)\s+State\b/.test(view.raw)) errors.push(`@arkzen:term:view:rs:${loop.name} must define the game's state: "pub struct State { ... }".`)
+        const sigs = { init: /\bpub\s+fn\s+init\s*\(/, update: /\bpub\s+fn\s+update\s*\(/, draw: /\bpub\s+fn\s+draw\s*\(/ }
+        for (const [fn, re] of Object.entries(sigs)) if (!re.test(view.raw)) errors.push(`@arkzen:term:view:rs:${loop.name} must define ${fn}(): "pub fn ${fn}(...)".`)
+      }
+    }
+  } else if (model.views.some(v => v.lang === 'rs')) errors.push('term:view blocks are for games, which need mode: tui or mode: hybrid.')
   const generated = (hasCommandsMode(model) ? model.commands : []).filter(c => isGenerated(model, c))
   if (generated.length > 1) errors.push(`commands ${generated.map(c => `"${c.name}"`).join(' and ')} would both write the same templates. Give all but one of them a handler.`)
   for (const c of hasCommandsMode(model) ? model.commands : []) if (c.prompt && !c.builtin && !model.prompts.some(p => p.name === c.prompt)) errors.push(`command "${c.name}" uses prompt "${c.prompt}", which is not declared.`)
@@ -462,6 +471,7 @@ const float = n => (Number.isInteger(n) ? `${n}.0` : String(n))
 // The definitions the terminal UI is drawn from: the project, theme, keymaps and screens.
 function tuiDefs(model) {
   const p = model.project
+  const game = model.loops[0] ?? null
   const roles = Object.entries(model.theme?.roles ?? {}).map(([name, raw]) => {
     const r = typeof raw === 'string' ? { color: raw } : raw ?? {}
     return `        (${rs(name)}, RoleDef { color: ${opt(r.color, rs)}, bold: ${r.bold === true}, dim: ${r.dim === true}, underline: ${r.underline === true}, inverse: ${r.inverse === true}, short: ${typeof raw === 'string'} }),`
@@ -480,7 +490,7 @@ function tuiDefs(model) {
   return [
     '// Generated from the terminal blocks of your tatemono.',
     'use super::types::*;',
-    'use crate::data::DataDef;',
+    ...(game ? ['use super::game_core::{GameSession, LoopDef};'] : ['use crate::data::DataDef;']),
     '',
     'pub fn project() -> Project {',
     '    Project {',
@@ -499,10 +509,62 @@ function tuiDefs(model) {
     '}',
     '',
     'pub fn keymaps() -> Vec<Keymap> {', '    vec![', ...keymaps, '    ]', '}', '',
-    'pub fn screens() -> Vec<Screen> {', '    vec![', ...screens, '    ]', '}', '',
-    'pub fn datas() -> Vec<DataDef> {',
-    `    [${model.data.map(d => rs(d.name)).join(', ')}].iter().filter_map(|n| crate::data_defs::def(n)).collect()`,
+    ...(game ? gameDefs(model, game) : [
+      'pub fn screens() -> Vec<Screen> {', '    vec![', ...screens, '    ]', '}', '',
+      'pub fn datas() -> Vec<DataDef> {',
+      `    [${model.data.map(d => rs(d.name)).join(', ')}].iter().filter_map(|n| crate::data_defs::def(n)).collect()`,
+      '}', '',
+    ]),
+  ].join('\n')
+}
+
+// The loop block, and the function that makes the game's session from the terminal size.
+function gameDefs(model, loop) {
+  const view = moduleNames([loop.name]).get(loop.name)
+  const seed = loop.seed === 'random' ? 'None' : `Some(${Number(BigInt.asUintN(32, BigInt(Math.trunc(Number(loop.seed))))) })`
+  const size = loop.size ? `Some((${loop.size.width}, ${loop.size.height}))` : 'None'
+  return [
+    'pub static LOOP: LoopDef = LoopDef {',
+    `    name: ${rs(loop.name)}, tick_rate: ${Number.isInteger(loop.tickRate) ? `${loop.tickRate}.0` : loop.tickRate}, render: ${rs(loop.render)}, size: ${size}, poll: ${loop.input === 'poll'},`,
+    `    seed: ${seed}, pause_key: ${opt(loop.pauseKey, rs)}, save_file: ${opt(loop.saveFile, rs)}, fixed_timestep: ${loop.fixedTimestep},`,
+    '};', '',
+    `/// A new game, as big as the loop block says, or as the terminal less the border and the status lines.`,
+    `pub fn session(size: (u16, u16)) -> GameSession<crate::views::${view}::State> {`,
+    '    let p = project();',
+    '    let (w, h) = match LOOP.size {',
+    '        Some((w, h)) => (w as i32, h as i32),',
+    '        None => (size.0 as i32 - 2, size.1 as i32 - 4),',
+    '    };',
+    `    GameSession::new(&LOOP, p.binary, &keymaps(), w, h, p.unicode == "ascii", crate::views::${view}::init, crate::views::${view}::update, crate::views::${view}::draw)`,
     '}', '',
+  ]
+}
+
+function gameRun() {
+  return [
+    '// Generated support code: starts the game, or prints its first picture when there is no terminal.',
+    'use std::io::{self, IsTerminal};',
+    '',
+    'use super::{defs, game};',
+    '',
+    '/// Plays the game.',
+    'pub fn run_tui() -> i32 {',
+    '    let size = crossterm::terminal::size().unwrap_or((80, 24));',
+    '    let mut session = defs::session(size);',
+    '    if !(io::stdout().is_terminal() && io::stdin().is_terminal()) {',
+    '        let lines: Vec<String> = session.draw().lines().iter().map(|l| l.trim_end().to_string()).collect();',
+    '        println!("{}", lines.join("\n"));',
+    '        return 0;',
+    '    }',
+    '    match game::run(&mut session, &defs::project(), &defs::theme()) {',
+    '        Ok(code) => code,',
+    '        Err(e) => {',
+    '            eprintln!("error: {}", e);',
+    '            1',
+    '        }',
+    '    }',
+    '}',
+    '',
   ].join('\n')
 }
 
@@ -756,6 +818,7 @@ export function generateRs(rawModel, outDir) {
     ...(model.config ? ['pub mod config;', 'pub mod config_def;'] : []),
     ...(model.data.length ? ['pub mod data;', 'pub mod data_defs;'] : []),
     ...(hasTui(model) ? ['pub mod tui;'] : []),
+    ...(model.loops.length ? ['pub mod views;'] : []),
     ...(usedPrompts(model).length ? ['pub mod prompt_defs;', 'pub mod prompts;'] : []),
     'pub mod runtime;',
     ...(model.commands.some(c => isGenerated(model, c)) ? ['pub mod scaffold;'] : []),
@@ -786,9 +849,21 @@ export function generateRs(rawModel, outDir) {
     }
   }
   if (hasTui(model)) {
-    for (const f of ['types', 'keys', 'theme', 'panes', 'app', 'run']) write(outDir, `src/tui/${f}.rs`, fs.readFileSync(path.join(TEMPLATES, 'tui', `${f}.rs`), 'utf8'), files)
-    write(outDir, 'src/tui/defs.rs', tuiDefs(model), files)
-    write(outDir, 'src/tui/mod.rs', ['pub mod app;', 'pub mod defs;', 'pub mod keys;', 'pub mod panes;', 'pub mod run;', 'pub mod theme;', 'pub mod types;', ''].join('\n'), files)
+    const tui = f => write(outDir, `src/tui/${f}.rs`, fs.readFileSync(path.join(TEMPLATES, 'tui', `${f}.rs`), 'utf8'), files)
+    if (model.loops.length) {
+      for (const f of ['types', 'keys', 'theme', 'frame', 'rng', 'game_core', 'game']) tui(f)
+      write(outDir, 'src/tui/run.rs', gameRun(), files)
+      write(outDir, 'src/tui/defs.rs', tuiDefs(model), files)
+      write(outDir, 'src/tui/mod.rs', ['pub mod defs;', 'pub mod frame;', 'pub mod game;', 'pub mod game_core;', 'pub mod keys;', 'pub mod rng;', 'pub mod run;', 'pub mod theme;', 'pub mod types;', ''].join('\n'), files)
+      const gameViews = model.views.filter(v => v.lang === 'rs' && v.kind === 'loop')
+      const viewModules = moduleNames(gameViews.map(v => v.name))
+      for (const v of gameViews) write(outDir, `src/views/${viewModules.get(v.name)}.rs`, v.raw + '\n', files)
+      write(outDir, 'src/views/mod.rs', modFile([...viewModules.values()]), files)
+    } else {
+      for (const f of ['types', 'keys', 'theme', 'panes', 'app', 'run']) tui(f)
+      write(outDir, 'src/tui/defs.rs', tuiDefs(model), files)
+      write(outDir, 'src/tui/mod.rs', ['pub mod app;', 'pub mod defs;', 'pub mod keys;', 'pub mod panes;', 'pub mod run;', 'pub mod theme;', 'pub mod types;', ''].join('\n'), files)
+    }
   }
   if (model.commands.some(c => isGenerated(model, c))) write(outDir, 'src/scaffold.rs', fs.readFileSync(path.join(TEMPLATES, 'scaffold.rs'), 'utf8'), files)
   if (usedPrompts(model).length) {

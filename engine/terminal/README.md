@@ -10,10 +10,10 @@ Plan: `PLUFFY_TERMINAL_PLAN.md`.
 - Step 3: prompts (`term:prompt`), scaffolders (a prompt plus `term:assets` templates), bundled assets, and a pseudo-terminal harness that drives the program like a person.
 - Step 4: terminal UIs on Ink (`mode: tui`: the `table`, `list`, `form`, `text` and `status` widgets, `term:data`, keymaps, themes, `term:config`), games (`term:loop` with a `term:view` of `kind: loop`) and `mode: hybrid`.
 - Step 5, `py`: the same features in Python (Click for commands, Textual for terminal UIs and games), including prompts, data, config, scaffolders, games and release files. See `py/`.
-- Step 5, `rs` (so far): terminal UIs and hybrid programs in Rust (Ratatui, `mode: tui` and `mode: hybrid`, same screens as `py`), and command line programs in Rust (clap): commands, subcommands, aliases, arguments, flags, prompts (`term:prompt`), data (`term:data`) and settings (`term:config`), scaffolders and bundled assets (`term:assets`), built-ins (`help`, `version`, `completion`), completions, a man page, and your tests. See `rs/` and "Rust programs" below.
+- Step 5, `rs` (so far): terminal UIs, games and hybrid programs in Rust (Ratatui, `mode: tui` and `mode: hybrid`, same screens as `py`, games with a Rust `term:view`), and command line programs in Rust (clap): commands, subcommands, aliases, arguments, flags, prompts (`term:prompt`), data (`term:data`) and settings (`term:config`), scaffolders and bundled assets (`term:assets`), built-ins (`help`, `version`, `completion`), completions, a man page, and your tests. See `rs/` and "Rust programs" below.
 - Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`, and (`source`, `archive`, `single_binary`, `cargo_install`) for `rs`.
 - Step 7: terminal integration in the starter and the editor support.
-- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `rs`: terminal UIs and games; the languages `go`, `java`, `cs` and `php`.
+- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; the languages `go`, `java`, `cs` and `php`.
 
 ## Use
 
@@ -207,4 +207,23 @@ pub fn handler(ctx: &mut Ctx) -> Result<i32> {
 - A command with a `prompt`, no handler, and `term:assets` templates is a scaffolder: it asks the questions, then writes every template into the current folder (`{{name}}` is replaced by the answer called `name`, for the variables each template lists), prints `created <path>` for each, refuses a target outside the current folder, and refuses to overwrite a file unless `--force` is given. It checks every target before writing the first, so nothing is half written. A template that holds a zero byte is copied as it is.
 - The asset files (the `include` globs, plus every template source) are copied into the project's assets folder and compiled into the program, so it is one file and works wherever it is copied; `embed` makes no difference for `rs`. A handler can use them: `crate::assets::asset_names()` and `crate::assets::read_asset("static/logo.bin")?` (a `&'static [u8]`).
 - In your tests, use the library crate: `use my_tool::scripts::text::shout;` (the binary name with `-` as `_`).
-- Not generated (and refused, never silently left out): `sqlite` storage, `mode: tui` and `mode: hybrid`, games. `edition` and `features` on `term:runtime:rs` are not read yet.
+- Not generated (and refused, never silently left out): `sqlite` storage. `edition` and `features` on `term:runtime:rs` are not read yet.
+
+### Rust games
+
+A `term:loop` with a `@arkzen:term:view:rs:<name>` block of `kind: loop` is a game, with the same loop block as the other languages. The view is Rust, kept as written in `src/views/`:
+
+```rust
+use crate::tui::frame::{Frame, Style};
+use crate::tui::game_core::{Api, Input};
+
+pub struct State { pub score: i64 }
+pub fn init(api: &mut Api) -> State { State { score: 0 } }
+pub fn update(state: &mut State, input: &Input, dt: f64, api: &mut Api) { if input.has("up") { state.score += 1 } }
+pub fn draw(state: &State, frame: &mut Frame) { frame.text(0, 0, &format!("Score {}", state.score), Style::NONE.color("success")) }
+```
+
+- `Input` has `keys`, `actions`, `has(action)` and `pressed(key)`. `Api` has `width`, `height`, `ticks`, `random()` (the same numbers as the TypeScript and Python games for a seed), `quit(code)`, `save(&Json)` and `load() -> Option<Json>` (both panic when the loop has no `save_file`).
+- `Frame` has `put(x, y, char, style)`, `text`, `center`, `fill`, `draw_box`, `clear`, `at`, `lines`, `width` and `height`; coordinates are `i32` and anything outside the grid is ignored. A style is `Style::NONE` with `.color("success")` (a theme role, a palette name, an ANSI name or a hex value), `.bold()`, `.dim()`, `.inverse()` or `.underline()`.
+- In your tests, `Api::new(width, height, seed, save_file)` makes an api without a session.
+- A panic in the game restores the terminal first, prints Rust's message and exits with code 101.
