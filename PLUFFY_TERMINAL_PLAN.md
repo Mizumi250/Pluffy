@@ -1010,3 +1010,11 @@ Checks that ran: `node engine/terminal/cli.js build term-go-features` (go build,
 
 Not verified: Go 1.21 itself (only Go 1.24.7 was available; no newer language features were used on purpose), Windows, release files. Not built for go: prompts, data, config, assets, terminal UIs and games (a Go terminal UI needs a library such as Bubble Tea, which needs a dependency decision), `export`. Not started: `java`, `cs`, `php`.
 
+### Step 5 (go), part 2: release files
+
+`export` now works for `go` with `source`, `archive`, `single_binary` and `go_install` (`go/export.js`, `go/e2e-export.test.js`). Platforms listed in `export.platforms` are cross compiled on the host (Go needs no extra toolchain); programs are static and built with `-trimpath -buildvcs=false -ldflags "-s -w"`, so even the binaries repeat byte for byte and the check "building and packing it again gives the same bytes" covers the compiler too, unlike `rs`. `go_install` is a module zip in proxy form with `module@version/` paths; the check builds a file-based proxy folder (`GOPROXY=file://...`, `GOSUMDB=off`) and runs a real `go install module@version`. It is skipped with the reason when the module path has no host or the version is 2 or more without a `/vN` path.
+
+Checks that ran: `node engine/terminal/cli.js export term-go-features --release=...` (38 checks, with linux-x64, linux-arm64, macos-arm64 and windows-x64; go_install skipped because the fixture's module path has no host and its version is 2.1.0); `go/e2e-export.test.js` (7 tests, including a real `go install` of the module zip, version 0.3.1, module path `github.com/acme/small-tool`).
+
+Not verified: the macOS, Windows and arm64 programs were built and header-checked but never run; Windows archives are `.tar.gz` (no `.zip`); no code signing or notarization; `go install` from a real proxy or repository was not tried (only the file proxy).
+

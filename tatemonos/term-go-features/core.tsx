@@ -181,6 +181,13 @@ description: Print the shell completion script
 builtin: completion
 */
 
+/* @arkzen:term:export
+platforms: [linux-x64, linux-arm64, macos-arm64, windows-x64]
+formats: [source, archive, single_binary, go_install]
+completions: [bash, zsh]
+man_page: true
+*/
+
 /* @arkzen:term:handler:go:status */
 func Handler(ctx *term.Ctx) (int, error) {
 	ctx.Out.Data(term.Obj("ok", true, "version", "2.1.0"))

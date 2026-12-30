@@ -11,10 +11,10 @@ Plan: `PLUFFY_TERMINAL_PLAN.md`.
 - Step 4: terminal UIs on Ink (`mode: tui`: the `table`, `list`, `form`, `text` and `status` widgets, `term:data`, keymaps, themes, `term:config`), games (`term:loop` with a `term:view` of `kind: loop`) and `mode: hybrid`.
 - Step 5, `py`: the same features in Python (Click for commands, Textual for terminal UIs and games), including prompts, data, config, scaffolders, games and release files. See `py/`.
 - Step 5, `rs` (so far): terminal UIs, games and hybrid programs in Rust (Ratatui, `mode: tui` and `mode: hybrid`, same screens as `py`, games with a Rust `term:view`), and command line programs in Rust (clap): commands, subcommands, aliases, arguments, flags, prompts (`term:prompt`), data (`term:data`) and settings (`term:config`), scaffolders and bundled assets (`term:assets`), built-ins (`help`, `version`, `completion`), completions, a man page, and your tests. See `rs/` and "Rust programs" below.
-- Step 5, `go` (so far): command line programs in Go with the standard library only (commands, subcommands, aliases, arguments, flags, built-ins, completions, man pages, examples and your tests). See "Go programs".
-- Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`, and (`source`, `archive`, `single_binary`, `cargo_install`) for `rs`.
+- Step 5, `go` (so far): command line programs in Go with the standard library only (commands, subcommands, aliases, arguments, flags, built-ins, completions, man pages, examples and your tests) and release files (`source`, `archive`, `single_binary`, `go_install`). See "Go programs".
+- Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`, (`source`, `archive`, `single_binary`, `cargo_install`) for `rs`, and (`source`, `archive`, `single_binary`, `go_install`) for `go`.
 - Step 7: terminal integration in the starter and the editor support.
-- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `go`: prompts, data, config, assets, terminal UIs, games and release files; the languages `java`, `cs` and `php`.
+- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `go`: prompts, data, config, assets, terminal UIs and games; the languages `java`, `cs` and `php`.
 
 ## Use
 
@@ -248,4 +248,16 @@ A handler is written without a package line or the `term` import, which the gene
 
 Same behavior as the other runtimes: `-V/--version`, `-h/--help`, `--json` for commands with an `output`, `--no-<flag>` for a switch that is on by default, flags from the environment (`env`), `choice` lists, repeatable flags, variadic arguments, `--` and negative numbers, aliases, hidden and deprecated commands, `default_command`, and the usage messages (`error: unexpected argument '--x' found`, `required option not specified: --env <ENV>`, `invalid value 'x' for '[NUMBERS]...': Expected a whole number.`).
 
-Refused with the reason, not left out silently: prompts, `term:data`, `term:config`, `term:assets`, terminal UIs and games, and `dependencies` (the program builds without the module proxy). Release files (`export`) are not made for `go` yet. `build` runs `go build`, `go vet`, the generated example tests, your tests and the same run checks as the other runtimes. Fixture: `term-go-features`.
+Refused with the reason, not left out silently: prompts, `term:data`, `term:config`, `term:assets`, terminal UIs and games, and `dependencies` (the program builds without the module proxy). `build` runs `go build`, `go vet`, the generated example tests, your tests and the same run checks as the other runtimes. Fixture: `term-go-features`.
+
+### Go release files
+
+`node engine/terminal/cli.js export <tatemono> --lang=go` makes the files in the `term:export` block. Go compiles for other systems without extra tools, so every platform in `platforms` (`linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`, `windows-x64`) is built on any machine; with no `platforms` it is the machine's own. Programs are built static (`CGO_ENABLED=0`) with `-trimpath`, so the same sources give the same bytes.
+
+- `source`: `<name>-<version>-source.tar.gz`, the generated module without `bin/` and `release/`.
+- `archive`: `<name>-<version>-<platform>.tar.gz` per platform: `bin/<binary>` (`.exe` on Windows), `README.md`, `man/`, `completions/`. Windows archives are `.tar.gz` too.
+- `single_binary`: the bare program per platform, `<name>-<version>-<platform>[.exe]`.
+- `go_install`: `<name>-<version>-module.zip`, a module zip in the form the Go module proxy serves. The check serves it from a folder, runs `go install <module>@v<version>` against it and runs the result. It needs a `module_path` with a host (`github.com/owner/repo`), and for version 2 or more a path ending in `/v2`; otherwise it is skipped with the reason. `go install` names the program after the last part of the module path.
+
+Every file is listed in `SHA256SUMS`. The check runs only the programs for this machine's platform; the others are checked by their file header (ELF, Mach-O, PE and the CPU), not run. Tests: `go/e2e-export.test.js`.
+

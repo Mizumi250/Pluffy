@@ -23,6 +23,7 @@ import { checkRsImports } from './rs/checks.js'
 import { EXPORT_FORMATS, exportTs, verifyExports } from './ts/export.js'
 import { EXPORT_FORMATS_PY, exportPy, verifyExportsPy } from './py/export.js'
 import { EXPORT_FORMATS_RS, exportRs, verifyExportsRs } from './rs/export.js'
+import { EXPORT_FORMATS_GO, exportGo, verifyExportsGo } from './go/export.js'
 import { generateGo, verifyContextGo } from './go/generator.js'
 import { installAndBuildGo, testGo } from './go/build.js'
 import { checkGoImports } from './go/checks.js'
@@ -184,6 +185,7 @@ const EXPORTERS = {
   ts: { formats: EXPORT_FORMATS, export: exportTs, verify: verifyExports },
   py: { formats: EXPORT_FORMATS_PY, export: exportPy, verify: verifyExportsPy },
   rs: { formats: EXPORT_FORMATS_RS, export: exportRs, verify: verifyExportsRs },
+  go: { formats: EXPORT_FORMATS_GO, export: exportGo, verify: verifyExportsGo },
 }
 
 async function cmdExport(target, flags) {
@@ -191,7 +193,7 @@ async function cmdExport(target, flags) {
   if (!t) return
   const { model } = t
   const formats = flags.format ? String(flags.format).split(',') : (model.export?.formats.length ? model.export.formats : ['archive'])
-  const unknown = formats.filter(f => ![...EXPORT_FORMATS, ...EXPORT_FORMATS_PY, ...EXPORT_FORMATS_RS, 'go_install'].includes(f))
+  const unknown = formats.filter(f => ![...EXPORT_FORMATS, ...EXPORT_FORMATS_PY, ...EXPORT_FORMATS_RS, ...EXPORT_FORMATS_GO].includes(f))
   if (unknown.length) { console.log(paint(31, `✗ unknown format: ${unknown.join(', ')}`)); process.exitCode = 1; return }
   const langs = (flags.lang ? [String(flags.lang)] : model.project.runtimes).filter(l => model.project.runtimes.includes(l))
   console.log(`Exporting ${paint(1, model.project.binary)} ${model.project.version}: ${formats.join(', ')}`)
