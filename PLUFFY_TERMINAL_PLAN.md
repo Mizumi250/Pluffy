@@ -1018,3 +1018,7 @@ Checks that ran: `node engine/terminal/cli.js export term-go-features --release=
 
 Not verified: the macOS, Windows and arm64 programs were built and header-checked but never run; Windows archives are `.tar.gz` (no `.zip`); no code signing or notarization; `go install` from a real proxy or repository was not tried (only the file proxy).
 
+### CI: `.github/workflows/engine-terminal.yml`
+
+Same shape as the other engine workflows (path filters, weekly schedule, concurrency, pinned toolchains). Jobs: `fast`, `ts`, `py`, `rs`, `go`, `go-minimum` (Go 1.21, the version generated `go.mod` files ask for). Checked here: the YAML parses and `check` passes for all 26 `term-*` tatemonos. Not checked: the workflow itself has not run on GitHub. The toolchain versions follow `engine-package.yml`; if a job fails on a version that does not exist on the runner, change the pin. The Rust minimum (1.74) is not in CI because the newest clap and Ratatui may need a newer compiler.
+

@@ -261,3 +261,7 @@ Refused with the reason, not left out silently: prompts, `term:data`, `term:conf
 
 Every file is listed in `SHA256SUMS`. The check runs only the programs for this machine's platform; the others are checked by their file header (ELF, Mach-O, PE and the CPU), not run. Tests: `go/e2e-export.test.js`.
 
+## Continuous integration
+
+`.github/workflows/engine-terminal.yml` runs on changes to `engine/terminal/`, `engine/shared/` and the `term-*` tatemonos, weekly, and on demand. Jobs: `fast` (shared and generator tests, and `check` on every `term-*` tatemono), then `ts`, `py`, `rs` and `go`, which build and run the generated programs with the real toolchain (Node 26.15, Python 3.13.3, Rust 1.100.1, Go 1.27.5; zsh and fish are installed for the completion checks), and `go-minimum`, which repeats the Go tests with Go 1.21. The Rust minimum version is not tested in CI.
+

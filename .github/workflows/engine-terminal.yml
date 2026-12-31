@@ -1,0 +1,211 @@
+name: Engine - terminal
+
+# engine/terminal: command line programs, terminal UIs and games in TypeScript, Python, Rust and Go
+#   fast       the shared tests and every generator's own tests (no language toolchain needed beyond Node)
+#   ts         builds the TypeScript fixtures with npm and runs them: CLI, TUI, scaffolds, release files
+#   py         the same with a Python virtual environment, Click, Textual and pytest
+#   rs         the same with cargo (clap, Ratatui): CLI, data, prompts, TUI, games, release files
+#   go         the same with the go tool (standard library only): CLI and release files, with the newest Go
+#   go-minimum the Go tests again with Go 1.21, the oldest version the generated go.mod asks for
+# The e2e tests skip, with a reason, when a tool is missing; here every tool is installed, so nothing is skipped
+# for that reason. The tests run one at a time because they start real programs.
+#
+# Pinned toolchains: Node 26.15, Python 3.13.3, Rust 1.100.1, Go 1.27.5 (and 1.21 for go-minimum).
+
+on:
+  push:
+    paths:
+      - 'engine/terminal/**'
+      - 'engine/shared/**'
+      - 'engine/frontend/react-vite/arkzen/types/**'
+      - 'tatemonos/term-*/**'
+      - '.github/workflows/engine-terminal.yml'
+  pull_request:
+    paths:
+      - 'engine/terminal/**'
+      - 'engine/shared/**'
+      - 'engine/frontend/react-vite/arkzen/types/**'
+      - 'tatemonos/term-*/**'
+      - '.github/workflows/engine-terminal.yml'
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: engine/terminal
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+          cache: npm
+          cache-dependency-path: engine/terminal/package-lock.json
+
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+
+      - name: Registration tests
+        run: npx tsx --test tests/*.test.ts
+
+      - name: Shared tests and generator tests
+        run: >
+          node --test --test-concurrency=1 --test-reporter=spec
+          common/completions.test.js common/man.test.js common/model.test.js common/shell.test.js common/verify.test.js
+          ts/generator.test.js ts/templates.test.js ts/scaffold-templates.test.js ts/export.test.js
+          py/generator.test.js rs/generator.test.js go/generator.test.js
+
+      - name: Every terminal tatemono is read, validated and generated
+        working-directory: .
+        run: |
+          set -euo pipefail
+          for t in $(ls tatemonos | grep '^term-'); do
+            echo "::group::$t"
+            node engine/terminal/cli.js check "$t"
+            echo "::endgroup::"
+          done
+
+  ts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: engine/terminal
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+          cache: npm
+          cache-dependency-path: engine/terminal/package-lock.json
+      - name: Shells for the completion checks
+        run: sudo apt-get update && sudo apt-get install -y zsh fish
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - name: Pseudo-terminal runs
+        run: node --test --test-concurrency=1 --test-reporter=spec common/pty.test.js
+      - name: TypeScript programs, built and run
+        run: node --test --test-concurrency=1 --test-reporter=spec ts/e2e.test.js ts/e2e-export.test.js ts/e2e-export-tui.test.js
+
+  py:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: engine/terminal
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+          cache: npm
+          cache-dependency-path: engine/terminal/package-lock.json
+      - name: Setup Python 3.13.3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.3'
+      - name: Shells for the completion checks
+        run: sudo apt-get update && sudo apt-get install -y zsh fish
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - name: Python programs, built and run
+        run: >
+          node --test --test-concurrency=1 --test-reporter=spec
+          py/e2e.test.js py/e2e-features.test.js py/e2e-tui.test.js py/e2e-game.test.js py/e2e-export.test.js
+
+  rs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: engine/terminal
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+          cache: npm
+          cache-dependency-path: engine/terminal/package-lock.json
+      - name: Setup Rust 1.100.1
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - name: Shells for the completion checks
+        run: sudo apt-get update && sudo apt-get install -y zsh fish
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - name: Rust programs, built and run
+        run: >
+          node --test --test-concurrency=1 --test-reporter=spec
+          rs/e2e.test.js rs/e2e-data.test.js rs/e2e-prompts.test.js rs/e2e-scaffold.test.js rs/e2e-tui.test.js rs/e2e-game.test.js rs/e2e-export.test.js
+
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine/terminal
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+          cache: npm
+          cache-dependency-path: engine/terminal/package-lock.json
+      - name: Setup Go 1.27.5
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Shells for the completion checks
+        run: sudo apt-get update && sudo apt-get install -y zsh fish
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - name: Go programs, built and run
+        run: node --test --test-concurrency=1 --test-reporter=spec go/e2e.test.js go/e2e-export.test.js
+
+  go-minimum:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine/terminal
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+          cache: npm
+          cache-dependency-path: engine/terminal/package-lock.json
+      - name: Setup Go 1.21 (the oldest version the generated go.mod asks for)
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+          cache: false
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - name: Go programs, built and run with the oldest Go
+        run: node --test --test-concurrency=1 --test-reporter=spec go/e2e.test.js go/e2e-export.test.js
