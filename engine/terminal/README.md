@@ -12,9 +12,10 @@ Plan: `PLUFFY_TERMINAL_PLAN.md`.
 - Step 5, `py`: the same features in Python (Click for commands, Textual for terminal UIs and games), including prompts, data, config, scaffolders, games and release files. See `py/`.
 - Step 5, `rs` (so far): terminal UIs, games and hybrid programs in Rust (Ratatui, `mode: tui` and `mode: hybrid`, same screens as `py`, games with a Rust `term:view`), and command line programs in Rust (clap): commands, subcommands, aliases, arguments, flags, prompts (`term:prompt`), data (`term:data`) and settings (`term:config`), scaffolders and bundled assets (`term:assets`), built-ins (`help`, `version`, `completion`), completions, a man page, and your tests. See `rs/` and "Rust programs" below.
 - Step 5, `go` (so far): command line programs in Go with the standard library only (commands, subcommands, aliases, arguments, flags, built-ins, completions, man pages, examples and your tests) and release files (`source`, `archive`, `single_binary`, `go_install`). See "Go programs".
-- Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`, (`source`, `archive`, `single_binary`, `cargo_install`) for `rs`, and (`source`, `archive`, `single_binary`, `go_install`) for `go`.
+- Step 5, `java` (so far): command line programs in Java with the JDK only, built with `javac` and `jar`, and release files (`source`, `archive`, `single_binary`). See "Java programs".
+- Step 6: shell completions (bash, zsh, fish, PowerShell), man pages and release files (`source`, `archive`, `npm_bin`, `pip`) for `ts` and `py`, (`source`, `archive`, `single_binary`, `cargo_install`) for `rs`, and (`source`, `archive`, `single_binary`, `go_install`) for `go`, and (`source`, `archive`, `single_binary`) for `java`.
 - Step 7: terminal integration in the starter and the editor support.
-- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `go`: prompts, data, config, assets, terminal UIs and games; the languages `java`, `cs` and `php`.
+- Not built yet: the other widgets (`input`, `tabs`, `progress`, `gauge`, `log`, `tree`, `markdown`, `modal`), `grid` and `tabs` layouts, custom screens and widgets (`term:view` of `kind: screen` or `widget`, `on_start`, `on_key`), `sqlite`, mouse input; for `go`: prompts, data, config, assets, terminal UIs and games; the languages `cs` and `php`.
 
 ## Use
 
@@ -27,7 +28,7 @@ node engine/terminal/cli.js check <tatemono>        parse and validate only
 
 Output goes to `projects/terminal/<tatemono>/<lang>/`. Options: `--lang=ts|py|rs`, `--out=<dir>`, `--no-install`, `--no-verify`.
 
-`build` needs Node 22.12 or newer. The generated project is built with its own toolchain: npm for `ts`, a virtual environment and pip for `py`, cargo and the crates registry for `rs`, the `go` tool for `go` (no downloads).
+`build` needs Node 22.12 or newer. The generated project is built with its own toolchain: npm for `ts`, a virtual environment and pip for `py`, cargo and the crates registry for `rs`, the `go` tool for `go` and a JDK (`javac`, `jar`) for `java` (no downloads).
 
 Fixtures to try: `term-todo-cli`, `term-cli-features` (every command feature), `term-cli-prompts` (every question type), `term-create-site` (a scaffolder), `term-cli-data` (data and a yaml config in a command line program), `term-shelf` (a record manager on Ink), `term-tui-notes` (lists, text, two screens, ASCII borders, no alternate screen, soft delete), `term-snake` (a game), `term-hybrid-shelf` (commands and a terminal UI over one data file). Python has `term-py-*` fixtures of the same kinds, and `term-rs-features` covers every command feature in Rust.
 
@@ -263,5 +264,30 @@ Every file is listed in `SHA256SUMS`. The check runs only the programs for this 
 
 ## Continuous integration
 
-`.github/workflows/engine-terminal.yml` runs on changes to `engine/terminal/`, `engine/shared/` and the `term-*` tatemonos, weekly, and on demand. Jobs: `fast` (shared and generator tests, and `check` on every `term-*` tatemono), then `ts`, `py`, `rs` and `go`, which build and run the generated programs with the real toolchain (Node 26.15, Python 3.13.3, Rust 1.100.1, Go 1.27.5; zsh and fish are installed for the completion checks), and `go-minimum`, which repeats the Go tests with Go 1.21. The Rust minimum version is not tested in CI.
+`.github/workflows/engine-terminal.yml` runs on changes to `engine/terminal/`, `engine/shared/` and the `term-*` tatemonos, weekly, and on demand. Jobs: `fast` (shared and generator tests, and `check` on every `term-*` tatemono), then `ts`, `py`, `rs`, `go` and `java`, which build and run the generated programs with the real toolchain (Node 26.15, Python 3.13.3, Rust 1.100.1, Go 1.27.5, Java 27; zsh and fish are installed for the completion checks), `go-minimum`, which repeats the Go tests with Go 1.21, `java` (Java 27) and `java-minimum` (Java 17). The Rust minimum version is not tested in CI.
+
+## Java programs
+
+`runtimes: [java]` with `mode: cli` generates a Java project that uses the JDK only. Needs a JDK 17 or newer (`javac` and `jar`); the program is compiled with `--release 17`. There is no picocli and no Maven or Gradle file: Maven Central is not needed, and a small argument parser and help printer in `term/` stand in for picocli. A `pom.xml` is not generated yet.
+
+```
+README.md  .gitignore
+src/main/java/<package>/Main.java          starts the program
+src/main/java/<package>/term/              the runtime (generated)
+src/main/java/<package>/cli/Program.java   the command table (generated), cli/Completions.java
+src/main/java/<package>/commands/<name>/   one package per term:handler:java block, class Handler
+src/main/java/<package>/scripts/           one class per term:script:java block
+src/test/java/<package>/tests/             term:test:java blocks, ExamplesTest (from the examples), AllTests
+bin/<binary>.jar  bin/<binary>  bin/<binary>.cmd   (built: the jar and its two launchers)
+```
+
+The package is `package_name` in the runtime block (`com.example.tool`), or the binary name. A handler block holds imports first (they are moved above the class) and then the methods; the generator writes the package line and `public final class Handler` around it and adds `import <package>.term.*`. It defines `static int run(Ctx ctx) throws Exception`: it returns the exit code, or throws, and the message is printed as `error: message` (exit code 1; set `DEBUG` to see the stack). A script block is the body of a class in `<package>.scripts` named after the script in CamelCase (`text` is `Text`), so its methods must be `public static` to be called from a handler. A test block is the body of `<Name>Test`: every static method whose name starts with `test` runs, and `Check.equal`, `Check.contains`, `Check.isTrue` and `Check.fail` are there to assert. JUnit is not used.
+
+`ctx.arg(name)` and `ctx.flag(name)` return a `Value` with `str()`, `asLong()`, `asInt()`, `asDouble()`, `asBool()`, `strs()`, `longs()`, `doubles()`, `list()` and `isSet()`. Output: `ctx.out.line`, `write`, `json`, `table(rows, columns...)` and `data(v)` (which follows the command's `output`, and `--json` forces JSON); `ctx.err.line`; `ctx.stdin.read()` and `ctx.stdin.isTty`; `ctx.env(name)`; `return ctx.exit(4)`. JSON values are `Obj.of("name", "Ada", "age", 36)` (keeps key order), `List`, `Map`, strings, numbers and booleans. The behavior and messages are the same as the other runtimes.
+
+Refused with the reason, not left out silently: prompts, `term:data`, `term:config`, `term:assets`, terminal UIs and games, and `dependencies`. `build` runs `javac`, `jar`, your tests and the generated example tests, and the same run checks as the other runtimes. Fixture: `term-java-features`.
+
+### Java release files
+
+`export --lang=java` makes `source` (`<name>-<version>-source.tar.gz`), `archive` (`<name>-<version>.tar.gz`: `bin/<binary>.jar`, the launchers `bin/<binary>` and `bin/<binary>.cmd`, `README.md`, `man/`, `completions/`) and `single_binary` (`<name>-<version>.jar`, which runs with `java -jar`; it is a jar and not a native program, and the validator warns about that format for java). A jar runs on any system that has Java, so `platforms` is ignored with a note. The class files and the jar do not depend on the time or the folder, so the same sources give the same jar; the check builds the source archive alone and compares its jar with the shipped one. The launcher follows symbolic links and uses `JAVA_HOME` when it is set. Tests: `java/e2e-export.test.js`.
 

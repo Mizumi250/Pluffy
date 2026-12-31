@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Pluffy terminal engine: builds, checks and verifies command line programs from @arkzen:term blocks.
 //
-//   node engine/terminal/cli.js build <tatemono> [--lang=ts|py|rs|go] [--out=<dir>] [--no-install] [--no-verify]
-//   node engine/terminal/cli.js verify <tatemono> [--lang=ts|py|rs|go] [--out=<dir>]
+//   node engine/terminal/cli.js build <tatemono> [--lang=ts|py|rs|go|java] [--out=<dir>] [--no-install] [--no-verify]
+//   node engine/terminal/cli.js verify <tatemono> [--lang=ts|py|rs|go|java] [--out=<dir>]
 //   node engine/terminal/cli.js check <tatemono>
 //   node engine/terminal/cli.js deps
 import path from 'node:path'
@@ -24,6 +24,10 @@ import { EXPORT_FORMATS, exportTs, verifyExports } from './ts/export.js'
 import { EXPORT_FORMATS_PY, exportPy, verifyExportsPy } from './py/export.js'
 import { EXPORT_FORMATS_RS, exportRs, verifyExportsRs } from './rs/export.js'
 import { EXPORT_FORMATS_GO, exportGo, verifyExportsGo } from './go/export.js'
+import { EXPORT_FORMATS_JAVA, exportJava, verifyExportsJava } from './java/export.js'
+import { generateJava, verifyContextJava } from './java/generator.js'
+import { installAndBuildJava, testJava } from './java/build.js'
+import { checkJavaImports } from './java/checks.js'
 import { generateGo, verifyContextGo } from './go/generator.js'
 import { installAndBuildGo, testGo } from './go/build.js'
 import { checkGoImports } from './go/checks.js'
@@ -63,6 +67,14 @@ const GENERATORS = {
     isBuilt: outDir => fs.existsSync(path.join(outDir, 'bin')),
     verifyContext: verifyContextGo,
     test: testGo,
+  },
+  java: {
+    generate: generateJava, build: installAndBuildJava,
+    imports: (outDir, result) => checkJavaImports(outDir, { package: result.package }),
+    marker: 'src',
+    isBuilt: outDir => fs.existsSync(path.join(outDir, 'bin')),
+    verifyContext: verifyContextJava,
+    test: testJava,
   },
 }
 
@@ -186,6 +198,7 @@ const EXPORTERS = {
   py: { formats: EXPORT_FORMATS_PY, export: exportPy, verify: verifyExportsPy },
   rs: { formats: EXPORT_FORMATS_RS, export: exportRs, verify: verifyExportsRs },
   go: { formats: EXPORT_FORMATS_GO, export: exportGo, verify: verifyExportsGo },
+  java: { formats: EXPORT_FORMATS_JAVA, export: exportJava, verify: verifyExportsJava },
 }
 
 async function cmdExport(target, flags) {
@@ -193,7 +206,7 @@ async function cmdExport(target, flags) {
   if (!t) return
   const { model } = t
   const formats = flags.format ? String(flags.format).split(',') : (model.export?.formats.length ? model.export.formats : ['archive'])
-  const unknown = formats.filter(f => ![...EXPORT_FORMATS, ...EXPORT_FORMATS_PY, ...EXPORT_FORMATS_RS, ...EXPORT_FORMATS_GO].includes(f))
+  const unknown = formats.filter(f => ![...EXPORT_FORMATS, ...EXPORT_FORMATS_PY, ...EXPORT_FORMATS_RS, ...EXPORT_FORMATS_GO, ...EXPORT_FORMATS_JAVA].includes(f))
   if (unknown.length) { console.log(paint(31, `✗ unknown format: ${unknown.join(', ')}`)); process.exitCode = 1; return }
   const langs = (flags.lang ? [String(flags.lang)] : model.project.runtimes).filter(l => model.project.runtimes.includes(l))
   console.log(`Exporting ${paint(1, model.project.binary)} ${model.project.version}: ${formats.join(', ')}`)
@@ -260,7 +273,7 @@ const HELP = `Pluffy terminal engine
   check <tatemono>    parse and validate only
   deps                install this engine's own dependencies
 
-  --lang=ts|py|rs|go  build one runtime (default: every runtime the project lists)
+  --lang=ts|py|rs|go|java  build one runtime (default: every runtime the project lists)
   --out=<dir>         write somewhere else (default: projects/terminal/<tatemono>/<lang>)
   --no-install        reuse node_modules (ts) or .venv (py) in the output folder
   --no-verify         build only

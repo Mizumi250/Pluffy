@@ -996,7 +996,7 @@ Fixture: `term-rs-snake`. Checks that ran: `build` passes it (9 checks, includin
 
 Not verified: release files (`archive`, `single_binary`, `cargo_install`) of a game were not run, only those of the other rs programs. Colors, resizing and the Rust 1.74 minimum are unverified as in part 6. A game that panics prints Rust's panic message and exits with code 101, not the code 1 the Python runtime uses.
 
-Left for rs: nothing in this step. Not started: `java`, `cs`, `php`. (`go` is in Step 5 (go) below.)
+Left for rs: nothing in this step. Not started: `cs`, `php`. (`go` is in Step 5 (go) below.)
 
 ### Step 5 (go), part 1: command line programs in Go
 
@@ -1008,7 +1008,7 @@ Fixture: `term-go-features` (the same commands as `term-rs-features`). Files: `e
 
 Checks that ran: `node engine/terminal/cli.js build term-go-features` (go build, go vet, go test, 45 run checks, 3 unverified because zsh, fish and pwsh are not installed); `go/*.test.js` (21 tests, including panics, usage errors, switches, repeated flags, `--`, negative numbers, standard input, default command) and the common, ts, py and rs generator suites (218 tests).
 
-Not verified: Go 1.21 itself (only Go 1.24.7 was available; no newer language features were used on purpose), Windows, release files. Not built for go: prompts, data, config, assets, terminal UIs and games (a Go terminal UI needs a library such as Bubble Tea, which needs a dependency decision), `export`. Not started: `java`, `cs`, `php`.
+Not verified: Go 1.21 itself (only Go 1.24.7 was available; no newer language features were used on purpose), Windows, release files. Not built for go: prompts, data, config, assets, terminal UIs and games (a Go terminal UI needs a library such as Bubble Tea, which needs a dependency decision), `export`. Not started: `cs`, `php`.
 
 ### Step 5 (go), part 2: release files
 
@@ -1021,4 +1021,18 @@ Not verified: the macOS, Windows and arm64 programs were built and header-checke
 ### CI: `.github/workflows/engine-terminal.yml`
 
 Same shape as the other engine workflows (path filters, weekly schedule, concurrency, pinned toolchains). Jobs: `fast`, `ts`, `py`, `rs`, `go`, `go-minimum` (Go 1.21, the version generated `go.mod` files ask for). Checked here: the YAML parses and `check` passes for all 26 `term-*` tatemonos. Not checked: the workflow itself has not run on GitHub. The toolchain versions follow `engine-package.yml`; if a job fails on a version that does not exist on the runner, change the pin. The Rust minimum (1.74) is not in CI because the newest clap and Ratatui may need a newer compiler.
+
+### Step 5 (java), part 1: command line programs and release files in Java
+
+`runtimes: [java]` with `mode: cli` generates a Java project built with the JDK only. Decision: no picocli, no Maven, no Gradle. Maven Central could not be reached from the build sandbox (and Maven had none of its plugins cached), so a pom could not be tested; a program with no dependencies compiles with `javac --release 17` and packs with `jar`. A small parser, help printer, JSON writer and table formatter are generated into `term/` and follow the behavior and messages of the other runtimes. JUnit is not used for the same reason: test blocks are static `test*` methods run by a generated `AllTests`, with a small `Check` helper.
+
+Layout and contract: see "Java programs" in `engine/terminal/README.md`. A handler block holds imports then methods (`static int run(Ctx ctx) throws Exception`); the generator wraps it in `public final class Handler` with a public `execute` that the command table calls, so `run` may stay package private. Scripts and tests are the bodies of classes. The validator has no framework list for java (a framework name only produces a warning) and warns that `single_binary` is untested for java; the validator was not changed.
+
+Release files: `source`, `archive`, `single_binary` (the runnable jar). The jar is reproducible (`--date`), so the source archive's jar is compared byte for byte with the shipped one.
+
+Fixture: `term-java-features` (the same commands as the go and rs fixtures). Files: `engine/terminal/java/{generator,build,checks,export}.js`, `java/templates/`, `java/generator.test.js`, `java/e2e.test.js`, `java/e2e-export.test.js`; CI jobs `java` and `java-minimum` in `engine-terminal.yml`.
+
+Checks that ran (JDK 21): `node engine/terminal/cli.js build term-java-features` (javac, jar, generated tests, 45 run checks; 3 unverified because zsh, fish and pwsh are not installed here); `export term-java-features` (19 checks); `java/*.test.js` (26 tests); the common, ts, py, rs and go generator suites (232 tests).
+
+Not verified: Java 17 and Java 27 themselves (only 21 was available; `--release 17` keeps the code to the Java 17 API, and the CI jobs check 17 and 27); Windows (`.cmd` launcher never run); no `pom.xml` or `build.gradle`, and no publishing to Maven Central; `single_binary` is a jar, not a native program; no GraalVM native image. Not built for java: prompts, data, config, assets, terminal UIs and games (a Java terminal UI needs a library such as Lanterna or JLine). Not started: `cs`, `php`.
 
