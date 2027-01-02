@@ -1036,3 +1036,26 @@ Checks that ran (JDK 21): `node engine/terminal/cli.js build term-java-features`
 
 Not verified: Java 17 and Java 27 themselves (only 21 was available; `--release 17` keeps the code to the Java 17 API, and the CI jobs check 17 and 27); Windows (`.cmd` launcher never run); no `pom.xml` or `build.gradle`, and no publishing to Maven Central; `single_binary` is a jar, not a native program; no GraalVM native image. Not built for java: prompts, data, config, assets, terminal UIs and games (a Java terminal UI needs a library such as Lanterna or JLine). Not started: `cs`, `php`.
 
+### Step 5 (php), part 1: command line programs and release files in PHP
+
+`runtimes: [php]` with `mode: cli` generates a PHP 8.1+ project that uses the standard library only (no Symfony Console: Packagist could not be reached from the build sandbox). A small parser, help printer, JSON writer and table formatter are generated into `src/Term` with the same behavior and messages as the Go and Java runtimes, plus a tiny autoloader so no Composer install is needed (a dependency-free `composer.json` is generated and `composer validate` and `dump-autoload` were run). Tests are static `test*` methods run by a generated runner, no PHPUnit.
+
+Release files: `source`, `archive`, `single_binary` (a `.phar` with a shebang; skipped with a note when the phar extension is missing). All three are reproducible.
+
+Fixture: `term-php-features`. Files: `engine/terminal/php/{generator,build,checks,export}.js`, `php/templates/`, `php/generator.test.js`, `php/e2e.test.js`, `php/e2e-export.test.js`; CI jobs `php` and `php-minimum`.
+
+Checks that ran (PHP 8.3.6): build of term-php-features (43 passed, 0 failed, 1 unverified: zsh), export (17 checks), `php/*.test.js` (28 tests), the common, ts, py, rs, go and java suites.
+
+Not verified: PHP 8.1 and 8.4 themselves (CI checks them), Windows (`.cmd` launcher never run), macOS, zsh/fish/pwsh completions, the phar-missing path. Not built for php: prompts, data, config, assets, terminal UIs and games, dependencies.
+
+### Step 5 (cs), part 1: C# programs and release files (written, not built here)
+
+- `engine/terminal/cs/` generates a command line program that uses the .NET base class library only (no NuGet), with
+  the same parser, help and messages as the Go and Java runtimes. Output: `<binary>.csproj`, `src/Term` runtime,
+  `src/Cli/Program.cs`, `src/Commands/<name>/Handler.cs`, `src/Scripts`, and a `tests` project with its own runner.
+- Release files: `source`, `archive`, `single_binary` (self contained, single file, per platform).
+- Fixture: `tatemonos/term-cs-features`. Tests: `cs/generator.test.js` (19, run everywhere), `cs/e2e.test.js` and
+  `cs/e2e-export.test.js` (skip when dotnet is missing).
+- **Unverified:** the C# was never compiled, the e2e tests never ran, publish for every platform never ran. CI is the
+  first check, so the `cs` job may fail on its first run; fix what it reports.
+- Left for later: prompts, data, config, assets and terminal UIs for cs, and then `php`.

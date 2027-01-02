@@ -9,10 +9,13 @@ name: Engine - terminal
 #   go-minimum the Go tests again with Go 1.21, the oldest version the generated go.mod asks for
 #   java       the same with a JDK (javac and jar only, no Maven): CLI and release files
 #   java-minimum the Java tests again with Java 17, the oldest version the generated program is compiled for
+#   php        the same with PHP 8.4 (standard library only): CLI and release files
+#   php-minimum the PHP tests again with PHP 8.1, the oldest version the generated program asks for
+#   cs         the same with .NET 8 (base class library only); written without a .NET SDK, so this is its first real build
 # The e2e tests skip, with a reason, when a tool is missing; here every tool is installed, so nothing is skipped
 # for that reason. The tests run one at a time because they start real programs.
 #
-# Pinned toolchains: Node 26.15, Python 3.13.3, Rust 1.100.1, Go 1.27.5 (and 1.21 for go-minimum), Java 27 (and 17 for java-minimum).
+# Pinned toolchains: Node 26.15, Python 3.13.3, Rust 1.100.1, Go 1.27.5 (and 1.21 for go-minimum), Java 27 (and 17 for java-minimum), PHP 8.4 (and 8.1), .NET 8.
 
 on:
   push:
@@ -263,3 +266,85 @@ jobs:
       - run: node scripts/sync-shared.mjs
       - name: Java programs, built and run with the oldest Java
         run: node --test --test-concurrency=1 --test-reporter=spec java/e2e.test.js java/e2e-export.test.js
+
+  php:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine/terminal
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+          cache: npm
+          cache-dependency-path: engine/terminal/package-lock.json
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: phar, mbstring
+          ini-values: phar.readonly=0
+          tools: composer
+      - name: Shells for the completion checks
+        run: sudo apt-get update && sudo apt-get install -y zsh fish
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - name: PHP programs, built and run
+        run: node --test --test-concurrency=1 --test-reporter=spec php/e2e.test.js php/e2e-export.test.js
+
+  php-minimum:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine/terminal
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+          cache: npm
+          cache-dependency-path: engine/terminal/package-lock.json
+      - name: Setup PHP 8.1 (the oldest version the generated program asks for)
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: phar, mbstring
+          ini-values: phar.readonly=0
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - name: PHP programs, built and run with the oldest PHP
+        run: node --test --test-concurrency=1 --test-reporter=spec php/e2e.test.js php/e2e-export.test.js
+
+  cs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: engine/terminal
+    steps:
+      - name: Checkout Pluffy
+        uses: actions/checkout@v4
+      - name: Setup Node.js 26.15
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26.15'
+          cache: npm
+          cache-dependency-path: engine/terminal/package-lock.json
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Shells for the completion checks
+        run: sudo apt-get update && sudo apt-get install -y zsh fish
+      - run: dotnet --info
+      - run: npm ci
+      - run: node scripts/sync-shared.mjs
+      - name: C# programs, built and run (first real build of this runtime)
+        run: node --test --test-concurrency=1 --test-reporter=spec cs/e2e.test.js cs/e2e-export.test.js

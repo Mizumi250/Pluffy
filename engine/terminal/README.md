@@ -264,7 +264,7 @@ Every file is listed in `SHA256SUMS`. The check runs only the programs for this 
 
 ## Continuous integration
 
-`.github/workflows/engine-terminal.yml` runs on changes to `engine/terminal/`, `engine/shared/` and the `term-*` tatemonos, weekly, and on demand. Jobs: `fast` (shared and generator tests, and `check` on every `term-*` tatemono), then `ts`, `py`, `rs`, `go` and `java`, which build and run the generated programs with the real toolchain (Node 26.15, Python 3.13.3, Rust 1.100.1, Go 1.27.5, Java 27; zsh and fish are installed for the completion checks), `go-minimum`, which repeats the Go tests with Go 1.21, `java` (Java 27) and `java-minimum` (Java 17). The Rust minimum version is not tested in CI.
+`.github/workflows/engine-terminal.yml` runs on changes to `engine/terminal/`, `engine/shared/` and the `term-*` tatemonos, weekly, and on demand. Jobs: `fast` (shared and generator tests, and `check` on every `term-*` tatemono), then `ts`, `py`, `rs`, `go`, `java`, `php` and `cs`, which build and run the generated programs with the real toolchain (Node 26.15, Python 3.13.3, Rust 1.100.1, Go 1.27.5, Java 27, PHP 8.4, .NET 8; zsh and fish are installed for the completion checks), `go-minimum`, which repeats the Go tests with Go 1.21, `java` (Java 27) and `java-minimum` (Java 17), `php` (PHP 8.4), `php-minimum` (PHP 8.1) and `cs` (.NET 8, its first real build). The Rust minimum version is not tested in CI.
 
 ## Java programs
 
@@ -291,3 +291,56 @@ Refused with the reason, not left out silently: prompts, `term:data`, `term:conf
 
 `export --lang=java` makes `source` (`<name>-<version>-source.tar.gz`), `archive` (`<name>-<version>.tar.gz`: `bin/<binary>.jar`, the launchers `bin/<binary>` and `bin/<binary>.cmd`, `README.md`, `man/`, `completions/`) and `single_binary` (`<name>-<version>.jar`, which runs with `java -jar`; it is a jar and not a native program, and the validator warns about that format for java). A jar runs on any system that has Java, so `platforms` is ignored with a note. The class files and the jar do not depend on the time or the folder, so the same sources give the same jar; the check builds the source archive alone and compares its jar with the shipped one. The launcher follows symbolic links and uses `JAVA_HOME` when it is set. Tests: `java/e2e-export.test.js`.
 
+## PHP programs
+
+`--lang=php` makes a command line program in PHP, using PHP 8.1 or newer and its standard library only. A small argument parser and help printer made for the generator stand where symfony/console would be, so the program runs with `php` and needs no Composer install, no vendor folder and no download. Behavior and messages match the other runtimes.
+
+Write a `@arkzen:term:runtime:php` block with `package_name` (the namespace, such as `Acme\Tools` or `Acme.Tools`; the default comes from the binary name) and `min_version` (8.1 or newer). A `term:handler:php` block is the `use` lines and then the methods; the generator wraps them in a class. It must define `static function run(Ctx $ctx): int`. Scripts (`term:script:php`) are classes in `Scripts`, tests (`term:test:php`) are static methods named `test*`, run by a generated runner (no PHPUnit).
+
+What the project has: `main.php`, `autoload.php` (a small class loader, no Composer needed), `composer.json` (no dependencies, only the autoload map), `src/Term` (the runtime), `src/Cli/Program.php`, `src/Commands`, `src/Scripts`, `tests`, `bin/<binary>` and `bin/<binary>.cmd` (made by the build).
+
+The build checks every file with `php -l`, writes the launchers, and runs the generated example tests and yours. Not generated yet (refused with a reason): prompts, term:data, term:config, term:assets, terminal UIs and games, and dependencies.
+
+### PHP release files
+
+`source`, `archive` and `single_binary`. PHP runs anywhere PHP does, so the files are not made per platform (export platforms is ignored with a note). The source archive runs and passes its own tests on its own. The archive holds the program, both launchers, the man page and completions, and no tests. `single_binary` is one `.phar` with a shebang line (needs the phar extension to make it; it is skipped with a note when missing). All three are reproducible byte for byte and listed in SHA256SUMS.
+
+## C# programs
+
+`--lang=cs` makes a command line program with the .NET base class library only: no NuGet package, so it builds with the
+dotnet SDK (8 or newer) and needs nothing downloaded. A small argument parser and help printer are generated beside
+your code, and behave like the other runtimes (same messages, same exit codes).
+
+> **Not verified here.** The computer this was written on has no .NET SDK, so the generated C# has never been
+> compiled or run by its author. The generator is covered by tests that run everywhere (layout, refusals, names,
+> string literals); the build, the run checks and the release files are checked by the `cs` job in CI, which is the
+> first real check. `build` reports `dotnet (UNVERIFIED)` when dotnet is not installed.
+
+Layout: `<binary>.csproj`, `src/Main.cs`, `src/Term/` (runtime), `src/Cli/Program.cs` (the command table),
+`src/Commands/<name>/Handler.cs`, `src/Scripts/<Name>.cs`, `tests/`.
+
+Blocks: `@arkzen:term:runtime:cs` (`package_name` is the namespace, `min_version` the .NET major version, 8 or newer),
+`@arkzen:term:handler:cs:<command>`, `@arkzen:term:script:cs:<name>`, `@arkzen:term:test:cs:<name>`.
+
+A handler block is `using` lines, then members, with `static int Run(Ctx ctx)` in them; the generator adds the
+namespace and `public static class Handler`. A script block is `using` lines then static members, in a static class in
+`<namespace>.Scripts`. A test block is `using` lines then static methods named `Test...` (use `Check.Equal`,
+`Check.IsTrue`, `Check.Contains`); `AllTests` runs them with reflection, so no test package is needed.
+
+Errors thrown by a handler print `error: message` and exit 1 (set `DEBUG` to get the stack trace). Not generated yet,
+and refused with the reason: prompts, `term:data`, `term:config`, `term:assets`, terminal UIs and games, dependencies.
+
+Build and run: `dotnet build -c Release`, then `dotnet bin/Release/net8.0/<binary>.dll`. Tests:
+`dotnet build tests/<binary>.Tests.csproj -c Release`, then `dotnet tests/bin/Release/net8.0/<binary>.Tests.dll`.
+
+### C# release files
+
+`export --lang=cs` makes `source`, `archive` and `single_binary`. The program is published self contained as one
+file (`dotnet publish -r <rid> --self-contained -p:PublishSingleFile=true`) for each platform in `export.platforms`
+(the host only when none is listed): linux-x64, linux-arm64, macos-x64, macos-arm64, windows-x64. Publishing for a
+platform downloads that platform's runtime pack from NuGet, so it needs a network. `archive` holds the program with the
+man page and completions. Each file is in `SHA256SUMS`.
+
+> **Not verified here**, for the same reason as above. Only the archive and source packing are known to be
+> deterministic (the same published program gives the same archive); nothing is claimed about the published program's
+> bytes. Programs for other platforms are checked for their file header only; the host's is run.
