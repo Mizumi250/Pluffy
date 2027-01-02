@@ -57,7 +57,8 @@ async function runGame(): Promise<void> {
   const themeOptions = { color: project.color, env: process.env, depth: process.stdout.getColorDepth?.() ?? 1 }
   const instance = render(
     <GameApp session={session} loop={loop!} project={project} keymaps={keymaps} theme={theme} themeOptions={themeOptions} />,
-    { alternateScreen: project.altScreen, incrementalRendering: loop!.render === 'diff' },
+    // interactive: we only get here on a real terminal, and Ink would otherwise print only the last frame when CI is set
+    { alternateScreen: project.altScreen, incrementalRendering: loop!.render === 'diff', interactive: true },
   )
   await instance.waitUntilExit()
 }
@@ -78,7 +79,7 @@ export async function runTui(): Promise<void> {
   if (!process.stdout.isTTY || !process.stdin.isTTY) { printPlain(stores); return }
   const instance = render(
     <App stores={stores} themeOptions={{ color: project.color, env: process.env, depth: process.stdout.getColorDepth?.() ?? 1 }} />,
-    { alternateScreen: project.altScreen },
+    { alternateScreen: project.altScreen, interactive: true },
   )
   await instance.waitUntilExit()
 }

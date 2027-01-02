@@ -14,7 +14,9 @@ import { installAndBuildGo, testGo, findGo } from './build.js'
 import { checkGoImports } from './checks.js'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-term-go-e2e-'))
-let skipReason = null
+// decided when the file loads: the tests are registered before any before() hook runs
+const foundGo = await findGo()
+let skipReason = foundGo ? null : 'go is not installed'
 let model, out, result
 let small, smallOut, smallResult
 
@@ -91,8 +93,7 @@ func Handler(ctx *term.Ctx) (int, error) {
 `
 
 before(async () => {
-  const found = await findGo()
-  if (!found) { skipReason = 'go is not installed'; return }
+  if (skipReason) return
   const load = async source => {
     const d = fs.mkdtempSync(path.join(tmp, 'src-'))
     fs.writeFileSync(path.join(d, 'core.tsx'), source)

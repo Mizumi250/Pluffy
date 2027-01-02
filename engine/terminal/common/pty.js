@@ -26,7 +26,10 @@ export async function runInPty(spec) {
   const can = await ptyAvailable()
   if (!can.ok) return { ok: false, unavailable: can.reason }
   const overall = (spec.timeout ?? 30) + 15
-  const r = await run('python3', [DRIVER, JSON.stringify({ cols: 80, rows: 24, ...spec })], { timeoutMs: overall * 1000 })
+  // A person at a terminal has no CI variable. On a CI runner it is set, and libraries then change how they color
+  // and draw (Ink prints only the last frame), so it is removed unless the caller sets it.
+  const env = { CI: null, ...(spec.env ?? {}) }
+  const r = await run('python3', [DRIVER, JSON.stringify({ cols: 80, rows: 24, ...spec, env })], { timeoutMs: overall * 1000 })
   if (r.error || r.code !== 0) return { ok: false, unavailable: `the pseudo-terminal driver failed: ${r.error?.message ?? r.stderr.trim().split('\n').slice(-3).join(' ')}` }
   try {
     const result = JSON.parse(r.stdout.trim().split('\n').at(-1))

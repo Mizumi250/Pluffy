@@ -14,7 +14,9 @@ import { installAndBuildJava, testJava, findJava } from './build.js'
 import { checkJavaImports } from './checks.js'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pluffy-term-java-e2e-'))
-let skipReason = null
+// decided when the file loads: the tests are registered before any before() hook runs
+const foundJava = await findJava()
+let skipReason = foundJava && foundJava.hasJar ? null : 'a JDK (javac and jar) is not installed'
 let model, out, result
 let smallOut
 
@@ -91,8 +93,7 @@ static int run(Ctx ctx) {
 `
 
 before(async () => {
-  const found = await findJava()
-  if (!found || !found.hasJar) { skipReason = 'a JDK (javac and jar) is not installed'; return }
+  if (skipReason) return
   const load = async source => {
     const d = fs.mkdtempSync(path.join(tmp, 'src-'))
     fs.writeFileSync(path.join(d, 'core.tsx'), source)
